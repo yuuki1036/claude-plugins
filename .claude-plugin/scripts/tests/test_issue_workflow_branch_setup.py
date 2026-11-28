@@ -1061,7 +1061,7 @@ def states_in(text: str) -> set[str]:
 class StartNewIntentContractTest(unittest.TestCase):
     """TASK_INTENT = new でも、F2.5 が既存の作業を見つけた回は着手の選択 UI もブランチ作成も無い（#305 の完了条件 2）.
 
-    既存の作業が無い回（none / fresh）は今までどおり必ず選択 UI を出す（黙る判定を足して導線が死んだ前例がある）。
+    既存の作業が無い回（none / fresh）は work-mode.md の判断基準で進め方を決め、決めきれない回だけ選択 UI を出す（#587）。
     同名 command なので `Skill` で呼んでも command 本文が先に注入される（#219）。SKILL.md と command の両方を見る.
     """
 
@@ -1075,7 +1075,8 @@ class StartNewIntentContractTest(unittest.TestCase):
     def test_f7_asks_only_when_there_is_no_existing_work(self):
         s = self.new_section()
         head = s.splitlines()[0]
-        self.assertIn("必ず AskUserQuestion を出す", head)
+        self.assertIn("決めきれない回だけ AskUserQuestion を出す", head)
+        self.assertIn("work-mode.md", head)
         self.assertEqual(states_in(head), self.NO_WORK)
         m = re.search(rf"見つかった回（{self.LIST}）だけで、そのときは選択 UI を出さずブランチも作らず、続きとして扱う", s)
         self.assertIsNotNone(m, "既存の作業がある回に選択 UI を出さないことが書かれていない")
@@ -1096,7 +1097,7 @@ class StartNewIntentContractTest(unittest.TestCase):
         body = START_COMMAND.read_text(encoding="utf-8")
         line = next((ln for ln in body.splitlines() if ln.startswith("- 新規着手の場合")), None)
         self.assertIsNotNone(line, "command 本文に新規着手の行が無い")
-        asks = re.search(rf"見つからなければ（{self.LIST}）、Phase F7 で \*\*進め方の確認", line)
+        asks = re.search(rf"見つからなければ（{self.LIST}）、Phase F7 で \*\*進め方を決める\*\*こと（[^\n]*決めきれない回だけ", line)
         self.assertIsNotNone(asks, line)
         self.assertEqual(states_in(asks.group(1)), self.NO_WORK)
         silent = re.search(rf"見つかったら（{self.LIST}）、\*\*確認を出さずブランチも作らず、続きとして扱う\*\*", line)
@@ -1108,7 +1109,7 @@ class StartNewIntentContractTest(unittest.TestCase):
 
     def test_descriptions_of_skill_and_command_say_the_same(self):
         """router に載るのは command の description（#206）。片方だけ直すと選択の挙動と本文がずれる."""
-        phrase = "新規着手で既存の作業が無ければ feature-dev 起動の確認を"
+        phrase = "新規着手で既存の作業が無ければ進め方を Issue から決め（決めきれなければ確認を出す）"
         for path in (START, START_COMMAND):
             with self.subTest(path=path.name):
                 desc = section(path.read_text(encoding="utf-8"), "description:", "allowed-tools:")
