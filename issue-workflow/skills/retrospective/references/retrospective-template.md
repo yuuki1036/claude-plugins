@@ -25,6 +25,17 @@ created: YYYY-MM-DD
 |-------|------|-----------|------|
 | {ISSUE-ID} | {scope_size} ({limit}) | {count} | {適正 / スコープ膨張 / 過大見積もり} |
 
+## 進め方
+| 進め方 | auto | asked | user |
+|--------|------|-------|------|
+| feature-dev | 0 | 0 | 0 |
+| lightweight | 0 | 0 | 0 |
+| self | 0 | 0 | 0 |
+
+- 記録なし: 0件
+- 自動の判断を覆した: 0件（{ISSUE-ID}: {前} → {後}）
+- 途中で変えた: 0件（{ISSUE-ID}: {前} → {後}）
+
 ## knowledge 切り出し
 - 新規作成: X件
 
