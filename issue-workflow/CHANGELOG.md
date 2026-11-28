@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.20.0] - 2026-11-28
+
+### Changed
+
+- start の Phase F7 で、進め方（feature-dev / 軽量フロー）を Issue ファイルから決め、決めきれない回だけ AskUserQuestion を出すようにした（2026-11-28 決定 / GitHub issue #587）。これまでは `TASK_INTENT` が `new` か `auto` で既存の作業が無い回に、必ず聞いていた。判断基準は新しい `skills/start/references/work-mode.md` に置いた。feature-dev は F1〜F5（未決の判断・複数レイヤー・`scope_size: large`・新しい部品・既存パターンの調査）のどれか 1 つに当たる回に選ぶ。軽量フローは L1〜L3（方針が決まっている・影響範囲が読めている・bugfix / debt か small / medium の feature）の全部に当たる回に選ぶ。見る順は U2・U3 → F と L の順で、F と L の両方に当たる回とどちらにも当たらない回は U1 として聞く。方針が無い・investigation・feature-dev が無効の回（U2〜U4）も聞く。Issue の frontmatter に前に決めた `work_mode` があれば判断し直さずにそれを使う（無効になった feature-dev は U4 として聞く）。決めた回は根拠を 1 行出して止まらずに進む。「自分で進める」は自動では選ばない。`continue`・`feature_dev_plan:`・`WORK_STATE` ごとの扱いは変えていない。F は feature-dev の「適用範囲」、L は軽量フローの「対象」の要約で、どちらにも SSoT pin を置いた（軽量フローの「対象」は pin を当てるため見出しの節にした）
+
+### Added
+
+- 決めた進め方と根拠を Issue ファイルに残すようにした（GitHub issue #587）。frontmatter には `work_mode`（feature-dev / lightweight / self）と `work_mode_by`（auto / asked / user）を書く。更新履歴には `進め方を決めた:` / `進め方を覆した:` / `進め方を変えた:` の行を足す。軽量フローから feature-dev へ勧め直した回と、利用者が判断を覆した回・途中で変えた回も同じ形で残す（feature-dev を起動した後に変えた回も start の記録の手順で残す）。`work_mode_by: user` は利用者の指示で決まった・変わった回を指す。Event Bus は使わない（`.claude/events.jsonl` は worktree ごとに別のファイルで、worktree で publish したイベントは main で回す retrospective から見えないため）。session-context の frontmatter にも `work_mode` を足した（`schema_version` は 1 のまま）
+- retrospective に指標 9「進め方」を足した。完了 Issue の `work_mode` × `work_mode_by` の件数と、覆した回・途中で変えた回を数える。issue-maintain の更新履歴の統合は `進め方を` で始まる行をまとめないようにした（まとめると集計が警告なしで 0 件になる）
+
 ## [1.19.20] - 2026-11-28
 
 ### Fixed

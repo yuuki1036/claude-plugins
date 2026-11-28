@@ -32,8 +32,11 @@ schema_version: 1
 last_updated: {現在の ISO 8601 タイムスタンプ}
 branch: {現在のブランチ名}
 issue_id: {Issue ID}
+work_mode: {F7 で決めた進め方（feature-dev / lightweight / self）}
 ---
 ```
+
+`work_mode` は F7 の work-mode.md の「記録」と同じ値を書く。F7 で決めなかった回（`continue` など）は Issue ファイルの `work_mode` を写し、無ければ行ごと書かない。キーを足しても `schema_version` は 1 のまま（既存の consumer はキーを名指しで読むので、足すのは後方互換。`docs/shared-state.md` の frontmatter の節）。
 
 > Shared State 規約（CLAUDE.md 参照）に従い、producer / consumers / schema_version / last_updated を付与する。consumer 側プラグインは frontmatter 不在のファイルも読めるが、新規書き出しは必ず付与する。
 

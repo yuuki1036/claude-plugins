@@ -14,6 +14,9 @@ allowed-tools:
   - AskUserQuestion
 ---
 
+<!-- 正本依存（SSoT pin）。Phase 2 の 9（進め方）は start の work-mode.md の「記録」の書式（キーと値・更新履歴の行）を読む。正本が変わったら 9 を確認して pin を打ち直す -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#記録 @28fd3de1 -->
+
 # 振り返り（Retrospective）
 
 ## 概要
@@ -54,9 +57,9 @@ Good / Problem / Try の振り返りフレームで対話的に学びを抽出�
 
 | effort | 分析深度 |
 |--------|---------|
-| low / medium | 定量指標（Phase 2 の 1〜5: 完了実績・作業期間・スコープ精度・knowledge 件数・debt 増減）と前回 retro 比較（6）のみ集計する。反復テーマ検出（7）・再発失敗突合（8。Phase 1 の Source 3 取得ごと省略してよい）・概念ページ化提案（Phase 2.5）は省略し、Good / Problem / Try（Phase 3）は 3 項目を 1 回の問いかけにまとめる（速度優先） |
-| high（既定） | Phase 1〜4 を全実施（指標 1〜8 の算出・概念ページ化提案・1 項目ずつの対話的な学び抽出） |
-| xhigh / max | 全実施に加え、反復テーマ検出（7）は tags 集計に留めず該当 source 本文の共通パターンまで精読して統合候補を具体化し、再発失敗（8）は閾値未満（3 回未満）の tag も参考として列挙する |
+| low / medium | 定量指標（Phase 2 の 1〜5 と 9: 完了実績・作業期間・スコープ精度・knowledge 件数・debt 増減・進め方）と前回 retro 比較（6）のみ集計する。反復テーマ検出（7）・再発失敗突合（8。Phase 1 の Source 3 取得ごと省略してよい）・概念ページ化提案（Phase 2.5）は省略し、Good / Problem / Try（Phase 3）は 3 項目を 1 回の問いかけにまとめる（速度優先） |
+| high（既定） | Phase 1〜4 を全実施（指標 1〜9 の算出・概念ページ化提案・1 項目ずつの対話的な学び抽出） |
+| xhigh / max | 全実施に加え、反復テーマ検出（7）は tags 集計に留めず該当 source 本文の共通パターンまで精読して統合候補を具体化し、再発失敗（8）は閾値未満（3 回未満）の tag も参考として列挙し、進め方（9）は覆した・変えた回の根拠の行を並べて、外れた判断基準（F / L / U の記号）を挙げる |
 
 省略した指標はレポートに `省略（effort: {値}）` と明記する。
 
@@ -78,7 +81,7 @@ event_bus_tail "issue:completed" 200
 
 - 期間フィルタ: `ts` を指定期間と比較
 - dedup: 同じ `issue_id` + `slug` の組合せが複数イベントある場合、最新の ts を採用（同 Issue で status が toggle した想定）
-- payload の `file` を直接 Read することで、Issue ファイルの詳細（type / scope_size）を取得（完了タスク数は自分で数えず、Phase 2 の 3. で `scope-size.py` に渡す）
+- payload の `file` を直接 Read することで、Issue ファイルの詳細（type / scope_size / work_mode / work_mode_by）を取得（完了タスク数は自分で数えず、Phase 2 の 3. で `scope-size.py` に渡す）
 
 ### Source 2: Issue ファイル走査（fallback / 補完）
 
@@ -215,6 +218,14 @@ Phase 1 の Source 3 で取得した `failure:logged` イベントを集計す�
 
 **責務の境界**: retrospective は再発失敗を**振り返りの素材として提示するだけ**にとどめる。「この失敗を CLAUDE.md / hook / skill のどこに反映すべきか」という規約還流の提案は `failure-journal:retro` の責務であり、ここでは行わない（重複を避ける）。3 回以上のパターンを見つけたら `failure-journal:retro` の実行を案内するに留める。
 
+### 9. 進め方（work_mode）
+
+start の Phase F7 が決めた進め方の判断が当たっていたかを見る（GitHub issue #587）。書式は start の `references/work-mode.md` の「記録」。完了 Issue のファイルを Read して数える:
+
+- frontmatter の `work_mode`（`feature-dev` / `lightweight` / `self`）× `work_mode_by`（`auto` / `asked` / `user`）の件数を表にする
+- 更新履歴の `進め方を覆した:` と `進め方を変えた:` の行を数え、Issue ID と「前 → 後」を並べる。`覆した` が多い判断基準は、外れた基準の候補として取り上げる
+- `work_mode` の無い Issue は「記録なし」、3 値に無い値は「不明」に数え、表には入れずに件数だけ添える
+
 ---
 
 ## Phase 2.5: 概念ページ化の提案
@@ -294,10 +305,11 @@ Phase 1 の Source 3 で取得した `failure:logged` イベントを集計す�
 3. {DATA_DIR}/ 内の全プロジェクトを走査して期間内の completed/canceled Issue を収集（Source 2、Event Bus に無い分の補完 + canceled 対応）
 4. .claude/events.jsonl の failure:logged を期間フィルタで収集（Source 3、任意。events.jsonl / イベントが無ければ skip）
 5. Source 1 と Source 2 を slug+issue_id で dedup・統合
-6. Phase 2 の各指標（1〜8）を算出
+6. Phase 2 の各指標（1〜9）を算出
    - 前回 retro との比較（6）: retrospectives/ を Glob で列挙し最新 1 件と照合
    - 反復テーマ検出（7）: 期間中の source の tags を集計（`concepts/` は除外）
    - 再発失敗パターン（8）: Source 3 の failure:logged を tag 別集計（3 回以上のみ取り上げ。取得不可なら skip）
+   - 進め方（9）: 完了 Issue の work_mode × work_mode_by と、更新履歴の `進め方を覆した:` / `進め方を変えた:` の行を数える
 7. 分析結果をユーザーに提示（反復警告・再発失敗・前回比較を冒頭で目立たせる）
 8. Phase 2.5 概念ページ化の提案（反復テーマを concept に統合するか。承認時はドラフト作成 + index.md 更新）
 9. Phase 3 の振り返りフレーム（Good → Problem → Try の順に対話）
@@ -316,3 +328,4 @@ Phase 1 の Source 3 で取得した `failure:logged` イベントを集計す�
 - スコープ精度は `scope-size.py` が `verdict=skip` を返した Issue（`scope_size` が無い・不明な値、チェックリストが無い）をスキップする
 - 前回 retro との比較は最新 1 件のみ対象とする（複雑化を避けるため、それ以上の履歴比較は別機能）
 - 初回実行（過去ファイルなし）の場合は前回比較セクションをスキップする
+- 進め方の集計は `work_mode` の無い Issue を外し、「記録なし」の件数だけ添える
