@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.48.1] - 2026-11-29
+
+### Changed
+
+- `scripts/worktree-gc/scan.sh` の dirty を見る条件を 2 行に分けた（GitHub issue #579）。1 行のときは `# mutation-ok:` の印が `&&` → `||` の等価な変異と一緒に `!=` → `==` の変異も外していた。`!=` を反転すると prunable でない worktree の dirty を一度も見なくなり、未コミットの変更がある worktree を reap に回す。行を分けて印が外すのを `&&` の行だけにし、`!=` の反転は既存の dirty のテスト 5 件が落とすことを確かめた。挙動は変えていない
+
 ## [1.48.0] - 2026-11-28
 
 ### Added
