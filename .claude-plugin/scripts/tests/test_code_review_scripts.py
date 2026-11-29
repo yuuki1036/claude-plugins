@@ -1771,14 +1771,14 @@ class PublishSessionResolutionTest(TranscriptFixture):
         self._unmeasured(self.last_payload())
 
 
-class ClosingQuestionsPublishTest(ScriptTestBase):
-    """publish が self-review Step 7 で聞く質問を件数から出す（GitHub issue #279）.
+class ClosingActionsPublishTest(ScriptTestBase):
+    """publish が self-review Step 7 で直すものを件数から出す（GitHub issue #279 / #589）.
 
-    指摘の修正方針だけを聞き、Markdown 推敲の採否を聞き忘れた実例がある。質問の要否は
-    payload の件数だけで決まるので、記憶ではなくこの行に従わせる。
+    指摘だけを直し、Markdown 推敲を落とした実例がある（#279 の頃は聞く質問の取りこぼし）。
+    直すものは payload の件数だけで決まるので、記憶ではなくこの行に従わせる。
     """
 
-    HEAD = "Step 7 の AskUserQuestion に入れる質問"
+    HEAD = "Step 7 で直すもの"
 
     def _line(self, plugin: str = "code-review:self-review", *extra: str, **over) -> str:
         p = json.loads(json.dumps(BASE_PAYLOAD))
@@ -1796,45 +1796,54 @@ class ClosingQuestionsPublishTest(ScriptTestBase):
     def test_all_zero_says_none(self):
         self.assertIn("なし（指摘・コメント推敲・Markdown 推敲がすべて 0 件", self._line())
 
-    def test_one_finding_asks_question_1(self):
+    def test_one_finding_is_fixed_without_asking(self):
         line = self._line(minor_count=1)
-        self.assertIn("質問 1（指摘 1 件）", line)
-        self.assertNotIn("質問 3", line)
+        self.assertIn("指摘 1 件（すべて直す。直し方が 1 つに決まらないものだけ、ほかを直した後に聞く）", line)
+        self.assertNotIn("Markdown 推敲", line)
+        self.assertNotIn("AskUserQuestion", line)
 
     def test_findings_are_summed_over_severities(self):
-        self.assertIn("質問 1（指摘 4 件）",
+        self.assertIn("指摘 4 件（",
                       self._line(blocker_count=1, critical_count=1, major_count=1, minor_count=1))
 
     def test_md_polish_alone_is_not_dropped(self):
-        """指摘 0 件でも Markdown 推敲があれば質問 3 を出す（#279 の実例はこの形）."""
+        """指摘 0 件でも Markdown 推敲があれば直すものに入れる（#279 の実例はこの形）."""
         line = self._line(md_polish={"fired": True, "skip_reason": None, "suggested": 1})
-        self.assertIn("質問 3（Markdown 推敲 1 件）", line)
-        self.assertNotIn("質問 1", line)
+        self.assertIn("Markdown 推敲 1 件（md-polish-guide.md の 6 節の規則で適用）", line)
+        self.assertNotIn("指摘", line)
         self.assertNotIn("なし", line.split("（--embed")[0])
 
     def test_findings_and_md_polish_are_both_listed(self):
         line = self._line(major_count=2, md_polish={"fired": True, "skip_reason": None,
                                                     "suggested": 4})
-        self.assertIn("質問 1（指摘 2 件） / 質問 3（Markdown 推敲 4 件）", line)
+        self.assertRegex(line, r"指摘 2 件（[^）]*） / Markdown 推敲 4 件（")
 
-    def test_comment_polish_asks_question_2(self):
-        self.assertIn("質問 2（コメント推敲 3 件）",
+    def test_comment_polish_is_applied_in_full(self):
+        self.assertIn("コメント推敲 3 件（全件適用）",
                       self._line(comment_polish={"fired": True, "suggested": 3}))
         self.assertIn("なし", self._line(comment_polish={"fired": True, "suggested": 0}))
 
     def test_unmeasured_suggestions_are_flagged(self):
         line = self._line(md_polish={"fired": True, "skip_reason": None, "suggested": -1})
-        self.assertIn("質問 3（Markdown 推敲の件数が測れていない", line)
+        self.assertIn("Markdown 推敲（件数が測れていない", line)
 
-    def test_embed_says_no_questions(self):
+    def test_embed_says_nothing_to_fix(self):
         line = self._line(major_count=1, md_polish={"fired": False, "skip_reason": "embed",
                                                     "suggested": 0})
         self.assertIn("なし（--embed の回", line)
-        self.assertNotIn("質問 1", line)
+        self.assertNotIn("指摘 1 件", line)
 
     def test_review_and_dry_run_print_nothing(self):
         self.assertEqual(self._line("code-review:review", "--pr", "1", major_count=1), "")
         self.assertEqual(self._line("code-review:self-review", "--dry-run", major_count=1), "")
+
+    def test_step_files_follow_this_line(self):
+        """手順側が publish の行の見出し語で引く（見出し語を変えて手順だけ古いままにしない）."""
+        cr = REPO / "code-review"
+        for rel in ("skills/self-review/references/step-7.md", "references/md-polish-guide.md"):
+            text = (cr / rel).read_text(encoding="utf-8")
+            self.assertIn(f"`{self.HEAD}:`", text, rel)
+            self.assertNotIn("AskUserQuestion に入れる質問", text, rel)
 
 
 class SeverityThresholdPublishTest(ScriptTestBase):

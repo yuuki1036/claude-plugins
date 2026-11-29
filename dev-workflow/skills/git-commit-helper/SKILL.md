@@ -14,7 +14,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。1.5 の締めの分岐（`次の一手:` の値・`変異テスト: 提案する` の扱い）は code-review の review-guide-format.md「回し直すかの判断」「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。正本が変わったら 1.5 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @bc251143 -->
+<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @977b3a36 -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 
 # Git Commit Helper
@@ -62,8 +62,8 @@ issue-workflow の軽量フローと feature-dev は、コミットの前に sel
 
 無操作の自動続行（`askUserQuestionTimeout`）の回答は選ばれたものとみなさない。通常のメッセージで同じ 3 つを並べて聞き直し、ターンを終える。
 
-**この skill が self-review と review-guide の呼び出し元のフローになる**: 起動した self-review の修正方針（「このまま」・修正の後）や review-guide の `次の一手: コミットへ` がコミットへ進むよう示しても、git-commit-helper を起動し直さずにこの 1.5 の続きへ戻る（起動し直すと、読み合わせの前にコミットが入る）。選ばれたものに従う:
-- **self-review → 読み合わせ**: `Skill` tool で `code-review:self-review` を引数なしで起動し（base は self-review が決める）、冒頭に出る `base_branch=` の値を控える。指摘への対応は self-review の修正方針フローに従う。続けて `code-review:review-guide` を `--base <控えた base_branch> --walkthrough` で起動する。締めの行で分岐する（両方に当たる回は `次の一手:` を済ませてから `変異テスト:` を見る）:
+**この skill が self-review と review-guide の呼び出し元のフローになる**: 起動した self-review の Step 7（指摘を直した後）や review-guide の `次の一手: コミットへ` がコミットへ進むよう示しても、git-commit-helper を起動し直さずにこの 1.5 の続きへ戻る（起動し直すと、読み合わせの前にコミットが入る）。選ばれたものに従う:
+- **self-review → 読み合わせ**: `Skill` tool で `code-review:self-review` を引数なしで起動し（base は self-review が決める）、冒頭に出る `base_branch=` の値を控える。指摘は self-review の Step 7 が聞かずに直す（直し方が 1 つに決まらない指摘だけ聞く）。続けて `code-review:review-guide` を `--base <控えた base_branch> --walkthrough` で起動する。締めの行で分岐する（両方に当たる回は `次の一手:` を済ませてから `変異テスト:` を見る）:
   - `次の一手:` が `self-review をもう一度` → self-review を `<控えた base_branch>` だけを引数にもう一度回す
   - `次の一手:` が `決定的な検証` → その検証を回す。赤なら 2. へ進まずに結果を示し、直すかを聞く（直したら同じ検証を回し直す）
   - `変異テスト:` が `提案する` → この skill からは回さない。行の理由・回し方・所要の目安をそのまま示し、コミットの前に回すかを通常のメッセージで聞いてターンを終える。回すと返されたらコミットせずに終える（回している間は作業ツリーを編集しないこと、終わったら改めてコミットを頼んでもらうことを添える）。回さないと返されたら先へ進む

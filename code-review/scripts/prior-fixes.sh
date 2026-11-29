@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prior-fixes.sh — 前回の self-review で修正を選んだ指摘を記録し、次の self-review で照合する（GitHub issue #298）
+# prior-fixes.sh — 前回の self-review の Step 7 で直した指摘を記録し、次の self-review で照合する（GitHub issue #298）
 #
 # Usage:
 #   prior-fixes.sh record   # stdin: [{"file": ..., "line": ..., "focus": ..., "title": ...}, ...]（self-review Step 7）

@@ -178,7 +178,9 @@ emit() {
   # 親 review worktree はそれを抱えるだけで dirty keep になり掃除できなかった（issue #224）。
   # ネスト側は別の行として自分の dirty を持つので、親で二重に見る必要は無い
   local dirty=false untracked=false status_out=""
-  if [ "$prunable" != "1" ] && [ -d "$path" ]; then  # mutation-ok: prunable=1 は dir 消失が前提なので [ -d path ] は常に偽。&& / || で net 不変
+  # 条件を 2 行に分けるのは、下の印が != の反転（dirty を一度も見なくなる等価でない変異）まで外さないため
+  if [ "$prunable" != "1" ] \
+    && [ -d "$path" ]; then  # mutation-ok: prunable=1 は dir 消失が前提なので [ -d path ] は常に偽。&& / || で net 不変
     status_out=$(git -C "$path" status --porcelain 2>/dev/null | grep -v '^?? \.claude/worktrees/' || echo "")
     # `.claude/` 全体が untracked だと porcelain は `?? .claude/` に畳む。中身が worktrees だけなら同じ扱い
     if [ "$status_out" = "?? .claude/" ] && [ "$(ls -A "$path/.claude" 2>/dev/null)" = "worktrees" ]; then

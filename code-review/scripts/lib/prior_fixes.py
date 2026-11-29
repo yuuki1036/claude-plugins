@@ -1,4 +1,4 @@
-"""前回の self-review で修正を選んだ指摘を記録し、次の self-review の diff と照合する（GitHub issue #298）.
+"""前回の self-review の Step 7 で直した指摘を記録し、次の self-review の diff と照合する（GitHub issue #298）.
 
 self-review を `--focus` や共通ブロックのスコープで「前回以降」に絞ると、前回の指摘を受けて入れた修正も
 「前回以前」に入り、検証済みとして外れる。指摘されたケースだけに合わせた狭い修正になりやすく、最も見直しが
@@ -7,7 +7,7 @@ self-review を `--focus` や共通ブロックのスコープで「前回以降
 
 記録は作業ツリーに 1 ファイルで、中をブランチ別に持つ（ブランチを行き来しても、他のブランチの分を消さない）。
 
-- `record`: Step 7 で修正を選んだ指摘（`file` / `line` / `focus` / `title`）の JSON 配列を stdin から受け、
+- `record`: Step 7 で直した指摘（`file` / `line` / `focus` / `title`）の JSON 配列を stdin から受け、
   今のブランチの分として書く（そのブランチの前回の分は置き換える）。空の配列はそのブランチの分を消す
 - `match`: 今のブランチの記録のうち、今回の diff が触ったファイルの分を `## prior-fixes` として出す。
   出すものが無ければ何も出さない

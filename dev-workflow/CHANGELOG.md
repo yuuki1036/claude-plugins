@@ -2,6 +2,24 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.48.3] - 2026-11-29
+
+### Changed
+
+- git-commit-helper の、self-review を起動してからコミットへ進む節の記述を、self-review の Step 7 が修正方針を聞かずに直すようになったことに合わせた（GitHub issue #589）。「修正方針（「このまま」・修正の後）」「修正方針フローに従う」を Step 7 の修正の後と書き直した。挙動は変えていない
+
+## [1.48.2] - 2026-11-29
+
+### Changed
+
+- `scripts/diagram-svg.py` の変異テストで生存した 2 件を片づけた（GitHub issue #595）。既存のテストは範囲の枠の見出しが全角だけで、全角は太字でも幅が変わらない。そのため、枠を見出しの太字の幅まで広げる処理（`text_w(label, FS_SMALL, bold=True)`）の `bold` を反転しても落ちなかった。半角の見出しで枠が見出しの白地の右端まで届くことを確かめるテストを足した。`char_em` の引数 `bold` の既定値は、唯一の呼び出し元の `text_w` が必ず渡すので使われない。等価な変異として `# mutation-ok:` の印を置いた。挙動は変えていない
+
+## [1.48.1] - 2026-11-29
+
+### Changed
+
+- `scripts/worktree-gc/scan.sh` の dirty を見る条件を 2 行に分けた（GitHub issue #579）。1 行のときは `# mutation-ok:` の印が `&&` → `||` の等価な変異と一緒に `!=` → `==` の変異も外していた。`!=` を反転すると prunable でない worktree の dirty を一度も見なくなり、未コミットの変更がある worktree を reap に回す。行を分けて印が外すのを `&&` の行だけにし、`!=` の反転は既存の dirty のテスト 5 件が落とすことを確かめた。挙動は変えていない
+
 ## [1.48.0] - 2026-11-28
 
 ### Added

@@ -313,7 +313,7 @@ DURS=$(bash "$HERE/review-timing.sh" durations ${PR_ARGS[@]+"${PR_ARGS[@]}"} \
        ${DERIVED_ARGS[@]+"${DERIVED_ARGS[@]}"} 2>/dev/null)
 read -r DUR DUR_TRIAGE DUR_FLEET DUR_CLOSING DUR_EXPLORE DUR_SYNTHESIS <<< "${DURS:--1 -1 -1 -1 -1 -1}"
 
-# self-review は publish が「修正方針確認」より前にあり closing 区間が構造上 ≒0 になるため
+# self-review は publish が Step 7 の修正より前にあり closing 区間が構造上 ≒0 になるため
 # -1（測定不能）を入れる。0 を publish すると「人間待ちが無かった」と誤読される（`## 14`）
 #
 # **遅れて publish した回（t2 から 10 分以上）は `duration_min` を欠測に倒す**（GitHub issue #133）。
@@ -1469,40 +1469,41 @@ fi
 
 # ---- 前回の指摘への修正の記録を消す（self-review のみ / GitHub issue #298） ----------
 # 消すのは今回の diff に入った分だけ（この回の Step 1 が照合して reviewer に渡した分）。diff に入らなかった
-# 分は渡っていないので残す。この回の Step 7 で修正を選べば、その分を記録し直す（Step 7 は publish の後）。
+# 分は渡っていないので残す。この回の Step 7 で指摘を直せば、その分を記録し直す（Step 7 は publish の後）。
 # publish の成否には依らない
 if [ "$PLUGIN" = "code-review:self-review" ]; then
   bash "$HERE/prior-fixes.sh" clear >/dev/null 2>&1 || true
 fi
 
-# ---- self-review Step 7 で聞く質問（publish の成否に関わらず出す / GitHub issue #279） ----
-# 質問の要否は payload の件数だけで決まるので、ここで機械的に出す。記憶で選び直すと、指摘の
-# 修正方針だけを聞いて Markdown 推敲の採否を落とした実例がある。質問の文面の正本は self-review
-# SKILL Step 7 と md-polish-guide.md の 6 節
+# ---- self-review Step 7 で直すもの（publish の成否に関わらず出す / GitHub issue #279・#589） ----
+# 直すものは payload の件数だけで決まるので、ここで機械的に出す。記憶で選び直すと、指摘だけを
+# 直して Markdown 推敲を落とした実例がある（#279 の頃は聞く質問を出していた）。直し方の正本は
+# self-review の step-7.md と md-polish-guide.md の 6 節
 if [ "$PLUGIN" = "code-review:self-review" ]; then
   REVIEW_PAYLOAD="$MERGED" python3 - <<'PY' || true
 import json, os
 
 p = json.loads(os.environ["REVIEW_PAYLOAD"])
 md = p.get("md_polish") if isinstance(p.get("md_polish"), dict) else {}
-head = "Step 7 の AskUserQuestion に入れる質問"
+head = "Step 7 で直すもの"
 # no-md-prose が embed より先に判定されるので、embed で止まった回をすべては拾えない（下の注記で補う）
 if md.get("skip_reason") == "embed":
-    print(f"{head}: なし（--embed の回。Step 7 は質問を出さずに終える）")
+    print(f"{head}: なし（--embed の回。Step 7 は直さずに終える）")
     raise SystemExit
 a = sum(p.get(k) if isinstance(p.get(k), int) else 0
         for k in ("blocker_count", "critical_count", "major_count", "minor_count"))
 cp = p.get("comment_polish") if isinstance(p.get("comment_polish"), dict) else {}
 parts = []
 if a > 0:
-    parts.append(f"質問 1（指摘 {a} 件）")
-for label, n, num in (("コメント推敲", cp.get("suggested"), 2), ("Markdown 推敲", md.get("suggested"), 3)):
+    parts.append(f"指摘 {a} 件（すべて直す。直し方が 1 つに決まらないものだけ、ほかを直した後に聞く）")
+for label, n, how in (("コメント推敲", cp.get("suggested"), "全件適用"),
+                      ("Markdown 推敲", md.get("suggested"), "md-polish-guide.md の 6 節の規則で適用")):
     if n == -1:
-        parts.append(f"質問 {num}（{label}の件数が測れていない。レポートに提案があれば入れる）")
+        parts.append(f"{label}（件数が測れていない。レポートに提案があれば{how}）")
     elif isinstance(n, int) and n > 0:
-        parts.append(f"質問 {num}（{label} {n} 件）")
+        parts.append(f"{label} {n} 件（{how}）")
 if parts:
-    print(f"{head}: " + " / ".join(parts) + "。1 回の呼び出しにまとめ、どれも落とさない（--embed の回は出さない）")
+    print(f"{head}: " + " / ".join(parts) + "。どれも落とさない（--embed の回は直さない）")
 else:
     print(f"{head}: なし（指摘・コメント推敲・Markdown 推敲がすべて 0 件。「問題なし」で完了）")
 PY

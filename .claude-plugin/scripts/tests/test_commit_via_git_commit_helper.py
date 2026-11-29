@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """コミットへ進む導線が `dev-workflow:git-commit-helper` を通る、という文言契約のテスト.
 
-self-review の「このまま」・review-guide の `次の一手: コミットへ`・軽量フローのコミットの Step・feature-dev の Phase 7・
+self-review の Step 7 の後にコミットへ進む段落（旧版は「このまま」の選択肢）・review-guide の `次の一手: コミットへ`・軽量フローのコミットの Step・feature-dev の Phase 7・
 worktree-teardown の未コミット変更の選択肢に従って進むと、`git commit` を直接打って git-commit-helper の手順
 （分割判定・protected branch の確認・メッセージの規約）を飛ばす回があった。どの導線も skill を名前で呼ぶ。
 
@@ -75,13 +75,18 @@ class ConsumersCallTheSkillTest(unittest.TestCase):
         self.assertIn("`dev-workflow:pr-creator`", p7)
         self.assertIn("plugin-enabled.sh\" dev-workflow", p7, "dev-workflow の有効判定をせずに呼んでいる")
 
-    def test_self_review_keep_as_is_does_not_commit_by_itself(self):
-        """「このまま」の説明が「このままコミットする」だと、選んだ直後に `git commit` を打つ回がある."""
+    def test_self_review_does_not_commit_by_itself(self):
+        """Step 7 は直した後にコミットへ進む。そこで `git commit` を直接打たせない.
+
+        旧版は「このまま」の選択肢の説明が「このままコミットする」で、選んだ直後に `git commit` を
+        打つ回があった。選択肢は #589 で無くなったが、コミットへ進む段落の契約は残る。
+        """
         text = read(CONSUMERS["self-review"])
-        option = next(l for l in text.splitlines() if 'label: "このまま"' in l)
-        self.assertNotIn("このままコミットする", option)
-        self.assertIn("git-commit-helper", option)
+        self.assertNotIn('label: "このまま"', text)
         self.assertIn("**コミットはこの skill でしない**", text)
+        para = next(l for l in text.splitlines() if l.startswith("**コミットはこの skill でしない**"))
+        self.assertIn("git-commit-helper", para)
+        self.assertIn("`git commit` を直接打たない", para)
 
 
 class AliasCommandReadsSkillTest(unittest.TestCase):

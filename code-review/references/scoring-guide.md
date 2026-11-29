@@ -68,9 +68,9 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 実効報告閾値（orchestration-guide.md `## 2`。userConfig `review_severity_threshold: MINOR`、または doc だけの diff で下げた回）が `MINOR` の回は、**MINOR 行を confidence 80+ で通す**（CRITICAL と同じ帯）。BLOCKER / CRITICAL / MAJOR の行は変えない。
 
-- **閾値を MINOR に下げるのは MINOR を本文で読むため**だが、95+ のままでは閾値を下げても本文に届かなかった。reviewer は閾値に合わせて MINOR の本文を書いて返す（`## below-threshold` は 0 件になる）のに、後段のマトリクスで 95 未満が全部 🔁 付録へ落ち、指摘件数「MINOR 0 件」・Step 7 の修正方針確認なし、で終わる（実測: 閾値を MINOR に下げた self-review で confidence 40〜85 の MINOR 9 件がすべて付録へ落ちた）。上の「書かせて捨てる」組み合わせを、閾値を下げた回にだけ作っていた
+- **閾値を MINOR に下げるのは MINOR を本文で読むため**だが、95+ のままでは閾値を下げても本文に届かなかった。reviewer は閾値に合わせて MINOR の本文を書いて返す（`## below-threshold` は 0 件になる）のに、後段のマトリクスで 95 未満が全部 🔁 付録へ落ち、指摘件数「MINOR 0 件」・Step 7 で直すものなし、で終わる（実測: 閾値を MINOR に下げた self-review で confidence 40〜85 の MINOR 9 件がすべて付録へ落ちた）。上の「書かせて捨てる」組み合わせを、閾値を下げた回にだけ作っていた
 - **80 で切る理由**: 根拠の無い好みは 40、repo で検証できない外部状態に依拠する指摘（`[unverified]`）は 75 で頭打ちになるので、どちらも 80 では通らない。pattern-consistency の「明確な不統一」（70-85）のうち 80 以上と、file:line で裏付けた MINOR が通る
-- **反証レイヤーの対象は広げない**。MINOR は反証のゲート帯（triage-dynamic-gates.md `## 9`）に入っていない。誤った MINOR が通っても影響は小さく、Step 7 で人間が採否を決める
+- **反証レイヤーの対象は広げない**。MINOR は反証のゲート帯（triage-dynamic-gates.md `## 9`）に入っていない。誤った MINOR が通っても影響は小さく、Step 7 で直す前に訂正の伝播前ガードが一次ソースを引く
 - **閾値が `MAJOR` 以上の回は 95+ のまま**（`MINOR` は閾値で足切りされるので、この行は効かない。review の既定がこれ。self-review の既定は `MINOR` / #297）
 
 ### surface-aware 閾値（high-risk surface に限る recall 補正 / ADR-20260703204045）
