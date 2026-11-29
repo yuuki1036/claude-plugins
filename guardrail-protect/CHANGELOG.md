@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.10.3] - 2026-11-29
+
+### Fixed
+
+- **zsh-trap-guard: Claude Code 2.1.328 以降では語頭の `=`（`====` や `[ a == b ]`）で止めない**（GitHub issue #419）。
+  2.1.328 から Bash tool はコマンドを `setopt NO_EQUALS` で実行するので、`=` で始まる語は字面のまま動く。m1 の
+  2026-10-06〜11-29 の停止のうち 154 件はこの規則だけで止めていた。版は hook の環境変数 `AI_AGENT`（`claude-code_2-1-330_agent` の形）から、
+  無ければ transcript の末尾（256KB）に出る最後の `version` から読む。版が分からないときは今までどおり止める。グロブ・`$VAR:c`・`path` への代入は
+  新しい版でも壊れるので、今までどおり止める
+- **public-leak-guard: push や `--body-file` の前段にある `git merge-tree` と `cut` を、履歴やファイルを書き換えうるコマンドとみなさない**
+  （GitHub issue #419）。`git merge-tree` は ref も作業ツリーも変えず、`cut` は標準出力にしか書かない。m1 ではそれぞれ 4 件・3 件止めていた。
+  ループ・if の予約語（`do` `done` `then` など）を前段のコマンドとみなす扱いは変えない（m1 で 3 件の誤検出があったが、剥がすと
+  繰り返し実行される本体での読み書きや、名前が SAFE_COMMANDS に当たる `function` / `coproc` の本体を素通りさせる / 2026-11-29 決定）
+
 ## [0.10.2] - 2026-11-21
 
 ### Changed

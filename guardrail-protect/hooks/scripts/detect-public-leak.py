@@ -764,11 +764,11 @@ SAFE_COMMANDS = {"cd", "pushd", "popd", "echo", "printf", "cat", "true", "false"
                  "[", "ls", "pwd", "mkdir", "sleep", "export", "set", "unset", "head", "tail",
                  "wc", "grep", "rg", "which", "type", "command", "date", "env", "tee", "cp",
                  "mv", "diff", "cmp", "stat", "file", "jq", "sort", "uniq", "basename",
-                 "dirname", "realpath", "readlink", "hostname", "whoami", "id", "uname"}
+                 "dirname", "realpath", "readlink", "hostname", "whoami", "id", "uname", "cut"}
 SAFE_GIT = {"status", "log", "diff", "show", "rev-parse", "remote", "branch", "config",
             "fetch", "ls-files", "ls-remote", "describe", "blame", "grep", "shortlog",
             "cat-file", "for-each-ref", "merge-base", "symbolic-ref", "name-rev",
-            "rev-list", "add", "push", "worktree", "version", "help"}
+            "rev-list", "add", "push", "worktree", "version", "help", "merge-tree"}
 WRITERS = {"rm", "mv", "cp", "tee", "truncate", "dd", "ln", "install", "shred", "chmod",
            "chown", "touch", "unlink", "rmdir", "sed", "perl"}
 

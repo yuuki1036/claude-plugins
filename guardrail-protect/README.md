@@ -136,7 +136,8 @@ CLAUDE_PROJECT_DIR=/tmp/scratch-repo bash path/to/hooks/scripts/x.sh < payload.j
   `< file`・`cat f |` / `echo … |` のパイプ）、`gh api` の `-f` / `-F` / `--field` / `--raw-field` / `@file` / `--input`
 - **同じコマンド内で書いてから読むファイル**（`cat > b.md <<'EOF' … EOF && gh … --body-file b.md`）は
   ディスクではなくコマンドの heredoc を読む（TOCTOU を避ける）。前段に中身を変えうるコマンド
-  （`cat` / `echo` / `printf` / `tee` / `cp` / `mv` 以外）があれば解決できない扱い
+  （読むだけのコマンド・`tee` / `cp` / `mv`・git の読み取り系と `merge-tree` 以外。一覧の正本は `detect-public-leak.py` の
+  `SAFE_COMMANDS` / `SAFE_GIT`）があれば解決できない扱い
 - 同じコマンド内の変数代入（`B='…'; gh … --body "$B"`）は追う
 - **解決できない本文**（変数展開・任意のコマンド置換・何もつながっていない標準入力・インライン
   スクリプトからの gh 呼び出し）は、公開先なら止めて「Write ツールで本文をファイルに書き出し、
@@ -214,7 +215,7 @@ Bash tool のシェルが zsh のとき（`CLAUDE_CODE_SHELL`、無ければ `SH
 |---|---|---|
 | 波括弧なしの展開の直後の `:` + 修飾子の文字 | `git show "$sha:code-review/x"` | `:c` が修飾子として食われ、別のパスになる（空出力で黙る） |
 | `path` / `status` への代入 | `while read -r path; do git …` / `status=$(…)` | `path` は PATH と連動し以降が command not found、`status` は読み取り専用 |
-| 語頭の `=` | `[ "$a" == b ]` / `echo =====` | `=cmd` 展開で `= not found` |
+| 語頭の `=`（Claude Code 2.1.328 より前だけ） | `[ "$a" == b ]` / `echo =====` | `=cmd` 展開で `= not found` |
 | オプション値の引用なしグロブ | `grep --include=*.sh` / `find -name *.py` | 一致しないグロブがエラー（`no matches found`） |
 | echo の引数のエスケープ（**止めずに警告だけ**） | `echo "a\nb"` | zsh の echo は `\n` などを解釈する |
 
@@ -222,7 +223,9 @@ Bash tool のシェルが zsh のとき（`CLAUDE_CODE_SHELL`、無ければ `SH
 transcript の Bash 呼び出し 22,307 回で測ると、上の 4 規則は計 410 回当たり、目視で誤検出は 0 件だった。
 echo だけは 3 回・実害を確認できなかったので止めていない。zsh が字面どおりに読む形（`"${sha}:code"`・
 `"$sha":code`・`$h:8080`・`[[ a == b ]]`・`ls *.md` のようなファイルのグロブ）は止めない。
-解析できないコマンドも通す。
+解析できないコマンドも通す。語頭の `=` は、Claude Code 2.1.328 以降では止めない（Bash tool がコマンドを
+`setopt NO_EQUALS` で実行するので字面のまま動く）。版は hook の環境変数 `AI_AGENT`、無ければ transcript の末尾に
+出る最後の `version` から読み、版が分からないときは止める。
 
 
 ### 7. 知らない間のブランチ切り替え後の git 書き込みブロック（branch-drift-guard）

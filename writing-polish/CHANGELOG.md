@@ -5,6 +5,18 @@
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に準拠し、
 [Semantic Versioning](https://semver.org/lang/ja/) に従う。
 
+## [0.13.0] - 2026-11-29
+
+### Added
+
+- **skill `structure-review`（command と同名の対）と agent `reader-reviewer` を足した**（2026-11-29 決定 / GitHub issue #548）。経営層に出す計画書・報告書の組み立てを、前例の文書（前回の計画書・振り返り）と突き合わせて見直す。観点は前例との突き合わせ・章どうしの論理・節ごとの粒度・読み手役の独立レビュー・事実の照合（`--ref` を渡したときだけ）の 5 つ。読み手役は opus で道具は Read だけ、CLAUDE.md を読まず、書き手の結論と main の指摘を受け取らない。読み手役が前例や対象文書の内容を主張した質問は、利用者に渡す前に原文と照合する。直すかは指摘ごとに 1 件ずつ決める。#547 から回した「要約や背景に一部の場合だけの話を入れない」観点は、節ごとの粒度に入れた。1 文書のレビューから拾った観点なので、固定の規則にせず発火条件と保全条件で書き、前例の様式を既定より優先する
+  - blocker: writing-polish の中核原則（最小差分・構造を壊さない）は絶対制約で、節や表の行を足し引きする見直しを同じ skill に入れると、その原則を破る。読み手役のレビューには別コンテキストの agent が要り、writing-polish の allowed-tools（Agent なし）では起動できない
+  - fallback: structure-review が使えない環境では、語句は `writing-polish --tone report` で推敲し、組み立ては前例を横に置いて人が見る。読み手役のレビューは、別のセッションに文書と前例だけを渡して代える
+
+### Changed
+
+- writing-polish の SKILL.md に、文書の組み立ては structure-review の領分で、組み立てを先に見直すと推敲の手戻りが少ないことを書いた（#548）
+
 ## [0.12.0] - 2026-11-28
 
 ### Added

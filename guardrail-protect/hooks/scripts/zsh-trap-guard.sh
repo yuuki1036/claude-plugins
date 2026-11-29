@@ -8,6 +8,8 @@
 # （うち 292 回が結果に no matches found）/ 語頭の = 100 回 / `$VAR:c` 10 回 / path・status への代入 4 回。
 # 目視で誤検出は 0。後ろ 2 つはエラーが出ずに空出力・PATH 破壊で**黙って結果を誤る**型で、
 # 止めないと気づけない。echo のエスケープだけは 3 回・実害未確認なので止めず、コンテキストに警告を出す。
+# 語頭の = は Claude Code 2.1.328 以降では壊れない（Bash tool が NO_EQUALS で実行する）ので、版が分かれば
+# 検査しない。m1 の 2026-10-06〜11-29 の停止 154 件はこの規則だけで止めていた（GitHub issue #419）。
 #
 # 黙る条件: シェルが zsh でない（`CLAUDE_CODE_SHELL` → `SHELL` の順で見る）/ 事前フィルタに
 # 当たらない / 解析できない（検出器が何も返さない）。
@@ -30,6 +32,8 @@ command -v python3 >/dev/null 2>&1 || safe_hook_error Unexpected "python3 not in
 input=$(safe_hook_input)
 tool_name=$(jq -r '.tool_name // empty' <<< "$input" 2>/dev/null || true)
 cmd=$(jq -r '.tool_input.command // empty' <<< "$input" 2>/dev/null || true)
+# 語頭の = の検査を Claude Code の版で切り替えるのに使う（detect-zsh-traps.py の docstring）
+transcript=$(jq -r '.transcript_path // empty' <<< "$input" 2>/dev/null || true)
 
 # **matcher 単独に依存しない**（CLAUDE.md Gotchas の二重ゲート規約）
 if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
@@ -44,7 +48,7 @@ if ! grep -Eq -- "$prefilter" <<< "$cmd"; then
   exit 0
 fi
 
-detection=$(printf '%s' "$cmd" | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-zsh-traps.py")
+detection=$(printf '%s' "$cmd" | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-zsh-traps.py" "$transcript")
 [ -n "$detection" ] || exit 0
 
 blocking=$(grep -v '^echo-escape	' <<< "$detection" | cut -f2- || true)

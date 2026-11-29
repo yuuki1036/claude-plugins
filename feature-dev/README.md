@@ -161,7 +161,7 @@ tsc / lint / build では検知できない runtime 初期化バグ（DB client 
 
 ### Phase 6.9: レビュー後の変更の確認
 
-Phase 6 の最後のレビュー直後に作業ツリーを記録し（`scripts/review-snapshot.sh save`。未追跡ファイルを含み、ref も index も動かさない）、Phase 7 の前に差を取る。ユーザーの判断で入れた修正や別の決定の反映など、レビューを通っていない変更があれば、もう一度 self-review を回すか、静的オラクル（Phase 5.3）だけ回すか、未レビューとして締めるかを聞く（GitHub issue #276）。推奨は差の中身（`review-snapshot.sh diff`）で決め、どれも実行時の挙動を変えない変更（コメント・名前・テストの改名など。Phase 6.7 のコメント適用を含む）なら静的オラクルだけ、分岐・状態・入出力の契約を変えたものがあれば self-review を推奨にする（GitHub issue #304）。self-review を回す回は `--since=<記録した tree>` と、`gv-loop.py prior-findings` が書いた前回の対象（Step 4 で直すと決めた指摘と、Step 3 が走った回はループの残り）を `--prior-findings` で渡し、記録の後の変更（delta）を主に見る。未追跡のファイルの変更は self-review の対象外なので、Phase 7 に未レビューとして残す（GitHub issue #313）。
+Phase 6 の最後のレビュー直後に作業ツリーを記録し（`scripts/review-snapshot.sh save`。未追跡ファイルを含み、ref も index も動かさない）、Phase 7 の前に差を取る。ユーザーの判断で入れた修正や別の決定の反映など、レビューを通っていない変更があれば、もう一度 self-review を回すか、静的オラクル（Phase 5.3）だけ回すか、未レビューとして締めるかを聞く（GitHub issue #276）。推奨は差の中身（`review-snapshot.sh diff`）で決め、どれも実行時の挙動を変えない変更（コメント・名前・テストの改名など。Phase 6.7 のコメント適用を含む）なら静的オラクルだけ、分岐・状態・入出力の契約を変えたものがあれば self-review を推奨にする（GitHub issue #304）。self-review を回す回は `--since=<記録した tree>` と、`gv-loop.py prior-findings` が書いた前回の対象（Step 4 で直すと決めた指摘と、Step 3 が走った回はループの残り）を `--prior-findings` で渡し、記録の後の変更（delta）を主に見る。未追跡のファイルの変更は self-review の対象外なので、Phase 7 に未レビューとして残す（GitHub issue #313）。回し直しの回数は G-V ループと同じく effort で上限を決め（`medium` は 1 回）、上限に達したら self-review を選択肢から外して、残った変更を Phase 7 に未レビューとして残す（GitHub issue #446）。
 
 ### Phase 7: Summary
 

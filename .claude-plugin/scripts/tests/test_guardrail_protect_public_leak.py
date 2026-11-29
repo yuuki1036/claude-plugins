@@ -354,6 +354,17 @@ class BodyTest(PublicLeakBase):
         self.assertBlocked(self.bash(
             "python3 gen.py && gh issue create %s -t t --body-file %s/b.md" % (PUB, self.plain)))
 
+    def test_cut_before_a_body_file_passes_unless_it_writes_the_file(self):
+        """`cut` は標準出力にしか書かない（GitHub issue #419。m1 で 3 件）。リダイレクトで書けば今までどおり追う."""
+        (self.plain / "b.md").write_text("きれい\n", encoding="utf-8")
+        self.assertPassed(self.bash(
+            "tail -1 %s/b.md | cut -c1-40; gh issue create %s -t t --body-file %s/b.md"
+            % (self.plain, PUB, self.plain)))
+        (self.plain / "src.md").write_text("AcmeCorp\n", encoding="utf-8")
+        self.assertBlocked(self.bash(
+            "cut -c1-40 %s/src.md > %s/b.md; gh issue create %s -t t --body-file %s/b.md"
+            % (self.plain, self.plain, PUB, self.plain)))
+
     def test_missing_body_file_is_blocked(self):
         self.assertBlocked(self.bash("gh issue create %s -t t --body-file /no/such.md" % PUB))
 
@@ -593,6 +604,38 @@ class PushTest(PublicLeakBase):
     def test_commit_and_push_in_one_command_is_blocked(self):
         res = self.bash("git add -A && git commit -m x && git push")
         self.assertBlocked(res, "前段")
+
+    def test_loops_functions_and_coprocs_before_a_push_still_block(self):
+        """予約語の前段は止めたままにする（GitHub issue #419。2026-11-29 決定）.
+
+        予約語を剥がすと m1 の誤検出 3 件は消えるが、繰り返し実行される本体での読み書き・ループ変数の
+        上書き・`function` や `coproc` の名前が SAFE_COMMANDS に当たる形を、それぞれ別に扱わないと素通りする。
+        """
+        self.commit(self.repo, "feat: きれい")
+        (self.plain / "ok.md").write_text("きれい\n", encoding="utf-8")
+        (self.plain / "leak.md").write_text("AcmeCorp\n", encoding="utf-8")
+        (self.plain / "src.md").write_text("AcmeCorp\n", encoding="utf-8")
+        (self.plain / "b.md").write_text("きれい\n", encoding="utf-8")
+        p = self.plain
+        for cmd in ("for f in a; do git commit --allow-empty -m x; done; git push origin main",
+                    "if true; then git commit --allow-empty -m x; fi; git push origin main",
+                    "function echo { git commit --allow-empty -m x; }; echo; git push origin main",
+                    "coproc echo { git commit --allow-empty -m x; }; git push origin main",
+                    "for i in 1 2; do git push origin main; git commit --allow-empty -m x; done",
+                    "for i in 1 2; do gh issue create %s -t t --body-file %s/b.md; cat %s/src.md > %s/b.md; done"
+                    % (PUB, p, p, p),
+                    "b=%s/ok.md; for b in %s/leak.md; do gh issue create %s -t t --body-file \"$b\"; done"
+                    % (p, p, PUB),
+                    "b=%s/ok.md; time for b in %s/leak.md; do gh issue create %s -t t --body-file \"$b\"; done"
+                    % (p, p, PUB)):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_git_merge_tree_before_a_push_passes(self):
+        """`git merge-tree` は ref も作業ツリーも変えない（GitHub issue #419。m1 で 4 件）."""
+        self.commit(self.repo, "feat: きれい")
+        self.assertPassed(self.bash(
+            "git merge-tree --write-tree origin/main HEAD >/dev/null && echo ok; git push origin main"))
 
     def test_scan_limit_blocks(self):
         self.set_config(max_push_commits=1)
