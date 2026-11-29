@@ -311,10 +311,8 @@ class InjectRulesTest(HookTestCase):
 
     # --- subagent の compaction（GitHub issue #486）---
 
-    def _sub(self, root: Path, event: str, **extra):
-        payload = {"hook_event_name": event, "session_id": "s", **extra}
-        if event == "SessionStart":
-            payload.setdefault("source", "compact")
+    def _sub(self, root: Path, **extra):
+        payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "s", **extra}
         return self.run_hook(payload, cwd=root)
 
     def _data_root(self):
@@ -327,25 +325,23 @@ class InjectRulesTest(HookTestCase):
     def test_subagent_compaction_is_silent(self):
         """sub の compaction でも agent_id 付きで走る。main 向けの規約を sub に入れない."""
         root = self._data_root()
-        for event in ("SessionStart", "PostCompact"):
-            with self.subTest(event=event):
-                res = self._sub(root, event, agent_id="a1b2", agent_type="Explore")
-                self.assertSilent(res)
-                self.assertEqual(res.returncode, 0)
-                self.assertIn(":NotFound] subagent compaction", res.stderr, "agent_id の判定で黙った（ERR trap や後段の判定ではない）")
+        res = self._sub(root, agent_id="a1b2", agent_type="Explore")
+        self.assertSilent(res)
+        self.assertEqual(res.returncode, 0)
+        self.assertIn(":NotFound] subagent compaction", res.stderr, "agent_id の判定で黙った（ERR trap や後段の判定ではない）")
 
     def test_main_compaction_still_injects(self):
         root = self._data_root()
-        self.assertIn("backend: local", self._sub(root, "SessionStart").stdout)
+        self.assertIn("backend: local", self._sub(root).stdout)
 
     def test_empty_agent_id_still_injects(self):
         root = self._data_root()
-        self.assertIn("backend: local", self._sub(root, "SessionStart", agent_id="").stdout)
+        self.assertIn("backend: local", self._sub(root, agent_id="").stdout)
 
     def test_agent_id_only_in_text_still_injects(self):
         """本文に字面として出る agent_id（JSON では \\" にエスケープされる）では黙らない."""
         root = self._data_root()
-        res = self._sub(root, "SessionStart", compact_summary='"agent_id": "x" を調べた')
+        res = self._sub(root, compact_summary='"agent_id": "x" を調べた')
         self.assertIn("backend: local", res.stdout)
 
     def test_worktree_without_a_data_dir_reads_the_main_checkout(self):

@@ -19,8 +19,8 @@ CC Catch-Up スキルが Gap 分析で使用する、プラグイン開発に関
 | `PreToolUse` | 初期 | ツール実行前 | ツール呼び出しをブロック/修正 | 危険操作の防止が必要なプラグイン |
 | `PostToolUse` | 初期 | ツール実行後 | 結果に基づくフィードバック注入 | 自動フォーマット、lint |
 | `Stop` | 初期 | ターン終了時 | セッション終了時の処理 | 学習・レビュー系プラグイン |
-| `SessionStart` | 初期 | セッション開始時 | 依存チェック、ルール注入 | 外部依存があるプラグイン |
-| `PostCompact` | v2.1.76 | コンパクション後 | コンテキスト再注入 | ルール/状態をコンテキストに保持するプラグイン |
+| `SessionStart` | 初期 | セッション開始時（matcher が空か `compact` なら compaction の後も） | 依存チェック、ルール注入・compaction の後の再注入 | 外部依存があるプラグイン |
+| `PostCompact` | v2.1.76 | compaction の後 | 要約のログ・外部状態の更新（stdout は context に入らないので再注入には使えない。再注入は SessionStart の `compact`） | compaction の要約を外に残したいプラグイン |
 | `PreCompact` | v2.1.105 | コンパクション前 | コンパクションのブロック/前処理。exit code 2 または `{"decision":"block"}` でブロック | 重要コンテキスト保護が必要なプラグイン |
 | `StopFailure` | v2.1.78 | APIエラー終了時 | エラーハンドリング | エラーリカバリが必要なワークフロー |
 | `CwdChanged` | v2.1.83 | CWD変更時 | 環境切り替え | プロジェクトコンテキスト依存のプラグイン |
@@ -57,7 +57,7 @@ CC Catch-Up スキルが Gap 分析で使用する、プラグイン開発に関
 | フィールド | Since | 説明 | 適用シグナル |
 |-----------|-------|------|------------|
 | `if` | v2.1.85 | パーミッション構文での条件絞り込み | PreToolUse/PostToolUse でツール名フィルタ |
-| `once` | v2.1.80+ | セッション中1回のみ実行 | 依存チェック等の初回のみ処理 |
+| `once` | v2.1.80+ | 最初に成功した後に hook を外す。スキルの frontmatter の hook でだけ効く（settings と agent の frontmatter では無視。m1 の transcript でも、プラグインの hooks.json の `once: true` 付きの hook が compaction の後に走っていた） | スキルの frontmatter の hook の初回のみ処理 |
 | `async` | v2.1.76+ | バックグラウンド非同期実行 | ブロック不要な通知/ログ系 |
 | `matcher` | v2.1.83 | FileChanged イベントのファイル名パターン | 特定ファイル監視 |
 | `timeout` | 初期 | タイムアウト(ms) | 外部コマンド実行 |

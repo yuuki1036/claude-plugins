@@ -125,8 +125,8 @@ INDEX.md                         # プラグイン詳細一覧（CLAUDE.md の�
 | code-review | 6 | 6 | - | SessionStart, Stop, PreToolUse | Phase 0 トリアージ + 動的エージェント構成のコードレビュー / セルフレビュー / コメント精査 / 受けたレビューコメントの仕分け / PR の読み順ガイド / 計測結果の更新 |
 | dev-workflow | 4 | 7 | - | SessionStart, PreToolUse, PostToolUse | Git コミット・PR 作成・UI 動作確認・バグ診断・worktree 並列開発 + 一括棚卸し（chrome-devtools MCP 同梱） |
 | harness-keeper | 2 | 5 | - | - | Claude Code 設定管理・CLAUDE.md 監査・CC アップデート追従・eval 回帰テスト・コンポーネント追加前判断 |
-| issue-workflow | 14 | 14 | 4 | SessionStart, PostCompact, UserPromptSubmit, FileChanged, PostToolUse | Issue 管理（旧 linear/indie の統合後継。backend 自動判定） |
-| plugin-manager | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit, PostCompact | インストール済みプラグインの一括更新 + deprecated の自動移行（_superseded_by）+ 後発追加通知 + 動いているセッションへの更新通知 |
+| issue-workflow | 14 | 14 | 4 | SessionStart, UserPromptSubmit, FileChanged, PostToolUse | Issue 管理（旧 linear/indie の統合後継。backend 自動判定） |
+| plugin-manager | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | インストール済みプラグインの一括更新 + deprecated の自動移行（_superseded_by）+ 後発追加通知 + 動いているセッションへの更新通知 |
 | plugin-feedback | 1 | 1 | - | SessionStart | プラグインへの改善要望・バグ報告を GitHub Issue 化 |
 | feature-dev | 1 | 1 | 2 | SessionStart | 8 phase 機能開発ワークフロー（spec 品質ゲート・G-V fix ループ・self-review 委譲） |
 | notebooklm-workflow | 2 | 2 | - | SessionStart | NotebookLM 連携ワークフロー（notebooklm-mcp-cli を .mcp.json で同梱） |
@@ -134,12 +134,12 @@ INDEX.md                         # プラグイン詳細一覧（CLAUDE.md の�
 | doc-freshness | 1 | 1 | - | PostToolUse, SessionStart | frontmatter による project doc の鮮度機械強制（走査 + hook 検知 + stale 通知） |
 | bdd-spec | 2 | 2 | - | - | BDD spec の scaffold（create）と 5 観点静的レビュー（evaluate）の責務分離ペア |
 | adr-keeper | 1 | 1 | - | PreToolUse, SessionStart | 設計判断 (ADR) の append-only 蓄積と supersede 機械化 |
-| failure-journal | 2 | 2 | - | SessionStart, PostCompact, SubagentStart | 再発失敗の fingerprint 集計と閾値超えの規約還流提案（自己訂正の candidates 自己申告つき） |
+| failure-journal | 2 | 2 | - | SessionStart, SubagentStart | 再発失敗の fingerprint 集計と閾値超えの規約還流提案（自己訂正の candidates 自己申告つき） |
 | writing-polish | 2 | 2 | 1 | SessionStart | 文章の語句レベル推敲（最小差分 diff → 採否、過剰修正抑制、日英対応）+ 計画書・報告書の組み立てレビュー（前例との突き合わせ・読み手役 agent） |
 | design-doc | 2 | 2 | 1 | - | 技術設計書の作成・永続化・supersede・多視点レビュー（実装ブリッジ必須） |
 | spec-advisor | 1 | 1 | - | SessionStart | タスク内容から設計系成果物（WHAT/HOW/WHY）を判断して実装前に提案 |
 | living-spec-workflow | 2 | 2 | - | - | **deprecated → project-hub**（living spec は project-hub に統合。全マシンの移行後に削除） |
-| project-hub | 4 | 5 | - | SessionStart, PostCompact, UserPromptSubmit | PJ の決定（living spec）と段取り（複数の sub を 1 つの hub で束ねる。確認の要らない連絡は自動・hub から sub を起動） |
+| project-hub | 4 | 5 | - | SessionStart, UserPromptSubmit | PJ の決定（living spec）と段取り（複数の sub を 1 つの hub で束ねる。確認の要らない連絡は自動・hub から sub を起動） |
 
 ## セットアップ
 

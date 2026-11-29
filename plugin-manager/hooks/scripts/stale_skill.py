@@ -5,8 +5,8 @@
 
 - record: PostToolUse の Read / Skill から、このセッションが読んだ版を記録する。stdout には何も書かない
   （PostToolUse の stdout が漏れると、プラグインのファイルを Read するたびに注入される）
-- prompt / compact / session-start: 記録とインストール済みの版を比べ、違うものを plain stdout で知らせる。
-  同じ (プラグイン, 新しい版) は 1 回だけ。compaction の後は通知も消えているので、もう一度出す
+- prompt / session-start: 記録とインストール済みの版を比べ、違うものを plain stdout で知らせる。
+  同じ (プラグイン, 新しい版) は 1 回だけ。compaction の後（SessionStart の compact）は通知も消えているので、もう一度出す
 - session-start が fork で届いたら状態ファイルを作り、親が読んだ版を、transcript が書かれた後の hook で拾う
   （adopt_fork_transcript）。デスクトップアプリの fork は resume として届くので、状態ファイルが無く
   transcript が別のセッションから写されたもの（copied_transcript）なら、同じ取り込みを通す
@@ -21,7 +21,6 @@ import json
 import os
 import re
 import sys
-import time
 from pathlib import Path
 
 # パストラバーサル防止を兼ねる（状態ファイル名に使う）。stale-skill.sh の前段の grep と同じ文字種にする
@@ -35,9 +34,6 @@ SKILL_BASE = "Base directory for this skill: "
 SKILL_BASE_RE = re.compile(re.escape(SKILL_BASE) + r"([^\n]*/skills/[^/\n]+?)[ \t]*(?:\n|$)")
 HEADING_RE = re.compile(r"^## \[([^\]]+)\]")
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
-# compaction の後は SessionStart(compact) と PostCompact の両方が来る版がある。この秒数の中の 2 回目は
-# 通知済みを消し直さない（消し直すと同じ通知が 2 回出る）
-REARM_WINDOW = 120
 CHANGELOG_LIMIT = 5
 # 写された transcript かを見るのは先頭のこの行数まで（sessionId の無い行が先頭に並ぶことがある）。
 # stale-skill.sh の前段の head -n と揃える
@@ -407,7 +403,7 @@ def build_notices(state: dict, installed: dict) -> list[str]:
 def notify(payload: dict, mode: str, path: Path, state: dict) -> None:
     # 発言のたびに更新し、Read の無い日が続く常設のセッションの記録を 14 日の掃除で消さない
     os.utime(path)
-    rearm = mode == "compact"
+    rearm = False
     if mode == "session-start":
         source = payload.get("source")
         if source == "compact":
@@ -420,13 +416,9 @@ def notify(payload: dict, mode: str, path: Path, state: dict) -> None:
         # （写された transcript の経路だけは main が残し直す。理由はそちら）
         path.unlink(missing_ok=True)  # mutation-ok: 冒頭の os.utime(path) がファイルの無い回を例外で先に止めるので、ここでは必ずある
         return
-    now = int(time.time())
     if rearm:
-        last = state.get("rearm_at")
-        if not isinstance(last, int) or now - last > REARM_WINDOW:
-            state["notified"] = {}
-            state["rearm_at"] = now
-            changed = True
+        state["notified"] = {}
+        changed = True
     installed = load_installed()
     if installed is None:
         if changed:
@@ -482,7 +474,7 @@ def main(argv: list[str]) -> int:
                     save_state(path, state)
             finally:
                 os.close(fd)
-        elif mode in ("prompt", "compact", "session-start") and path.exists():
+        elif mode in ("prompt", "session-start") and path.exists():
             fd = lock(path)
             try:
                 state = load_state(path)

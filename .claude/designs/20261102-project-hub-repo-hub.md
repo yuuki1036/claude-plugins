@@ -55,7 +55,7 @@ PJ を束ねる上位の hub（ADR-20261029233229 の決定 3・4、`.claude/des
 - PJ 名に使える文字は `[A-Za-z0-9][A-Za-z0-9._-]*`（`hub.py:91`）。`:` は使えない。同じ名前の config があると、init は takeover を案内して exit 3 になる（`hub.py:822-824`）
 - `hub.py` が起動する外部コマンドは git だけで、gh は呼ばない（`hub.py:494-498`）。GitHub の Issue と PR は Claude が gh で取り、stdin で渡す。tracker を環境から決める処理（`gh repo view`・local の slug の選択・利用者への質問）は、init の手順 2 として SKILL の側にある（hub の SKILL.md:105-106）
 - cwd の repo を含む active な PJ は git の共通ディレクトリで引き（`hub.py:2494` `active_projects_on`）、`--project` の無い report はそれが 1 件のときだけ PJ が決まる（`hub.py:2506` `detect_project`）
-- 紐付けの案内（`hub.py:2731` `worker_hint`）は、SessionStart と PostCompact の hook からだけ呼ばれ、受け取るのは session_id と cwd だけ（`hub.py:2785`、`project-hub/hooks/hooks.json`）。この時点では Issue は決まっていない。未登録かは PJ ごとに判定する（`hub.py:2743`）ので、ある PJ に登録済みのセッションにも、同じ repo の別の PJ の案内が出る
+- 紐付けの案内（`hub.py:2731` `worker_hint`）は、SessionStart の hook からだけ呼ばれ（PostCompact の登録は 2026-11-29 に外した / GitHub issue #543）、受け取るのは session_id と cwd だけ（`hub.py:2785`、`project-hub/hooks/hooks.json`）。この時点では Issue は決まっていない。未登録かは PJ ごとに判定する（`hub.py:2743`）ので、ある PJ に登録済みのセッションにも、同じ repo の別の PJ の案内が出る
 - 宛先の照合は、active かどうかを問わず別の PJ の登録名を候補から外す（`hub.py:2330` `foreign_names`）。同じセッションが 2 つの PJ に登録されると、自分の sub の名前も候補から外れる
 - 登録（`sessions/<sid>.json`）は report のたびに書かれ（`hub.py:2573-2581`）、消す処理は無い。close-sub は journal に記録するだけ（`hub.py:1540-1570`）
 - report の `issue` は必須（`hub.py:577`）で、検査するのは形だけ（`hub.py:589`）。tracker に実在するかは見ない

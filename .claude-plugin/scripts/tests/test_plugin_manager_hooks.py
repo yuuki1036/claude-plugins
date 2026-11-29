@@ -81,8 +81,8 @@ class StaleSkillTest(HookTestCase):
                              env_extra=self.env(), args=("prompt",))
 
     def compact(self, sid=SID):
-        return self.run_hook({"session_id": sid, "hook_event_name": "PostCompact"},
-                             env_extra=self.env(), args=("compact",))
+        """compaction の後の SessionStart(compact)。PostCompact には登録しない（GitHub issue #543）."""
+        return self.session_start("compact", sid=sid)
 
     def session_start(self, source, sid=SID):
         return self.run_hook({"session_id": sid, "hook_event_name": "SessionStart", "source": source},
@@ -171,34 +171,41 @@ class StaleSkillTest(HookTestCase):
         self.install({"p": "1.2.0"})
         self.assertIn("1.0.0 → 1.2.0", self.prompt().stdout)
 
-    def test_compact_rearms_once(self):
-        """compaction の後はもう一度出す。続けて来る SessionStart(compact) では重ねない."""
+    def test_compact_rearms(self):
+        """compaction の後はもう一度出し、次の発言では重ねない."""
         self.stale_setup()
         self.prompt()
         self.assertIn("1.0.0 → 1.1.0", self.compact().stdout)
-        self.assertQuiet(self.session_start("compact"))
         self.assertQuiet(self.prompt())
 
-    def test_session_start_compact_rearms(self):
+    def test_every_compaction_rearms(self):
+        """続けて compaction しても毎回出す（compaction のたびに前の通知は context から消える）."""
         self.stale_setup()
         self.prompt()
-        self.assertIn("1.0.0 → 1.1.0", self.session_start("compact").stdout)
+        self.assertIn("1.0.0 → 1.1.0", self.compact().stdout)
+        self.assertIn("1.0.0 → 1.1.0", self.compact().stdout)
 
-    def sub_compaction(self, mode: str, sid=SID):
-        event = {"compact": "PostCompact", "session-start": "SessionStart"}[mode]
-        return self.run_hook({"session_id": sid, "hook_event_name": event, "source": "compact",
+    def test_compact_mode_is_gone(self):
+        """PostCompact 用の compact モードは外した。古い引数では何もしない（GitHub issue #543）."""
+        self.stale_setup()
+        self.prompt()
+        before = self.state_file().read_text()
+        self.assertQuiet(self.run_hook({"session_id": SID, "hook_event_name": "PostCompact"},
+                                       env_extra=self.env(), args=("compact",)))
+        self.assertEqual(self.state_file().read_text(), before)
+
+    def sub_compaction(self, sid=SID):
+        return self.run_hook({"session_id": sid, "hook_event_name": "SessionStart", "source": "compact",
                               "agent_id": "a1b2", "agent_type": "Explore"},
-                             env_extra=self.env(), args=(mode,))
+                             env_extra=self.env(), args=("session-start",))
 
     def test_subagent_compaction_is_silent_and_keeps_main_notice(self):
         """sub の compaction（session_id は main と同じ）では黙り、main の状態にも触らない（GitHub issue #486）."""
         self.stale_setup()
         self.prompt()
         before = self.state_file().read_text()
-        for mode in ("compact", "session-start"):
-            with self.subTest(mode=mode):
-                self.assertQuiet(self.sub_compaction(mode))
-                self.assertEqual(self.state_file().read_text(), before)
+        self.assertQuiet(self.sub_compaction())
+        self.assertEqual(self.state_file().read_text(), before)
         self.assertIn("1.0.0 → 1.1.0", self.compact().stdout, "main の compaction では今までどおり出す")
 
     def test_subagent_session_start_does_not_sweep(self):
@@ -207,7 +214,7 @@ class StaleSkillTest(HookTestCase):
         old = self.state_file("old-sess")
         old.write_text("{}")
         os.utime(old, (0, 0))
-        self.assertQuiet(self.sub_compaction("session-start"))
+        self.assertQuiet(self.sub_compaction())
         self.assertTrue(old.exists())
         self.session_start("startup")
         self.assertFalse(old.exists(), "main の SessionStart では消す（前提の確認）")
@@ -567,7 +574,7 @@ class StaleSkillTest(HookTestCase):
         self.assertIn("1.0.0 → 1.1.0", self.prompt().stdout)
 
     def test_broken_stdin(self):
-        for mode in ("record", "prompt", "compact", "session-start"):
+        for mode in ("record", "prompt", "session-start"):
             res = self.run_hook(raw="{not json", env_extra=self.env(), args=(mode,))
             self.assertQuiet(res, mode)
 
@@ -918,26 +925,16 @@ class StaleSkillTest(HookTestCase):
                                        env_extra=self.env(), args=("prompt",)))
         self.assertEqual(sorted(p.name for p in sessions.iterdir()), ["other.json"])
 
-    def test_copied_transcript_on_compact_does_not_start_python(self):
-        """PostCompact では前段で止め、写された transcript でも python を起動しない."""
-        path, marker = self.python_stub_path()
-        tp = self.copied(self.fork_setup())
-        self.run_hook({"session_id": "fork-1", "hook_event_name": "PostCompact", "transcript_path": str(tp)},
-                      env_extra={**self.env(), "PATH": path}, args=("compact",))
-        self.assertFalse(marker.exists())
-
     def test_copied_transcript_missing_is_silent(self):
         self.fork_setup()
         self.assertQuiet(self.fork_prompt(self.home / "fork-1.jsonl"))
         self.assertFalse(self.state_file("fork-1").exists())
 
     def test_copied_transcript_on_other_sources_is_silent(self):
-        """startup / clear / compact の SessionStart と PostCompact では取り込まない."""
+        """startup / clear / compact の SessionStart では取り込まない."""
         tp = self.copied(self.fork_setup())
         for source in ("startup", "clear", "compact"):
             self.assertQuiet(self.fork_start(tp, source=source), source)
-        self.assertQuiet(self.run_hook({"session_id": "fork-1", "hook_event_name": "PostCompact",
-                                        "transcript_path": str(tp)}, env_extra=self.env(), args=("compact",)))
         self.assertFalse(self.state_file("fork-1").exists())
 
     def test_copied_transcript_without_parent_reads_is_read_once(self):
@@ -1307,7 +1304,7 @@ class StaleSkillTest(HookTestCase):
     # --- 状態の保存 ---
 
     def test_prompt_without_change_does_not_rewrite_state(self):
-        """知らせることも rearm も無い発言では状態ファイルを書き直さない（毎回の発言で走る）."""
+        """知らせることが無い発言では状態ファイルを書き直さない（毎回の発言で走る）."""
         self.stale_setup()
         self.prompt()
         ino = self.state_file().stat().st_ino
@@ -1324,22 +1321,6 @@ class StaleSkillTest(HookTestCase):
         self.assertQuiet(self.compact())
         installed.write_text(saved)
         self.assertIn("1.0.0 → 1.1.0", self.prompt().stdout)
-
-    def test_rearm_window_boundary_is_exclusive(self):
-        """前回の rearm からちょうど REARM_WINDOW（120 秒）なら、まだ窓の中として通知済みを消さない."""
-        self.stale_setup()
-        self.prompt()
-        base = json.loads(self.state_file().read_text())
-        # python の now と同じ秒で走った回だけを判定に使う（秒をまたぐと差が 121 になる）
-        for _ in range(5):
-            t0 = int(time.time())
-            self.state_file().write_text(json.dumps({**base, "rearm_at": t0 - 120}))
-            res = self.compact()
-            if int(time.time()) == t0:
-                break
-        else:
-            self.skipTest("hook の実行が毎回秒をまたいだ")
-        self.assertQuiet(res)
 
 
 if __name__ == "__main__":

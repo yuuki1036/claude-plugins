@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# stale-skill.sh — PostToolUse / UserPromptSubmit / PostCompact / SessionStart hook（GitHub issue #416）
+# stale-skill.sh — PostToolUse / UserPromptSubmit / SessionStart hook（GitHub issue #416）
 #
 # 長く動くセッションが、プラグインの更新後も最初に読んだ版の SKILL.md の手順で進み続けないように、
 # 読んだ版を記録し、インストール済みの版と違えば読み直すよう注入する。判定と文面は stale_skill.py。
@@ -7,8 +7,9 @@
 # モード（hooks.json の args で渡す）:
 #   record         PostToolUse(Read|Skill)。読んだ版を記録する。何も出力しない
 #   prompt         UserPromptSubmit。まだ知らせていない更新を知らせる
-#   compact        PostCompact。compaction で消えた通知をもう一度出す
 #   session-start  SessionStart。古い状態ファイルを消し、resume / compact / fork のときに知らせる。
+#                  compact では、compaction で消えた通知をもう一度出す（PostCompact の stdout は context に入らないので
+#                  登録しない / GitHub issue #543）。
 #                  fork のときは状態ファイルを作って印を立て、transcript が既にあればその場で親の会話から版を拾う
 #
 # 状態: ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugin-manager/sessions/<session_id>.json
@@ -43,7 +44,7 @@ case "$MODE" in
       safe_hook_error NotFound "not a plugin read"
     fi
     ;;
-  prompt|compact|session-start)
+  prompt|session-start)
     # fork 先は状態ファイルがまだ無いので、ここで止めずに python に作らせる（GitHub issue #487）。
     # 入れ子のオブジェクトの source に当たっても、python が payload の source で判定し直す
     FORK=0
@@ -77,7 +78,7 @@ case "$MODE" in
     # （下の 2 つの判定）ので、transcript を開くのは KEEP が空のときだけ（毎回の発言で head を起動しない / GitHub issue #542）。
     # 入れ子の id だけが KEEP に当たり自分の状態ファイルが無い回は、python が copied_transcript で見分ける。
     # ファイル名は 2 回目の =~ が BASH_REMATCH を上書きする前に取る（basename を起動しない）
-    if [ "${#KEEP[@]}" -eq 0 ] && [ "$FORK" = 0 ] && [ "$MODE" != "compact" ] \
+    if [ "${#KEEP[@]}" -eq 0 ] && [ "$FORK" = 0 ] \
       && [[ "$INPUT" =~ \"transcript_path\"[[:space:]]*:[[:space:]]*\"([^\"]+\.jsonl)\" ]]; then
       TP="${BASH_REMATCH[1]}"
       if [ -f "$TP" ]; then

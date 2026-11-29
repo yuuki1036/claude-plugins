@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.0.5] - 2026-11-29
+
+### Fixed
+
+- **cc-catch-up の hook の推奨を公式 docs に合わせた**（GitHub issue #543）。「PostCompact で再注入」を、SessionStart を compaction の後にも走らせる（matcher を空にするか、matcher `compact` の entry を足す）推奨に直した。PostCompact の plain な stdout は context に入らない。`once: true` は docs ではスキルの frontmatter の hook でだけ効く。そこで、依存チェックを 1 回に絞る推奨（P-2）を matcher `startup` に変え、[適用推奨] から [検討] に下げた。優先度表の High の例からも外して Medium に移し、pruning-heuristics の置き換え先からも `once` を外した
+
 ## [2.0.4] - 2026-11-28
 
 ### Fixed

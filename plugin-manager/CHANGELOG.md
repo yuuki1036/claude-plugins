@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.11.8] - 2026-11-29
+
+### Fixed
+
+- **PostCompact の hook の登録と、stale-skill の `compact` モードを外した**（GitHub issue #543）。公式 docs では、PostCompact の hook の plain な stdout は Claude の context に入らない。compaction の後の通知の出し直しは SessionStart（`source: compact`）だけで行う
+- PostCompact と SessionStart(compact) が続けて来たときに通知を 2 回出さないための仕組み（`REARM_WINDOW`。120 秒の間は通知済みを消し直さない）も外した。PostCompact が先に走ると、通知は context に入らない PostCompact で出て、印だけが付く。そのため SessionStart(compact) が通知を出さないことがある。今は compaction のたびに SessionStart(compact) で出し直す
+
 ## [1.11.7] - 2026-11-28
 
 ### Changed

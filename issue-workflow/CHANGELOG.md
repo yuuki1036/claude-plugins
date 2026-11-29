@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.21.2] - 2026-11-29
+
+### Changed
+
+- **PostCompact の hook の登録を外した**（GitHub issue #543）。公式 docs では、PostCompact の hook の plain な stdout は Claude の context に入らない。`inject-rules.sh` は、compaction の後にも SessionStart（matcher が空）から `source: compact` で呼ばれる。入れ直しはそれで足りている。挙動は変えていない
+
 ## [1.21.1] - 2026-11-29
 
 ### Changed

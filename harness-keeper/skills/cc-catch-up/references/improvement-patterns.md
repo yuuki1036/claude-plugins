@@ -17,11 +17,11 @@ CC Catch-Up の Phase 4（Gap 分析）で使用するデシジョンツリー�
 │   │   ├─ `if` 条件なし → [適用推奨] if 条件で発火を絞り込み（スクリプト簡素化）
 │   │   └─ スクリプトで入力チェックしている → [検討] updatedInput で入力書き換えが有効か？
 │   ├─ SessionStart で依存チェックしている？
-│   │   └─ `once: true` 未使用 → [適用推奨] once: true で1回だけ実行
+│   │   └─ startup 以外でも走る？ → [検討] matcher `startup` で絞る（`once: true` はスキルの frontmatter の hook でしか効かない。P-2）
 │   ├─ Stop フックがある？
 │   │   └─ ブロック不要な処理？ → [検討] async: true で非同期化
-│   └─ PostCompact 未使用？
-│       └─ コンテキストにルール/状態を注入している？ → [適用推奨] PostCompact で再注入
+│   └─ コンテキストにルール/状態を注入している？
+│       └─ SessionStart が compaction の後に走らない（matcher が startup などに限られている）？ → [適用推奨] matcher を空にするか、matcher `compact` の entry を別に足して compaction の後にも再注入（PostCompact の stdout は context に入らないので使わない）
 ├─ No → DT-1b: 新規フック追加の検討
 │   ├─ 外部依存がある？ → [検討] SessionStart で依存チェック
 │   ├─ 設定ファイルを監視したい？ → [検討] FileChanged フック
@@ -123,15 +123,21 @@ cat > /dev/null
 echo "⚠️ push 前にセルフレビューを推奨"
 ```
 
-### P-2: `once: true` で依存チェックを1回限定
+### P-2: 依存チェックを startup に限定
+
+`once: true` は公式 docs で、スキルの frontmatter に書いた hook でだけ効き、settings と agent の frontmatter では無視されると書かれている。docs が挙げるのはスキルの frontmatter だけで、m1 の transcript でも、プラグインの hooks.json で `once: true` を付けた hook が compaction の後に走っていた（GitHub issue #543）。1 回に絞りたいなら matcher で起動の種類を選ぶ。
 
 **Before**:
 ```json
 {
   "hooks": {
     "SessionStart": [{
-      "type": "command",
-      "command": "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-deps.sh"
+      "matcher": "",
+      "hooks": [{
+        "type": "command",
+        "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-deps.sh"]
+      }]
     }]
   }
 }
@@ -142,9 +148,12 @@ echo "⚠️ push 前にセルフレビューを推奨"
 {
   "hooks": {
     "SessionStart": [{
-      "type": "command",
-      "command": "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-deps.sh",
-      "once": true
+      "matcher": "startup",
+      "hooks": [{
+        "type": "command",
+        "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-deps.sh"]
+      }]
     }]
   }
 }
@@ -355,6 +364,6 @@ effort: xhigh
 
 | 優先度 | 基準 | 例 |
 |-------|------|-----|
-| **High** | 安全性向上 or UX の明確な改善 | maxTurns（暴走防止）、if条件（不要発火の排除）、once（重複実行防止） |
-| **Medium** | 機能強化 or 開発効率向上 | userConfig、PLUGIN_DATA、CLAUDE_SKILL_DIR |
+| **High** | 安全性向上 or UX の明確な改善 | maxTurns（暴走防止）、if条件（不要発火の排除） |
+| **Medium** | 機能強化 or 開発効率向上 | userConfig、PLUGIN_DATA、CLAUDE_SKILL_DIR、SessionStart の matcher（重複実行の抑制） |
 | **Low** | 最適化 or 将来対応 | paths、context:fork、async、channels |

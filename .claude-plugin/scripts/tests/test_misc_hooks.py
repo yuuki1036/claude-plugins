@@ -261,28 +261,27 @@ class FailureJournalInitTest(HookTestCase):
         with TempGitRepo() as root:
             self.assertIn("コードの所在・構造の断定", self._run(root).stdout)
 
-    def test_concrete_value_rule_is_reinjected_on_post_compact(self):
+    def test_concrete_value_rule_is_reinjected_after_compaction(self):
         with TempGitRepo() as root:
-            res = self.run_hook({"hook_event_name": "PostCompact"}, cwd=root,
+            res = self.run_hook({"hook_event_name": "SessionStart", "source": "compact"}, cwd=root,
                                 env_extra={"CLAUDE_PROJECT_DIR": str(root)})
             self.assertIn(self.CONCRETE_VALUE, res.stdout)
 
     # --- subagent の compaction（GitHub issue #486）---
 
     def test_subagent_compaction_is_silent_and_writes_nothing(self):
-        for event in ("SessionStart", "PostCompact"):
-            with self.subTest(event=event), TempGitRepo() as root:
-                res = self.run_hook({"hook_event_name": event, "source": "compact",
-                                     "agent_id": "a1b2", "agent_type": "Explore"},
-                                    cwd=root, env_extra={"CLAUDE_PROJECT_DIR": str(root)})
-                self.assertSilent(res)
-                self.assertIn(":NotFound] subagent compaction", res.stderr, "agent_id の判定で黙った（ERR trap や後段の判定ではない）")
-                self.assertFalse((root / ".claude" / "failure-journal").exists(),
-                                 "sub の compaction で journal dir を作らない")
+        with TempGitRepo() as root:
+            res = self.run_hook({"hook_event_name": "SessionStart", "source": "compact",
+                                 "agent_id": "a1b2", "agent_type": "Explore"},
+                                cwd=root, env_extra={"CLAUDE_PROJECT_DIR": str(root)})
+            self.assertSilent(res)
+            self.assertIn(":NotFound] subagent compaction", res.stderr, "agent_id の判定で黙った（ERR trap や後段の判定ではない）")
+            self.assertFalse((root / ".claude" / "failure-journal").exists(),
+                             "sub の compaction で journal dir を作らない")
 
     def test_empty_agent_id_still_injects(self):
         with TempGitRepo() as root:
-            res = self.run_hook({"hook_event_name": "PostCompact", "agent_id": ""}, cwd=root,
+            res = self.run_hook({"hook_event_name": "SessionStart", "source": "compact", "agent_id": ""}, cwd=root,
                                 env_extra={"CLAUDE_PROJECT_DIR": str(root)})
             self.assertIn(self.CONCRETE_VALUE, res.stdout)
 
@@ -345,14 +344,15 @@ class FailureJournalInitTest(HookTestCase):
             self._candidates(root, 0, 0, reviewed=40)
             self.assertNotIn(self.NUDGE, self._run(root).stdout)
 
-    def test_no_nudge_on_post_compact(self):
-        """PostCompact のたびに繰り返さない."""
-        with TempGitRepo() as root:
-            self._candidates(root, 30, 30)
-            res = self.run_hook({"hook_event_name": "PostCompact"}, cwd=root,
-                                env_extra={"CLAUDE_PROJECT_DIR": str(root)})
-            self.assertIn("candidates.jsonl", res.stdout)
-            self.assertNotIn(self.NUDGE, res.stdout)
+    def test_no_nudge_after_compaction(self):
+        """compaction（SessionStart の source=compact）のたびには繰り返さない。startup / resume では出す（GitHub issue #543）."""
+        for source, fires in (("compact", False), ("startup", True), ("resume", True)):
+            with self.subTest(source=source), TempGitRepo() as root:
+                self._candidates(root, 30, 30)
+                res = self.run_hook({"hook_event_name": "SessionStart", "source": source}, cwd=root,
+                                    env_extra={"CLAUDE_PROJECT_DIR": str(root)})
+                self.assertIn("candidates.jsonl", res.stdout, "規約は compaction の後も入れ直す")
+                (self.assertIn if fires else self.assertNotIn)(self.NUDGE, res.stdout)
 
     def test_unparseable_ts_is_not_treated_as_old(self):
         """読めない ts を「大昔」と数えない（件数が少なければ黙る）."""
