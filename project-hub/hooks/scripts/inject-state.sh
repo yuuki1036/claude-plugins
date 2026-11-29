@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# inject-state.sh — SessionStart / PostCompact hook
+# inject-state.sh — SessionStart hook（compaction の後も source=compact で走り、消えた状態の表を入れ直す。
+# PostCompact の stdout は context に入らないので登録しない / GitHub issue #543）
 # このセッションが project-hub の hub（stdin の session_id が hub.json と一致するか、開き直した同じ会話）のときだけ、
 # state.md と、その生成後に増えた journal の件数を注入する。それ以外のセッションでは黙る
 

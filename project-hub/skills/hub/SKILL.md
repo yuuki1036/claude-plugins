@@ -40,7 +40,7 @@ allowed-tools:
 
 ## 共通
 
-- **CLI**: hub のセッションの注入（SessionStart・PostCompact）にある「hub.py の呼び口」のパス（既定は `~/.claude/project-hub/bin/hub.py`）を `python3 "<パス>" <cmd>` で呼ぶ。hook が毎回、動いている版の hub.py へ向け直すので、会話の途中で版が上がっても書き直さずに済む。呼び口がまだ無い（注入より前・hook が書けなかった）ときだけ `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hub.py" <cmd>`。以下 `hub.py <cmd>` と略記する（変数に入れて `$HUB` で呼ばない — zsh は引用していない変数を単語に分けない）。引数は `hub.py <cmd> --help`。出力は JSON
+- **CLI**: hub のセッションの注入（SessionStart。compaction の後の `source: compact` も）にある「hub.py の呼び口」のパス（既定は `~/.claude/project-hub/bin/hub.py`）を `python3 "<パス>" <cmd>` で呼ぶ。hook が毎回、動いている版の hub.py へ向け直すので、会話の途中で版が上がっても書き直さずに済む。呼び口がまだ無い（注入より前・hook が書けなかった）ときだけ `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hub.py" <cmd>`。以下 `hub.py <cmd>` と略記する（変数に入れて `$HUB` で呼ばない — zsh は引用していない変数を単語に分けない）。引数は `hub.py <cmd> --help`。出力は JSON
 - **状態ファイル**: 書き込みは `hub.py` だけで行う（journal・facts・sessions・presence を手で編集しない）。例外は config.json の手直し（承認の前置き・締め）。closed から戻すのは `reopen`
 - **PJ**: 引数の `--project <PJ>`。無ければ `hub.py projects` で、`hub_session_id` がこのセッションの id と一致し `status: active` の PJ が 1 つだけならそれを使う。決まらなければ利用者に聞く
 - **このセッションの id**: `hub.py` が Bash の `CLAUDE_CODE_SESSION_ID` を読む。`echo "$CLAUDE_CODE_SESSION_ID"` が空の環境だけ、command 本文が示した id を `--session-id` で渡す

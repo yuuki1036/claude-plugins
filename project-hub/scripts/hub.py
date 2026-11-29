@@ -21,7 +21,7 @@ root: ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}
   resolve                                                  hub → 作業側の宛先の照合（送る直前に毎回）
   hub-name                                                 今の hub の名前（作業側が hub からの連絡を見分ける）
   report                                                   sub の report（自己検査 → 登録 + inbox → 通知先）
-  inject / pending-hint                                    SessionStart・PostCompact / UserPromptSubmit hook 用
+  inject / pending-hint                                    SessionStart / UserPromptSubmit hook 用
 
 作業側・ListAgents・トラッカー由来の文面（report の本文・fact の主張・record の全文と宛先・
 取得失敗の理由・ListAgents の抜き出し）は argv ではなく stdin の JSON で受ける。argv に載せると
@@ -3376,7 +3376,7 @@ def write_shim() -> Path | None:
     """版に左右されない呼び口 `<root>/bin/hub.py` を、この hook を動かしている版の hub.py へ向け直す（GitHub issue #328）.
 
     hub の会話の途中でプラグインの版が上がると、`${CLAUDE_PLUGIN_ROOT}` の絶対パスを毎回書き直すことになった。
-    hub のセッションの hook（SessionStart・PostCompact・UserPromptSubmit）が毎回向け直す（中身が同じなら書かない）ので、
+    hub のセッションの hook（SessionStart・UserPromptSubmit）が毎回向け直す（中身が同じなら書かない）ので、
     hook が新しい版で動いた後はこのパスで新しい版を呼べる。書けなければ None（呼び口が無いだけで hook は止めない）
     """
     target = str(Path(__file__).resolve())
@@ -3815,7 +3815,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--no-issue-project", action="store_true", help="linear: Issue に project が無いと確かめた")
 
     add("inject", cmd_inject,
-        "hook 用（SessionStart / PostCompact）: stdin の session_id が hub なら state.md を、"
+        "hook 用（SessionStart）: stdin の session_id が hub なら state.md を、"
         "hub でなく cwd の repo が未登録の PJ に入っていれば紐付けの案内を出す",
         project=False, session=False)
     add("pending-hint", cmd_pending_hint,
