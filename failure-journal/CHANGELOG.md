@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.12.1] - 2026-11-29
+
+### Fixed
+
+- **PostCompact の hook の登録を外した**（GitHub issue #543）。公式 docs では、PostCompact の hook の plain な stdout は Claude の context に入らない。compaction の後の入れ直しは、SessionStart（matcher が空）が `source: compact` で走るので足りていた
+- `/retro` の催促を、compaction の後の SessionStart（`source: compact`）では出さないようにした。「compaction のたびに繰り返さない」というコメントの意図に挙動を合わせた（判定がイベント名しか見ておらず、compaction のたびに出ていた）。規約の注入は compaction の後も続ける
+
 ## [0.12.0] - 2026-11-27
 
 ### Changed
