@@ -50,13 +50,13 @@ CC Catch-Up の **Phase P（剪定モード）** が使用する判定基準。
 | 例 | 旧実装 | ハーネス側の現行機能 |
 |----|-------|--------------------|
 | ツール名マッチ | スクリプト内で `$CLAUDE_TOOL_USE_TOOL_NAME` チェック | hooks の `if: "Bash(...)"` 条件 |
-| 依存チェック重複実行 | 毎ターン実行 | `once: true` |
+| 依存チェック重複実行 | 毎ターン実行 | SessionStart の matcher `startup`（`once: true` はスキルの frontmatter の hook でしか効かない） |
 | Stop フックの同期実行 | ブロッキング | `async: true` |
 | ファイル変更ポーリング | SessionStart 毎回差分確認 | `FileChanged` event |
 | 永続化の DIY | `~/.claude/projects/.../memory` 直接書き込み | `${CLAUDE_PLUGIN_DATA}` |
 
 **判定シグナル**:
-- スクリプトの冒頭で条件分岐の多くを占めている処理が `if` / `once` / `async` で済む
+- スクリプトの冒頭で条件分岐の多くを占めている処理が `if` / `async` / SessionStart の matcher で済む
 - 機能そのものが v2.1.x 以降の組み込みに重複
 
 ### C-3: Obsolete-by-Builtin（組み込みスキル/コマンドに置換可能）
