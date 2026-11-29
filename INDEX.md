@@ -29,7 +29,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [plugin-manager](#plugin-manager) | 1.11.7 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit, PostCompact | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
 | [project-hub](#project-hub) | 0.20.3 | 4 | 5 | - | SessionStart, PostCompact, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
 | [spec-advisor](#spec-advisor) | 0.1.9 | 1 | 1 | - | SessionStart | - | 開発タスクから設計・計画系 spec をルーティング提案 |
-| [writing-polish](#writing-polish) | 0.12.0 | 1 | 1 | - | SessionStart | - | 文章を語句レベルで推敲・添削 |
+| [writing-polish](#writing-polish) | 0.13.0 | 2 | 2 | 1 | SessionStart | - | 文章を語句レベルで推敲・添削 + 計画書・報告書の組み立てレビュー |
 
 旧 `indie-workflow` / `linear-workflow` は `issue-workflow` に統合され、2026-08-17 にリポジトリから削除した（移行の経緯: `docs/issue-workflow-migration.md`）。
 
@@ -156,8 +156,10 @@ PJ の決定（living spec: repo の `.claude/living-specs/<slug>.md`。旧 livi
 
 ### writing-polish
 文章を語句レベルで推敲・添削する汎用スキル。最小差分 diff → 採否フロー。校正ルールは textlint（preset-ja-technical-writing/japanese/ai-writing/ai-words-ja/JTF-style）と Vale 由来のカテゴリを tone-guide 正本に内蔵、日英両対応。over-correction 抑制を中核原則に。
-- **commands**: `writing-polish`
-- **skills**: `writing-polish`
+経営層向けの計画書・報告書の組み立て（節・表の行・文量・章どうしの論理・節ごとの粒度）を前例と突き合わせて見直す `structure-review` も持つ（読み手役 agent の独立レビュー・指摘ごとに 1 件ずつ採否）。
+- **commands**: `writing-polish` / `structure-review`
+- **skills**: `writing-polish` / `structure-review`
+- **agents**: `reader-reviewer`（opus・Read のみ・CLAUDE.md を読まない読み手役。structure-review が起動する）
 - **hooks**: SessionStart（check-deps: textlint 本体 + 同梱 textlintrc のルール解決可否）
 - **soft 連携**: pr-creator / git-commit-helper / issue-design が `--embed` で dormant 委譲
 
