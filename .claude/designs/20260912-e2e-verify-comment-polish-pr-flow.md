@@ -404,6 +404,7 @@ A・B・C の 3 系統はすべて実装済みで、ADR も supersede 済み。f
 ### 設計からのズレ
 
 - **self-review からの適用**: 設計は「Step 7 で修正方針を選ぶと comment-polish を `--embed` で呼び、全件適用」。実装は、Step 6 のレポートに `✏️ コメント推敲` を別枠で出し、Step 7 の適用確認で「適用する」を選んだときに comment-polish が適用する。適用は A 系統 findings の件数から独立している（#236）
+  - その後、self-review の Step 7 は採否を聞かずにコメント推敲を全件適用するようになった（2026-11-28 決定 / GitHub issue #589）。上の「適用確認で「適用する」を選んだとき」は、その時点の実装の記録
 - **`comment_polish.applied` は計測しない**: 未解決事項 6 の (a) を採った。payload の `comment_polish` は `{fired, suggested}` だけ
 - **autoConnect 証跡**: 未解決事項 8 の方向性どおり、既定で PR 添付対象外（ローカル保持）。dev アカウント画面に限りユーザー承認で opt-in
 - **verification.md の再実行**: 未解決事項 5 の方向性どおり上書き。`expected_user` は引き継ぐ
