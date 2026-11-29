@@ -1104,6 +1104,12 @@ class GraphLayoutTest(unittest.TestCase):
         self.assertGreaterEqual(rect_of(groups(root, "group")[0])[2],
                                 bg_before(root, "とても長い範囲の見出しをここに書いておく", "group-heading")[2])
 
+    def test_group_frame_is_wide_enough_for_its_bold_half_width_heading(self):
+        # 全角は bold でも 1em なので、太字の幅の見積もりで枠を広げているかは半角の見出しでしか分からない
+        label = "a" * 60
+        root, _ = render({"type": "flow", "nodes": [{"id": "a"}], "groups": [{"label": label, "nodes": ["a"]}]})
+        self.assertGreaterEqual(rect_of(groups(root, "group")[0])[2], bg_before(root, label, "group-heading")[2])
+
     def test_group_warns_when_pos_puts_an_outsider_inside(self):
         spec = {"type": "flow", "nodes": [{"id": "a", "pos": [0, 0]}, {"id": "b", "pos": [1, 0]},
                                           {"id": "c", "pos": [2, 0]}],

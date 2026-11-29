@@ -125,7 +125,7 @@ def attr(s: str) -> str:
     return escape(s).replace('"', "&quot;")
 
 
-def char_em(ch: str, bold: bool = False) -> float:
+def char_em(ch: str, bold: bool = False) -> float:  # mutation-ok: 呼び出し元は text_w だけで、bold を必ず渡すので既定値は使われない
     # 曖昧幅（A）も 1em に数える。日本語のフォントでは「→」「①」「×」が全角で描かれる
     if unicodedata.east_asian_width(ch) in ("W", "F", "A"):
         return 1.0
