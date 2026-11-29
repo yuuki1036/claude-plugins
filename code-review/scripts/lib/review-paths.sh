@@ -17,8 +17,8 @@
 # 割れる（打点欠測 16 件中 6 件 / GitHub issue #247）。`--git-common-dir` は全 worktree で
 # 同じ値を返すので識別子にならず、ブランチ名は detached HEAD で "HEAD" に潰れる（#99）。
 # 導出に失敗したときの縮退先は「別ファイル = 欠測」であって「他セッションの値」ではない。
-# **例外は `priorfix` だけ**で、次のセッションの self-review が読むので作業ツリーのルートで鍵を作る
-# （上の `cd <別 toplevel>` の割れ方は受け入れる / GitHub issue #298）。
+# **例外は `priorfix` と `fixbase` だけ**で、次のセッションの self-review が読むので作業ツリーのルートで鍵を作る
+# （上の `cd <別 toplevel>` の割れ方は受け入れる / GitHub issue #298・#446）。
 
 # 一時ファイルは 0700 の専用ディレクトリに閉じ込める。
 # `${TMPDIR:-/tmp}` 直下に 0644 の固定名で置くと、TMPDIR が無い環境（Linux / CI の多く）
@@ -198,7 +198,7 @@ review_diff_keys() {
   printf '%s %s' "$digest" "$files"
 }
 
-# review_path <diff|delta|prctx|timing|agentctx|oracles|size|corelist|pastrev|plan|priorfix>
+# review_path <diff|delta|prctx|timing|agentctx|oracles|size|corelist|pastrev|plan|priorfix|fixbase>
 review_path() {
   local kind="$1" suffix=""
   [ -n "${REVIEW_PR:-}" ] && suffix="-pr${REVIEW_PR}"
@@ -231,6 +231,11 @@ review_path() {
     # priorfix: 前回の self-review の Step 7 で直した指摘（`prior-fixes.sh`）。**次のセッションの self-review が
     # 読む**ので、セッション id ではなく作業ツリーで鍵を作る（上の種別はどれもセッション内で使い切る / GitHub issue #298）
     priorfix) printf '%s/review-priorfix-%s.json' "$REVIEW_TMPROOT" \
+                "$(printf %s "$REVIEW_WT" | cksum | cut -d' ' -f1)" ;;
+    # fixbase: self-review の Step 7 が直す前の作業ツリーの tree と、回し直しの回数（`prior-fixes.sh before-fix`）。
+    # 次の self-review が `--since` で渡した tree と突き合わせて回数を数えるので、priorfix と同じく作業ツリーで鍵を作る
+    # （GitHub issue #446）
+    fixbase) printf '%s/review-fixbase-%s.txt' "$REVIEW_TMPROOT" \
                 "$(printf %s "$REVIEW_WT" | cksum | cut -d' ' -f1)" ;;
     *) echo "FATAL: 未知の一時ファイル種別: $kind" >&2; return 2 ;;
   esac

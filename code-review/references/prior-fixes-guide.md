@@ -41,3 +41,16 @@ self-review の `--prior-findings=<path>` で渡す前回の対象。feature-dev
 - **並び順と上限**: 書き手は古い順（後ろほど新しい）に並べる。上限は 50 件（記録と同じ）で、超えたら前から捨てて WARN を出す（直前の回の対象が残る）
 - **detached HEAD でも出す**（記録はブランチ名で照合するので使わないが、渡された分は記録に頼らない）
 - **記録には書かず、publish の clear でも消さない**（呼び出し元が毎回渡す）
+
+## 5. レビューを通していない修正と回し直しの上限（Step 7 / GitHub issue #446）
+
+Step 7 の修正は再レビューを通らない。回し直すたびに新しい指摘を直して差分が出るので、上限を決めないと回し直しが収まらない（指摘の修正のたびに回し直し、11 回続いた実例がある）。収まる基準は「上限回数 + delta」（2026-11-29 決定）: 回し直しは `--since` で直した行の周りを主に見て、回数は effort で決めた上限で止める。
+
+- `prior-fixes.sh before-fix [--since <tree>]`: 直す前の作業ツリー（未追跡を含む）の tree を `fix_base=` に出し、作業ツリーごとに記録する。`--since` が前回の記録の tree と同じ回だけ、回し直しの回数（`reruns=`）を 1 足す。それ以外は 0 に戻す
+- `prior-fixes.sh after-fix --effort <effort>`: 記録の後に変わったファイルと行数（`changed_files=` / `changed_lines=` と `<追加>\t<削除>\t<path>` の行）、`reruns=` / `max_reruns=` / `next=` を出す。`next=` は `none`（変わっていない）/ `rerun`（上限の手前）/ `stop`（上限に達した）。記録が無ければ `fix_base=missing`、比べられなければ `fix_base=unavailable`
+- 上限の値は `prior-fixes.sh` の `max_reruns` が持つ（feature-dev の G-V ループの `max_iterations` と同じ値にしてある。知らない effort は `medium` と同じ）
+- 回数を足すのは、前回の `fix_base` を `--since` に渡した回し直しだけ。`--since` を付けない回し直しは全体の見直しとして扱い、回数を 0 に戻す。上限で止まるのは Step 7 の報告どおりに回し直した回で、「もう一度 self-review」とだけ言われて回す回には上限が掛からない
+- `after-fix` の `untracked_files=` は、変わったファイルのうち今は未追跡のもの。self-review の diff は未追跡を含まないので、回し直しても見ない
+- `before-fix` は最初に前回の記録を消す。tree を作れない・書けない回は記録が残らず、続く `after-fix` は `fix_base=missing` を出す（前回の起点からの変更を、今回直した分として出さない）
+- 回し直すかは呼び出し元のフローが決める。単独で起動した回は利用者の指示があったときだけで、`next=stop` の回は勧めない（Step 7 の「レビューを通していない修正を示す」）
+- `--embed` の回は Step 7 を通らないので記録しない。feature-dev は Phase 6.9 で回数を数える
