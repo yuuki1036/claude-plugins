@@ -32,6 +32,7 @@ exit 0 = 全件書けた / 1 = 1 件以上失敗 / 2 = 引数なし
   太字で描く文字は、半角の文字だけを広めに見積もる（#567）
 - 矢印の先は markerUnits="userSpaceOnUse" で大きさを固定する（既定の strokeWidth だと線の太さに比例して膨らむ）
 - ライフラインの見出しの箱は、見出しの幅から列の間隔を決めて隣と重ならないように並べる
+- flow の範囲の枠が見出しの幅で右へ伸び、右の列の箱に掛かるときは、列の間隔を広げて枠の外へ出す（#572）
 """
 
 from __future__ import annotations
@@ -797,6 +798,19 @@ def border_t(p0, c1, p1, r, t_in: float, t_out: float) -> float:
     return t_out
 
 
+GROUP_PAD = 16.0  # 範囲の枠がメンバーの箱を囲む余白
+GROUP_HEAD_PAD = 20.0  # 範囲の枠の見出しの左右の余白の和（枠の右端を見出しの幅で決めるとき）
+
+
+def group_frame(members: list[str], label: str, rect: dict) -> tuple[float, float, float, float]:
+    """範囲の枠の矩形. メンバーの外接矩形に余白を足し、見出しがあれば上に 24 足して、右端を見出しの幅まで広げる."""
+    x0 = min(rect[m][0] for m in members) - GROUP_PAD
+    x1 = max(rect[m][2] for m in members) + GROUP_PAD
+    y0 = min(rect[m][1] for m in members) - GROUP_PAD - (24 if label else 0)
+    y1 = max(rect[m][3] for m in members) + GROUP_PAD
+    return x0, y0, max(x1, x0 + text_w(label, FS_SMALL, bold=True) + GROUP_HEAD_PAD), y1
+
+
 def render_graph(spec: dict, c: Canvas, kind: str) -> list[tuple[str, str]]:
     if kind == "state":
         check_keys(spec, COMMON_KEYS | {"states", "transitions", "initial"}, "定義")
@@ -896,9 +910,35 @@ def render_graph(spec: dict, c: Canvas, kind: str) -> list[tuple[str, str]]:
     if any(g["label"] for g in groups):
         # 範囲の枠の見出し（箱の上 40px）の上に、上の行から入る辺のラベルが入る高さを残す
         gap_y = max(gap_y, 96)
-    center = {i: (cc * (maxw + gap_x), rr * (maxh + gap_y)) for i, (cc, rr) in grid.items()}
-    rect = {i: (center[i][0] - size[i][0] / 2, center[i][1] - size[i][1] / 2,
-                center[i][0] + size[i][0] / 2, center[i][1] + size[i][1] / 2) for i in by_id}
+
+    def place(gap_x: float) -> tuple[dict, dict]:
+        center = {i: (cc * (maxw + gap_x), rr * (maxh + gap_y)) for i, (cc, rr) in grid.items()}
+        return center, {i: (center[i][0] - size[i][0] / 2, center[i][1] - size[i][1] / 2,
+                            center[i][0] + size[i][0] / 2, center[i][1] + size[i][1] / 2) for i in by_id}
+
+    center, rect = place(gap_x)
+    # 見出しで右へ伸びた枠が右の列の箱に掛かったら、その箱が枠の右端から GROUP_PAD 離れるまで列の間隔を広げる（#572）。
+    # 掛からない図は gap_x を変えない。メンバーの最も右の列から 1 列以上右にない箱（左・同じ・間の列と、pos の小数で
+    # 1 列未満しか離れていない列）は warn= に任せる。1 列未満の差で割ると、間隔が差に反比例して膨らむ。
+    # 列の間隔 S に対し、枠の左端は min_m(cc_m·S − w_m/2) − GROUP_PAD、右端はそれに見出しの幅 + GROUP_HEAD_PAD を
+    # 足した位置で、右の箱の左端は cc_o·S − w_o/2。どれかのメンバー m で離れれば足りるので、S の下限は m の最小を取る。
+    # S を広げても掛かる箱の顔ぶれ（行の重なりと列の大小）は変わらず、離れ方は S について増えるだけなので 1 回で足りる
+    need = 0.0
+    for g in groups:
+        if not g["label"]:
+            continue  # mutation-ok: 見出しの無い枠の右端はメンバーの右端 + GROUP_PAD で、1 列以上右の箱とは gap_x（72 以上）離れているので掛からない
+        members, hw = g["nodes"], text_w(g["label"], FS_SMALL, bold=True)
+        right = max(grid[m][0] for m in members)
+        frame = group_frame(members, g["label"], rect)
+        for o in by_id:
+            if o in members or grid[o][0] < right + 1 or not overlap(rect[o], frame):
+                continue
+            # 枠の左端の − GROUP_PAD と、右の箱との間に空ける + GROUP_PAD が打ち消し合う
+            need = max(need, min((hw + GROUP_HEAD_PAD + (size[o][0] - size[m][0]) / 2)
+                                 / (grid[o][0] - grid[m][0]) for m in members))
+    if need > maxw + gap_x:  # mutation-ok: 等しいときに置き直しても gap_x は同じ値になり、描く図は変わらない
+        gap_x = need - maxw
+        center, rect = place(gap_x)
     ids = [nd["id"] for nd in nodes]
     for k, a in enumerate(ids):
         for b in ids[k + 1:]:
@@ -910,11 +950,7 @@ def render_graph(spec: dict, c: Canvas, kind: str) -> list[tuple[str, str]]:
     headings: list[tuple[int, tuple[float, float, float, float]]] = []
     for gi, g in enumerate(groups):
         members, label, status = g["nodes"], g["label"], g["status"]
-        x0 = min(rect[m][0] for m in members) - 16
-        x1 = max(rect[m][2] for m in members) + 16
-        y0 = min(rect[m][1] for m in members) - 16 - (24 if label else 0)
-        y1 = max(rect[m][3] for m in members) + 16
-        x1 = max(x1, x0 + text_w(label, FS_SMALL, bold=True) + 20)
+        x0, y0, x1, y1 = group_frame(members, label, rect)
         st = STATUSES[status]
         svg = (f'<g class="group" data-status="{status}"><rect x="{fmt(x0)}" y="{fmt(y0)}" width="{fmt(x1 - x0)}" '
                f'height="{fmt(y1 - y0)}" rx="8" fill="none" stroke="{st["stroke"]}" stroke-width="1.5" '
