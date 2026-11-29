@@ -41,9 +41,9 @@ You are helping a developer implement a new feature. Follow a systematic approac
 
 逆に、設計判断が未確定・複数レイヤー（DB・API・UI・URL など）にまたがる・数ファイル・数十行を超える（見積もりが大きい）・新しい部品やモジュールを作る・既存パターンの調査が要る場合は、上の項目（spec どおり・リファクタを含む）に当たっていても最後まで回す（GitHub issue #375）。
 
-**足切りで飛ばすのは設計までで、検証は飛ばさない**（GitHub issue #319）: 実装の後は Phase 5.3（静的オラクル）→ 5.5（動作確認）→ 6（self-review と G-V ループ）→ 6.7（コメント精査）→ 6.9（レビュー後の変更の確認）→ 7（申し送りと読み合わせ）を、8 phase の回と同じ手順で通す。Phase 4 の設計を指す箇所は、停止点で承認された方針に読み替える（Fix Mode の `The architect design chosen in Phase 4 must be preserved` は承認された方針を保つ。Phase 5.5 の smoke の target は architect の出力が無いので Step 1 の検出に任せる）。以前は停止点の後に実装へ移るところで手順が終わっていたため、実装 → build → 動作確認まで進めても self-review を一度も回さずにコミットの確認に入った。
+**足切りで飛ばすのは設計までで、検証は飛ばさない**（GitHub issue #319）: 実装の後は Phase 5.3（静的オラクル）→ 5.5（動作確認）→ 6（self-review と G-V ループ）→ 6.7（コメント精査）→ 6.9（レビュー後の変更の確認）→ 7（申し送りと読み合わせ）を、8 phase の回と同じ手順で通す。Phase 4 の設計を指す箇所は、停止点で承認された方針（止まらずに進んだ回は停止点で出した変更方針）に読み替える（Fix Mode の `The architect design chosen in Phase 4 must be preserved` は承認された方針を保つ。Phase 5.5 の smoke の target は architect の出力が無いので Step 1 の検出に任せる）。以前は停止点の後に実装へ移るところで手順が終わっていたため、実装 → build → 動作確認まで進めても self-review を一度も回さずにコミットの確認に入った。
 
-**足切りしたときの停止点**: 足切りしても、書き始める前に 1 回止まる。8 phase を回すときは Phase 5 の承認がモデルの切り替え点になるが、足切りするとそこを通らないので、ここで代わりに止まる。次の 3 つを出してターンを終え、返信を待ってから実装する:
+**足切りしたときの停止点**: 足切りしても、書き始める前に 1 回止まる（下の「止まらない条件」に当たる回を除く）。8 phase を回すときは Phase 5 の承認がモデルの切り替え点になるが、足切りするとそこを通らないので、ここで代わりに止まる。次の 3 つを出してターンを終え、返信を待ってから実装する:
 
 - 足切りしたこと: 上のどの項目に当たったかを 1 つ挙げ、「Phase 1〜4.8 を飛ばし、実装の後は Phase 5.3（静的オラクル）・6（self-review）を含む検証を通す」と書く。起動のされ方（`/feature-dev` での起動・issue-workflow の start で「feature-dev」が選ばれた回）によらず足切りしてよいが、「8 phase で回すなら返信でそう書いてください」と添える。利用者が feature-dev を選んだのは 8 phase を求めてのことかもしれず、起動のされ方からは見分けられないので、ここで選び直せるようにする
 - 変更方針: 何をどう変えるか・触るファイルを 2〜3 行で書く。モデルを切り替えると、切り替え先は切り替え前のモデルの思考過程を読めないので、実装に要る判断は本文に残す
@@ -51,7 +51,9 @@ You are helping a developer implement a new feature. Follow a systematic approac
 
   > 🔀 **モデル切り替えポイント**: 実装を別のモデルで行う場合は、**この返信の前に**アプリのモデル選択で切り替えてください。切り替え先には上の方針だけが引き継がれるので、足りない判断があれば返信に書き足してください。このまま進める場合もそのまま返信で構いません。
 
-返信で 8 phase を求められたら Phase 1 から回す。そうでなければ、実装に入る前に `${CLAUDE_PLUGIN_ROOT}/skills/feature-dev/references/phase-5.md` を Read し（Normal Mode の 2. の作業ファイルの clear と 4.、Phase 6 から戻る Fix Mode の制約はそこにある）、TodoWrite へ「実装（phase-5.md）/ Phase 5.3 / 5.5 / 6 / 6.7 / 6.9 / 7」を積む（足切りの回は phase の見出しを順に追わないので、こうして残りの検証を落とさない）。実装中に承認した方針を変えるときは、Phase 5 Normal Mode の 4. に従って止まる。
+**止まらない条件**（この停止点と Phase 5 の承認で共通。2026-11-28 決定、2026-11-29 に現行世代の Opus に絞り Phase 5 を含めた / GitHub issue #588）: 実行中のメインモデルが**現行世代の Opus（またはそれより上位）**で、かつ effort が `medium` なら止まらない。effort は Bash の `printenv CLAUDE_EFFORT` で確かめる（この SKILL.md と phase ファイルは Read で読むので、本文に effort の変数を書いても展開されない）。前の世代の Opus・Opus 以外のモデル・effort が `medium` 以外か空のときは止まる。モデルの世代の見方は Phase 6 の停止点（phase-6.md）と同じ。当たる回は、上の「足切りしたこと」と「変更方針」を出し、モデル切り替えの案内は添えずに、ターンを終えずにそのまま下の実装の準備へ進む（利用者がずれに気づく手がかりは残す）。
+
+返信で 8 phase を求められたら Phase 1 から回す（止まらずに進んだ回は、実装の途中か後に求められたら、実装済みの差分は残したまま Phase 1 から回す）。そうでなければ、実装に入る前に `${CLAUDE_PLUGIN_ROOT}/skills/feature-dev/references/phase-5.md` を Read し（Normal Mode の 2. の作業ファイルの clear と 4.、Phase 6 から戻る Fix Mode の制約はそこにある）、TodoWrite へ「実装（phase-5.md）/ Phase 5.3 / 5.5 / 6 / 6.7 / 6.9 / 7」を積む（足切りの回は phase の見出しを順に追わないので、こうして残りの検証を落とさない）。実装中に承認した方針を変えるときは、Phase 5 Normal Mode の 4. に従って止まる。
 
 ## Core Principles
 
