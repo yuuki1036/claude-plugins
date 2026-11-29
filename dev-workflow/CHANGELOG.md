@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.48.2] - 2026-11-29
+
+### Changed
+
+- `scripts/diagram-svg.py` の変異テストで生存した 2 件を片づけた（GitHub issue #595）。既存のテストは範囲の枠の見出しが全角だけで、全角は太字でも幅が変わらない。そのため、枠を見出しの太字の幅まで広げる処理（`text_w(label, FS_SMALL, bold=True)`）の `bold` を反転しても落ちなかった。半角の見出しで枠が見出しの白地の右端まで届くことを確かめるテストを足した。`char_em` の引数 `bold` の既定値は、唯一の呼び出し元の `text_w` が必ず渡すので使われない。等価な変異として `# mutation-ok:` の印を置いた。挙動は変えていない
+
 ## [1.48.1] - 2026-11-29
 
 ### Changed
