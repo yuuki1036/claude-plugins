@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# inject-rules.sh — SessionStart / PostCompact hook
+# inject-rules.sh — SessionStart hook（compaction の後も source=compact で走り、消えた規約を入れ直す。
+# PostCompact の stdout は context に入らないので登録しない / GitHub issue #543）
 # backend（local: .claude/indie / linear: .claude/linear）を判定し、有効なプロジェクトでのみ
 # プロジェクト管理ルール・Knowledge インデックス・放置 Issue 検知を注入する
 # 全体は INJECT_LIMIT 字に収める。規約は必ず全文、knowledge は残りに入る分だけ（hooks/scripts/inject-budget.py）
