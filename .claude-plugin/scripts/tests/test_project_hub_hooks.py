@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """project-hub の hook スクリプトの回帰テスト.
 
-- `inject-state.sh`（SessionStart / PostCompact）— stdin の session_id が hub.json と一致した
+- `inject-state.sh`（SessionStart。compaction の後の source=compact も）— stdin の session_id が hub.json と一致した
   セッションにだけ state.md を注入する。**すべてのセッションの開始で走る**ので、黙る条件
   （hub でないセッション・root も hub.json も無い・壊れた入力・closed の PJ・python3 が無い）を厚く書く。
   hub でないセッションには、cwd の repo が未登録の PJ に入っているときだけ紐付けの案内を出す
@@ -55,9 +55,9 @@ class InjectStateTest(HookTestCase):
             (pdir / "inbox" / f"2026102{i}T000000000000Z-x.json").write_text("{}", encoding="utf-8")
         return pdir
 
-    def fire(self, session_id: str | None = SID_HUB, event: str = "SessionStart", raw: str | None = None,
+    def fire(self, session_id: str | None = SID_HUB, source: str = "startup", raw: str | None = None,
              env_extra: dict | None = None):
-        payload = {"hook_event_name": event, "source": "startup"}
+        payload = {"hook_event_name": "SessionStart", "source": source}
         if session_id is not None:
             payload["session_id"] = session_id
         env = {"PROJECT_HUB_DIR": str(self.root), "HOME": str(self.tmp / "home")}
@@ -86,22 +86,20 @@ class InjectStateTest(HookTestCase):
         self.assertIn("未取り込みの report: 2 件", out)
         self.assertNotIn("Unexpected", res.stderr)
 
-    def test_post_compact_injects_the_same(self):
+    def test_compaction_injects_the_same(self):
         self.make_project(state=self.STATE)
-        res = self.fire(event="PostCompact")
+        res = self.fire(source="compact")
         self.assertIn("- 表の本文", res.stdout)
         self.assertIn("増えた journal（kind 別）: なし", res.stdout)
 
     def test_subagent_compaction_in_the_hub_is_silent(self):
         """sub の payload の session_id は hub と同じ。agent_id があれば hub の状態を入れない（GitHub issue #486）."""
         self.make_project(state=self.STATE)
-        for event in ("SessionStart", "PostCompact"):
-            with self.subTest(event=event):
-                payload = {"hook_event_name": event, "source": "compact", "session_id": SID_HUB,
-                           "agent_id": "a1b2", "agent_type": "Explore"}
-                res = self.fire(raw=json.dumps(payload))
-                self.assertQuiet(res)
-                self.assertIn(":NotFound] subagent compaction", res.stderr)
+        payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": SID_HUB,
+                   "agent_id": "a1b2", "agent_type": "Explore"}
+        res = self.fire(raw=json.dumps(payload))
+        self.assertQuiet(res)
+        self.assertIn(":NotFound] subagent compaction", res.stderr)
 
     def test_empty_agent_id_in_the_hub_still_injects(self):
         self.make_project(state=self.STATE)
