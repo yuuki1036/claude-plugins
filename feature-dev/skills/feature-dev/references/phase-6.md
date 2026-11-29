@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。Phase 6 Step 4 の「範囲の行が無ければ旧版」と Phase 6.9 の `--since` / `--prior-findings` の渡し方は、code-review の self-review の Step 6（`skills/self-review/references/step-6.md`）「6. レポート出力」の範囲の行と prior-fixes-guide.md「4.」の形を要約したもの。正本が変わったら Step 4 と 6.9 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @680036f0 -->
+<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @ea463dd9 -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @f5c76a67 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・`--focus` と併用したときのスキップ）と、delta が未追跡を含まないこと・観点を delta で選び直すことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」と triage-guide.md「6.5」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @3c6a4c9d -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @0184dfa6 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.5 @371d6649 -->
 ## Phase 6: Quality Review
 
@@ -47,7 +47,7 @@ git diff --name-only HEAD 2>/dev/null > /tmp/feature-dev-final-files.txt
 `Skill` tool で `code-review:self-review` を呼ぶ。引数:
 
 - **`--focus` は付けない**（Step 1）。Phase 6 のどの呼び出しでも付けない — Step 3 の G-V ループの再レビューは `--since` / `--prior-findings` で範囲を delta に絞る（GitHub issue #313）
-- `--embed`（**必須**: feature-dev は自前で findings を集約するため、self-review 終端の修正方針確認 AskUserQuestion を skip させる）
+- `--embed`（**必須**: feature-dev は自前で findings を集約するため、self-review 終端の Step 7（指摘の修正と報告）を skip させる）
 - `--spec=<BDD_SPEC_PATH>`（`BDD_SPEC_PATH` があるときだけ）: spec-compliance reviewer に BDD spec を読ませる。self-review の spec-compliance は session-context / Issue / knowledge しか読まないので、渡さないと Phase 1.3 の spec と実装の照合が起きない。`=` でつないで 1 語にする（`--spec` を知らない旧版の self-review がパスを base branch と読み違えないため）
 - base branch は省略（self-review が `git remote show origin | grep "HEAD branch"` で自動検出）
 - 未コミット diff は self-review 側で `git diff` / `git diff --cached` を併用して取得

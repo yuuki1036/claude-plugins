@@ -46,7 +46,7 @@ if [ -n "$BASE" ]; then
   # 書いた core の一覧を読むのでこの順序。コメントがあったときだけパスを 1 行出す
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --base "$BASE" --save
 
-  # 前回の self-review で修正を選んだ指摘のうち、今回の diff に入った分（GitHub issue #298）。
+  # 前回の self-review の Step 7 で直した指摘のうち、今回の diff に入った分（GitHub issue #298）。
   # `--prior-findings` の分も合わせて出す（#313）。triage-signals.sh が書いた diff を読むのでこの順序。
   # 該当が無ければ何も出さない
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" match ${PRIOR_ARG:+--extra} ${PRIOR_ARG:+"$PRIOR_ARG"}
@@ -82,7 +82,7 @@ fi
 
 **`--embed`（他 plugin からの呼び出し）:**
 
-`--embed` 引数が指定されている場合は、本 skill が他 plugin（例: feature-dev Phase 6）からプログラム的に呼び出されたと判断する。Step 7 の修正方針確認 AskUserQuestion と Step 8 の worktree teardown 連携を skip し、Step 6 のレポートをそのまま return する。呼び出し元側で findings を集約・後処理する前提。
+`--embed` 引数が指定されている場合は、本 skill が他 plugin（例: feature-dev Phase 6）からプログラム的に呼び出されたと判断する。Step 7（指摘の修正と報告）と、Step 8 の worktree teardown 連携を skip し、Step 6 のレポートをそのまま return する。呼び出し元側で findings を集約・後処理する前提。
 
 **return してもターンを終えない**（指摘 0 件の回も同じ）。Skill tool で呼ばれた skill は subagent ではなく呼び出し元と同じ会話の中で動くので、marker を書いてツールを呼ばずに止まると、呼び出し元の手順ごとターンが終わる（writing-polish の embed で実際に起きた）。marker の後は同じターンのまま、呼び出し元の次の手順（feature-dev なら Phase 6 の Step 3 以降）を実行する。marker は呼び出し元が戻りを確かめるためのもので、完了の合図ではない。
 

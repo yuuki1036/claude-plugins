@@ -41,7 +41,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 - **Step 5（self-review）/ Step 6（review）のスコアリングと反証レイヤーを通さない**（design-review が自分の Phase 4.5 で反証する。もう一度通すと severity が二重に較正される）
 - 報告件数・`findings_class`・`pre_adjust_counts`・付録・payload のどれにも数えない（publish の後なので、そもそも載らない）
 - **二重掲載は除かない**。同じ箇所を doc-substance が整合性の観点で指摘していても、読み手の扱いが違う（整合性は著者が直すだけで済み、決定の質は採否の議論が要る）ので、両方の節に残す
-- self-review の Step 7 の修正方針の確認に含めない（決定の質の指摘は採否の判断が要り、機械的に適用できない）
+- self-review の Step 7 で直す対象に含めない（決定の質の指摘は採否の判断が要り、機械的に適用できない）
 
 ## 4. レポート（本体のレポートの後に足す節）
 

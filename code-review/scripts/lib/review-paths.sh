@@ -228,7 +228,7 @@ review_path() {
     # plan: `plan-reviewers.sh plan` が決めた reviewer の構成。`check` が突き合わせる相手で、
     # triage-signals.sh が配る前に消し、publish が掃除する（前の回の plan で check が通らないように / GitHub issue #351）
     plan)   printf '%s/review-plan-%s%s.json' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
-    # priorfix: 前回の self-review で修正を選んだ指摘（`prior-fixes.sh`）。**次のセッションの self-review が
+    # priorfix: 前回の self-review の Step 7 で直した指摘（`prior-fixes.sh`）。**次のセッションの self-review が
     # 読む**ので、セッション id ではなく作業ツリーで鍵を作る（上の種別はどれもセッション内で使い切る / GitHub issue #298）
     priorfix) printf '%s/review-priorfix-%s.json' "$REVIEW_TMPROOT" \
                 "$(printf %s "$REVIEW_WT" | cksum | cut -d' ' -f1)" ;;

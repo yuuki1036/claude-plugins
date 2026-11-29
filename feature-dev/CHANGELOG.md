@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.31.1] - 2026-11-29
+
+### Changed
+
+- self-review の Step 7 が修正方針を聞かずに直すようになったことに合わせて、記述を直した（GitHub issue #589）。Phase 6 の `--embed` で skip するもの・Phase 7 の読み合わせの後の self-review で通るもの・README の同じ説明を、Step 7 を指す言い方（「Step 7（指摘の修正と報告）」「Step 7（指摘の修正）」など）に書き直した。消費サイトの SSoT pin を打ち直した。挙動は変えていない
+
 ## [2.31.0] - 2026-11-29
 
 ### Changed

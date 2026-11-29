@@ -139,7 +139,7 @@ Step 4.5 の後は実行順に 4.8 → 4.6 + 4.9（同じメッセージで発�
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-6.5.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
-### 7. 修正方針の確認
+### 7. 指摘の修正と報告
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-7.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
