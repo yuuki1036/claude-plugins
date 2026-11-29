@@ -1,35 +1,37 @@
-### 7. 修正方針の確認
+### 7. 指摘の修正と報告
 
 **publish 済みかのガード（`--embed` / 指摘 0 件でも必ず実行する / GitHub issue #133）**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" publish-pending` で 6.4 の脱落を捕まえる。**下の skip 条件はこのガードには掛からない** — 本ステップの他の判定（embed / 指摘件数）より前に、レポート出力後 1 回だけ無条件で実行する。**警告が出たら他を中断して 6.4 を先に完了させる**（計測ファイルはまだ残っているので、この時点なら損失なく復旧できる。修正作業に入ってから気づいた回は `duration_min` が欠測に倒れる）。**embed 経路こそ落ちやすい**（publish の後に呼び出し元の作業が続くため）ので、ここを条件分岐の内側に入れない。
 
-**embed mode skip**: 引数で `--embed` が指定されている場合は、上のガードを実行したうえで本ステップの残りを skip する。Step 6 の markdown レポート → **Step 6.5 の構造化 JSON ブロック** → `[embed-mode: findings-only, no-prompt]` の 1 行 marker、の順で出力し、**ターンを終えずに呼び出し元の次の手順へ戻る**（Step 1 の `--embed` の節）。AskUserQuestion を呼ばないことで呼び出し元 plugin の UX を阻害しない。
+**embed mode skip**: 引数で `--embed` が指定されている場合は、上のガードを実行したうえで本ステップの残りを skip する。Step 6 の markdown レポート → **Step 6.5 の構造化 JSON ブロック** → `[embed-mode: findings-only, no-prompt]` の 1 行 marker、の順で出力し、**ターンを終えずに呼び出し元の次の手順へ戻る**（Step 1 の `--embed` の節）。修正も確認も呼び出し元に任せ、呼び出し元 plugin の UX を阻害しない。
 
-**以下の修正方針フローは**、指摘事項（A 系統）・`## コメント推敲提案`（B 系統）・Markdown 推敲の提案のいずれかが 1 件以上ある場合に実行する。B 系統と Markdown 推敲は severity マトリクスを通らない別枠であり、**適用トリガーを A 系統の件数に従属させない**（A 系統 0 件でも別枠に提案があれば下の確認へ進む / GitHub issue #236）。すべて 0 件なら（上のガードを実行したうえで）「問題なし」で完了。
+**以下の修正フローは**、指摘事項（A 系統）・`## コメント推敲提案`（B 系統）・Markdown 推敲の提案のいずれかが 1 件以上ある場合に実行する。B 系統と Markdown 推敲は severity マトリクスを通らない別枠であり、**適用トリガーを A 系統の件数に従属させない**（A 系統 0 件でも別枠に提案があれば下の修正へ進む / GitHub issue #236）。すべて 0 件なら（上のガードを実行したうえで）「問題なし」で完了。
 
-レポート全文を出力し終えた直後に **AskUserQuestion** で対応方針を確認する。該当する質問だけを含めて **1 回の呼び出し**にまとめる（別呼び出しに分けない）。**どの質問を入れるかは、publish（6.4）が出す `Step 7 の AskUserQuestion に入れる質問:` の行に従う** — payload の件数から機械的に決めたもので、自分の記憶で選び直さない（指摘の修正方針だけを聞き、Markdown 推敲の採否を落とした実例がある / GitHub issue #279）:
-- 質問 1（A 系統の指摘が 1 件以上ある場合のみ）:
-  - question: "指摘事項への対応方針を選択してください（コミット前の作業優先度を整理します）"
-  - header: "修正方針"
-  - options:
-    1. label: "すべて修正" / description: "指摘事項をすべて今すぐ修正する"
-    2. label: "BLOCKER/CRITICAL のみ" / description: "severity BLOCKER または CRITICAL の指摘だけ修正する"
-    3. label: "このまま" / description: "修正はせず、このまま進む（コミットは git-commit-helper で行う）"
-- 質問 2（`## コメント推敲提案` が 1 件以上ある場合のみ）:
-  - question: "コメント推敲提案（N 件）を適用しますか？"
-  - header: "コメント推敲"
-  - options:
-    1. label: "適用する (Recommended)" / description: "提案どおり comment-polish で全件適用する"
-    2. label: "適用しない" / description: "コメントは現状のまま残す"
-- 質問 3（Markdown 推敲の提案が 1 件以上ある場合のみ）: 文面と選択肢の正本は `md-polish-guide.md` の 6 節（確実のみ / 全件 / 適用しない）
+**修正方針は聞かない**（GitHub issue #589）。レポート全文を出力し終えたら、確認を出さずに直す。**何を直すかは、publish（6.4）が出す `Step 7 で直すもの:` の行に従う** — payload の件数から機械的に決めたもので、自分の記憶で選び直さない（指摘だけを直し、Markdown 推敲を落とした実例がある / GitHub issue #279）。直すものと順番:
 
-各選択肢の後処理:
-- **すべて修正**: 全指摘を一覧化し、ファイルごとにまとめて修正を実施する
-- **BLOCKER/CRITICAL のみ**: 該当 severity の指摘のみ再表示し、ファイルごとにまとめて修正を実施する
-- **このまま**: 完了（BLOCKER 指摘が 1 件以上残っている場合は「BLOCKER 指摘を残したままコミットしますか？」と AskUserQuestion で再確認する）
+1. **指摘事項（A 系統）**: レポートの指摘を severity によらず全部直す。md ファイルへの指摘もコードと同じに直す。付録（閾値未満の記録など、件数に入らないもの）と、Step 6.4 の後に出す「🧭 決定の品質」の節は対象外（`design-review-guide.md` の 3 節）。ファイルごとにまとめて直す
+2. **コメント推敲（B 系統）**: 指摘を直した後に、`## コメント推敲提案` を全件適用する（下の「コメント推敲の適用」）
+3. **Markdown 推敲**: `[確実]` の提案だけを当てる（`md-polish-guide.md` の 6 節）
 
-**コミットはこの skill でしない**（設計原則: コミットは Generator 側の `dev-workflow:git-commit-helper` が行う）。どの選択肢の後でも、コミットへ進むとき（「このまま」を選んだ・修正を終えた・利用者がコミットを指示した）は、呼び出し元のフロー（issue-workflow の軽量フロー等）があればその次の手順へ戻る。単独で起動した回は、使える skill に `dev-workflow:git-commit-helper` があれば `Skill` tool で起動する（`git commit` を直接打たない。protected branch へ直接コミットする運用のリポジトリでは `--no-protect` を渡す）。無ければ Conventional Commits 形式で論理単位に分けてコミットする
+**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。**反証レイヤーが覆っていない指摘**（`反証: 未実施` の回の全件 / `⚠️ 反証未実施（対象帯外）` 付き）では、**load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
 
-**修正した指摘を記録する（GitHub issue #298）**: 「すべて修正」「BLOCKER/CRITICAL のみ」で修正を終えたら、修正した指摘を次の self-review に渡す（`file` は repo のルート相対、`focus` は観点判定表のキー、`title` は指摘の要旨。扱いの詳細は `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 2・3 節）:
+**直し方が 1 つに決まらない指摘だけ聞く**: 次の 3 つがすべて当てはまる指摘は直さずに残し、ほかをすべて直し終えた後で **AskUserQuestion で 1 問ずつ**聞く（まとめて 1 回にしない）:
+
+- 直し方の候補が 2 つ以上ある
+- どれを選ぶかで挙動か契約（引数・出力の形・ファイルの置き場所など、呼び出し側が頼るもの）が変わる
+- diff・spec・Issue・ADR・既存のコードの書き方のどれからも選べない
+
+質問には、指摘の要旨と file:line、候補ごとに何が変わるかを書く（label は 1〜5 語、description に挙動の差）。**Recommended は付けない**（決められないから聞いている。付けると自動で続行したときにその案で確定する）。回答が来たら、回答の案で直す（直さないと答えた指摘は直さず、報告の「見送った指摘」に「利用者の回答」と書く）。回答が来ないまま自動で続行した回と、AskUserQuestion を使えない実行（headless など）では直さず、報告の「見送った指摘」に「回答なし」と書く。3 つのどれかが当てはまらない指摘（候補が 1 つに絞れる・どれを選んでも挙動と契約が変わらない・資料から選べる）は聞かずに直す
+
+**修正の指針（Fix the code, not the reviewer）**: 「分かりにくい」「誤解を招く」「意図が読めない」系の指摘に対しては、説明コメントを足して取り繕うのではなく、**コード・命名・型・構造そのものを直して解消する**ことを優先する。将来の読み手（半年後の自分・別コンテキストの Claude）も同じ箇所でつまずくため（Google eng-practices "Handling reviewer comments: fix the code, not the reviewer"）。
+
+**コメント推敲（B 系統）の適用**: 指摘の修正を終えた後に、`## コメント推敲提案` ブロック（Step 6 で出力済み）を適用する。`code-review` がインストールされているので `Skill` tool で `code-review:comment-polish` を呼ぶ:
+- 提案を一時ファイル（例: `.claude/.comment-polish-findings.txt`）に書き出してから、`comment-polish --embed --from-findings <path>`（+ 現在の base / `--staged` があれば同値）で起動する
+- comment-polish 側は再推敲せず、渡した提案を**全件 Edit で適用**する（オプションなしで適用。提案が 0 件 or「該当なし」なら no-op）
+- `comment-accuracy` が構成に無く `## コメント推敲提案` が出ていない回は本処理を skip する
+
+**Markdown 推敲の適用**: 指摘の修正とコメント推敲の適用を終えた後に、**メインが Edit で当てる**（writing-polish を呼び直さない — 呼び直すと推敲がやり直されてレポートと食い違う）。当てる提案の範囲、行が変わっていて当たらない提案の扱いと報告の書式は `md-polish-guide.md` の 6 節
+
+**修正した指摘を記録する（GitHub issue #298）**: 指摘の修正を終えたら（聞いた指摘を回答の案で直した回は、その修正も終えた後に）、直した指摘をまとめて 1 回だけ記録し、次の self-review に渡す。`record` はそのブランチの前回の分を置き換えるので、分けて 2 回呼ぶと先の分が消える（`file` は repo のルート相対、`focus` は観点判定表のキー、`title` は指摘の要旨。扱いの詳細は `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 2・3 節）:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" record <<'JSON'
@@ -37,17 +39,27 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" record <<'JSON'
 JSON
 ```
 
-「このまま」の回と `--embed` の回は記録しない。
+直した指摘が 0 件の回（見送った指摘だけの回を含む）と `--embed` の回は記録しない。記録するのは直した分だけで、見送った指摘（直そうとして直せなかった指摘を含む）は入れない。
 
-**コメント推敲（B 系統）の適用**: 質問 2 で「適用する」を選んだときは、（A 系統の指摘修正がある場合はそれを終えた後に）`## コメント推敲提案` ブロック（Step 6 で出力済み）を適用する。**質問 1 の回答（「このまま」を含む）とは独立に、質問 2 の回答だけで決める**。`code-review` がインストールされているので `Skill` tool で `code-review:comment-polish` を呼ぶ:
-- 提案を一時ファイル（例: `.claude/.comment-polish-findings.txt`）に書き出してから、`comment-polish --embed --from-findings <path>`（+ 現在の base / `--staged` があれば同値）で起動する
-- comment-polish 側は再推敲せず、渡した提案を**全件 Edit で適用**する（オプションなしで適用。提案が 0 件 or「該当なし」なら no-op）
-- `comment-accuracy` が構成に無く `## コメント推敲提案` が出ていない回は本処理を skip する（質問 2 自体を出さない）
+**修正の結果を報告する**: 直し終えたら、次の形で報告する。BLOCKER を直さずに残した回は、その指摘を先頭の `残した BLOCKER:` の行に出す（報告を読む利用者が最初に目にするように。無ければ行ごと書かない）。
 
-**Markdown 推敲の適用**: 質問 3 の回答だけで決める（質問 1・2 とは独立）。A 系統の修正とコメント推敲の適用を終えた後に、**メインが Edit で当てる**（writing-polish を呼び直さない — 呼び直すと推敲がやり直されてレポートと食い違う）。行が変わっていて当たらない提案の扱いと報告の書式は `md-polish-guide.md` の 6 節
+```
+### 🔧 Step 7: 修正の結果
 
-**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。**反証レイヤーが覆っていない指摘**（`反証: 未実施` の回の全件 / `⚠️ 反証未実施（対象帯外）` 付き）では、**load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`
+残した BLOCKER: <file>:<line> <要旨>（<見送った理由>）
+- 指摘: 直した X 件 / 見送り Y 件
+- コメント推敲: 適用 X 件
+- Markdown 推敲: 適用 X 件 / 見送り Y 件 / [任意] Z 件（当てていない）
 
-**修正の指針（Fix the code, not the reviewer）**: 「分かりにくい」「誤解を招く」「意図が読めない」系の指摘に対しては、説明コメントを足して取り繕うのではなく、**コード・命名・型・構造そのものを直して解消する**ことを優先する。将来の読み手（半年後の自分・別コンテキストの Claude）も同じ箇所でつまずくため（Google eng-practices "Handling reviewer comments: fix the code, not the reviewer"）。
+見送った指摘:
+- <file>:<line> <要旨> — <理由（一次ソースで覆った: 典拠 / 回答なし / 利用者の回答 / 直せなかった: Edit の拒否・hook・テストの失敗など）>
+
+当てていない Markdown 推敲:
+- <file>:<line> <before> → <after>（[任意] / 行が変わっていた / 同じ行が複数あった）
+```
+
+見送りや `[任意]` が 0 件の群は、その見出しと行ごと書かない。各行は `- ` の箇条で書き、番号つきリストにしない。`[confidence: ...]` / `[severity: ...]` / `ファイル:` の字面を書かない（指摘として集計され、feature-dev の markdown パーサにも拾われる）。
+
+**コミットはこの skill でしない**（設計原則: コミットは Generator 側の `dev-workflow:git-commit-helper` が行う）。コミットへ進むとき（修正を終えた・利用者がコミットを指示した）は、呼び出し元のフロー（issue-workflow の軽量フロー等）があればその次の手順へ戻る。単独で起動した回は、使える skill に `dev-workflow:git-commit-helper` があれば `Skill` tool で起動する（`git commit` を直接打たない。protected branch へ直接コミットする運用のリポジトリでは `--no-protect` を渡す）。無ければ Conventional Commits 形式で論理単位に分けてコミットする
 
 **次は Step 8**（SKILL.md に戻り、その見出しを見る）

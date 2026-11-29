@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.21.1] - 2026-11-29
+
+### Changed
+
+- 軽量フローの self-review の扱いの記述を、Step 7 が修正方針を聞かずに直すようになったことに合わせた（GitHub issue #589）。Step 4 の「self-review 側の修正方針フローに従う」を「Step 7 が聞かずに直す（直し方が 1 つに決まらない指摘だけ聞く）」に、Step 5 とコミットの Step の「修正方針」「「このまま」」を Step 7 の修正の後と書き直した。挙動は変えていない
+
 ## [1.21.0] - 2026-11-29
 
 ### Changed

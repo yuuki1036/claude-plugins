@@ -49,8 +49,10 @@ python3 evals/fixtures/recall/judge.py 01 "$OUT"/run{1,2,3}.md
 
 `judge.py` の exit は 0 PASS / 1 FAIL / 2 判定不能（レポートが 3 本でない・「セルフレビュー結果」の無いファイル・
 fixture id の誤り・PyYAML が無い・「指摘件数」の行と読めた指摘の数が合わない）/ 3 要確認（機械で決まる範囲は PASS で、人が本文を読んで決める候補が残る）。要確認の候補は表の下に並ぶので、
-下の判定ルールの**[人]** の条件で人が決める。`--embed` は付けない（採否の確認と Markdown 推敲を省くので、
-計測条件が変わる。2026-11-07 決定）。PyYAML が要る（`pip install pyyaml`）。
+下の判定ルールの**[人]** の条件で人が決める。`--embed` は付けない（Step 7 の修正と Markdown 推敲を省くので、
+計測条件が変わる。2026-11-07 決定）。Step 7 は聞かずに指摘を直す（2026-11-29 から）ので、対話モードで回すときは
+1 回ごとに `setup.sh` で fixture repo を作り直す（直した後のコードを次の回が読むと、見落としの判定にならない。
+上の `--permission-mode plan` の `-p` は編集できないので直さない）。PyYAML が要る（`pip install pyyaml`）。
 
 > **⚠️ コマンド名は必ず名前空間付き `/code-review:self-review` で指定する**
 > 名前空間なし `/self-review` や自然文プロンプトはユーザーグローバルの旧 self-review

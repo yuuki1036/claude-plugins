@@ -2,7 +2,7 @@
 """前回の指摘への修正の記録と照合（`code-review/scripts/prior-fixes.sh`）の回帰テスト（GitHub issue #298）.
 
 self-review を「前回以降」に絞ると、前回の指摘を受けて入れた修正が検証済みに入り、どのレビューにも
-見られなかった。Step 7 で修正を選んだ指摘を記録し、次の self-review の Step 1 が今回の diff と照合する。
+見られなかった。Step 7 で直した指摘を記録し、次の self-review の Step 1 が今回の diff と照合する。
 記録はセッションをまたいで読むので作業ツリーで鍵を作り、publish が消す。
 
 実行:

@@ -42,12 +42,12 @@ Step 1 のダイジェストの `## md-polish`（`md-prose-lines.sh --count` の
 - **失敗**（agent がエラーで終わった・見出しが無い）: retry しない。`missing_coverage` に `md-polish` を記録し、`md_polish.suggested` を `-1` にし、レポートの節に「失敗」と 1 行書く。レビュー本体は続行する
 - **Step 5 の手順 1〜6 と反証を通さない**。severity 欠落を CRITICAL とみなす既定も当てない。報告件数・`findings_class`・`pre_adjust_counts`・`below_threshold_counts`・🔁 付録・`appendix` のどれにも数えない（数えると publish の合計突合や `payload:appendix.exceeds-body` が壊れる）
 - **二重掲載の除去**: Step 5 を通過して Step 6 に残った A 系統の指摘と**同一 file:line** の提案だけを落とす（B 系統と同じ規則）
-- **掲載上限は 10 件**。超えた分は「他 N 件（Step 7 の適用対象に含む）」と添える。`md_polish.suggested` は**除去の後・切る前**の件数
+- **掲載上限は 10 件**。超えた分は「他 N 件（Step 7 で 6 節の規則のとおり扱う）」と添える。`md_polish.suggested` は**除去の後・切る前**の件数
 
 ## 4. レポート（Step 6 のテンプレートの節）
 
 ```
-### 📝 Markdown 推敲（severity 対象外・Step 7 で「適用する」を選ぶとメインが Edit で適用する）
+### 📝 Markdown 推敲（severity 対象外・Step 7 でメインが `[確実]` の分を Edit で適用する）
 {起動した回は必ず出す（0 件なら「該当なし」）。`embed` / `scope` / `not-installed` で skip した回は見出しの下に理由を 1 行。`no-md-prose` の回は見出しごと省く}
 <agent の要約行（対象ファイル数・行数・上限で対象外の行数・捨てた提案の件数）>
 
@@ -71,21 +71,17 @@ Step 1 のダイジェストの `## md-polish`（`md-prose-lines.sh --count` の
 
 ## 6. 適用（Step 7）
 
-提案が 1 件以上あるとき、Step 7 の AskUserQuestion（**1 回の呼び出し**）に質問を 1 つ足す。指摘が 0 件の回も同じ。足すかどうかは publish（Step 6.4）の出力の `Step 7 の AskUserQuestion に入れる質問:` の行に `質問 3` があるかで決める。**質問 1・2 の回答とは独立に、この回答だけで決める**:
+提案が 1 件以上あるとき、Step 7 で**聞かずに**当てる（GitHub issue #589）。指摘が 0 件の回も同じ。当てるかどうかは publish（Step 6.4）の出力の `Step 7 で直すもの:` の行に `Markdown 推敲 N 件（` か `Markdown 推敲（件数が測れていない` があるかで決める（`なし` で始まる行は当てない）。当てる範囲:
 
-- question: 「Markdown 推敲（N 件。うち確実 M 件）を適用しますか？」
-- header: 「md 推敲」
-- options（writing-polish の採否 UX に合わせてリスクの低い順。存在しない群の選択肢は出さない）:
-  1. 「確実のみ適用 (Recommended)」/「`[確実]` の M 件だけ適用する」（M が 0 なら出さない）
-  2. 「全件適用」/「`[任意]` を含む N 件を適用する」（M と N が同じなら出さず、1 の label を「適用する (Recommended)」にする）
-  3. 「適用しない」/「文面は現状のまま残す」（M が 0 ならこれを Recommended にする）
+- `[確実]` の提案だけを当てる。`[確実]` が 0 件なら当てない
+- `[任意]` は当てずに、Step 7 の報告の「当てていない Markdown 推敲」に並べる（採るかは利用者が読んで決める）
 
 **適用の手順**（A 系統の修正とコメント推敲の適用を終えた後。publish の後なので publish-guard は鳴らない）:
 
 1. **行番号ではなく行の全文で位置を決める**（A 系統の修正で行番号がずれる。`--staged` の回は提案の行番号が index 基準で、Edit する作業ツリーとずれうる）。agent の出力の `行:`（対象行の全文）を、そのファイルの中から探す
 2. **その全文がファイルにちょうど 1 行だけあり、その行に before がちょうど 1 回現れるときだけ** Edit する（`old_string` は行全体、`new_string` は行の中の before を after に置き換えたもの）。全文が見つからない（A 系統の修正で行が変わった）・2 行以上ある・before が 1 回でない・Edit が「一意でない」で失敗した（行全体が別の行の一部でもある）なら当てずに数える
 3. 同じ行に複数の提案があるときは、1 件当てるごとに `行:` を当てた後の全文に読み替えて次を探す
-4. 報告: 「Markdown 推敲: 適用 X 件 / 見送り Y 件（行が変わっていた・同じ行が複数あった）」。見送った提案は file:line と before → after を列挙する（黙って落とさない）
+4. 報告: Step 7 の報告の行に「Markdown 推敲: 適用 X 件 / 見送り Y 件 / [任意] Z 件（当てていない）」と書く（見送りは行が変わっていた・同じ行が複数あった提案）。見送った提案と `[任意]` の提案は file:line と before → after を列挙する（黙って落とさない）
 
 ## 7. 既知の限界
 
