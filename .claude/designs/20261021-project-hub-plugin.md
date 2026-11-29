@@ -80,7 +80,7 @@ tags: [project-hub, multi-session, hooks, send-message, new-plugin]
   - 測っていないもの: 対話の TUI と Desktop のセッションが受信側のとき。受信側の permission mode が送信側と違うとき（ツール説明では、メッセージは受信側の利用者の承認待ちになり、期限切れもありうる）
 - **skill が自分の session_id を得る手段**: Desktop のセッションの Bash 環境には `CLAUDE_CODE_SESSION_ID`（CLI のセッション ID）と `CLAUDE_CODE_HOST_SESSION_ID` がある（2026-10-21 に確認）。SKILL.md の本文では `${CLAUDE_SESSION_ID}` が展開される（`harness-keeper/skills/cc-catch-up/references/plugin-features.md:150`）。hook の stdin の `session_id` と `CLAUDE_CODE_SESSION_ID` を同じ ID として扱う前例は `code-review/hooks/scripts/publish-guard.sh`。この前例は「env に載ることは保証されていない」として stdin を優先している。CLI での値は下の「CLI でも session_id の 3 つの取り方は同じ値になる」で確認済み（同名の command と skill では `${CLAUDE_SESSION_ID}` が展開されるのは command の本文だけ）
 - **hook の stdin に `session_id` がある**（上の実測で UserPromptSubmit の stdin に `session_id` / `transcript_path` / `cwd` が入っていた）
-- **hook のイベントに SessionStart / PostCompact / UserPromptSubmit / SessionEnd がある**（`.claude-plugin/schema/hooks.schema.json` の enum）。SessionStart と PostCompact の stdout で注入する前例は `issue-workflow/hooks/scripts/inject-rules.sh`（`issue-workflow/hooks/hooks.json` で SessionStart の matcher `""` と PostCompact の両方につないでいる）
+- **hook のイベントに SessionStart / PostCompact / UserPromptSubmit / SessionEnd がある**（`.claude-plugin/schema/hooks.schema.json` の enum）。SessionStart と PostCompact の stdout で注入する前例は `issue-workflow/hooks/scripts/inject-rules.sh`（`issue-workflow/hooks/hooks.json` で SessionStart の matcher `""` と PostCompact の両方につないでいた。PostCompact の stdout は context に入らないので、2026-11-29 に PostCompact の登録を外した / GitHub issue #543）
 - **issue-workflow の set-session-title は、作業側の名前を決まった形にする前例としては弱い**。セッションのタイトルを `<ID>: <タイトル>` にするが、付くのは次をすべて満たすときだけ: ブランチ名に `[A-Z]+-[0-9]+` がある（`set-session-title.sh:13`）、feature ブランチにいる（`:11`）、issue-workflow の Issue ファイルがある（`:23-24`）。さらに `once: true` なので、main で始めて後からブランチを切るセッションには付かない。GitHub の数値の Issue ID には効かない。sessionTitle が ListAgents の名前になることは下の項で確認済み
 - **hook_harness.py は HOME を隔離しない**（`CLAUDE_PROJECT_DIR` と `CLAUDE_CODE_SESSION_ID` は隔離する）。置き場所の root を変数で差し替えられないと、テストが開発機の実データを読み書きする
 - **hook の `sessionTitle` で付けた題は、そのまま ListAgents の名前になる**（未解決事項 1 を決着。2026-10-21 に実測）。ヘッドレスの `claude -p`（CC 2.1.302・haiku）に、UserPromptSubmit で `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","sessionTitle":"PHUB-7: probe title"}}` を出す hook を入れて起動し、別のセッションの ListAgents に `PHUB-7: probe title [262901]` と出た。Desktop のセッションも会話の題がそのまま名前になる（このセッションの `get_session` の `title` と ListAgents の「This session is …」が一致）。どちらも利用者が改名すれば変わるので、採用案（登録名を主・Issue ID を補助）のまま。brief で「会話の題に Issue ID を入れる」と頼めば 2 番目が効く
@@ -115,7 +115,7 @@ tags: [project-hub, multi-session, hooks, send-message, new-plugin]
              ── inbox/<ts>-<id>.json（本文）─────────┼──> hub status: inbox を取り込み journal に追記 → done/ へ移す
              └─ SendMessage「report を置いた」（通知）┘        外部の状態を集めて snapshot.json → script が state.md を作る
                                                           hub brief / relay: 宛先を引き直し、lead の承認の後に本文を送る。全文を journal へ
- （最初の brief は lead が最初のプロンプトとして貼る）      SessionStart / PostCompact hook: hub.json と一致すれば state.md を注入
+ （最初の brief は lead が最初のプロンプトとして貼る）      SessionStart hook（compaction の後も）: hub.json と一致すれば state.md を注入
 ```
 
 ### ファイルの形
@@ -171,7 +171,7 @@ tags: [project-hub, multi-session, hooks, send-message, new-plugin]
 | ├ `relay` | | config の前置きと締めを付け、宛先を引き直し、lead の承認の後に送り、全文を journal に残す |
 | └ `fact` | | hub が自分で確かめた事実を出典つきで facts に足す（`checked_by: hub`）。#308 の問題 3（hub の思い込み）は、brief が facts からだけ引くことで塞ぐ |
 | `report` | skill（作業側） | report を inbox に置き（一時名 → rename）、`sessions/<session_id>.json` を書き直し、hub に通知を送る。通知の文面は固定で「report を置いた（<ファイル名>）。hub の status で取り込む」 |
-| 注入 | hook（SessionStart / PostCompact） | stdin の session_id が `hub.json` と一致したときだけ、state.md と、その生成時刻より後の journal の件数（kind 別）を注入する。一致しなければ黙る。SessionStart は startup / resume / compact のどれでも同じ判定 |
+| 注入 | hook（SessionStart。compaction の後は source=compact） | stdin の session_id が `hub.json` と一致したときだけ、state.md と、その生成時刻より後の journal の件数（kind 別）を注入する。一致しなければ黙る。SessionStart は startup / resume / compact のどれでも同じ判定 |
 
 共通処理（journal の追記・inbox の取り込み・宛先の照合・state.md の生成）は `scripts/` に寄せ、SKILL.md に bash を書き下ろさない。scripts と hook は root を `PROJECT_HUB_DIR` で差し替えられるようにする。hub の skill は走査・分析の深掘り系ではないので、`${CLAUDE_EFFORT}` の分岐は持たない。
 
@@ -457,7 +457,7 @@ self-review（medium・reviewer 4 体）で MAJOR 4 件が出た。どれも、�
    - hook: `hook_harness.py` で「hub 以外のセッションでは注入しない」「hub.json が無い・壊れているときは黙る」「壊れた JSON の stdin で黙る」を厚く書く。root は必ず `PROJECT_HUB_DIR` で使い捨ての dir に向ける
    - scripts: 宛先の照合（登録名の一致が 1 件 / absent の登録は使わない / Issue ID のトークン一致が 1 件 / 0 件・2 件以上・既定名だけの一致で送らない / `ABC-1` が `ABC-12` に当たらない / `#30` が `#308` に当たらない）と、inbox の取り込み（書きかけ・壊れた JSON・取り込み直し）を CLI テストで固定する
    - 置き場所: `git -C ~/.claude check-ignore` で `<root>` 配下が ignore されることを確かめる
-   - 実機: 作業セッション 2 本と hub 1 本で、改名・開き直しの後に relay が届くか（決まらないときは送らないか）、コンパクションの後と hub の開き直し + takeover の後に state.md が注入されるかを確かめる。あわせて、コンパクションの後に SessionStart（source=compact）と PostCompact の両方で二重に注入されないか、ターミナルの対話 TUI で `CLAUDE_CODE_SESSION_ID`・hook の stdin・command 本文の `${CLAUDE_SESSION_ID}` が一致するかを確かめる
+   - 実機: 作業セッション 2 本と hub 1 本で、改名・開き直しの後に relay が届くか（決まらないときは送らないか）、コンパクションの後と hub の開き直し + takeover の後に state.md が注入されるかを確かめる。あわせて、コンパクションの後に SessionStart（source=compact）と PostCompact の両方で二重に注入されないか（PostCompact の登録は 2026-11-29 に外したので、今は二重にならない / GitHub issue #543）、ターミナルの対話 TUI で `CLAUDE_CODE_SESSION_ID`・hook の stdin・command 本文の `${CLAUDE_SESSION_ID}` が一致するかを確かめる
 3. **実装完了時の doc 更新手順**:
    - frontmatter の `phase: target` → `current`、`last-validated` を更新
    - 実装と食い違った箇所（ファイルの形・部品の分け方）を追記する。宛先の引き方や inbox の方式ごと変わったら supersede

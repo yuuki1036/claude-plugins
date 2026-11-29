@@ -14,20 +14,20 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 |-----------|---------|----:|------:|-------|-------|-----|------|
 | [adr-keeper](#adr-keeper) | 0.4.3 | 1 | 1 | - | PreToolUse, SessionStart | - | 設計判断 (ADR) を append-only 蓄積 |
 | [bdd-spec](#bdd-spec) | 0.3.7 | 2 | 2 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 |
-| [harness-keeper](#harness-keeper) | 2.0.4 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
+| [harness-keeper](#harness-keeper) | 2.0.5 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
 | [code-review](#code-review) | 2.170.0 | 6 | 6 | - | SessionStart, Stop, PreToolUse | - | Phase 0 トリアージ + 動的構成コードレビュー |
 | [design-doc](#design-doc) | 0.7.3 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
 | [dev-workflow](#dev-workflow) | 1.48.3 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
 | [doc-freshness](#doc-freshness) | 0.5.5 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
-| [failure-journal](#failure-journal) | 0.12.0 | 2 | 2 | - | SessionStart, PostCompact, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
+| [failure-journal](#failure-journal) | 0.12.1 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
 | [feature-dev](#feature-dev) | 2.31.1 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
 | [guardrail-protect](#guardrail-protect) | 0.10.2 | - | - | - | PreToolUse, PostToolUse | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック |
-| [issue-workflow](#issue-workflow) | 1.21.1 | 14 | 14 | 4 | 5 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
+| [issue-workflow](#issue-workflow) | 1.21.2 | 14 | 14 | 4 | 4 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
 | [living-spec-workflow](#living-spec-workflow) | 0.7.3 | 2 | 2 | - | - | - | **deprecated → project-hub** |
 | [notebooklm-workflow](#notebooklm-workflow) | 0.2.10 | 2 | 2 | - | SessionStart | ✓ | NotebookLM 連携（ソース追加・Q&A） |
 | [plugin-feedback](#plugin-feedback) | 1.4.0 | 1 | 1 | - | SessionStart | - | プラグイン改善要望を GitHub Issue 化 |
-| [plugin-manager](#plugin-manager) | 1.11.7 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit, PostCompact | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
-| [project-hub](#project-hub) | 0.20.3 | 4 | 5 | - | SessionStart, PostCompact, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
+| [plugin-manager](#plugin-manager) | 1.11.8 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
+| [project-hub](#project-hub) | 0.20.4 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
 | [spec-advisor](#spec-advisor) | 0.1.9 | 1 | 1 | - | SessionStart | - | 開発タスクから設計・計画系 spec をルーティング提案 |
 | [writing-polish](#writing-polish) | 0.12.0 | 1 | 1 | - | SessionStart | - | 文章を語句レベルで推敲・添削 |
 
@@ -88,7 +88,7 @@ Git 操作・PR 作成・UI 動作確認・バグ診断・git worktree 並列環
 再発する失敗を JSON Lines に append し、30 日 × 3 回閾値超のパターンを retro で抽出して AGENTS.md/hook/skill へ還流。SessionStart hook が自己申告ルールを注入し、Claude が自己訂正した瞬間に candidates.jsonl へ候補を 1 行 append → retro が承認レビューで journal に昇格（verdict 書き戻しで却下候補の再浮上を防止）。候補が無い期間は transcript サルベージにフォールバック（実測値と測定条件は `skills/retro/references/transcript-salvage.md`）。閾値の分子は **最後の還流日以降の発生**（`remediations.jsonl`）で、対策を打った後も窓を抜けるまで鳴り続けて同じ手を再提案するのを防ぐ（分母・除外件数は併記／集計は `scripts/retro-aggregate.sh`）。umbrella tag の分割は `splits.jsonl` に宣言し、log-failure Phase 2 が `scripts/tag-split-lookup.sh` で照会してサブ tag へ寄せる（doc の表に書くだけでは起票側に降りない／retro は宣言後も umbrella へ起票され続ける tag を報告する）。
 - **commands**: `log-failure`, `retro`
 - **skills**: `log-failure`, `retro`
-- **hooks**: SessionStart, PostCompact（自己申告ルール再注入）, SubagentStart（事実主張の規約を subagent に注入）
+- **hooks**: SessionStart（自己申告ルールの注入。compaction の後も入れ直す）, SubagentStart（事実主張の規約を subagent に注入）
 - **publishes**: `failure:logged`（Event Bus）
 
 ### feature-dev
@@ -109,7 +109,7 @@ Issue 管理ワークフロー（旧 linear-workflow / indie-workflow の統合�
 - **commands / skills**（同名ペア 14）: `init`, `start`, `issue-create`, `issue-design`, `issue-maintain`, `follow-up`, `knowledge`, `knowledge-lint`, `maintain`, `discover`, `retrospective`, `doc-sync`（文書・コメント・実装の整合。文書とコメントの側は承認なしで直す。軽量フロー・feature-dev・git-commit-helper のコミット前と completed 前に回る）, `dashboard`（linear 専用）, `linear-maintain`（linear 専用）
 - **agents**: `code-context`, `doc-resolver`, `discover-verifier`, `linear-sync`（linear 専用）
 - **mod**: 作業中の Issue（ID・タイトル・状態・タスクの進み・ブランチ）をプロンプトの上の帯に出す（mods が有効な端末・Desktop）
-- **hooks**: SessionStart, PostCompact, UserPromptSubmit, FileChanged, PostToolUse
+- **hooks**: SessionStart, UserPromptSubmit, FileChanged, PostToolUse
 - **publishes**: `issue:completed`（Event Bus）
 - **subscribes**: `issue:completed`（retrospective）
 - **移行**: 旧 2 プラグインとの同一マシン併存は禁止（uninstall → install を連続実行）
@@ -138,14 +138,14 @@ NotebookLM 連携。URL/PDF/YouTube/Drive のソース追加と既存ノート�
 ### plugin-manager
 インストール済みプラグインの一括更新と、マーケットプレイスの後発追加プラグイン取りこぼし通知。mods が有効な環境では `/update-all` を mod がモデルを呼ばずにその場で実行する（無効なら従来どおりモデルが手順を実行する）。長く動くセッションには、読んだ skill より新しい版が入ったら SKILL.md の読み直しを促す。
 - **commands**: `update-all`
-- **hooks**: SessionStart（check-missing-plugins / stale-skill）, PostToolUse（stale-skill: Read・Skill で読んだ版を記録）, UserPromptSubmit・PostCompact（stale-skill: 新しい版が入っていれば読み直しを促す）
+- **hooks**: SessionStart（check-missing-plugins / stale-skill）, PostToolUse（stale-skill: Read・Skill で読んだ版を記録）, UserPromptSubmit（stale-skill: 新しい版が入っていれば読み直しを促す。compaction の後は SessionStart の stale-skill が出し直す）
 
 ### project-hub
 PJ の決定（living spec: repo の `.claude/living-specs/<slug>.md`。旧 living-spec-workflow を吸収 / ADR-20261026090521）と段取り（hub）を持つ。hub は 1 つのセッションを PJ の hub にして、複数の sub（作業セッション）で進める PJ の状態（sub・PR・Issue・確かめた事実）を `~/.claude/project-hub/<PJ>/` のファイルで持つ。hub は指示出しと進め方・仕様の相談役で実装せず、`start` で sub を起動する（Desktop）。sub の report は inbox にファイルで置き SendMessage は通知だけ。hub → sub の連絡は送る直前に ListAgents で宛先を引き直し、1 件に決まらなければ送らない。`approval.mode: auto`（既定）では、lead の確認が要る事柄を含まない連絡（質問への出典つきの答え・段取り・lead の言葉の伝達）を承認なしに送る。brief が渡す事実は出典つきで hub が確かめた facts だけから引く。
 - **commands**: `hub`, `report`, `living-spec`, `living-spec-maintain`
 - **skills**: `hub`（init / repo / status / start / brief / relay / fact / todo / close-sub / mode / tracker-write / sidebar-group / living-spec / takeover / close / reopen）, `report`, `living-spec`（init / oq / decision / spec / status。旧 living-spec-workflow）, `living-spec-maintain`（8 段検証）, `hub-living-spec`（living spec と hub を 1 セッションで併用する決まり）
 - **dormant 連携**: `doc-freshness` 0.4.0+（living spec のファイル単位の鮮度 lint を委譲）
-- **hooks**: SessionStart（check-deps / inject-state）, PostCompact（inject-state: hub のセッションには state.md を、PJ の repo にいる未登録の作業セッションには紐付けの案内を注入）, UserPromptSubmit（notify-pending: hub のセッションに未取り込みの report があるときだけ取り込みを促す）
+- **hooks**: SessionStart（check-deps / inject-state: hub のセッションには state.md を、PJ の repo にいる未登録の作業セッションには紐付けの案内を注入。compaction の後も入れ直す）, UserPromptSubmit（notify-pending: hub のセッションに未取り込みの report があるときだけ取り込みを促す）
 
 ### spec-advisor
 開発タスクの内容から、実装着手前に書くべき設計・計画系成果物（WHAT=bdd-spec / HOW=design-doc / WHY=adr-keeper / Issue粒度=issue-design / 実装一気通貫=feature-dev）を判断して提案。判定の SSoT を `routing-rubric.md` に一元化。over-suggestion guard を先頭に置くファネルで bugfix/typo/設定変更には黙り、確信度が高い時だけ 1 文根拠で提案・迷う時のみ AskUserQuestion。dormant 判定で未導入プラグインは提案肢から除外、全て未導入なら沈黙。
