@@ -902,9 +902,20 @@ class ZshTrapGuardTest(HookTestCase):
     PLUGIN = "guardrail-protect"
     SCRIPT = "hooks/scripts/zsh-trap-guard.sh"
 
-    def run_cmd(self, command: str, shell: str = "/bin/zsh", **env):
-        return self.run_hook(self.bash_payload(command),
-                             env_extra={"SHELL": shell, "CLAUDE_CODE_SHELL": "", **env})
+    def run_cmd(self, command: str, shell: str = "/bin/zsh", transcript: str | None = None, **env):
+        # `AI_AGENT` は Claude Code の版を表す。継承すると、手元のセッションから回したときだけ
+        # 語頭の = の検査が外れる（CI と結果が変わる）
+        payload = self.bash_payload(command)
+        if transcript is not None:
+            payload["transcript_path"] = transcript
+        return self.run_hook(payload,
+                             env_extra={"SHELL": shell, "CLAUDE_CODE_SHELL": "", "AI_AGENT": "", **env})
+
+    def write_transcript(self, *versions: str) -> str:
+        path = self.isolated_project_dir() / "t.jsonl"
+        lines = ['{"type":"user","version":"%s"}' % v for v in versions]
+        path.write_text("\n".join(lines + ['{"type":"summary"}']) + "\n", encoding="utf-8")
+        return str(path)
 
     def assertBlocked(self, res, contains: str):
         self.assertEqual(res.returncode, 2, res)
@@ -934,6 +945,50 @@ class ZshTrapGuardTest(HookTestCase):
         for cmd in ('[ "$a" == b ]', "echo =====", "test x == y", '[ "" == x ]'):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.run_cmd(cmd), "= not found")
+
+    def test_leading_equals_is_blocked_before_claude_code_2_1_328(self):
+        """版が分からない・古い版では今までどおり止める（GitHub issue #419）."""
+        cases = [{}, {"AI_AGENT": "claude-code_2-1-327_agent"}, {"AI_AGENT": "claude-code"},
+                 {"AI_AGENT": "other-agent_2-1-330"},
+                 {"transcript": self.write_transcript("2.1.330", "2.1.327")},
+                 {"transcript": "/no/such/transcript.jsonl"},
+                 {"transcript": self.write_transcript()}]
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertBlocked(self.run_cmd("echo =====", **case), "= not found")
+
+    def test_leading_equals_is_silent_from_claude_code_2_1_328(self):
+        """2.1.328 以降の Bash tool は `setopt NO_EQUALS` で実行する（m1 で 154 件止めていた）."""
+        cases = [{"AI_AGENT": "claude-code_2-1-328_agent"}, {"AI_AGENT": "claude-code_2-1-330_agent"},
+                 {"AI_AGENT": "claude-code_3-0-0"},
+                 {"transcript": self.write_transcript("2.1.300", "2.1.330")},
+                 # AI_AGENT が版を持たなければ transcript を見る
+                 {"AI_AGENT": "claude-code", "transcript": self.write_transcript("2.1.329")}]
+        for case in cases:
+            for cmd in ("echo =====", '[ "$a" == b ]', 'v=$(echo ====)'):
+                with self.subTest(case=case, cmd=cmd):
+                    self.assertPassedQuietly(self.run_cmd(cmd, **case))
+
+    def test_the_detector_without_a_transcript_argument_still_checks_equals(self):
+        """検出器を引数なしで呼んでも落ちず、版が分からない扱いで語頭の = を出す（古い hook の呼び方）."""
+        env = dict(os.environ, AI_AGENT="")
+        proc = subprocess.run(
+            ["python3", str(self.plugin_root / "hooks/scripts/detect-zsh-traps.py")],
+            input="echo =====", capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(proc.returncode, 0, proc)
+        self.assertEqual(proc.stderr, "", proc)
+        self.assertIn("= not found", proc.stdout)
+
+    def test_other_rules_still_block_from_claude_code_2_1_328(self):
+        """版で外すのは語頭の = だけ（グロブ・修飾子・path は新しい版でも壊れる）."""
+        for cmd, needle in (("grep -rn x --include=*.sh .", "no matches found"),
+                            ('git show "$h:code-review/x"', "修飾子"),
+                            ("for path in a b; do git log; done", "別の名前にする"),
+                            ("grep --include=*.sh x . && echo ====", "--include=*.sh")):
+            with self.subTest(cmd=cmd):
+                res = self.run_cmd(cmd, AI_AGENT="claude-code_2-1-330_agent")
+                self.assertBlocked(res, needle)
+                self.assertNotIn("= not found", res.stderr)
 
     def test_blocks_an_unquoted_glob_in_an_option_value(self):
         for cmd in ("grep -rn x --include=*.sh .", "find . -name *.py", "rg x -g*.ts"):
