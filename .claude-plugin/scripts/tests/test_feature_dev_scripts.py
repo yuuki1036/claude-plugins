@@ -1883,5 +1883,56 @@ class GvLoopProcedureTest(unittest.TestCase):
         self.assertIn("MAJOR / MINOR", fix)
 
 
+class PreImplementationStopSkipTest(unittest.TestCase):
+    """足切りの停止点と Phase 5 の承認は、現行世代の Opus かつ effort medium の回は止まらない（GitHub issue #588）.
+
+    条件は SKILL.md の「止まらない条件」1 か所に置き、phase-5.md はそこを指す。SKILL.md も phase ファイルも
+    Read で読むので、effort は Bash で取る。
+    """
+
+    SKILL = REPO / "feature-dev" / "skills" / "feature-dev" / "SKILL.md"
+    PHASE5 = REPO / "feature-dev" / "skills" / "feature-dev" / "references" / "phase-5.md"
+
+    def condition(self) -> str:
+        text = flow_text(self.SKILL)
+        i = text.index("**止まらない条件**")
+        return text[i:text.index("\n", i)]
+
+    def test_condition_is_current_opus_and_medium(self):
+        cond = self.condition()
+        self.assertIn("この停止点と Phase 5 の承認で共通", cond)
+        self.assertIn("**現行世代の Opus（またはそれより上位）**で、かつ effort が `medium` なら止まらない", cond)
+        self.assertIn("`printenv CLAUDE_EFFORT`", cond)
+        self.assertIn("「足切りしたこと」と「変更方針」を出し", cond)
+        self.assertIn("モデル切り替えの案内は添えずに、ターンを終えずに", cond)
+        self.assertIn("前の世代の Opus・Opus 以外のモデル・effort が `medium` 以外か空のときは止まる", cond)
+
+    def test_cutoff_stop_points_to_the_condition(self):
+        text = flow_text(self.SKILL)
+        stop = text[text.index("**足切りしたときの停止点**"):text.index("> 🔀", text.index("**足切りしたときの停止点**"))]
+        self.assertIn("「止まらない条件」に当たる回を除く", stop)
+        # 止まらずに進んだ回に「承認した方針」として扱うもの（#319 の停止の基準を失わない）
+        self.assertIn("停止点で承認された方針（止まらずに進んだ回は停止点で出した変更方針）に読み替える", text)
+        self.assertIn("止まらずに進んだ回は、実装の途中か後に求められたら", text)
+
+    def test_phase5_approval_skips_on_the_same_condition(self):
+        phase5 = self.PHASE5.read_text()
+        normal = phase5[phase5.index("### Normal Mode"):phase5.index("### Fix Mode")]
+        self.assertIn("**DO NOT START WITHOUT USER APPROVAL**（SKILL.md の「止まらない条件」に当たる回を除く", normal)
+        skip = next(l for l in normal.splitlines() if l.strip().startswith("**止まらない回**"))
+        self.assertIn("SKILL.md の「止まらない条件」", skip)
+        self.assertIn("設計の引き継ぎ要約は上のとおり本文に書き出し", skip)
+        self.assertIn("承認を待たずに 2. へ進む", skip)
+        self.assertIn("モデル切り替えの案内は添えず", skip)
+        # 承認メッセージの構成要素（箇条）と取り違えないよう、1. の冒頭に例外を書く
+        self.assertIn("1. Wait for explicit user approval（下の「止まらない回」を除く）", normal)
+        # 止まらずに進んだ回も、方針を変えるときの停止（4.）は効く
+        self.assertIn("止まらずに進んだ回は、そこで書き出した要約・変更方針", normal)
+        self.assertIn("書き出した要約を 4. の「承認した方針」として扱う", skip)
+        self.assertIn("止まらない回は停止点で出した方針を承認した方針として扱う", phase5)
+        fix = phase5[phase5.index("### Fix Mode"):]
+        self.assertIn("停止点で承認した方針（止まらずに進んだ回は停止点で出した方針）と別の手段が要るなら", fix)
+
+
 if __name__ == "__main__":
     unittest.main()

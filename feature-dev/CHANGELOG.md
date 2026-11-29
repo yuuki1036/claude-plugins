@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.31.0] - 2026-11-29
+
+### Changed
+
+- 足切りした回の停止点と、8 phase を回す回の Phase 5 の承認は、メインモデルが現行世代の Opus（またはそれより上位）で effort が `medium` の回、止まらずに進むようにした（2026-11-28 決定、2026-11-29 に現行世代の Opus に絞り Phase 5 を含めた / GitHub issue #588）。条件は SKILL.md の「止まらない条件」に 1 か所だけ置き、phase-5.md はそこを指す。止まらない回も、足切りしたこと・変更方針（Phase 5 は設計の引き継ぎ要約）は今どおり出し、モデル切り替えの案内だけを出さない。Phase 5 では設計の承認も取らず、書き出した要約を「承認した方針」として扱う（実装中に方針を変えるときは今どおり止まる）。effort は Bash の `printenv CLAUDE_EFFORT` で取る（SKILL.md と phase ファイルは Read で読むので、本文の effort の変数は展開されない）
+
 ## [2.30.3] - 2026-11-28
 
 ### Changed

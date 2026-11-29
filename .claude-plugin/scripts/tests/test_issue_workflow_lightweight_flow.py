@@ -535,5 +535,38 @@ class MutationLineTest(unittest.TestCase):
         self.assertIn("変異テスト", report(), "変異テストを回さなかった理由を報告に残していない")
 
 
+class PreImplementationStopSkipTest(unittest.TestCase):
+    """Step 1 の停止点は、現行世代の Opus かつ effort medium の回は止まらない（GitHub issue #588）.
+
+    lightweight-flow.md は Read で読むので、本文の effort の変数は展開されない。effort は Bash で取る。
+    止まらない回も変更方針と従う規約の行は残す（利用者がずれに気づく手がかり / #340）。
+    """
+
+    def step1(self) -> str:
+        # 折り返し位置に依存しないよう改行を潰して比べる（同じファイルの report() と同じ流儀）
+        text = flow_text(FLOW)
+        i = text.index("### Step 1")
+        return text[i:text.index("### Step 2", i)].replace("\n", "")
+
+    def test_skip_condition_is_current_opus_and_medium(self):
+        skip = self.step1()[self.step1().index("**止まらない回**"):]
+        self.assertIn("**現行世代の Opus（またはそれより上位）**", skip)
+        self.assertIn("effort が `medium` なら、止まらずに進む", skip)
+        self.assertIn("`printenv CLAUDE_EFFORT`", skip)
+        # 変数展開に頼る書き方を戻さない（Read で読むファイルでは展開されず、常に止まらないか常に止まる）
+        self.assertNotIn("${CLAUDE_EFFORT}", self.step1())
+        self.assertIn("前の世代の Opus・Opus 以外のモデル・effort が `medium` 以外か空のときは、上のとおり止まる", skip)
+
+    def test_skip_keeps_plan_and_conventions_lines(self):
+        skip = self.step1()[self.step1().index("**止まらない回**"):]
+        self.assertIn("変更方針と従う規約の 2 行は上のとおり出し", skip)
+        self.assertIn("モデル切り替えの案内は添えずに、そのまま実装に入る", skip)
+        # 返信の来ない回も、進め方の変更の記録と実装の入り方が読めること
+        self.assertIn("返信で（止まらずに進んだ回は実装の途中か後に）進め方を変えるよう言われたら", self.step1())
+        self.assertIn("返信を受けたら（止まらない回はそのまま）", self.step1())
+        self.assertIn("止まらない回は実装の途中か後に受ける", self.step1())
+        self.assertIn("（下の「止まらない回」を除く）", self.step1())
+
+
 if __name__ == "__main__":
     unittest.main()

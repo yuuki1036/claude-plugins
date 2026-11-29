@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。「判断基準」の F は feature-dev の SKILL.md「適用範囲」の最後まで回す条件、L は軽量フローの「対象」を要約したもの（プラグイン間依存禁止のため要約で持つ）。正本が変わったら「判断基準」を確認して pin を打ち直す -->
-<!-- SSOT: feature-dev/skills/feature-dev/SKILL.md#適用範囲 @9e7a2b9a -->
+<!-- SSOT: feature-dev/skills/feature-dev/SKILL.md#適用範囲 @1c7e5307 -->
 <!-- SSOT: issue-workflow/skills/start/references/lightweight-flow.md#対象 @d6c610d5 -->
 
 # 進め方の判断と記録（Phase F7）

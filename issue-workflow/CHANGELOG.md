@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.21.0] - 2026-11-29
+
+### Changed
+
+- 軽量フローの Step 1 は、メインモデルが現行世代の Opus（またはそれより上位）で effort が `medium` の回、書き始める前に止まらずに進むようにした（2026-11-28 決定、2026-11-29 に現行世代の Opus に絞った / GitHub issue #588）。変更方針と従う規約の 2 行は今どおり出し、モデル切り替えの案内だけを出さない。effort は Bash の `printenv CLAUDE_EFFORT` で取る（lightweight-flow.md は Read で読むので、本文の effort の変数は展開されない）。前の世代の Opus・Opus 以外のモデル・effort が `medium` 以外か空の回は今どおり止まる。止まらない回は、F7 の「変えるなら返信で」と進め方の変更を実装の途中か後に受ける（実装の後なら残りの Step を止めて移る）
+
 ## [1.20.0] - 2026-11-28
 
 ### Changed
