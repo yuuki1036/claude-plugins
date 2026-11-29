@@ -18,6 +18,7 @@ pr-creator Step 4.6 が PR に添付する図を、JSON の定義から SVG に�
 - state / flow: 往復の辺のラベルが向き（横・縦）に関わらず重ならない・自己ループのラベルが入ってくる辺の
   ラベルと重ならない・間の箱を横切る辺を曲げる・線の端が箱の境界に乗る・範囲の枠がメンバーだけを囲む
 - flow の自動配置: groups の枠ごとに行（TB は列）の帯を取り、枠の外の箱は帯の行を避ける（#499）
+- flow の範囲の枠: 見出しで右へ伸びた枠が右の列の箱に掛かるときだけ列の間隔を広げ、掛からない図は動かさない（#572）
 - sequence の注記・区間の枠・エラーで戻る線・参加者の 2 行目（#533）: 注記は生存線の右で次の生存線に届かず、
   前後の呼び出しと縦に重ならない。区間の枠は札に名前、右に説明を括弧なしで出し、枠の予算に数えない。
   エラーで戻る線は赤の破線。2 行目は見出しの箱に収まる。新しいキーを使わない図は前の版と同じバイト列を出す（枠が次の生存線を越えていた図は列の間隔が広がる）
@@ -1201,6 +1202,100 @@ class GroupBandLayoutTest(unittest.TestCase):
         self.assertLess(at[0], at[1])
         self.assertLess(at[1], at[2])
         self.assert_frames_hold_only_members(root, out, spec)
+
+
+LONG_HEADING = "とても長い範囲の見出しをここに書いておく"
+
+
+def headed(spec: dict, label: str) -> dict:
+    return {**spec, "groups": [{**g, "label": label} for g in spec["groups"]]}
+
+
+class GroupHeadingSpacingTest(unittest.TestCase):
+    """見出しで右へ伸びた範囲の枠が右の列の箱に掛かるときだけ、列の間隔を広げる（#572）.
+
+    広げた回は、右の箱の左端が枠の右端から 16（枠がメンバーを囲む余白と同じ）離れる。掛からない図は、
+    見出しを短くした同じ定義と箱の位置が変わらない.
+    """
+
+    def assert_pushed_out(self, spec: dict, outsider: str) -> None:
+        root, out = render(spec)
+        frame = rect_of(groups(root, "group")[0])
+        self.assertAlmostEqual(rect_of(node(root, outsider))[0] - frame[2], 16, delta=0.15)
+        self.assertFalse([w for w in out if "メンバーでない" in w], out)
+        # 同じ定義でも見出しが短ければ掛からないので、広がったのは見出しのせいだと分かる
+        short, _ = render(headed(spec, "範囲"))
+        self.assertLess(rect_of(node(short, outsider))[0], rect_of(node(root, outsider))[0])
+
+    def assert_unmoved(self, spec: dict) -> list[str]:
+        root, out = render(spec)
+        short, _ = render(headed(spec, "範囲"))
+        for nd in spec["nodes"]:
+            self.assertEqual(rect_of(node(root, nd["id"])), rect_of(node(short, nd["id"])), nd["id"])
+        return out
+
+    def test_widens_when_heading_reaches_the_next_column(self):
+        # b を既定より広い箱にして、箱の幅の差（右の箱の半分 − メンバーの半分）の向きも固定する
+        cases = {
+            "LR": {"type": "flow", "nodes": [{"id": "a"}, {"id": "b", "label": "幅の広い箱のラベル"}],
+                   "edges": [{"from": "a", "to": "b"}], "groups": [{"label": LONG_HEADING, "nodes": ["a"]}]},
+            # 同じ層の 2 つ目の行は、TB では a の右に来る
+            "TB": {"type": "flow", "direction": "TB", "nodes": [{"id": "a"}, {"id": "b"}],
+                   "groups": [{"label": LONG_HEADING, "nodes": ["a"]}]},
+            "pos": {"type": "flow", "nodes": [{"id": "a", "pos": [0, 0]}, {"id": "b", "pos": [1, 0]}],
+                    "groups": [{"label": LONG_HEADING, "nodes": ["a"]}]},
+            # 全角は太字でも幅が変わらないので、広げる量を見出しの太字の幅で測っているかは半角の見出しでしか分からない
+            "half-width": {"type": "flow", "nodes": [{"id": "a"}, {"id": "b"}], "edges": [{"from": "a", "to": "b"}],
+                           "groups": [{"label": "a" * 60, "nodes": ["a"]}]},
+        }
+        for name, spec in cases.items():
+            with self.subTest(name):
+                self.assert_pushed_out(spec, "b")
+
+    def test_widens_only_as_far_as_the_leftmost_member_needs(self):
+        # 2 列にまたがる枠は、左端を決める a から測って足りる分だけ広げる（b から測ると広げすぎる）
+        spec = {"type": "flow", "nodes": [{"id": "a"}, {"id": "b"}, {"id": "c"}],
+                "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}],
+                "groups": [{"label": "あ" * 30, "nodes": ["a", "b"]}]}
+        self.assert_pushed_out(spec, "c")
+
+    def test_keeps_layout_when_nothing_is_to_the_right(self):
+        # 上の TB と同じ定義を LR で描くと、b は a の下に来て右の列には何も無い
+        out = self.assert_unmoved({"type": "flow", "nodes": [{"id": "a"}, {"id": "b"}],
+                                   "groups": [{"label": LONG_HEADING, "nodes": ["a"]}]})
+        self.assertFalse([w for w in out if "メンバーでない" in w], out)
+
+    def test_keeps_default_gap_when_the_frame_stops_short_of_the_next_box(self):
+        # 13 字は枠の右端が b の左端の 8 手前で止まる（16 の余白には足りないが、掛かってはいない）
+        for label in ("範囲", "あ" * 13):
+            with self.subTest(label=label):
+                spec = {"type": "flow", "nodes": [{"id": "a"}, {"id": "b"}], "edges": [{"from": "a", "to": "b"}],
+                        "groups": [{"label": label, "nodes": ["a"]}]}
+                root, out = render(spec)
+                b, frame = rect_of(node(root, "b")), rect_of(groups(root, "group")[0])
+                self.assertAlmostEqual(b[0] - rect_of(node(root, "a"))[2], 72, delta=0.15)
+                self.assertLess(frame[2], b[0])
+                self.assertFalse([w for w in out if "メンバーでない" in w], out)
+
+    def test_leaves_outsiders_in_the_members_column_to_the_warning(self):
+        # 間隔では離せない（同じ列にいる）ので、広げずに warn= を残す
+        spec = {"type": "flow", "nodes": [{"id": "a", "pos": [0, 0]}, {"id": "b", "pos": [0, 1]},
+                                          {"id": "c", "pos": [0, 2]}],
+                "groups": [{"label": LONG_HEADING, "nodes": ["a", "c"]}]}
+        out = self.assert_unmoved(spec)
+        self.assertTrue(any(w.endswith("\tgroups[0] の枠に、メンバーでない 'b' が入った（pos で並べ直す）") for w in out),
+                        out)
+
+    def test_leaves_outsiders_less_than_a_column_away_to_the_warning(self):
+        # 0.25 列の差で割ると間隔が 4 倍に膨らみ、重なりの warn= が横幅の warn= にすり替わる。広げずに重なりを知らせる。
+        # 1 列右の c は枠に掛かるので広げて離すが、b のための間隔は取らないので c が枠の右端から 16 離れるだけで済む
+        spec = {"type": "flow", "nodes": [{"id": "a", "pos": [0, 0]}, {"id": "b", "pos": [0.25, 0]},
+                                          {"id": "c", "pos": [1, 0]}],
+                "groups": [{"label": LONG_HEADING, "nodes": ["a"]}]}
+        root, out = render(spec)
+        self.assertTrue(any(w.endswith("\t箱 'a' と 'b' が重なる（pos の間隔を 1 以上空ける）") for w in out), out)
+        self.assertFalse([w for w in out if "1200 を超えた" in w], out)
+        self.assertAlmostEqual(rect_of(node(root, "c"))[0] - rect_of(groups(root, "group")[0])[2], 16, delta=0.15)
 
 
 class GraphEdgeTest(unittest.TestCase):
