@@ -20,6 +20,14 @@ cases:
     prompt: この文章を添削してほしい
     expected_skill: writing-polish:writing-polish
     k: 3
+  - id: structure-trigger-ja
+    prompt: 前回の計画書と見比べて、今回の計画書の構成を見直してほしい
+    expected_skill: writing-polish:structure-review
+    k: 3
+  - id: report-polish-stays-ja
+    prompt: この報告書の文章を推敲して
+    expected_skill: writing-polish:writing-polish
+    k: 3
 
   # --- カテゴリ7 判定校正: 発火すべき入力 ---
   - id: cat7-fire-bundling
