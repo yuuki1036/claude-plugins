@@ -2,6 +2,18 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.171.0] - 2026-11-29
+
+### Added
+
+- **self-review の Step 7 が、直した行をレビューを通していない修正として示し、回し直しの回数に上限を付けるようにした**（GitHub issue #446 / 2026-11-29 決定）。Step 7 の修正は再レビューを通らない。指摘を直すたびに回し直すと、回すたびに新しい指摘を直して差分が出るので収まらない（11 回続いた実例がある）。収まる基準は「上限回数 + delta」にした。直す前に `prior-fixes.sh before-fix` で作業ツリーの tree を記録し、直した後に `prior-fixes.sh after-fix` が変わったファイルと行数・回し直しの回数・上限を出す。報告の末尾に「レビューを通していない修正」の節を足し、回し直すなら `--since=<fix_base>` を付けるよう示す（`--since` は直した行を主に見る / #313）。その `--since` で回し直した回だけ回数を 1 足し、effort で決めた上限（feature-dev の G-V ループと同じ表。`medium` は 1 回）に達したら回し直しを勧めない。回し直すかは呼び出し元のフローが決め、単独で起動した回は利用者が指示したときだけ回す。記録は作業ツリーごと（`review_path fixbase`）で、`before-fix` は最初に前回の記録を消す（失敗した回に前回の起点からの変更を出さない）。`--since` を付けない回し直しは数えない。Step 7 で作った未追跡のファイルは回し直しても見ないので、`untracked_files=` で数えて報告に印を付ける。Step 1 の `--since` の節・prior-fixes-guide.md の 5 節も合わせた
+
+## [2.170.0] - 2026-11-29
+
+### Changed
+
+- **self-review の Step 7 で修正方針を聞かず、指摘を全部直すようにした**（GitHub issue #589 / 2026-11-28 決定。文書への指摘の扱いと残す確認は 2026-11-29 決定）。見出しは「7. 指摘の修正と報告」。これまでは AskUserQuestion で「すべて修正 / BLOCKER/CRITICAL のみ / このまま」とコメント推敲・Markdown 推敲の採否を聞いていたが、選ばれるのはほぼ推奨の選択肢で、聞くたびに作業が止まっていた。指摘は severity によらず全部直し、md ファイルへの指摘もコードと同じに直す。コメント推敲は全件、Markdown 推敲は `[確実]` の分だけ当てる（0 件なら当てない）。聞くのは、直し方の候補が 2 つ以上あり、選び方で挙動か契約が変わり、diff・spec・Issue・ADR から選べない指摘だけで、ほかを直した後に 1 問ずつ聞く。Recommended は付けず、回答が無ければ直さずに見送る。訂正の伝播前ガード（#71）は直す前に通し、一次ソースで覆った指摘は典拠と並べて見送る。BLOCKER を残したときの再確認は無くし、直した後に出す定型の報告（`### 🔧 Step 7: 修正の結果`）の先頭に残した BLOCKER を出す。publish が出す行は `Step 7 で直すもの:` に変えた（件数から決める判定は同じ）。md-polish-guide.md の 4・6 節・prior-fixes-guide.md・comment-polish・design-review-guide.md・scoring-guide.md・step-6.4.md・step-8.md・worktree-teardown-flow.md・orchestration-measurement.md・review-guide-format.md・self-review の step-1.md と step-6.md（レポートの別枠の見出しと、fleet 区間・publish の段落の Step 7 の呼び方）・orchestration-optional-flows.md の 15 節・README・commands/self-review.md の記述と、prior-fixes まわりのスクリプトのコメント、recall fixture の README（対話モードでは 1 回ごとに fixture を作り直す）も合わせた
+
 ## [2.169.9] - 2026-11-28
 
 ### Changed

@@ -1,14 +1,14 @@
 # 前回の指摘への修正（self-review 限定 / GitHub issue #298）
 
-前回の self-review の Step 7 で修正を選んだ指摘を記録し、次の self-review で今回の diff と照合して、範囲を絞った回でも検証済みにしない仕組み。記録・照合・消去の正本は `scripts/prior-fixes.sh`（本体は `scripts/lib/prior_fixes.py`）。`--embed` で呼ぶ feature-dev は Step 7 を通らないので、前回の対象を `--prior-findings` で渡す（4 節 / GitHub issue #313）。reviewer への渡し方は記録分と同じ（照合の違いは 4 節）。
+前回の self-review の Step 7 で直した指摘を記録し、次の self-review で今回の diff と照合して、範囲を絞った回でも検証済みにしない仕組み。記録・照合・消去の正本は `scripts/prior-fixes.sh`（本体は `scripts/lib/prior_fixes.py`）。`--embed` で呼ぶ feature-dev は Step 7 を通らないので、前回の対象を `--prior-findings` で渡す（4 節 / GitHub issue #313）。reviewer への渡し方は記録分と同じ（照合の違いは 4 節）。
 
-**読むタイミング**: Step 1 で `## prior-fixes` が出たときと、Step 7 で修正を選んだとき。どちらも無い回は読まない。
+**読むタイミング**: Step 1 で `## prior-fixes` が出たときと、Step 7 で指摘を直したとき。どちらも無い回は読まない。
 
 - **なぜ要るか**: 指摘を受けた修正は、指摘されたケースだけに合わせた狭い直し方になりやすく、最も見直しが要る行になる。ところが `--focus` や共通ブロックのスコープで「前回以降」に絞ると、その修正も「前回以前」に入って検証済みになり、どのレビューにも見られなかった（実測: 5 回の self-review で報告 0 件にした PR が、外部レビューで、直したフラグが同じ形の別の 2 ケースを拾っていないと指摘された）
 
 ## 1. `## prior-fixes` が出た回（Step 1 → Phase 0 → Step 4 → Step 6）
 
-出力は、前回の Step 7 で修正を選んだ指摘のうち、今回の diff が触ったファイルの分（`file:line<TAB>観点<TAB>要旨`。行番号は指摘した時点のもので、修正でずれていることがある）。次の 3 つを守る:
+出力は、前回の Step 7 で直した指摘のうち、今回の diff が触ったファイルの分（`file:line<TAB>観点<TAB>要旨`。行番号は指摘した時点のもので、修正でずれていることがある）。次の 3 つを守る:
 
 - **絞り込みの例外**: `--focus` / `--exclude` や共通ブロックのスコープ（「前回以降」など）で範囲を絞った回でも、この行を検証済み（`already verified`）に入れない。各行の観点の reviewer を構成に入れ（`--focus` に無い観点でも入れる）、その reviewer の担当ファイルに当該ファイルを含める。実効上限に収まらなければ既存の reviewer に相乗りさせる — **ただし `--since` の回は triage-guide.md `### 6.5` に従い、effort 上限の内側では相乗りにせず専任を起動する**
 - **観点のキーが reviewer の観点でない行**: `specialist-*` はその specialist を red-flag の有無によらず起動して割り当てる（修正が red-flag の形を消すと、delta では起動しなくなる）。`recall-skeptic` / `meta` / 語彙外のキーは reviewer-bugs に割り当てる（skeptic と meta は前回の対象を受け取らない層なので、確かめ役にならない）
@@ -17,10 +17,10 @@
 
 ## 2. 記録する回（Step 7）
 
-「すべて修正」「BLOCKER/CRITICAL のみ」で修正を終えたら、修正した指摘を記録する（コマンドは self-review の Step 7。`skills/self-review/references/step-7.md`）。`file` は repo のルート相対、`focus` は観点判定表のキー、`title` は指摘の要旨。
+Step 7 で指摘の修正を終えたら、直した指摘を記録する（コマンドは self-review の Step 7。`skills/self-review/references/step-7.md`）。`file` は repo のルート相対、`focus` は観点判定表のキー、`title` は指摘の要旨。
 
 - 記録は作業ツリーに 1 ファイルで、中をブランチ別に持つ。同じブランチで記録し直すと、そのブランチの前回の分を置き換える
-- 「このまま」の回は記録しない。`--embed` の回は Step 7 自体を通らないので記録しない（feature-dev の G-V ループは、前回の対象を `--prior-findings` で、範囲を `--since` で渡して見直す / #313）
+- 直した指摘が 0 件の回は記録しない（見送った指摘は入れない）。`--embed` の回は Step 7 自体を通らないので記録しない（feature-dev の G-V ループは、前回の対象を `--prior-findings` で、範囲を `--since` で渡して見直す / #313）
 - detached HEAD ではブランチ名が常に `HEAD` になり、無関係な作業の記録と一致するので、記録も照合もしない
 - 書き込めなかった回（一時ディレクトリを作れない等）は `WARN:` を出して exit 1 で終わる。レビューは続けてよい（次の回は照合を飛ばすだけ）
 
@@ -41,3 +41,16 @@ self-review の `--prior-findings=<path>` で渡す前回の対象。feature-dev
 - **並び順と上限**: 書き手は古い順（後ろほど新しい）に並べる。上限は 50 件（記録と同じ）で、超えたら前から捨てて WARN を出す（直前の回の対象が残る）
 - **detached HEAD でも出す**（記録はブランチ名で照合するので使わないが、渡された分は記録に頼らない）
 - **記録には書かず、publish の clear でも消さない**（呼び出し元が毎回渡す）
+
+## 5. レビューを通していない修正と回し直しの上限（Step 7 / GitHub issue #446）
+
+Step 7 の修正は再レビューを通らない。回し直すたびに新しい指摘を直して差分が出るので、上限を決めないと回し直しが収まらない（指摘の修正のたびに回し直し、11 回続いた実例がある）。収まる基準は「上限回数 + delta」（2026-11-29 決定）: 回し直しは `--since` で直した行の周りを主に見て、回数は effort で決めた上限で止める。
+
+- `prior-fixes.sh before-fix [--since <tree>]`: 直す前の作業ツリー（未追跡を含む）の tree を `fix_base=` に出し、作業ツリーごとに記録する。`--since` が前回の記録の tree と同じ回だけ、回し直しの回数（`reruns=`）を 1 足す。それ以外は 0 に戻す
+- `prior-fixes.sh after-fix --effort <effort>`: 記録の後に変わったファイルと行数（`changed_files=` / `changed_lines=` と `<追加>\t<削除>\t<path>` の行）、`reruns=` / `max_reruns=` / `next=` を出す。`next=` は `none`（変わっていない）/ `rerun`（上限の手前）/ `stop`（上限に達した）。記録が無ければ `fix_base=missing`、比べられなければ `fix_base=unavailable`
+- 上限の値は `prior-fixes.sh` の `max_reruns` が持つ（feature-dev の G-V ループの `max_iterations` と同じ値にしてある。知らない effort は `medium` と同じ）
+- 回数を足すのは、前回の `fix_base` を `--since` に渡した回し直しだけ。`--since` を付けない回し直しは全体の見直しとして扱い、回数を 0 に戻す。上限で止まるのは Step 7 の報告どおりに回し直した回で、「もう一度 self-review」とだけ言われて回す回には上限が掛からない
+- `after-fix` の `untracked_files=` は、変わったファイルのうち今は未追跡のもの。self-review の diff は未追跡を含まないので、回し直しても見ない
+- `before-fix` は最初に前回の記録を消す。tree を作れない・書けない回は記録が残らず、続く `after-fix` は `fix_base=missing` を出す（前回の起点からの変更を、今回直した分として出さない）
+- 回し直すかは呼び出し元のフローが決める。単独で起動した回は利用者の指示があったときだけで、`next=stop` の回は勧めない（Step 7 の「レビューを通していない修正を示す」）
+- `--embed` の回は Step 7 を通らないので記録しない。feature-dev は Phase 6.9 で回数を数える

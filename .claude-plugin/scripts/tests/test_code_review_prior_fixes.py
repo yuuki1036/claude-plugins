@@ -2,7 +2,7 @@
 """前回の指摘への修正の記録と照合（`code-review/scripts/prior-fixes.sh`）の回帰テスト（GitHub issue #298）.
 
 self-review を「前回以降」に絞ると、前回の指摘を受けて入れた修正が検証済みに入り、どのレビューにも
-見られなかった。Step 7 で修正を選んだ指摘を記録し、次の self-review の Step 1 が今回の diff と照合する。
+見られなかった。Step 7 で直した指摘を記録し、次の self-review の Step 1 が今回の diff と照合する。
 記録はセッションをまたいで読むので作業ツリーで鍵を作り、publish が消す。
 
 実行:
@@ -487,6 +487,146 @@ class PriorFixesPublishTest(PriorFixesFixture):
         self.triage()
         self.publish("code-review:review")
         self.assertIn("## prior-fixes", self.match())
+
+
+class FixBaseTest(PriorFixesFixture):
+    """Step 7 が直した行（レビューを通していない行）と、回し直しの上限（GitHub issue #446）.
+
+    指摘を直すたびに回し直し、回すたびに新しい指摘を直して 11 回続いた。直す前の作業ツリーを記録し、
+    `--since` でその修正を確かめる回し直しだけを数え、effort の上限で `next=stop` を出す。
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        # 土台は TMPDIR を使い捨てリポジトリの中（`tmp/`）に置く。記録のファイルが「直した行」に混ざらないように外す
+        self.write(".gitignore", "tmp/\n")
+        self.git("add", ".gitignore")
+        self.git("commit", "-q", "-m", "ignore")
+
+    @staticmethod
+    def kv(out: str) -> dict[str, str]:
+        return dict(line.split("=", 1) for line in out.splitlines() if "=" in line and "\t" not in line)
+
+    def fix_round(self, since: str = "", effort: str = "medium", edit: str = "fixed") -> dict[str, str]:
+        """before-fix → 直す（1 ファイル書き換え）→ after-fix を 1 回分回す."""
+        r = self.prior("before-fix", args=("--since", since) if since else ())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        before = self.kv(r.stdout)
+        self.write("src/a.ts", edit + "\n")
+        r = self.prior("after-fix", args=("--effort", effort))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        after = self.kv(r.stdout)
+        after["_before"] = before["fix_base"]
+        after["_before_reruns"] = before["reruns"]
+        after["_raw"] = r.stdout
+        return after
+
+    def test_after_fix_lists_the_lines_changed_since_before_fix(self):
+        self.write("src/a.ts", "one\n")
+        a = self.fix_round(edit="one\ntwo")
+        self.assertEqual((a["changed_files"], a["changed_lines"]), ("1", "1"))
+        self.assertIn("1\t0\tsrc/a.ts", a["_raw"].splitlines())
+        self.assertEqual(a["fix_base"], a["_before"])
+
+    def test_a_first_review_may_be_rerun_once_at_medium(self):
+        a = self.fix_round()
+        self.assertEqual((a["reruns"], a["max_reruns"], a["next"]), ("0", "1", "rerun"))
+
+    def test_a_rerun_with_since_counts_and_stops_at_the_limit(self):
+        first = self.fix_round(edit="v1")
+        second = self.fix_round(since=first["fix_base"], edit="v2")
+        self.assertEqual(second["_before_reruns"], "1")
+        self.assertEqual((second["reruns"], second["next"]), ("1", "stop"))
+
+    def test_a_rerun_without_the_recorded_tree_starts_over(self):
+        """`--since` が前回の記録と違う（別の起点・付けない）回は、回し直しに数えない."""
+        first = self.fix_round(edit="v1")
+        self.assertEqual(self.fix_round(since="0" * 40, edit="v2")["reruns"], "0")
+        self.assertEqual(self.fix_round(edit="v3")["reruns"], "0")
+        self.assertNotEqual(first["fix_base"], "")
+
+    def test_the_limit_follows_effort(self):
+        for effort, limit in (("low", "0"), ("medium", "1"), ("high", "2"), ("xhigh", "3"), ("max", "3"),
+                              ("", "1"), ("unknown", "1")):
+            with self.subTest(effort=effort):
+                self.prior("before-fix")
+                self.write("src/a.ts", effort + "-x\n")
+                r = self.prior("after-fix", args=("--effort", effort) if effort else ())
+                self.assertEqual(self.kv(r.stdout)["max_reruns"], limit)
+
+    def test_low_effort_stops_after_the_first_review(self):
+        self.assertEqual(self.fix_round(effort="low")["next"], "stop")
+
+    def test_nothing_changed_is_none(self):
+        self.write("src/a.ts", "same\n")
+        a = self.fix_round(edit="same")
+        self.assertEqual((a["changed_files"], a["next"]), ("0", "none"))
+
+    def test_after_fix_without_before_fix_is_missing(self):
+        r = self.prior("after-fix")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "fix_base=missing"))
+
+    def test_an_untracked_new_file_counts_as_unreviewed(self):
+        self.prior("before-fix")
+        self.write("src/new.ts", "n\n")
+        out = self.prior("after-fix").stdout
+        self.assertIn("1\t0\tsrc/new.ts", out.splitlines())
+        self.assertEqual(self.kv(out)["untracked_files"], "1")
+
+    def test_a_tracked_change_is_not_counted_as_untracked(self):
+        self.write("src/a.ts", "tracked\n")
+        self.git("add", "src/a.ts")
+        self.git("commit", "-q", "-m", "a")
+        self.assertEqual(self.fix_round()["untracked_files"], "0")
+
+    def test_since_with_equals_counts_the_rerun(self):
+        """self-review は `--since=<tree>` の形で受けるので、その形のまま渡しても数える."""
+        first = self.fix_round(edit="v1")
+        r = self.prior("before-fix", args=("--since=" + first["fix_base"],))
+        self.assertEqual((r.returncode, self.kv(r.stdout)["reruns"]), (0, "1"))
+        self.write("src/a.ts", "v2\n")
+        r = self.prior("after-fix", args=("--effort=medium",))
+        self.assertEqual(self.kv(r.stdout)["next"], "stop")
+
+    def test_a_failed_before_fix_does_not_leave_the_previous_record(self):
+        """tree を作れなかった回に前回の記録が残ると、前回の起点からの変更を今回直した分として出す."""
+        self.fix_round(edit="v1")
+        bad = self.root / ".git" / "index"
+        bad.write_bytes(b"broken")
+        r = self.prior("before-fix")
+        self.assertEqual(r.stdout.strip(), "fix_base=unavailable")
+        r = self.prior("after-fix")
+        self.assertEqual(r.stdout.strip(), "fix_base=missing")
+
+    def test_high_effort_stops_at_its_limit(self):
+        first = self.fix_round(effort="high", edit="v1")
+        second = self.fix_round(since=first["fix_base"], effort="high", edit="v2")
+        self.assertEqual(second["next"], "rerun")
+        third = self.fix_round(since=second["fix_base"], effort="high", edit="v3")
+        self.assertEqual((third["reruns"], third["next"]), ("2", "stop"))
+
+    def test_before_fix_leaves_the_index_alone(self):
+        self.write("src/a.ts", "staged\n")
+        self.git("add", "src/a.ts")
+        self.write("src/b.ts", "untracked\n")
+        before = subprocess.run(["git", "status", "--porcelain"], cwd=self.root, capture_output=True,
+                                text=True, env=self._env()).stdout
+        self.prior("before-fix")
+        self.prior("after-fix")
+        after = subprocess.run(["git", "status", "--porcelain"], cwd=self.root, capture_output=True,
+                               text=True, env=self._env()).stdout
+        self.assertEqual(before, after)
+
+    def test_the_record_outlives_the_session(self):
+        """次のセッションの self-review が `--since` で回し直しても数える（作業ツリーで鍵を作る）."""
+        first = self.fix_round(edit="v1")
+        r = self.prior("before-fix", session="s2", args=("--since", first["fix_base"]))
+        self.assertEqual(self.kv(r.stdout)["reruns"], "1")
+
+    def test_bad_arguments_are_rejected(self):
+        for args in (("--since",), ("--effort",), ("--bogus",)):
+            with self.subTest(args=args):
+                self.assertEqual(self.prior("before-fix", args=args).returncode, 2)
 
 
 if __name__ == "__main__":

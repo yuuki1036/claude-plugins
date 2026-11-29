@@ -5,6 +5,18 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.32.0] - 2026-11-29
+
+### Changed
+
+- **Phase 6.9 の self-review の回し直しに回数の上限を付けた**（GitHub issue #446 / 2026-11-29 決定）。回し直した後の `save` → `check` には上限が無く、回し直しの指摘を直すたびに差分が出て、何度でも回せた。上限は G-V ループの `max_iterations` と同じ表で effort から決め（`low` は 0・`medium` は 1・`high` は 2・`xhigh` と `max` は 3）、達したら「self-review をもう一度回す」を選択肢から外して「静的オラクルだけ回す」を推奨にする。残った変更は Phase 7 のサマリに未レビューとして残る。README も合わせた
+
+## [2.31.1] - 2026-11-29
+
+### Changed
+
+- self-review の Step 7 が修正方針を聞かずに直すようになったことに合わせて、記述を直した（GitHub issue #589）。Phase 6 の `--embed` で skip するもの・Phase 7 の読み合わせの後の self-review で通るもの・README の同じ説明を、Step 7 を指す言い方（「Step 7（指摘の修正と報告）」「Step 7（指摘の修正）」など）に書き直した。消費サイトの SSoT pin を打ち直した。挙動は変えていない
+
 ## [2.31.0] - 2026-11-29
 
 ### Changed

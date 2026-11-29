@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.48.3] - 2026-11-29
+
+### Changed
+
+- git-commit-helper の、self-review を起動してからコミットへ進む節の記述を、self-review の Step 7 が修正方針を聞かずに直すようになったことに合わせた（GitHub issue #589）。「修正方針（「このまま」・修正の後）」「修正方針フローに従う」を Step 7 の修正の後と書き直した。挙動は変えていない
+
 ## [1.48.2] - 2026-11-29
 
 ### Changed

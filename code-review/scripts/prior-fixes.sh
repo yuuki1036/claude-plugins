@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
-# prior-fixes.sh — 前回の self-review で修正を選んだ指摘を記録し、次の self-review で照合する（GitHub issue #298）
+# prior-fixes.sh — 前回の self-review の Step 7 で直した指摘を記録し、次の self-review で照合する（GitHub issue #298）
 #
 # Usage:
 #   prior-fixes.sh record   # stdin: [{"file": ..., "line": ..., "focus": ..., "title": ...}, ...]（self-review Step 7）
 #   prior-fixes.sh match    # 記録のうち今回の diff に入った分を `## prior-fixes` で出す（Step 1。triage-signals.sh の後）
 #   prior-fixes.sh match --extra <path>   # self-review の `--prior-findings` の分も合わせて出す（GitHub issue #313）
 #   prior-fixes.sh clear    # 今回の diff に入った分を記録から消す（publish-review-event.sh が呼ぶ）
+#   prior-fixes.sh before-fix [--since <tree>]   # Step 7 が直す前の作業ツリーを記録する（GitHub issue #446）
+#   prior-fixes.sh after-fix [--effort <effort>]  # 直した後に、レビューを通していない行と回し直しの回数を出す
 #
 # 記録は作業ツリー単位（`review_path priorfix`）なので、次のセッションの self-review からも読める。
-# match は triage-signals.sh が書いた diff（`review_path diff`）を読む。本体は lib/prior_fixes.py。
+# match は triage-signals.sh が書いた diff（`review_path diff`）を読む。record / match / clear の本体は
+# lib/prior_fixes.py で、before-fix / after-fix はこのファイルの中に書いている。
 # `--extra` の分は記録に書かず、clear でも消さない（呼び出し元が毎回渡す）。
 #
-# 終了コード: 0 = 正常（記録が無い・別ブランチ・diff に入っていない回は何も出さずに 0）/
+# before-fix / after-fix（GitHub issue #446）: Step 7 の修正は再レビューを通らない。回し直すたびに新しい指摘を
+# 直すので、回し直しが収まらなかった（11 回続いた実例）。before-fix が直す前の作業ツリーの tree を記録し、
+# after-fix がその後に変わったファイルと行数（= レビューを通していない行）を出す。次の self-review が
+# `--since=<その tree>` で回し直した回だけ回数を 1 足し、effort で決めた上限に来たら `next=stop` を出す。
+# 記録は作業ツリーごと（`review_path fixbase`）で、ブランチを見ない（detached HEAD でも出す）。
+#
+# 終了コード（before-fix / after-fix は引数の誤りだけ 2 で、ほかは失敗も 0 で返し、`fix_base=missing` /
+# `fix_base=unavailable` の行で知らせる。下の 3 つは record / match / clear のもの）:
+# 0 = 正常（記録が無い・別ブランチ・diff に入っていない回は何も出さずに 0）/
 # 1 = 記録を書けない（WARN を出す。レビューは続けてよい）/ 2 = 引数・入力の誤り
 set -uo pipefail
 
@@ -22,6 +33,132 @@ review_paths_init "" || exit 2
 FILE=$(review_path priorfix) || exit 2
 CMD="${1:-}"
 EXTRA=""
+
+# 作業ツリー（未追跡を含む。.gitignore は尊重）の tree を作る。ref も index も動かさない。
+# feature-dev の review-snapshot.sh の作り方を写し（プラグイン間で依存しないので複製している）、一時 index の
+# 置き場所だけを git dir に変えた
+current_tree() {
+  local idx tmp tree gd
+  idx=$(git rev-parse --git-path index) || return 1
+  # 一時 index は git dir に置く。TMPDIR が作業ツリーの中にあると、add -A が一時 index 自身を拾う
+  gd=$(git rev-parse --absolute-git-dir) || return 1
+  tmp=$(mktemp "$gd/cr-fixbase-index.XXXXXX") || return 1
+  # -p で index の mtime を保つ（今の時刻にすると、同じ秒に同じサイズへ書き換えたファイルを stat だけで見落とす）
+  if [ -f "$idx" ]; then
+    cp -p "$idx" "$tmp"
+  else
+    rm -f "$tmp"
+  fi
+  if GIT_INDEX_FILE="$tmp" git add -A -- . >/dev/null 2>&1 \
+     && tree=$(GIT_INDEX_FILE="$tmp" git write-tree 2>/dev/null); then
+    rm -f "$tmp"
+    printf '%s' "$tree"
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
+# 回し直しの上限。feature-dev の G-V ループ（review-loop.md の Step 3.1）と同じ表で、知らない値は medium に倒す
+max_reruns() {
+  case "$1" in
+    low) echo 0 ;;
+    high) echo 2 ;;
+    xhigh|max) echo 3 ;;
+    *) echo 1 ;;
+  esac
+}
+
+case "$CMD" in
+  before-fix|after-fix)
+    BASEFILE=$(review_path fixbase) || exit 2
+    SINCE=""; EFFORT=""
+    shift
+    while [ $# -gt 0 ]; do
+      # self-review は `--since=<tree>` の形で受けるので、`=` の形も空白区切りと同じに読む
+      case "$1" in
+        --since=*) SINCE="${1#--since=}"; shift ;;
+        --effort=*) EFFORT="${1#--effort=}"; shift ;;
+        --since) [ $# -ge 2 ] || { echo "FATAL: --since に値が必要" >&2; exit 2; }; SINCE="$2"; shift 2 ;;
+        --effort) [ $# -ge 2 ] || { echo "FATAL: --effort に値が必要" >&2; exit 2; }; EFFORT="$2"; shift 2 ;;
+        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix [--effort <effort>]" >&2; exit 2 ;;
+      esac
+    done
+    # add -A はリポジトリ全体が対象なので、作業ツリーのルートで走らせる
+    cd "$REVIEW_WT" 2>/dev/null || { echo "fix_base=unavailable"; exit 0; }
+    PREV_TREE=""; PREV_RERUNS=0
+    if [ -f "$BASEFILE" ]; then
+      PREV_TREE=$(sed -n 's/^tree=//p' "$BASEFILE" | head -1)
+      PREV_RERUNS=$(sed -n 's/^reruns=//p' "$BASEFILE" | head -1)
+      case "$PREV_RERUNS" in ''|*[!0-9]*) PREV_RERUNS=0 ;; esac
+    fi
+    if [ "$CMD" = before-fix ]; then
+      # 前回の記録は読んだので先に消す。tree を作れない・書けない回に前回の記録が残ると、after-fix が
+      # 前回の起点からの変更を今回直した分として出し、回数も前回のまま数える
+      rm -f "$BASEFILE"
+      if ! TREE=$(current_tree); then
+        echo "fix_base=unavailable"
+        exit 0
+      fi
+      # 前回の Step 7 が直す前の tree を `--since` に渡した回だけが、その修正を確かめる回し直し
+      RERUNS=0
+      if [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then
+        RERUNS=$((PREV_RERUNS + 1))
+      fi
+      if ! printf 'tree=%s\nreruns=%s\n' "$TREE" "$RERUNS" > "$BASEFILE" 2>/dev/null; then
+        echo "WARN: 直す前の作業ツリーを記録できない（${BASEFILE}）" >&2
+        echo "fix_base=unavailable"
+        exit 0
+      fi
+      echo "fix_base=$TREE"
+      echo "reruns=$RERUNS"
+      exit 0
+    fi
+    if [ -z "$PREV_TREE" ]; then
+      echo "fix_base=missing"
+      exit 0
+    fi
+    if ! git cat-file -e "${PREV_TREE}^{tree}" 2>/dev/null || ! NEW=$(current_tree); then
+      echo "fix_base=unavailable"
+      exit 0
+    fi
+    STAT=$(git diff --no-renames --numstat "$PREV_TREE" "$NEW" 2>/dev/null || true)
+    FILES=0; LINES=0
+    if [ -n "$STAT" ]; then
+      FILES=$(printf '%s\n' "$STAT" | wc -l | tr -d ' ')
+      # バイナリは `-` で数えられないので 0 として足す
+      LINES=$(printf '%s\n' "$STAT" | awk -F'\t' '{ a = ($1 == "-") ? 0 : $1; d = ($2 == "-") ? 0 : $2; s += a + d } END { print s + 0 }')
+    fi
+    # 今は未追跡のファイル。self-review の diff は未追跡を含まないので、`--since` で回し直しても見ない。
+    # numstat のパスは rename の表記と引用符を含みうるので、名前は -z で取り直して突き合わせる
+    UNTRACKED=0
+    if [ -n "$STAT" ]; then
+      UNTRACKED=$(comm -12 \
+        <(git diff --no-renames --name-only -z "$PREV_TREE" "$NEW" 2>/dev/null | tr '\0' '\n' | sort -u) \
+        <(git ls-files --others --exclude-standard -z 2>/dev/null | tr '\0' '\n' | sort -u) | grep -c . || true)
+    fi
+    MAX=$(max_reruns "$EFFORT")
+    if [ "$FILES" -eq 0 ]; then
+      NEXT=none
+    elif [ "$PREV_RERUNS" -ge "$MAX" ]; then
+      NEXT=stop
+    else
+      NEXT=rerun
+    fi
+    echo "fix_base=$PREV_TREE"
+    echo "changed_files=$FILES"
+    echo "changed_lines=$LINES"
+    echo "untracked_files=${UNTRACKED:-0}"
+    echo "reruns=$PREV_RERUNS"
+    echo "max_reruns=$MAX"
+    echo "next=$NEXT"
+    if [ -n "$STAT" ]; then
+      printf '%s\n' "$STAT"
+    fi
+    exit 0
+    ;;
+esac
+
 # 想定外の形の引数は捨てずに止める（`--extra=<path>` や 1 語に潰れた `--extra <path>` を黙って無視すると、
 # 前回の対象が reviewer に届かないまま delta だけを見るレビューになる）
 if [ "$CMD" = "match" ] && [ "$#" -ne 1 ]; then
@@ -54,5 +191,5 @@ case "$CMD" in
     fi
     exec python3 "$HERE/lib/prior_fixes.py" match "$FILE" "$BRANCH" "$(review_path diff)" ;;
   clear)  exec python3 "$HERE/lib/prior_fixes.py" clear "$FILE" "$BRANCH" "$(review_path diff)" ;;
-  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear" >&2; exit 2 ;;
+  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix [--effort <effort>]" >&2; exit 2 ;;
 esac

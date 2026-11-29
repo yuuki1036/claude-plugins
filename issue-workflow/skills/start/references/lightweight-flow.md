@@ -103,7 +103,7 @@ Step 2 から戻った回は止まらない（一度返信を受けた後に同�
 > 🔀 **モデル切り替えポイント**: これからセルフレビューに入ります。self-review 内の `opus` 指定の reviewer・検証役はメインモデルの世代に解決されるため、前の世代のままだと見落としが増えます。**現行世代の Opus へ切り替えてから**「続けて」と返信してください。このまま進める場合もそのまま返信で構いません。
 
 - `CR=1`: `Skill` tool で `code-review:self-review` を起動する（引数は現在の base に合わせる）。冒頭に出る
-  `base_branch=` の値を控える（Step 5 で使う）。指摘への対応は self-review 側の修正方針フローに従う。
+  `base_branch=` の値を控える（Step 5 で使う）。指摘は self-review の Step 7 が聞かずに直す（直し方が 1 つに決まらない指摘だけ聞く）。
   **self-review の Step 6 レポートは定型のまま出す** — 下の「報告」の Step ごとの 1 行はその後に足すもので、
   定型の代わりにしない（1 行に畳んだ回は指摘件数も閾値未満の候補もユーザーに届かなかった）。
   self-review の手順はここに複製しない
@@ -115,7 +115,7 @@ Step 2 から戻った回は止まらない（一度返信を受けた後に同�
 工程がコードの質を上げるため）。利用者に選ばせるのはガイドを表示するかだけで、どちらでも工程は同じに通す。**フロー中 1 回だけ**: Step 7 で CI が赤くなって
 Step 2 から戻った回は、この Step を通らず Step 4 から Step 6 へ進む。
 
-- `CR=1`: Step 4 の self-review の修正方針（self-review の Step 7）まで済んでから、`AskUserQuestion` で聞く:
+- `CR=1`: Step 4 の self-review の修正（self-review の Step 7）まで済んでから、`AskUserQuestion` で聞く:
   - question: "読み順ガイドと精読の解説を表示する？（どちらでも読み合わせの工程は同じに通し、見つけた修正はその場で入れる）"
   - header: "ガイド表示"
   - options: "表示する (Recommended)"（概要の後に精読を 1 件ずつ解説する）/ "表示しない"（同じ工程を表示せずに通し、
@@ -198,7 +198,7 @@ doc-sync は文書とコメントの側を承認を取らずに直してから�
 ### Step 6: コミット
 
 - `DW=1`: `Skill` tool で `dev-workflow:git-commit-helper` を起動する（command の `dev-workflow:commit` を経由せず、skill を
-  直接呼ぶ）。self-review の「このまま」や review-guide の `次の一手: コミットへ` に
+  直接呼ぶ）。self-review の Step 7 の後や review-guide の `次の一手: コミットへ` に
   従って進む回も、**`git commit` を直接打たずにこの skill を通す**。Issue ブランチではなく protected branch へ直接
   コミットする運用のリポジトリでは `--no-protect` を渡す
 - `DW=0`: 論理単位に分けて Conventional Commits 形式でコミットする
