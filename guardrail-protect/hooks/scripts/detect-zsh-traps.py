@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 r"""Bash tool のシェルが zsh のとき、bash のつもりで書くと黙って壊れる書き方を検出する（GitHub issue #254）.
 
-stdin にコマンド文字列を受け取り、当たった罠を 1 行ずつ stdout に出す（無ければ何も出さない）。
+stdin にコマンド文字列を、引数に transcript のパス（省略可。Claude Code の版を読むのに使う）を受け取り、
+当たった罠を 1 行ずつ stdout に出す（無ければ何も出さない）。
 常に exit 0 — 止めるかどうかは呼び出し側（zsh-trap-guard.sh）が決める。
 
 検出するもの（どれもコマンド文字列だけで決まり、zsh で実測して壊れることを確かめた）:
@@ -12,7 +13,9 @@ stdin にコマンド文字列を受け取り、当たった罠を 1 行ずつ s
   コマンドが command not found になる。`status` は読み取り専用で代入がエラーになる
 - `echo` の引数のエスケープ — zsh の echo は `\n` `\t` `\c` などを解釈する（`-e` / `-E` を付けた回は対象外）
 - 語頭の `=`（`[ a == b ]` の `==`、区切りの `=====`）— `=cmd` 展開で「= not found」になる。
-  `[[ ]]` の中は条件式として読まれるので対象外
+  `[[ ]]` の中は条件式として読まれるので対象外。Claude Code 2.1.328 以降は Bash tool が
+  `setopt NO_EQUALS` を付けて実行し（同版の CHANGELOG・m1 で実行行を確かめた）、字面のまま動くので、
+  版が分かってその版以降なら検査しない。版が分からなければ検査する（GitHub issue #419）
 - オプションの値の引用なしグロブ（`--include=*.sh` / `find -name *.py`）— zsh は一致しない
   グロブをエラーにする（bash は字面のまま渡す）。ファイルを指すグロブ（`ls *.md`）は一致する
   ことが多く判定できないので対象外
@@ -42,6 +45,14 @@ LOOP_WORDS = {"for", "select"}
 RESERVED = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"}
 #: zsh の echo が解釈するエスケープ（`\\` を含む）
 ECHO_ESCAPE_RE = re.compile(r"\\[abcefnrtv0\\]")
+#: Bash tool が `setopt NO_EQUALS` を付けるようになった Claude Code の版
+NO_EQUALS_SINCE = (2, 1, 328)
+#: `AI_AGENT` の値（例: `claude-code_2-1-330_agent`）と transcript の行の `"version":"2.1.330"`
+AI_AGENT_VERSION_RE = re.compile(r"^claude-code_(\d+)-(\d+)-(\d+)(?:_|$)")
+TRANSCRIPT_VERSION_RE = re.compile(r'"version"\s*:\s*"(\d+)\.(\d+)\.(\d+)"')
+#: transcript の末尾から版を探すときに読む量（行が長いので行数でなく byte で切る）
+TRANSCRIPT_TAIL_BYTES = 256 * 1024
+
 #: 値にパターンを取る find のオプション
 FIND_PATTERN_OPTS = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename",
                      "-regex", "-iregex", "-lname", "-ilname"}
@@ -67,14 +78,35 @@ def _unquoted_head(word):
     return ""
 
 
-def _check_command(cmd, out):
+def claude_code_version(transcript_path=None):
+    """実行中の Claude Code の版（分からなければ None）.
+
+    hook の環境に `AI_AGENT` があればそれを、無ければ transcript の末尾（`TRANSCRIPT_TAIL_BYTES`）に出る最後の `version` を使う。
+    """
+    m = AI_AGENT_VERSION_RE.match(os.environ.get("AI_AGENT", ""))
+    if m:
+        return tuple(int(x) for x in m.groups())
+    if not transcript_path:
+        return None
+    try:
+        with open(transcript_path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - TRANSCRIPT_TAIL_BYTES))
+            tail = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    hits = TRANSCRIPT_VERSION_RE.findall(tail)
+    return tuple(int(x) for x in hits[-1]) if hits else None
+
+
+def _check_command(cmd, out, check_equals):
     for word in [w for _, w in cmd.assigns] + cmd.words + [r.target for r in cmd.redirs if r.target]:
         for hit in _modifier_hits(word):
             out.append("modifier\t%s — zsh は `:%s` を修飾子として読む。`${%s}%s` と波括弧で囲む"
                        % (hit, hit[-1], hit[1:hit.index(":")], hit[hit.index(":"):]))
         for part in word.substitutions():
             for sub in part.script or []:
-                _check_command(sub, out)
+                _check_command(sub, out, check_equals)
 
     for name, _ in cmd.assigns:
         if name in SPECIAL_VARS:
@@ -119,7 +151,7 @@ def _check_command(cmd, out):
                     out.append("echo-escape\techo の引数の `%s` — zsh の echo はエスケープを解釈する。"
                                "printf '%%s\\n' を使う" % m.group(0))
 
-    if head not in ("[[",):
+    if check_equals and head not in ("[[",):
         for w in rest[1:]:
             h = _unquoted_head(w)
             if len(h) > 1 and h[0] == "=" and not w.raw.startswith("=("):
@@ -134,19 +166,21 @@ def _check_command(cmd, out):
         prev_val = v
 
 
-def find_traps(command: str) -> list[str]:
+def find_traps(command: str, cc_version=None) -> list[str]:
     try:
         cmds = sh.parse(command)
     except (sh.ParseError, RecursionError):
         return []
+    check_equals = cc_version is None or cc_version < NO_EQUALS_SINCE
     out: list[str] = []
     for cmd in cmds:
-        _check_command(cmd, out)
+        _check_command(cmd, out, check_equals)
     return list(dict.fromkeys(out))
 
 
 def main() -> int:
-    for line in find_traps(sys.stdin.read()):
+    transcript = sys.argv[1] if len(sys.argv) > 1 else None
+    for line in find_traps(sys.stdin.read(), claude_code_version(transcript)):
         print(line)
     return 0
 
