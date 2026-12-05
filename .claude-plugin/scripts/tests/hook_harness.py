@@ -198,6 +198,25 @@ class TempGitRepo:
         """作業ツリーの変更を commit せずに index へ載せる（`git add -A`。rename を staged で作るときに使う）."""
         subprocess.run(["git", "add", "-A"], cwd=self.path, capture_output=True, env=self.ENV)
 
+    def write_tree(self) -> str:
+        """`git add -A` してから実 index の tree の ID を返す（`branch` と同じく git を直接叩かせないための口）.
+
+        code-review の `reviewed_tree` の期待値を、実装（一時 index の `add -u`）と別の手順で作るのに使う
+        """
+        self.stage()
+        return subprocess.run(["git", "write-tree"], cwd=self.path, capture_output=True,
+                              text=True, env=self.ENV).stdout.strip()
+
+    def head_sha(self) -> str:
+        """HEAD の完全な sha（`commit` が返すのは短縮形）."""
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.path, capture_output=True,
+                              text=True, env=self.ENV).stdout.strip()
+
+    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        """上の口で足りない操作（amend・merge・空の commit など）を、汚染を落とした環境で叩く."""
+        return subprocess.run(["git", *args], cwd=self.path, capture_output=True, text=True,
+                              env=self.ENV)
+
     def is_ignored(self, path: Path) -> bool:
         """`git check-ignore` が path を ignore 扱いにするか（`branch` と同じく git を直接叩かせないための口）.
 
