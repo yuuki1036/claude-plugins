@@ -96,8 +96,10 @@
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 ```
 
-レポート出力後、以下の順で締める。締めフロー 1〜3 の詳細手順（AskUserQuestion の文言・options 提示条件・3 分類の判定基準・解説の観点・ドラフトのパターン×voice・メタ行・署名・writing-polish 推敲・出力フォーマット）の正本:
-→ Read `${CLAUDE_PLUGIN_ROOT}/references/closing-flow-guide.md`（以下「closing-flow-guide」。1〜3 のいずれかを実行する場合のみ読む）
+レポート出力後、以下の順で締める。締めフロー 0〜3 の詳細手順（AskUserQuestion の文言・options 提示条件・3 分類の判定基準・解説の観点・ドラフトのパターン×voice・メタ行・署名・writing-polish 推敲・出力フォーマット）の正本:
+→ Read `${CLAUDE_PLUGIN_ROOT}/references/closing-flow-guide.md`（以下「closing-flow-guide」。0 は毎回通るので必ず読む）
+
+0. **head と会話の取り直し（必須）**: 締めフロー 1 の前に、closing-flow-guide `## 0` に従って `refresh-pr-head.sh` で PR の head と会話を取り直し、Step 1 の後に増えたコミット・コメントと、解消済みの可能性がある re-flag の指摘を利用者に示す（締めの応答待ちの間に著者が直しを push しても、直った指摘を re-flag と報告しないため / GitHub issue #608）。3 でドラフトを書く前にももう一度通す。Step 1 の `headRefOid` は書き換えない（子 agent の HEAD 検証と `head_verified` は Step 1 の値との突き合わせのまま）。`--emergency` でも通す
 
 1. **指摘の精査（必要性ゲート / 任意）**: 報告マトリクス通過後の指摘が **1 件以上** ある場合のみ実行（指摘 0 件、または `--emergency` 時はスキップして 2 へ）。Step 6 の機械フィルタ（閾値を超えるか）と Phase 5.9 反証（事実として正しいか）に対し、**第 3 軸＝必要性（signal/noise）** を人間に委ねるステップ。closing-flow-guide `## 1` に従い AskUserQuestion で要否を確認し、「精査する」なら各指摘を取り下げ / 降格 / 残存に 3 分類して `## 精査結果` と調整後レポートを再出力する。**精査を行わなかった場合は報告マトリクス通過後の全指摘を「残存」とみなす**（以降のステップが参照する「残存・降格した指摘」はこの確定集合を指す）。以降の返答ドラフト・publish は精査後（post）の確定値を使う。
 
