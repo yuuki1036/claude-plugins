@@ -6977,6 +6977,74 @@ class FleetSpanGuardTest(TranscriptFixture):
                          "窓のゲートが効いていない")
 
 
+class OutsideAgentFenceTest(TranscriptFixture):
+    """`mark ext` の後に起動した agent をレビューの計測に数えない（GitHub issue #607）.
+
+    review は決定系 doc の design-review を締めフロー 1 の前（t2 の後・publish の前）に呼ぶ。
+    design-reviewer の agent が publish の窓（t0 から publish まで）に入ると、体数の申告と
+    `dispatch.agents` が食い違い、wave 本数も期待を超える。上限を t2 にしない理由は
+    `FleetSpanGuardTest`（t2 の後に起動した agent で早すぎる t2 を検出している）.
+    """
+
+    def _run(self, with_ext: bool) -> dict:
+        t0 = int(time.time()) - 1200
+        base = datetime.fromtimestamp(t0, tz=timezone.utc).replace(tzinfo=None)
+        # fleet の 2 体（t0+20 / +25）と、ext（t0+470）の後に起動した 1 体（t0+500）
+        self.write_transcript([[20, 25], [500]], ends={0: 200, 1: 210, 2: 600}, base=base)
+        marks = {"t0": t0, "t1": t0 + 10, "w": t0 + 310, "t2": t0 + 410}
+        if with_ext:
+            marks["ext"] = self.ext_epoch = t0 + 470
+        self.timeline(**marks)
+        self.publish(env=self.env_home())
+        return self.last_payload()
+
+    def test_agents_after_ext_are_not_counted(self):
+        p = self._run(with_ext=True)
+        self.assertEqual(p["dispatch"]["agents"], 2, "ext の後の agent を数えている")
+        self.assertEqual(p["tokens"]["sub_agents"], 2)
+        self.assertEqual(p["dispatch"]["wave_sizes"], [2])
+        # main と closing には design-review の分が入るので、集計側が層を分ける印を残す
+        until = datetime.fromtimestamp(self.ext_epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        self.assertEqual(p["tokens"]["agents_until"], until)
+
+    def test_without_ext_nothing_changes(self):
+        """打点が無い回（委譲しない回・self-review）は上限を付けない."""
+        p = self._run(with_ext=False)
+        self.assertEqual(p["dispatch"]["agents"], 3)
+        self.assertEqual(p["tokens"]["sub_agents"], 3)
+        self.assertNotIn("agents_until", p["tokens"])
+
+    def test_main_side_is_not_fenced(self):
+        """main の消費は締めフローを含めて窓に入れる契約なので、上限を掛けない."""
+        base = datetime(2026, 8, 18, 1, 0, 0)
+        self.write_transcript([[20], [500]], ends={0: 200, 1: 600}, base=base,
+                              main_models=("claude-opus-5",) * 700)
+        session = str(self.home / ".claude" / "projects" / self.slug() / "s1.jsonl")
+        full = json.loads(self.run_script(MEASURE, "--json", "--session", session,
+                                          env=self.env_home()).stdout)
+        cut = json.loads(self.run_script(MEASURE, "--json", "--session", session,
+                                         "--agents-until", "2026-08-18T01:05:00",
+                                         env=self.env_home()).stdout)
+        self.assertEqual((full["sub_agents"], cut["sub_agents"]), (2, 1))
+        self.assertEqual(cut["main"], full["main"], "main 側まで絞っている")
+
+    def test_ext_keeps_the_first_mark(self):
+        """2 件目の doc の前に打ち直しても最初の値を残す（後ろへずらすと 1 件目の agent が窓に入る）."""
+        path = self.ts_file()
+        self.timing("mark", "ext")
+        first = self.timing("ext").stdout.strip()
+        self.assertRegex(first, r"^[0-9]+$")
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "ext %s" % first, "ext %d" % (int(first) - 100)), encoding="utf-8")
+        self.timing("mark", "ext")
+        self.assertEqual(self.timing("ext").stdout.strip(), str(int(first) - 100))
+        self.assertEqual(path.read_text(encoding="utf-8").count("ext "), 1)
+
+    def test_ext_is_empty_when_absent(self):
+        self.ts_file()
+        self.assertEqual(self.timing("ext").stdout, "\n")
+
+
 class RetroFleetSpanTest(RetroFixture):
     """矛盾した回を中央値・相関の分母から外す（GitHub issue #207 の期待動作 4）.
 

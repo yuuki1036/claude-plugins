@@ -123,8 +123,24 @@ class LiveLedgerCliTest(unittest.TestCase):
                 res = self.run_live(None, str(T0), env={**env, "CLAUDE_CODE_SESSION_ID": sid})
                 self.assertEqual((res.returncode, res.stdout), (1, ""))
 
+    def test_until_drops_sub_steps_and_spawns_but_not_main(self):
+        """`mark ext` の後の agent（review の design-review 委譲）を数えない。main は絞らない（GitHub issue #607）."""
+        path = self.dir / "led.json"
+        path.write_text(json.dumps(ledger(
+            [step(T0), step(T0 + 20, out=4000),                   # main は ext の後も数える
+             step(T0 + 1, "a1"), step(T0 + 9, "a1"),
+             step(T0 + 10, "late"), step(T0 + 11, "late")],       # ext ちょうどの step は外す
+            {"a1": spawn(T0 + 1), "late": spawn(T0 + 10)})), encoding="utf-8")
+        res = self.run_live(None, "--until", str(T0 + 10), str(T0), str(path))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = json.loads(res.stdout)
+        self.assertEqual((out["main_steps"], out["main_output_k"], out["sub_agents"], out["sub_turns"],
+                          out["spawns"]), (2, 5.0, 1, [2], 1))
+        res = self.run_live(None, str(T0), str(path))
+        self.assertEqual((json.loads(res.stdout)["sub_agents"], json.loads(res.stdout)["spawns"]), (2, 2))
+
     def test_usage_errors_exit_2(self):
-        for args in (["abc"], [], [str(T0), "a", "b"], ["-1"]):
+        for args in (["abc"], [], [str(T0), "a", "b"], ["-1"], ["--until", "x", str(T0)], ["--until", "5"]):
             with self.subTest(args=args):
                 res = subprocess.run([sys.executable, str(LIVE), *args], capture_output=True, text=True,
                                      timeout=30)
@@ -201,6 +217,27 @@ class LivePublishTest(TranscriptFixture):
         p = self.last_payload()
         self.assertNotIn("tokens_live", p)
         self.assertFalse([g for g in p["measurement_gaps"] if "live" in g])
+
+    def test_ext_fences_both_sides_so_they_still_agree(self):
+        """`mark ext` の後の agent は transcript 側と同じく外れ、突き合わせが崩れない（GitHub issue #607）."""
+        start = time.time()
+        self.timing("start")
+        base = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=1)
+        self.write_transcript([[0, 1]], base=base, ends={0: 2})  # sub_turns [2, 1]。最後の turn は base + 2 秒
+        time.sleep(4.2)  # ext を transcript の最後の turn より後に打つ
+        self.timing("mark", "ext")
+        now = time.time()
+        self.write_ledger(ledger(
+            [step(start + 1, out=10_000)] + [step(start + 1, "a0")] * 2 + [step(start + 1, "a1"),
+             step(now + 2, "late"), step(now + 3, "late")],
+            {"a0": spawn(start + 1), "a1": spawn(start + 1), "late": spawn(now + 2)},
+            started=int((start - 600) * 1000)))
+        self.publish(env=self.env_home())
+        live = self.last_payload()["tokens_live"]
+        self.assertEqual((live["sub_agents"], live["sub_turns"], live["spawns"]), (2, [2, 1], 2))
+        tok = self.last_payload()["tokens"]
+        self.assertEqual((tok["sub_agents"], tok.get("sub_turns")), (2, [2, 1]), tok)
+        self.assertEqual((live["agree"]["sub_agents"], live["agree"]["sub_turns"]), (True, True))
 
     def test_review_payload_also_carries_it(self):
         self.transcript_now([[0]])
