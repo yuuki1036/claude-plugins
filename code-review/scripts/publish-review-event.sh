@@ -112,6 +112,16 @@ case "$PLUGIN" in
         fi
         ;;
     esac
+    # **`mark ext` の後に起動した agent は数えない**（GitHub issue #607。review の design-review 委譲）。
+    # 打点が無い回（委譲しない回・self-review）は上限を付けず、従来と同じ値になる
+    EXT=$(bash "$HERE/review-timing.sh" ext ${PR_ARGS[@]+"${PR_ARGS[@]}"} 2>/dev/null)
+    case "$EXT" in
+      ''|*[!0-9]*) : ;;
+      *)
+        UNTIL_ISO=$(python3 -c 'import sys,datetime;print(datetime.datetime.fromtimestamp(int(sys.argv[1]),datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"))' "$EXT" 2>/dev/null)
+        [ -z "$UNTIL_ISO" ] || TOK_ARGS+=(--agents-until "$UNTIL_ISO")
+        ;;
+    esac
     # **transcript はセッション id で確定させる**（GitHub issue #246）。`--session` を省くと
     # measure-tokens.sh は候補 dir の最新 `.jsonl` を採り、publish 前に `cd` した回や並行
     # セッションがある回で別セッションの値を載せる。引けなければ計測せず gap だけ立てる
@@ -146,7 +156,13 @@ LIVE_JSON=""
 if [ "$TOKENS_WANTED" = 1 ]; then
   case "${T0:-}" in
     ''|*[!0-9]*) : ;;
-    *) LIVE_JSON=$(python3 "$HERE/lib/live_ledger.py" "$T0" 2>/dev/null) || LIVE_JSON="" ;;
+    *)
+      # `mark ext` の上限は transcript 側（--agents-until）と揃える。片方だけに掛けると、
+      # design-review を委譲した回は `agree.sub_agents` / `sub_turns` が毎回 false になる（GitHub issue #607）
+      LIVE_ARGS=()
+      case "${EXT:-}" in ''|*[!0-9]*) : ;; *) LIVE_ARGS=(--until "$EXT") ;; esac
+      LIVE_JSON=$(python3 "$HERE/lib/live_ledger.py" ${LIVE_ARGS[@]+"${LIVE_ARGS[@]}"} "$T0" 2>/dev/null) || LIVE_JSON=""
+      ;;
   esac
 fi
 
@@ -1119,6 +1135,9 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
             # から引いた。**無い回は旧版の「候補 dir の最新 .jsonl」推定**で、並行セッションや
             # publish 前の `cd` で別セッションの値を載せうる（retro が取り違え疑いを外す）
             "session_source": "env",
+            # `mark ext` で sub 側に上限を掛けた回だけ載る（GitHub issue #607）。main と closing の区間には
+            # design-review の分が入るので、集計側はこの鍵の有無で層を分ける
+            **({"agents_until": tok["agents_until"]} if tok.get("agents_until") else {}),
             "main_output_k": _k("main", "output"),
             "main_cache_write_k": _k("main", "cache_write"),
             "main_cache_read_k": _k("main", "cache_read"),

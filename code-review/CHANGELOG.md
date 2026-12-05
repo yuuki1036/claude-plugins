@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.173.0] - 2026-12-05
+
+### Added
+
+- **レビューの外の agent を計測の窓から外す打点 `review-timing.sh mark ext` と、それを読む `review-timing.sh ext` を足した**（GitHub issue #607）。publish はこの時刻を `measure-tokens.sh` の新しい `--agents-until` と `lib/live_ledger.py` の新しい `--until` に渡し、それより後に起動した sub の agent を `dispatch`・`tokens.sub_*`・`tokens_live` に数えない。上限を掛けた回は `tokens.agents_until` にその時刻が載る（main と closing の区間を、掛けていない回と分けて読むため）。打点が無い回の値は変わらない
+
+### Changed
+
+- **review の決定系 doc の design-review を、締めフロー 1（指摘の精査）の前に呼ぶようにした**（GitHub issue #607）。これまでは締めフロー 4 の publish と retro の後に呼んでいた。そのため利用者は、決定の質の指摘を見ないまま精査と投稿ドラフトを決めていた（業務 PR の RFC で、ドラフトを決めた後に MAJOR 3 件が出た）。今は Step 7 の締めフロー 0（head と会話の取り直し）の後に呼び、「🧭 決定の品質」の節を出してから 1 へ進む。publish は締めフロー 4 のまま。publish の後に置いていたのは、design-reviewer の agent を計測の窓（t0 から publish まで）に入れないためだった。そこで、design-review を呼ぶ直前に `review-timing.sh mark ext` を打ち、それより後に起動した agent を計測から外す（Added の項）。上限を t2 にしなかったのは、t2 を早く打った回を `fleet-span-mismatch` が t2 の後に起動した agent で検出しているため。main 側（`tokens.main_*`）と区間の `duration_closing_min` には上限を掛けないので、委譲した回は design-review の main の消費と所要も入る（design-review-guide.md の 5 節に書いた）。self-review は publish の後に呼んでも、指摘を直す Step 7 より前に結果が出るので、位置を変えていない
+- **`## decision-docs` に doc の行がある回は、構成テーブルの `design-review` の行を必須にした**（GitHub issue #607）。起動しない回も理由を書く。review の Step 7 はレポートを出す前に行の有無を点検し、無ければ止まって design-review-guide.md の 1 節で起動を決め直す。行が無いと、design-review を呼ぶ予定があるかをレポートから読めなかった
+
 ## [2.172.0] - 2026-12-05
 
 ### Added

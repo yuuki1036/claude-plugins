@@ -12,11 +12,13 @@
 #   review-timing.sh mark wave [--explorer] [--pr N]       # agent wave を回収するたび
 #   review-timing.sh mark t2 [--pr N]                      # 初回レポート出力の直後
 #   review-timing.sh mark published [--pr N]               # publish 成功の直後（publish スクリプトが呼ぶ）
+#   review-timing.sh mark ext [--pr N]                     # レビューの外の agent を起動する直前（review の design-review 委譲 / #607）
 #   review-timing.sh durations [--pr N]                    # "DUR TRIAGE FLEET CLOSING EXPLORE SYNTHESIS"
 #            [--derived-t1 E] [--derived-explore E] [--derived-wave E]
 #                                                          # 打点が**無い**区間だけを実測値で埋める（#161）
 #   review-timing.sh epochs [--pr N]                       # "t0 t1 we w t2"（欠測は `-`）
 #   review-timing.sh t0 [--pr N]                           # t0 の epoch（無ければ空行）
+#   review-timing.sh ext [--pr N]                          # ext の epoch（無ければ空行）
 #   review-timing.sh waves [--pr N]                        # explorer wave の発行回数
 #   review-timing.sh gaps [--pr N]                         # 欠測マーカーの識別子（空白区切り。無ければ空行）
 #   review-timing.sh publish-pending [--pr N]              # t2 あり & pub なしなら警告（それ以外は無言）
@@ -129,7 +131,14 @@ case "$CMD" in
       # `publish-review-event.sh` が `event_bus_publish` に成功したときだけ打つ。
       # 掃除でファイルごと消えるのが通常経路なので、この行が效くのは `--keep-temp` の回
       published) echo "pub $(date +%s)" >> "$TS_FILE" ;;
-      *) echo "FATAL: mark のキーは t1 / wave / t2 / published（旧: t1b / t1c）のいずれか（受領: '$KEY'）" >&2; exit 2 ;;
+      # **これより後に起動した agent をレビューの体数・wave・sub のトークンに数えない**（GitHub issue #607）。
+      # review は決定系 doc の design-review を締めフロー 1 の前（t2 の後・publish の前）に呼ぶので、
+      # design-reviewer の agent が publish の計測の窓（t0 から publish まで）に入る。打たないと
+      # `agents-mismatch` と `fleet-span-mismatch` が立つ。上限を t2 にしないのは、t2 を早く打った回を
+      # `fleet-span-mismatch` が t2 の後に起動した agent で検出しているため。2 件目の doc の前に
+      # もう一度呼ばれても最初の値を残す（t1 と同じ）
+      ext) grep -q '^ext ' "$TS_FILE" 2>/dev/null || echo "ext $(date +%s)" >> "$TS_FILE" ;;
+      *) echo "FATAL: mark のキーは t1 / wave / t2 / published / ext（旧: t1b / t1c）のいずれか（受領: '$KEY'）" >&2; exit 2 ;;
     esac
     ;;
   durations)
@@ -166,6 +175,10 @@ case "$CMD" in
     # （GitHub issue #126）。**欠測は空行**で返す — 0 や現在時刻へ倒すと窓が全セッション /
     # 空区間に化けるので、呼び出し側が「窓を絞れなかった」と判定できるようにする
     awk '$1=="t0" {print $2; found=1} END {if (!found) print ""}' "$TS_FILE" 2>/dev/null || echo ""
+    ;;
+  ext)
+    # `mark ext` の epoch。publish が `measure-tokens.sh --agents-until` と `lib/live_ledger.py --until` に渡す。欠測は空行（`t0` と同じ）
+    awk '$1=="ext" {print $2; found=1} END {if (!found) print ""}' "$TS_FILE" 2>/dev/null || echo ""
     ;;
   waves)
     # explorer wave の本数 = `we` の行数。一括発行が守られていれば 1（explorer 未起動なら 0）。
@@ -223,6 +236,6 @@ case "$CMD" in
     rm -f "$TS_FILE"
     ;;
   *)
-    echo "usage: review-timing.sh <start|mark|durations|t0|epochs|waves|gaps|publish-pending|cleanup|discard> [--pr N]" >&2; exit 2 ;;
+    echo "usage: review-timing.sh <start|mark|durations|t0|ext|epochs|waves|gaps|publish-pending|cleanup|discard> [--pr N]" >&2; exit 2 ;;
 esac
 exit 0
