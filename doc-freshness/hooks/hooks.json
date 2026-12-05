@@ -21,8 +21,7 @@
             "type": "command",
             "command": "bash",
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stale-check.sh"],
-            "timeout": 8,
-            "once": true
+            "timeout": 8
           }
         ]
       }

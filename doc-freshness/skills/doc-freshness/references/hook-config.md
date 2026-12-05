@@ -7,7 +7,7 @@ doc-freshness は手動走査（`/doc-freshness-check` スキル）に加えて�
 | hook | イベント | 役割 | 既定 |
 |---|---|---|---|
 | `frontmatter-guard.sh` | PostToolUse (Edit/Write/MultiEdit) | frontmatter 必須の project doc に `last-validated` / `phase` が欠落したら非ブロッキング警告 | 常時 on（対象 dir 限定） |
-| `stale-check.sh` | SessionStart (once) | 対象 doc の stale をセッション開始時にまとめて 1 回警告 | **opt-in**（既定 off） |
+| `stale-check.sh` | SessionStart | 対象 doc の stale をセッション開始時にまとめて 1 回警告（compaction の後と subagent では出さない） | **opt-in**（既定 off） |
 
 > **決定的検証 > LLM 判定**（ルート CLAUDE.md「ルール配置の意思決定」）: frontmatter キーの存在は grep で書ける決定的判定なので Hook に置いて遵守率 100% に寄せる。昇格するのは「frontmatter 欠落の検知」のみで、stale 判定の閾値運用・修正提案は既存 skill 側に残す（hook は軽量読み出しに徹する）。
 

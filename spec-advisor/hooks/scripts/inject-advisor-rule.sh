@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# inject-advisor-rule.sh — SessionStart hook (once)
+# inject-advisor-rule.sh — SessionStart hook（compaction の後も source=compact で走り、消えた規約を入れ直す）
 # 設計・計画系プラグイン（bdd-spec / design-doc / adr-keeper / feature-dev /
 # issue-workflow）が 1 つでも導入されていれば、開発タスク検知時に
 # spec ルーティングを促す ambient ルールを注入する。
@@ -16,7 +16,13 @@
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
 safe_hook_init "spec-advisor:inject-advisor-rule"
 
-# stdin は使わないが safe_hook_init が消費済み
+INPUT=$(safe_hook_input)
+# subagent が compaction したときも、この hook は agent_id 付きで走る（CC 2.1.323+ / GitHub issue #543）。
+# main 向けの規約を sub の文脈に入れないよう、agent_id があれば黙る。
+# payload の文字列値に出る "agent_id" は JSON で `\"` にエスケープされるので当たらない
+if [[ "$INPUT" =~ \"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"]+\" ]]; then
+  safe_hook_error NotFound "subagent compaction"
+fi
 
 # グローバル + プロジェクトローカルの settings を見る（project-scoped 有効化の取りこぼし防止）
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"

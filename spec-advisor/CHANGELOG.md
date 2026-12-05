@@ -2,6 +2,17 @@
 
 spec-advisor の変更履歴。[Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) 形式、[SemVer](https://semver.org/lang/ja/) に従う。
 
+## [0.1.10] - 2026-12-05
+
+### Fixed
+
+- **subagent が compaction したときは、SessionStart の hook（`inject-advisor-rule.sh`）が規約を出さないようにした**。
+  CC 2.1.323 から、subagent が compaction した後の SessionStart にも `agent_id` が渡る。stdin に空でない `agent_id` があれば
+  何も出さずに終える（issue-workflow などが #486 で入れた判定と同じ形 / GitHub issue #543）
+- main の compaction の後は、今までどおり規約を入れ直す。compaction で規約は context から消えるので、`source` では絞らない
+- hooks.json の `once: true` を外した。公式 docs で `once` が効くのは skill の frontmatter に書いた hook だけで、
+  m1 の transcript でもこの hook は compaction の後に走っていた。外しても挙動は変わらない
+
 ## [0.1.9] - 2026-09-12
 
 ### Fixed

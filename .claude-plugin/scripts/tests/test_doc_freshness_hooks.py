@@ -171,9 +171,61 @@ class StaleCheckTest(HookTestCase):
         p.write_text("\n".join(fm))
         return p
 
-    def _run(self, root: Path):
-        return self.run_hook({"hook_event_name": "SessionStart"}, cwd=root,
+    def _run(self, root: Path, **extra):
+        return self.run_hook({"hook_event_name": "SessionStart", **extra}, cwd=root,
                              env_extra={"CLAUDE_PROJECT_DIR": str(root)})
+
+    # --- compaction（GitHub issue #543）---
+    def _stale_root(self, root: Path):
+        self._setup(root, {"sessionStartCheck": True, "thresholds": {"current": 1}})
+        self._doc(root, ".claude/designs/old.md", validated=days_ago(99))
+
+    def test_subagent_compaction_is_silent(self):
+        """sub の compaction でも agent_id 付きで走る。main 向けの一覧を sub に入れない."""
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            res = self._run(root, source="compact", agent_id="a1b2", agent_type="Explore")
+            self.assertSilent(res)
+            self.assertEqual(res.returncode, 0)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertIn(":NotFound] subagent compaction", res.stderr,
+                          "agent_id の判定で黙った（opt-in や source の判定ではない）")
+
+    def test_subagent_startup_is_silent(self):
+        """agent_id の判定は source に依らない."""
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            res = self._run(root, source="startup", agent_id="a1b2")
+            self.assertSilent(res)
+            self.assertIn(":NotFound] subagent compaction", res.stderr)
+
+    def test_main_compaction_is_silent(self):
+        """compaction の後には出し直さない."""
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            res = self._run(root, source="compact")
+            self.assertSilent(res)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertIn(":Validation] compaction", res.stderr, "source の判定で黙った")
+
+    def test_non_compact_sources_still_fire(self):
+        for source in ("startup", "resume", "clear"):
+            with self.subTest(source=source), TempGitRepo() as root:
+                self._stale_root(root)
+                self.assertFired(self._run(root, source=source), "stale")
+
+    def test_empty_agent_id_still_fires(self):
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            self.assertFired(self._run(root, source="startup", agent_id=""), "stale")
+
+    def test_agent_id_and_compact_only_in_text_still_fire(self):
+        """本文に字面として出る agent_id / source（JSON では \\" にエスケープされる・入れ子）では黙らない."""
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            res = self._run(root, source="startup", note='"agent_id": "x"',
+                            nested={"source": "compact"})
+            self.assertFired(res, "stale")
 
     # --- opt-in（既定で鳴らないことが第一の仕様） ---
     def test_silent_without_config(self):
