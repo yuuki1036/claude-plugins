@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.174.0] - 2026-12-05
+
+### Added
+
+- **core のファイルに import を足した diff では、変更ファイルが少なくても pattern-consistency を起動するようにした**（GitHub issue #606）。業務 PR で、controller 層のクラスが service の実装パッケージの具象クラスを直接 import していた。他の controller はすべて interface 経由で呼んでいたが、self-review を 2 回通しても残った。pattern-consistency の起動条件がコードの変更ファイル数 10 以上だけで、小さい diff では起動していなかったと推測している（その回の構成は確かめていない）。`triage-signals.sh` の focus-signals に `import-added` を足した。core の追加行のうち、行頭の import / from-import / export-from / use（Rust の `pub use` を含む）/ C# の using / #include / require・include（PHP の `_once` を含む）と、行頭から続く代入の右辺の require の呼び出しを数える（テスト・doc・生成物は数えない。行内のどこでも見ると、コメントの中の require に当たる）。Go のグループ import は `import (` の行だけを数え、既存のグループの中に行を足しただけの diff は拾わない。pattern-consistency の観点には「新しく足した import・依存の向き」の手順を足した。同じディレクトリの既存ファイル（少なければ同じ名前の別ディレクトリ）を母集団にし、同じ相手を別の形で参照していれば指摘する。この repo の直近 80 PR のうち、新しいシグナルが出るのは 5 PR で、当たった行はすべて実際の import 文だった
+- **comment-accuracy の観点に「参照先の実在」の手順を足した**（GitHub issue #606）。同じ業務 PR で、足したコメントが実在しないエンドポイントを指していた（コントローラーのメソッド名を URL パスの形で書いていた）。追加・変更したコメントが名前で指す URL パス・関数名・ファイルパス・マッパーの id などを `git grep` で引き、定義が無いものや別の種類のものを `[参照先]` として指摘する。comment-polish には足していない。comment-polish が担当するのは 2 観点の推敲と git 外の参照 ID の除去で、コメントの評価の軸は 2 観点から増やさない決まりがある（comment-rule.md）
+- どちらの指摘も実行時の挙動を変えないので、reviewer-common.md の規則どおり MINOR が既定になる。経路を file:line まで書けたときだけ MAJOR にする
+
 ## [2.173.0] - 2026-12-05
 
 ### Added
