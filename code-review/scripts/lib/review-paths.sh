@@ -198,6 +198,38 @@ review_diff_keys() {
   printf '%s %s' "$digest" "$files"
 }
 
+# review_snapshot_tree <all|tracked|index> — 今の内容の tree を作って ID を出す。ref も実 index も動かさない。
+#   all     = 作業ツリー（未追跡を含む。.gitignore は尊重。pathspec は cwd 相対の `.`）
+#   tracked = 追跡しているファイルの作業ツリーの内容（未追跡を含まない）
+#   index   = 実 index の内容
+# どれも実 index のコピーの上で作る。実 index に直接 `write-tree` すると cache-tree を書き戻しにいき、index.lock を取る。
+# feature-dev の review-snapshot.sh の作り方を写したもの（プラグイン間で依存しないので複製している）
+review_snapshot_tree() {
+  local mode="$1" idx tmp tree gd
+  case "$mode" in all|tracked|index) ;; *) return 2 ;; esac
+  idx=$(git rev-parse --git-path index) || return 1
+  # 一時 index は git dir に置く。TMPDIR が作業ツリーの中にあると、add -A が一時 index 自身を拾う
+  gd=$(git rev-parse --absolute-git-dir) || return 1
+  tmp=$(mktemp "$gd/cr-snapshot-index.XXXXXX") || return 1
+  # -p で index の mtime を保つ（今の時刻にすると、同じ秒に同じサイズへ書き換えたファイルを stat だけで見落とす）
+  if [ -f "$idx" ]; then
+    cp -p "$idx" "$tmp"
+  else
+    rm -f "$tmp"
+  fi
+  case "$mode" in
+    all)     GIT_INDEX_FILE="$tmp" git add -A -- . >/dev/null 2>&1 || { rm -f "$tmp"; return 1; } ;;
+    tracked) GIT_INDEX_FILE="$tmp" git add -u >/dev/null 2>&1 || { rm -f "$tmp"; return 1; } ;;
+  esac
+  if tree=$(GIT_INDEX_FILE="$tmp" git write-tree 2>/dev/null); then
+    rm -f "$tmp"
+    printf '%s' "$tree"
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
 # review_path <diff|delta|prctx|timing|agentctx|oracles|size|corelist|pastrev|plan|priorfix|fixbase>
 review_path() {
   local kind="$1" suffix=""

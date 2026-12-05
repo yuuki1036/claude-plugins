@@ -34,29 +34,9 @@ FILE=$(review_path priorfix) || exit 2
 CMD="${1:-}"
 EXTRA=""
 
-# 作業ツリー（未追跡を含む。.gitignore は尊重）の tree を作る。ref も index も動かさない。
-# feature-dev の review-snapshot.sh の作り方を写し（プラグイン間で依存しないので複製している）、一時 index の
-# 置き場所だけを git dir に変えた
+# 作業ツリー（未追跡を含む。.gitignore は尊重）の tree を作る。ref も index も動かさない（本体は lib/review-paths.sh）
 current_tree() {
-  local idx tmp tree gd
-  idx=$(git rev-parse --git-path index) || return 1
-  # 一時 index は git dir に置く。TMPDIR が作業ツリーの中にあると、add -A が一時 index 自身を拾う
-  gd=$(git rev-parse --absolute-git-dir) || return 1
-  tmp=$(mktemp "$gd/cr-fixbase-index.XXXXXX") || return 1
-  # -p で index の mtime を保つ（今の時刻にすると、同じ秒に同じサイズへ書き換えたファイルを stat だけで見落とす）
-  if [ -f "$idx" ]; then
-    cp -p "$idx" "$tmp"
-  else
-    rm -f "$tmp"
-  fi
-  if GIT_INDEX_FILE="$tmp" git add -A -- . >/dev/null 2>&1 \
-     && tree=$(GIT_INDEX_FILE="$tmp" git write-tree 2>/dev/null); then
-    rm -f "$tmp"
-    printf '%s' "$tree"
-    return 0
-  fi
-  rm -f "$tmp"
-  return 1
+  review_snapshot_tree all
 }
 
 # 回し直しの上限。feature-dev の G-V ループ（review-loop.md の Step 3.1）と同じ表で、知らない値は medium に倒す

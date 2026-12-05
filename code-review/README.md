@@ -252,4 +252,19 @@ bash <plugin>/scripts/review-retro.sh --logs ... --show-paths   # 母集団行�
 
 出力にはマシンの生の名前とリポジトリのパスを出さない。マシンは label（`~/.config/claude-review/machine-label` に置いた `m1` などの値。未設定なら salt 付き HMAC の `m-xxxxxxxx`）で、`--logs` のパスは `<repo sha=xxxxxxxx>/.claude/events.jsonl` の形で出る。`~/.config/claude-review/post-publish` を実行可能にして置くと、publish が成功するたびに切り離して起動する（計測ストアへの同期を蹴る任意のフック。publish は待たない。shebang の無いスクリプトは `/bin/sh` で読む）。計測ストアとローカルのログを `--logs` で合算しても、同じイベントは `(ts, plugin)` で 1 件に数える。
 
+### commit 時のレビュー照合の記録（v2.172.0 / 実験）
+
+commit の時点で、その内容が self-review を通ったかを照合する警告を入れたら、どれだけ鳴るかを測るための記録（GitHub issue #429）。止めない・警告しない・会話に何も注入しない。
+
+- self-review の Step 1 が、レビューした内容の tree（追跡しているファイルの作業ツリー。`--staged` なら index）を作り、`review:completed` の `reviewed_tree` に載せる
+- `git commit` の後の PostToolUse hook（`hooks/scripts/receipt-log.sh`）が、commit が変えたファイルごとに直近の self-review の tree と比べる。結果は `commit:receipt_checked`（`sha` と `checked` / `matched` / `would_fire` だけ）として `review:completed` と同じ events.jsonl に書く。メインのチェックアウトに `.claude/` が無い repo・merge の commit・空の commit には書かない
+- 集計は `scripts/receipt-report.sh`。区分ごとの件数と「鳴るはずだった」割合を出す。self-review の Step 7 の修正（publish の後に直す）・`git add -p` での部分的な commit・pre-commit の formatter の書き換えは「レビューの後に変わった」に入る。誤って鳴る側の候補はそこから読む。一致しないファイルをどのレビューでも見ていない commit は「レビューの記録が無い」に入る（レビューを飛ばした commit の候補）。見ていたかは、レビューの tree でそのファイルが commit の親と違うかで決める
+
+```bash
+bash <plugin>/scripts/receipt-report.sh                      # 全期間
+bash <plugin>/scripts/receipt-report.sh --since 2026-12-06   # その日（UTC）以降
+bash <plugin>/scripts/receipt-report.sh --logs a.jsonl b.jsonl   # 複数のログを合算（sha で重複を除く）
+bash <plugin>/scripts/receipt-report.sh --json               # 機械可読
+```
+
 同一 diff への二重レビュー（self-review 直後に PR レビューを回す等）は `scripts/detect-recent-review.sh` が diff の内容ダイジェスト（同じ skill の再実行で一致）と変更ファイルの集合（skill を跨いでも一致するが、中身が同じとは限らない）で突合し、検出時に一致の強さに応じた文で続行可否を確認する。同じ skill の回し直しで中身が変わった（ファイル集合だけが一致した）回は重複と見なさず、確認を出さない。

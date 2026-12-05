@@ -69,6 +69,11 @@ class DiffScriptTestBase(ScriptTestBase):
             body.append(line)
         return body
 
+    @staticmethod
+    def without_tree(text: str) -> str:
+        """size ファイルから `reviewed_tree=` の行を除く（tree の ID は repo ごとに違うので、別のテストで見る / #429）."""
+        return "".join(l for l in text.splitlines(keepends=True) if not l.startswith("reviewed_tree="))
+
     def kv(self, out: str, name: str) -> dict[str, str]:
         pairs = {}
         for line in self.section(out, name):
@@ -389,6 +394,76 @@ class TriageStaleFileTest(DiffScriptTestBase):
         self.assertFalse((self.root / "custom.diff.tmp").exists())
 
 
+class TriageReviewedTreeTest(DiffScriptTestBase):
+    """self-review が size ファイルに書く `reviewed_tree`（commit の後の照合に使う / GitHub issue #429）.
+
+    diff と同じ範囲の tree であること: 通常は追跡しているファイルの作業ツリー（未追跡を含まない）、
+    `--staged` は index。期待値は実装（一時 index の `add -u`）と別の手順（`read-tree` とパスを名指しの `add`）で作る。
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        # TMPDIR がリポジトリの中にあるので、一時ファイルを未追跡のファイルとして入れない
+        with open(self.root / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+            f.write("tmp/\n")
+        self.write("src/a.ts", "a\n")
+        self.write("src/b.ts", "b\n")
+        self.add()
+        self.git("commit", "-qm", "base")
+
+    def size_kv(self) -> dict[str, str]:
+        proc = subprocess.run(
+            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; review_path size',
+             "_", str(PLUGIN)], cwd=str(self.root), capture_output=True, text=True, env=self._env())
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = Path(proc.stdout.strip()).read_text(encoding="utf-8")
+        return dict(l.split("=", 1) for l in text.splitlines() if "=" in l)
+
+    def expected_tree(self, *paths: str) -> str:
+        """HEAD に paths の今の内容だけを重ねた tree."""
+        idx = Path(self._cfg_tmp.name) / "expect-index"
+        if idx.exists():
+            idx.unlink()
+        env = self._env(GIT_INDEX_FILE=str(idx))
+        subprocess.run(["git", "read-tree", "HEAD"], cwd=self.root, env=env, check=True, capture_output=True)
+        if paths:
+            subprocess.run(["git", "add", "--", *paths], cwd=self.root, env=env, check=True, capture_output=True)
+        return subprocess.run(["git", "write-tree"], cwd=self.root, env=env, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def test_tracked_working_content_without_untracked_files(self):
+        self.write("src/a.ts", "a2\n")           # 未ステージ
+        self.write("src/b.ts", "b2\n")
+        self.git("add", "src/b.ts")               # ステージ済み
+        self.write("src/new.ts", "n\n")          # 未追跡（self-review の diff に入らない）
+        res = self.run_in(TRIAGE, "--base", "HEAD")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.size_kv()["reviewed_tree"], self.expected_tree("src/a.ts", "src/b.ts"))
+
+    def test_staged_uses_the_index_only(self):
+        self.write("src/b.ts", "b2\n")
+        self.git("add", "src/b.ts")
+        self.write("src/a.ts", "a2\n")           # 未ステージは --staged のレビューに入らない
+        res = self.run_in(TRIAGE, "--base", "HEAD", "--staged")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.size_kv()["reviewed_tree"], self.git("write-tree").stdout.strip())
+        self.assertNotEqual(self.size_kv()["reviewed_tree"], self.expected_tree("src/a.ts", "src/b.ts"))
+
+    def test_real_index_is_untouched_and_no_temp_index_is_left(self):
+        self.write("src/a.ts", "a2\n")
+        index = self.root / ".git" / "index"
+        before = (index.read_bytes(), index.stat().st_mtime_ns)
+        for args in ((), ("--staged",)):
+            with self.subTest(args=args):
+                if args:
+                    self.git("add", "src/a.ts")
+                    before = (index.read_bytes(), index.stat().st_mtime_ns)
+                res = self.run_in(TRIAGE, "--base", "HEAD", *args)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
+                self.assertEqual(list((self.root / ".git").glob("cr-*index.*")), [])
+
+
 class TriageSinceTreeTest(DiffScriptTestBase):
     """self-review の `--since` の delta（`--since-tree` / `## delta` / GitHub issue #313）.
 
@@ -524,7 +599,7 @@ class TriageSinceTreeTest(DiffScriptTestBase):
         patch = Path(got["delta_file"]).read_text(encoding="utf-8")
         self.assertIn("+++ b/src/b.ts", patch)
         self.assertNotIn("src/a.ts", patch)
-        self.assertEqual(self.size_file().read_text(encoding="utf-8"),
+        self.assertEqual(self.without_tree(self.size_file().read_text(encoding="utf-8")),
                          "doc_only=0\nscope_mode=delta\ndelta_files=1\ndelta_lines=3\ndelta_size_tier=small\n")
 
     def test_delta_is_not_limited_to_the_80_listed_files(self):
@@ -614,7 +689,8 @@ class TriageSinceTreeTest(DiffScriptTestBase):
         out = self.triage().stdout
         self.assertEqual(self.section(out, "## delta"), [])
         self.assertFalse(patch.exists(), "前の回の delta の patch が残っている")
-        self.assertEqual(self.size_file().read_text(encoding="utf-8"), "doc_only=0\nscope_mode=full\n")
+        self.assertEqual(self.without_tree(self.size_file().read_text(encoding="utf-8")),
+                         "doc_only=0\nscope_mode=full\n")
 
     def test_a_failed_run_leaves_no_size_file_or_patch_of_the_previous_run(self):
         self.write("src/a.ts", "x\n")
@@ -955,10 +1031,10 @@ class TriageSignalTest(DiffScriptTestBase):
         size = self._size_file()
         self.write("docs/spec.md", "rule\n")
         self.digest()
-        self.assertEqual(size.read_text(encoding="utf-8"), "doc_only=1\nscope_mode=full\n")
+        self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")), "doc_only=1\nscope_mode=full\n")
         self.write("src/a.ts", "x\n")
         self.digest()
-        self.assertEqual(size.read_text(encoding="utf-8"), "doc_only=0\nscope_mode=full\n")
+        self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")), "doc_only=0\nscope_mode=full\n")
 
     def test_ui_quality_fires_on_locale_files(self):
         """文言だけを変える diff でも ui-quality を起動する（GitHub issue #272）."""

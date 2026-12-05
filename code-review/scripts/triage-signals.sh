@@ -94,6 +94,20 @@ if [ ! -s "$OUT" ]; then
   exit 1
 fi
 
+# ---- レビューした内容の tree（PR を持たない回だけ / GitHub issue #429）---------------------
+# publish が payload に載せるのは self-review の回だけ（review-guide の `--base` の回にも作るが載らない）。
+# commit の後の hook（hooks/scripts/receipt-log.sh）が、commit した内容とこの tree をファイルごとに比べる。
+# diff と同じ範囲で作る: `--staged` は index、それ以外は追跡しているファイルの作業ツリー（diff の 3 本に未追跡は入らない）。
+# 作れなかった回は size ファイルに書かない（欠測）。PR のレビューは commit の前のレビューではないので作らない
+REVIEWED_TREE=""
+if [ -z "$PR" ]; then
+  if [ "$STAGED" = "1" ]; then
+    REVIEWED_TREE=$(review_snapshot_tree index) || REVIEWED_TREE=""
+  else
+    REVIEWED_TREE=$(review_snapshot_tree tracked) || REVIEWED_TREE=""
+  fi
+fi
+
 # ---- 範囲（self-review の `--since` / GitHub issue #313）------------------------
 # delta = 起点の tree と作業ツリーの差分（対象のパスは build_delta の上のコメント）。使えない回は理由
 # （`fallback=`）を残して diff 全体で続ける — 範囲を絞れないことで指摘を落とさない
@@ -328,8 +342,12 @@ printf '%s\n' "$CLASSIFIED" | awk -F'\t' '
 # agentctx と同じく配る前に消す（冒頭の diff の取得の前で消している）— 残すと別の diff の判定で出どころを決めることになる
 printf '%s\n' "$CLASSIFIED" | awk -F'\t' 'NF { n++; if ($1 != "doc") o++ } END { printf "doc_only=%d\n", (n > 0 && o == 0) ? 1 : 0 }' | tee "$SIZE_FILE" 2>/dev/null
 # publish は範囲（`review_scope`）もこのファイルから作る。mode はファイルの有無ではなく中身で持つので、
-# `--since-tree` の無い回も `scope_mode=full` を書く（GitHub issue #313）。stdout には出さない
+# `--since-tree` の無い回も `scope_mode=full` を書く（GitHub issue #313）。PR を持たない回は `reviewed_tree=` も
+# 書く（payload の `reviewed_tree` / GitHub issue #429）。stdout には出さない
 {
+  if [ -n "$REVIEWED_TREE" ]; then
+    echo "reviewed_tree=${REVIEWED_TREE}"
+  fi
   echo "scope_mode=${SCOPE_MODE}"
   if [ "$SCOPE_MODE" = "delta" ]; then
     echo "delta_files=${DELTA_FILES}"

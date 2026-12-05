@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.172.0] - 2026-12-05
+
+### Added
+
+- **commit の内容が self-review を通ったかを照合し、止めずに記録だけする hook を入れた**（GitHub issue #429）。commit の時点で照合する警告を入れたら、どれだけ誤って鳴るかを 1 週間の記録で測るための実験で、止めない・警告しない・会話に何も注入しない。指紋はレビューした内容の tree にした。self-review の Step 1（triage-signals.sh）が diff と同じ範囲で tree を作り（追跡しているファイルの作業ツリー。`--staged` なら index）、publish が `review:completed` の `reviewed_tree` に載せる。新しい PostToolUse hook `hooks/scripts/receipt-log.sh` は `git commit` の後に、commit が変えたファイルごとに直近の self-review の tree と比べる。比べた結果は `commit:receipt_checked` として `review:completed` と同じ events.jsonl に書く。payload は `sha` と `checked` / `matched` / `would_fire` だけ。中身が同じなら、間に `git add` や commit があっても一致する。PreToolUse で index を見る案は採らなかった。m1 の transcript では、`git commit` を含む呼び出しの 83.6% が同じコマンドで `git add` か `-a` もしていて、ほとんどの commit で誤って鳴る。merge の commit・空の commit・メインのチェックアウトに `.claude/` が無い repo には書かない。tree が消えて決められない回は鳴る側に数えない。集計は新しい `scripts/receipt-report.sh`（`--since` / `--logs` / `--json`）で、区分ごとの件数と「鳴るはずだった」割合を出す。一致しないファイルをどのレビューでも見ていない commit（レビューの tree でそのファイルが commit の親と同じ）は「レビューの記録が無い」に数え、レビューを飛ばした commit の候補にする。self-review の Step 7 の修正は publish の後に入るので「レビューの後に変わった」に数えられ、誤って鳴る側の候補はこの区分から読む。作業ツリーの tree を作る処理は `lib/review-paths.sh` の `review_snapshot_tree` にまとめ、prior-fixes.sh もそれを呼ぶ。payload 契約（orchestration-measurement.md の 16 節）・README・CLAUDE.md と INDEX.md のイベント表も合わせた
+
 ## [2.171.1] - 2026-12-05
 
 ### Fixed

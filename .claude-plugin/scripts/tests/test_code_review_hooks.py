@@ -4,10 +4,14 @@
 `publish-guard.sh`（Stop）: `review-timing.sh start` の打点ファイルが「t0 あり・pub なし」の
 ままターンが終わったら 1 回だけ鳴らす（GitHub issue #219）。**黙る条件を厚く**書く —
 Stop は全ターンで走るので、暴発すると毎ターン additionalContext が注入される。
+
+`receipt-log.sh`（PostToolUse / Bash: git commit）: commit した内容を self-review の `reviewed_tree` と照合し、
+`commit:receipt_checked` を記録する（GitHub issue #429）。stdout には何も出さない。
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -326,6 +330,326 @@ class ExternalIdReminderTest(HookTestCase):
     def test_malformed_stdin_is_silent(self):
         res = self.run_hook(cwd=self.repo, raw="{not json")
         self.assertNotIn("Unexpected", res.stderr)
+
+
+class ReceiptLogTest(HookTestCase):
+    """commit を self-review の `reviewed_tree` と照合して記録する（記録するだけで、何も注入しない）."""
+
+    PLUGIN = "code-review"
+    SCRIPT = "hooks/scripts/receipt-log.sh"
+    CMD = 'git commit -m "feat: x"'
+
+    def _repo(self, path: Path) -> TempGitRepo:
+        repo = TempGitRepo.at(path)
+        (path / ".claude").mkdir(exist_ok=True)
+        # 実際の repo と同じく events.jsonl は追跡しない（commit に入ると、レビューの後に変わったファイルとして数えられる）
+        (path / ".git" / "info").mkdir(parents=True, exist_ok=True)
+        (path / ".git" / "info" / "exclude").write_text(".claude/\n")
+        return repo
+
+    def _review(self, root: Path, tree: str | None, plugin: str = "code-review:self-review",
+                spaced: bool = False) -> None:
+        """review:completed を 1 行足す。publish-review-event.sh と同じく区切りを詰めて書く（`spaced` で空白入り）."""
+        payload = {"pr": "local"}
+        if tree is not None:
+            payload["reviewed_tree"] = tree
+        line = {"ts": "2026-12-05T00:00:00Z", "plugin": plugin, "event": "review:completed",
+                "payload": payload}
+        with (root / ".claude" / "events.jsonl").open("a", encoding="utf-8") as f:
+            sep = None if spaced else (",", ":")
+            f.write(json.dumps(line, ensure_ascii=False, separators=sep) + "\n")
+
+    def _receipts(self, root: Path) -> list[dict]:
+        log = root / ".claude" / "events.jsonl"
+        if not log.is_file():
+            return []
+        rows = [json.loads(l) for l in log.read_text(encoding="utf-8", errors="replace").splitlines()
+                if '"commit:receipt_checked"' in l]
+        return [r["payload"] for r in rows]
+
+    def _run(self, cwd: Path, cmd: str | None = None):
+        res = self.run_hook(self.bash_payload(cmd or self.CMD), cwd=cwd)
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
+        self.assertNotEqual(res.returncode, 2)
+        return res
+
+    @staticmethod
+    def _flags(p: dict) -> tuple:
+        return (p["checked"], p["matched"], p["would_fire"])
+
+    # --- 鳴る側（記録する） ---
+    def test_reviewed_content_committed_as_is_matches(self):
+        """レビューした内容のまま commit した: `git add` と commit を挟んでも一致する."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            (root / "a.txt").write_text("2")
+            self._review(root, repo.write_tree())
+            repo.commit("feat: x", filename="a.txt", body="2")
+            self._run(root)
+            got = self._receipts(root)
+            self.assertEqual(len(got), 1, got)
+            self.assertEqual(self._flags(got[0]), (True, True, False))
+            self.assertEqual(got[0]["sha"], repo.head_sha())
+            # 記録は sha と 3 値だけ（メッセージ・パスを入れない）
+            self.assertEqual(set(got[0]), {"sha", "checked", "matched", "would_fire"})
+
+    def test_change_after_review_would_fire(self):
+        """一部のファイルはレビューのまま、残りをレビューの後に直して commit した."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            (root / "a.txt").write_text("2")
+            (root / "b.txt").write_text("b")
+            self._review(root, repo.write_tree())
+            repo.commit("feat: x", filename="b.txt", body="b2")
+            self._run(root)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (True, False, True))
+
+    def test_skipped_review_counts_as_no_receipt(self):
+        """別のファイルのレビューの tree しか無い commit（レビューを飛ばした）は「記録が無い」."""
+        for files in (("a.txt",), ("a.txt", "c.txt")):
+            with self.subTest(files=files), TempGitRepo() as root:
+                repo = self._repo(root)
+                repo.commit("init", filename="a.txt", body="1")
+                repo.commit("init b", filename="b.txt", body="1")
+                (root / "b.txt").write_text("2")
+                self._review(root, repo.write_tree())
+                (root / "b.txt").write_text("1")
+                for f in files[1:]:
+                    (root / f).write_text("new")
+                repo.commit("feat: x", filename="a.txt", body="3")
+                self._run(root)
+                self.assertEqual(self._flags(self._receipts(root)[0]), (False, False, True))
+
+    def test_all_files_fixed_after_review_would_fire_as_changed(self):
+        """レビューで見たファイルを全部直してから commit した（Step 7 の修正だけの commit）は「レビューの後に変わった」."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            (root / "a.txt").write_text("2")
+            self._review(root, repo.write_tree())
+            repo.commit("fix: x", filename="a.txt", body="3")
+            self._run(root)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (True, False, True))
+
+    def test_file_outside_review_would_fire(self):
+        """レビューした tree に無いファイル（後から作ったファイル）が commit に入った: どのレビューも見ていないので「記録が無い」."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            (root / "a.txt").write_text("2")
+            self._review(root, repo.write_tree())
+            (root / "b.txt").write_text("new")
+            repo.commit("feat: x", filename="a.txt", body="2")
+            self._run(root)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (False, False, True))
+
+    def test_no_self_review_would_fire(self):
+        """self-review の tree が無い: ログが無い / PR レビューだけ / tree の無い self-review だけ."""
+        cases = {
+            "no-log": [],
+            "pr-review-only": [("code-review:review", "a" * 40)],
+            "no-tree": [("code-review:self-review", None)],
+        }
+        for name, reviews in cases.items():
+            with self.subTest(name), TempGitRepo() as root:
+                repo = self._repo(root)
+                repo.commit("init", filename="a.txt", body="1")
+                for plugin, tree in reviews:
+                    self._review(root, tree, plugin=plugin)
+                repo.commit("feat: x", filename="a.txt", body="2")
+                self._run(root)
+                got = self._receipts(root)
+                self.assertEqual(len(got), 1, got)
+                self.assertEqual(self._flags(got[0]), (False, False, True))
+
+    def test_files_matched_across_two_reviews(self):
+        """ファイルごとに別のレビューの tree と一致すれば一致。どのレビューも見ていないファイルが入れば鳴る."""
+        for extra, want in ((None, (True, True, False)), ("c.txt", (False, False, True))):
+            with self.subTest(extra=extra), TempGitRepo() as root:
+                repo = self._repo(root)
+                repo.commit("init", filename="a.txt", body="1")
+                (root / "a.txt").write_text("2")
+                self._review(root, repo.write_tree())
+                (root / "a.txt").write_text("1")
+                (root / "b.txt").write_text("b")
+                self._review(root, repo.write_tree(), spaced=True)
+                (root / "a.txt").write_text("2")
+                if extra:
+                    (root / extra).write_text("c")
+                repo.commit("feat: x", filename="b.txt", body="b")
+                self._run(root)
+                self.assertEqual(self._flags(self._receipts(root)[0]), want)
+
+    def test_missing_tree_is_unverifiable(self):
+        """tree が消えた（gc）: 一致の相手だったかもしれないので鳴る側に数えない."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            self._review(root, "0" * 40)
+            repo.commit("feat: x", filename="a.txt", body="2")
+            self._run(root)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (False, False, False))
+
+    def test_missing_tree_with_a_later_match_still_matches(self):
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            self._review(root, "0" * 40)
+            (root / "a.txt").write_text("2")
+            self._review(root, repo.write_tree())
+            repo.commit("feat: x", filename="a.txt", body="2")
+            self._run(root)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (True, True, False))
+
+    def test_amend_is_checked(self):
+        """amend は commit の内容を変えるので照合する（新しい sha で記録される）."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            (root / "a.txt").write_text("2")
+            self._review(root, repo.write_tree())
+            repo.commit("feat: x", filename="a.txt", body="2")
+            self._run(root)
+            (root / "a.txt").write_text("3")
+            repo.stage()
+            repo.git("commit", "-q", "--amend", "--no-edit")
+            self._run(root, "git commit --amend --no-edit")
+            got = self._receipts(root)
+            self.assertEqual([self._flags(p) for p in got], [(True, True, False), (True, False, True)])
+            self.assertEqual(got[1]["sha"], repo.head_sha())
+
+    def test_root_commit_and_deletion_and_unusual_paths(self):
+        """最初の commit・削除だけの commit・空白や `*` を含むパスでも照合できる."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            (root / "a b.txt").write_text("1")
+            (root / "*.txt").write_text("2")
+            (root / "日本語.txt").write_text("3")
+            self._review(root, repo.write_tree())
+            repo.git("commit", "-qm", "init")
+            self._run(root)
+            (root / "a b.txt").unlink()
+            self._review(root, repo.write_tree())
+            repo.git("commit", "-qm", "rm")
+            self._run(root)
+            self.assertEqual([self._flags(p) for p in self._receipts(root)],
+                             [(True, True, False), (True, True, False)])
+
+    def test_commit_from_linked_worktree_logs_to_main_root(self):
+        """worktree のセッションでも、review:completed と同じメインのチェックアウトの events.jsonl に書く."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            wt_path = repo.worktree("wt")
+            wt = TempGitRepo.at(wt_path)
+            (wt_path / "a.txt").write_text("2")
+            self._review(root, wt.write_tree())
+            wt.commit("feat: x", filename="a.txt", body="2")
+            self._run(wt_path)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (True, True, False))
+            self.assertFalse((wt_path / ".claude" / "events.jsonl").exists())
+            self.assertFalse((self.isolated_project_dir() / ".claude" / "events.jsonl").exists())
+
+    def test_broken_lines_in_log_do_not_stop_logging(self):
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            (root / "a.txt").write_text("2")
+            tree = repo.write_tree()
+            with (root / ".claude" / "events.jsonl").open("ab") as f:
+                f.write(b'{"broken\n\xff\xfe not utf-8\n')
+            self._review(root, tree)
+            repo.commit("feat: x", filename="a.txt", body="2")
+            self._run(root)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (True, True, False))
+
+    def test_works_without_jq(self):
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            repo.commit("feat: x", filename="a.txt", body="2")
+            res = self.run_hook(self.bash_payload("git commit -m x"), cwd=root,
+                                env_extra={"PATH": self.path_with_only(
+                                    "date", "awk", "tail", "mktemp", "rm", "pwd", "tr", "printf")})
+            self.assertSilent(res)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (False, False, True))
+
+    # --- 黙る側（記録しない） ---
+    def test_non_commit_commands_are_not_logged(self):
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            for payload in (
+                {"tool_name": "Edit", "tool_input": {"command": self.CMD}},
+                self.bash_payload("git status"),
+                self.bash_payload('echo "git commit"'),
+                self.bash_payload("npm run commit-lint"),
+            ):
+                with self.subTest(payload=payload):
+                    self.assertSilent(self.run_hook(payload, cwd=root))
+            self.assertEqual(self._receipts(root), [])
+            # 対: 同じ repo で commit のコマンドなら記録する
+            self._run(root)
+            self.assertEqual(len(self._receipts(root)), 1)
+
+    def test_stale_or_non_commit_reflog_is_not_logged(self):
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("old", committed_at="2020-01-01T00:00:00")
+            self._run(root)
+            repo.commit("new", filename="b.txt")
+            repo.branch("other")
+            self._run(root)
+            self.assertEqual(self._receipts(root), [])
+
+    def test_same_sha_is_logged_once(self):
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init")
+            self._run(root)
+            self._run(root)
+            self.assertEqual(len(self._receipts(root)), 1)
+            # 対: 次の commit は記録する（記録済みの判定が「以後黙る」に化けていない）
+            repo.commit("next", filename="b.txt")
+            self._run(root)
+            self.assertEqual(len(self._receipts(root)), 2)
+
+    def test_merge_and_empty_commits_are_not_logged(self):
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            repo.git("commit", "-q", "--allow-empty", "-m", "empty")
+            self._run(root)
+            repo.branch("topic")
+            repo.commit("topic", filename="t.txt", body="t")
+            repo.git("checkout", "-q", "-")
+            repo.commit("main side", filename="m.txt", body="m")
+            repo.git("merge", "-q", "--no-ff", "--no-commit", "topic")
+            repo.git("commit", "-q", "--no-edit")
+            self._run(root)
+            self.assertEqual(self._receipts(root), [])
+
+    def test_repo_without_claude_dir_is_left_alone(self):
+        """self-review を使っていない repo（メインのチェックアウトに `.claude/` が無い）には書かない."""
+        with TempGitRepo() as root:
+            repo = TempGitRepo.at(root)
+            repo.commit("init")
+            self._run(root)
+            self.assertFalse((root / ".claude").exists())
+
+    def test_outside_git_and_malformed_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._run(Path(d))
+        with TempGitRepo() as root:
+            self._repo(root)
+            res = self.run_hook(raw="{not json", cwd=root)
+            self.assertSilent(res)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertEqual(self._receipts(root), [])
 
 
 if __name__ == "__main__":

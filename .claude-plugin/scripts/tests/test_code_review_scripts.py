@@ -2355,6 +2355,49 @@ class AppendixCountTest(ScriptTestBase):
         self.assertIn("payload:appendix", p["measurement_gaps"])
 
 
+class ReviewedTreePublishTest(ScriptTestBase):
+    """publish が `reviewed_tree` を triage-signals.sh の size ファイルから載せる（GitHub issue #429）.
+
+    self-review の回だけ・40 か 64 桁の小文字の 16 進だけ。呼び出し側が書いた値は捨て、無い回に gap を立てない。
+    """
+
+    TREE = "0123456789abcdef0123456789abcdef01234567"
+
+    def _tree(self, size_text: str | None, plugin: str = "code-review:self-review", **payload_extra):
+        size = subprocess.run(
+            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; '
+                           'review_path size', "_", str(PLUGIN)],
+            cwd=self.root, capture_output=True, text=True, env=self._env())
+        self.assertEqual(size.returncode, 0, size.stderr)
+        if size_text is not None:
+            Path(size.stdout.strip()).write_text(size_text, encoding="utf-8")
+        r = self.publish(dict(BASE_PAYLOAD, **payload_extra), plugin)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.last_payload()
+
+    def test_self_review_carries_the_tree(self):
+        for tree in (self.TREE, "a" * 64):
+            with self.subTest(tree=tree):
+                got = self._tree("doc_only=0\nreviewed_tree=%s\nscope_mode=full\n" % tree)
+                self.assertEqual(got.get("reviewed_tree"), tree)
+
+    def test_pr_review_does_not_carry_the_tree(self):
+        got = self._tree("reviewed_tree=%s\nscope_mode=full\n" % self.TREE, plugin="code-review:review")
+        self.assertNotIn("reviewed_tree", got)
+
+    def test_values_outside_the_vocabulary_are_dropped(self):
+        for tree in (self.TREE.upper(), self.TREE[:39], self.TREE + "0", "a" * 65, "-" + self.TREE[1:]):
+            with self.subTest(tree=tree):
+                self.assertNotIn("reviewed_tree", self._tree("reviewed_tree=%s\n" % tree))
+
+    def test_caller_value_is_discarded_and_no_gap_is_raised(self):
+        for text in (None, "doc_only=0\n"):
+            with self.subTest(text=text):
+                got = self._tree(text, reviewed_tree=self.TREE)
+                self.assertNotIn("reviewed_tree", got)
+                self.assertFalse([g for g in got.get("measurement_gaps") or [] if "reviewed_tree" in g])
+
+
 class ReviewScopePublishTest(ScriptTestBase):
     """publish が範囲（`review_scope`）を triage-signals.sh の size ファイルから作る（GitHub issue #313）.
 
