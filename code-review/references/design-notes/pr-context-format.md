@@ -1,6 +1,6 @@
 # PR コンテキストブロックの構造（参考 / 実行時には読まない）
 
-`scripts/fetch-pr-context.sh` の出力フォーマット。実体はファイルに落として reviewer にはパスだけ渡すため（`orchestration-guide.md ## 3.5`）、**オーケストレーターがこの構造を知っている必要はない**。スクリプトを変更するときの参照用に残している。
+`scripts/fetch-pr-context.sh` の出力フォーマット。実体はファイルに落として reviewer にはパスだけ渡すため（`orchestration-guide.md ## 3.5`）、**オーケストレーターがこの構造を知っている必要はない**。スクリプトを変更するときの参照用に残している。`scripts/refresh-pr-head.sh` の `normalize_context` は、見出し `### Issue コメント`・行単位コメントの `path:line] `・空の節の「（なし）」の 3 つを手がかりに読むので、形式を変えるときは合わせて直す。
 
 ## 3. PR コンテキストブロックの構造（review Step 2.5 の参考）
 

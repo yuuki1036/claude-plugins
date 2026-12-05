@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @22cde26f -->
 ### 2.5. PR コンテキストの扱い
 
-Step 1 が保存した `$PR_CTX_FILE` を PR コンテキストの**唯一の原本**として扱う（LLM による再構築・要約・編集は **禁止**：再現性と取りこぼし防止のため）。
+Step 1 が保存した `$PR_CTX_FILE` を PR コンテキストの**唯一の原本**として扱う（締めフロー 0 の `refresh-pr-head.sh` は、取り直した内容でこのファイルを置き換える）（LLM による再構築・要約・編集は **禁止**：再現性と取りこぼし防止のため）。
 
 - **Phase 0 のタイプ判定**: メインコンテキストが Step 1 で Read した内容を使う
 - **reviewer への引き渡し**: 本文を転記せず**パスのみ**注入し、agent 自身に Read させる（バイト同一が保証され、転記リスクがゼロになる。orchestration-guide.md `## 3.5`）

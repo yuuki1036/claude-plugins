@@ -102,7 +102,7 @@ case "$CMD" in
       fi
       # 前回の Step 7 が直す前の tree を `--since` に渡した回だけが、その修正を確かめる回し直し
       RERUNS=0
-      if [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then
+      if [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then  # mutation-ok: 1 個目の && を || にしても (A || B) && C と結合し、一致した両辺は片方が非空なら両方非空なので結果は変わらない
         RERUNS=$((PREV_RERUNS + 1))
       fi
       if ! printf 'tree=%s\nreruns=%s\n' "$TREE" "$RERUNS" > "$BASEFILE" 2>/dev/null; then
