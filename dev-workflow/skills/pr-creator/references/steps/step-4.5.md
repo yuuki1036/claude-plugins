@@ -9,19 +9,18 @@
 - PR 差分（`git diff <base>...HEAD --name-only`）に UI 拡張子ファイル（tsx/jsx/vue/svelte/css/scss/html/astro/mdx）が含まれる
 - `gh` が認証済み
 - ユーザー引数に `--no-screenshots` が含まれない
-- `gh` が `--attach` に対応し、base リポジトリへの書き込み権限がある:
+- 添付できる（`ATTACH_OK=1`）。判定は同梱スクリプトに任せ、出力の 3 行を控える（Step 4.6 と Step 5 のレポートでも使う）:
 
   ```bash
-  # --attach は gh 2.99.0 で入った。GitHub.com / GHE.com のみ（GHES と GitHub App トークンは非対応）
-  gh pr create --help 2>/dev/null | grep -q -- '--attach' && ATTACH_OK=1 || ATTACH_OK=0
-  # アップロードには WRITE / MAINTAIN / ADMIN が要る（fork から upstream への PR では通常満たさない）
-  case "$(gh repo view --json viewerPermission -q .viewerPermission 2>/dev/null)" in
-    WRITE|MAINTAIN|ADMIN) ;;
-    *) ATTACH_OK=0 ;;
-  esac
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/attach-check.sh"
   ```
 
-  `ATTACH_OK=0` なら本ステップを skip し、Step 5 のレポートで理由（gh が古い → `gh upgrade` 等で 2.99.0 以降へ / 権限不足）と「PR 作成後にブラウザで画像を手動添付」を一言添える
+  見るのは次の 3 つ: `gh` が `--attach` に対応しているか / base リポジトリへの書き込み権限があるか / guardrail-protect が有効で、base リポジトリが private と確定しないか。3 つ目は、guardrail-protect の public-leak-guard が公開先への `--attach` を止め、`gh pr create` ごと失敗するため（GitHub issue #573）。理由の定義はスクリプト冒頭のコメントにある
+
+  `ATTACH_OK=0` なら本ステップを skip する。ほかの条件をすべて満たし（撮影するはずだった）、`ATTACH_OK=0` だけで外れた回は、Step 5 のレポートに `ATTACH_REASON=` に応じた理由と「PR 作成後にブラウザで画像を手動添付」を一言添える（添付するものが無い回に手動添付を案内しない）:
+  - `gh-no-attach`: gh が古い（`gh upgrade` 等で 2.99.0 以降へ）か、`--attach` に対応しないホスト
+  - `no-permission`: base リポジトリへの書き込み権限が無い
+  - `public-leak-guard`: guardrail-protect が公開先（private と確定しない base リポジトリ）への添付を止めるので、添付を外した
 
 #### PR タイプ判定（撮影枚数の調整）
 

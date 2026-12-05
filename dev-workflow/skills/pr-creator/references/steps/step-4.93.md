@@ -8,8 +8,8 @@ Step 4.95 の提示へ進む前に、下のチェックリストを**そのま�
 | 2 | Step 4.3: writing-polish 適用 | done / N-A | 未導入か無効（`WRITING_POLISH=0`）のときだけ `N-A`。有効で未適用は **N-A にできない** |
 | 3 | Step 4: 動作確認を `## 動作確認` の大セクションとして生成（verification 記録があればそこから） | done / N-A | 記録なしなら diff 由来で記述した旨。動作確認を実施していないなら `N-A: 未実施` |
 | 4 | 動作確認の `未カバー` 行の転記 | done / N-A | 記録なし・`未カバー: なし` のみ `N-A` |
-| 5 | Step 4.5: Screenshots | done / N-A | `N-A: FE 変更なし` / `N-A: ATTACH_OK=0`（理由つき） |
-| 6 | Step 4.6: 説明図 | done / N-A | 作った図の題・型・枚数。`N-A: 図が役立つ変更でない（理由）` / `N-A: ユーザーが不要と回答` / `N-A: --no-diagrams` / `N-A: ATTACH_OK=0` |
+| 5 | Step 4.5: Screenshots | done / N-A | `N-A: FE 変更なし` / `N-A: ATTACH_OK=0（<ATTACH_REASON>）` |
+| 6 | Step 4.6: 説明図 | done / N-A | 作った図の題・型・枚数。`N-A: 図が役立つ変更でない（理由）` / `N-A: ユーザーが不要と回答` / `N-A: --no-diagrams` / `N-A: ATTACH_OK=0（<ATTACH_REASON>）` |
 | 7 | Step 4.7: 概要の三要素（What / Why / Outcome）セルフチェック | done | **N-A 不可** |
 | 8 | Step 4.9: body の機械検証（gitignored パス検出が 0 件） | done | **N-A 不可** |
 

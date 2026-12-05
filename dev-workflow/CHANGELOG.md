@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.48.5] - 2026-12-05
+
+### Fixed
+
+- pr-creator が公開リポジトリに PR を出すと、guardrail-protect の public-leak-guard が Screenshots（Step 4.5）と説明図（Step 4.6）の `--attach` を止め、`gh pr create` ごと失敗していた（GitHub issue #573）。添付できるかの判定を `scripts/attach-check.sh` に移した。guardrail-protect が有効で、base リポジトリが private と確定しない（PUBLIC / INTERNAL / 取れない）ときも `ATTACH_OK=0` にして添付を外す。外した理由は `ATTACH_REASON=`（`gh-no-attach` / `no-permission` / `public-leak-guard`）で返す。Step 5 のレポートには、その理由と、PR を作った後に手動で添付する案内を出す。guardrail-protect の設定は読まずに外す側に倒す（`confirm_action: ask` なら対話のセッションで確認を通せるが、プラグイン間の依存を持たないため。2026-12-05 決定）
+- 古い判定の `gh pr create --help | grep -q -- '--attach'` は、pipefail の下で取り違えうる。grep が先に抜けて gh が SIGPIPE で終わると、`--attach` を持つ gh を持たないと判定する。新しいスクリプトは help を変数に受けてから探す
+
 ## [1.48.4] - 2026-11-29
 
 ### Fixed
