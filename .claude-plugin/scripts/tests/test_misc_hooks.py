@@ -219,6 +219,40 @@ class InjectAdvisorRuleTest(HookTestCase):
         with TempGitRepo() as root:
             self.assertNotEqual(self._run(root, None).returncode, 2)
 
+    # --- compaction（GitHub issue #543）---
+
+    def _compact(self, root: Path, **extra):
+        d = root / ".claude"; d.mkdir(exist_ok=True)
+        (d / "settings.json").write_text(json.dumps({"enabledPlugins": {"design-doc@mp": True}}))
+        payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "s", **extra}
+        return self.run_hook(payload, cwd=root,
+                             env_extra={"CLAUDE_PROJECT_DIR": str(root), "HOME": str(root)})
+
+    def test_subagent_compaction_is_silent(self):
+        """sub の compaction でも agent_id 付きで走る。main 向けの規約を sub に入れない."""
+        with TempGitRepo() as root:
+            res = self._compact(root, agent_id="a1b2", agent_type="Explore")
+            self.assertSilent(res)
+            self.assertEqual(res.returncode, 0)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertIn(":NotFound] subagent compaction", res.stderr,
+                          "agent_id の判定で黙った（dormant ゲートや ERR trap ではない）")
+
+    def test_main_compaction_reinjects(self):
+        """compaction で消えた規約は main には入れ直す（source で絞らない）."""
+        with TempGitRepo() as root:
+            self.assertIn("spec ルーティング", self._compact(root).stdout)
+
+    def test_empty_agent_id_still_injects(self):
+        with TempGitRepo() as root:
+            self.assertIn("spec ルーティング", self._compact(root, agent_id="").stdout)
+
+    def test_agent_id_only_in_text_still_injects(self):
+        """本文に字面として出る agent_id（JSON では \\" にエスケープされる）では黙らない."""
+        with TempGitRepo() as root:
+            res = self._compact(root, compact_summary='"agent_id": "x" を調べた')
+            self.assertIn("spec ルーティング", res.stdout)
+
 
 class FailureJournalInitTest(HookTestCase):
     PLUGIN = "failure-journal"
