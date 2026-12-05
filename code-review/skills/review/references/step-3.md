@@ -5,7 +5,7 @@
 <!-- SSOT: code-review/references/triage-guide.md#4 @9c827464 -->
 <!-- SSOT: code-review/references/triage-guide.md#5 @80247591 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.3 @2847e600 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @26010313 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @79c6ba7d -->
 ### 3. Phase 0: トリアージ
 
 `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` を Read で読み込み、そのロジックに従ってエージェント構成を決定する。

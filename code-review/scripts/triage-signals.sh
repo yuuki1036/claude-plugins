@@ -204,6 +204,7 @@ load_lines() {
   # code = gen / doc を除いた行（test は含む: テストコードもコードとして判定対象）
   ADDED_CODE=$(printf '%s\n' "$ADDED_ALL" | awk -F'\t' '$1!="gen" && $1!="doc"')
   ADDED_DOC=$(printf '%s\n' "$ADDED_ALL" | awk -F'\t' '$1=="doc"')
+  ADDED_CORE=$(printf '%s\n' "$ADDED_ALL" | awk -F'\t' '$1=="core"')
   REMOVED_CODE=$(printf '%s\n' "$REMOVED_ALL" | awk -F'\t' '$1!="gen" && $1!="doc"')
   REMOVED_CORE=$(printf '%s\n' "$REMOVED_ALL" | awk -F'\t' '$1=="core"')
   REMOVED_DOC=$(printf '%s\n' "$REMOVED_ALL" | awk -F'\t' '$1=="doc"')
@@ -407,7 +408,7 @@ awk '
 
 # ---- 観点判定シグナル（triage-guide `## 3` 観点判定表） -------------------
 # 出力形式: <focus key>\t<hit数>\t<代表となる根拠>
-# sig <key> <ere> [paths|code|doc|removed]
+# sig <key> <ere> [paths|core-paths|code|doc|added-core|removed|removed-core|removed-doc]
 # 正規表現は必ず `-e` で渡す（`--no-verify` のように `-` 始まりのパターンが
 # grep のオプションとして解釈されるのを防ぐ）。
 sig() {
@@ -417,6 +418,8 @@ sig() {
     # doc・テストを除いたパス。`docs/api/` のような doc の置き場所の名前でコードの観点を起こさない
     core-paths) stream=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1=="core" {print "\t" $4 "\t" $4}') ;;
     doc)     stream="$ADDED_DOC" ;;
+    # テスト・doc・生成物を除いた追加行。テストの import は、層の既存ファイルと揃えるかの比較の対象にしない
+    added-core) stream="$ADDED_CORE" ;;
     removed) stream="$REMOVED_CODE" ;;
     removed-core) stream="$REMOVED_CORE" ;;
     removed-doc)  stream="$REMOVED_DOC" ;;
@@ -483,13 +486,22 @@ EOF_AGENTS
   printf 'layer-responsibility\t%s\t%s\n' "$n" "$ex"
 }
 
-# pattern-consistency（triage-guide `## 3`）。中身ではなく変更ファイル数の閾値で決まる観点なので、
-# 閾値を満たした回だけ行を出す — 件数を常に出すと、「ヒット数 0 の観点は出力に現れない」という
-# 読み方では毎回起動に見える。行が無かったため、14 ファイル以上の self-review 2 回で起動せず
-# 欠損観点にも載らなかった（GitHub issue #295）。
+# pattern-consistency（triage-guide `## 3`）。この経路は中身ではなく変更ファイル数の閾値で起こすので
+# （中身で起こすもう 1 つの経路は下の import-added）、閾値を満たした回だけ行を出す —
+# 件数を常に出すと、「ヒット数 0 の観点は出力に現れない」という読み方では毎回起動に見える。
+# 行が無かったため、14 ファイル以上の self-review 2 回で起動せず、欠損観点にも載らなかった（GitHub issue #295）。
 # **閾値は triage-guide の表の複製**（size_tier の帯境界と同じ扱い。テストが表の値と突き合わせる）。
 # 数えるのはコードのファイル（core と test）。doc・生成物には命名や既存ユーティリティの揃い方が無い
 PATTERN_MIN_FILES=10
+# import-added（triage-guide `## 3` の pattern-consistency / GitHub issue #606）。足した import の向きが同じ層の
+# 既存ファイルと揃っているかは diff の中だけでは分からないので、変更ファイルが少ない diff でも観点を起こす。
+# 行頭に限るのは、文字列・コメントの中の "import" を数えないため。require は行頭のほかに、行頭から続く
+# 代入（`const { a: b } = require(` / `module.exports = require(` / 複数行の分割代入の最後の `} = require(`）の
+# 右辺でも見る。export-from は `from` の前に引用符と `=` を許さない（`export const q = "a from 'b'"` を数えない）。
+# Go のグループ import は `import (` の行だけを数える。既存のグループの中に `"path"` の行を足しただけの diff は
+# 拾わない（引用符で始まる行は文字列リテラルの行と見分けられない）。C# の using は名前（と別名の `= 名前`）の
+# 後に `;` が続く行だけ（`using (var x = ...)` / `using var x = ...;` の文を数えない）
+IMPORT_RE='^[[:space:]]*(import[[:space:]]+[A-Za-z_@{*"'"'"']|import[[:space:]]*\(|from[[:space:]]+[.A-Za-z_][^[:space:]]*[[:space:]]+import[[:space:]]|export[[:space:]][^"'"'"'=]*[[:space:]]from[[:space:]]+["'"'"']|(pub(\([a-z]+\))?[[:space:]]+)?use[[:space:]]+[A-Za-z_\\]|(global[[:space:]]+)?using[[:space:]]+((static|namespace)[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.]*([[:space:]]*=[[:space:]]*[A-Za-z_][A-Za-z0-9_.<>, ]*)?;[[:space:]]*$|#include[[:space:]]*[<"]|(require(_once|_relative)?|include(_once)?)[[:space:]]*[('"'"'"]|((const|let|var)[[:space:]]+)?[A-Za-z_$}][A-Za-z0-9_$.{}:, ]*=[[:space:]]*require\()'
 pattern_sig() {
   local n
   n=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1=="core" || $1=="test"' | grep -c . || true)
@@ -604,6 +616,7 @@ echo "$h focus-signals"
   sig doc-rewritten-lines '[^[:space:]|>*+-]' removed-doc
   layer_rule_sig
   pattern_sig
+  sig import-added     "$IMPORT_RE" added-core
   new_source_sig
 } | merge_sig
 

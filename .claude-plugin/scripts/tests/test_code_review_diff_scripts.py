@@ -1133,6 +1133,94 @@ class TriageSignalTest(DiffScriptTestBase):
         self.write("package-lock.json", "{}\n")
         self.assertNotIn("pattern-consistency", self.sig(self.digest(), "## focus-signals"))
 
+    def _rows(self, out: str) -> dict[str, list[str]]:
+        return {l.split("\t")[0]: l.split("\t")[1:] for l in
+                self.section(out, "## focus-signals") if l.count("\t") == 2}
+
+    def test_import_added_counts_imports_added_to_core_files(self):
+        """core のファイルに足した import 文を数える。根拠は最初に当たった core のファイル（GitHub issue #606）.
+
+        言語ごとの形を 1 本ずつ置く。`'` の import は単一引用符の組み立ての番人、`use \\` は角括弧の中の
+        `\\` の番人。並びで先に来るテストファイルが根拠にならないこと（stream を core に絞っていること）も見る
+        """
+        self.write("app/__tests__/v.test.ts", "import x from 'y'\n")
+        self.write("app/views.py", "from .impl import FooImpl\nimport os\n")
+        self.write("src/main.ts", "import './polyfill'\n")
+        self.write("src/controller/user.ts", "import { UserService } from '../service/user'\n")
+        self.write("src/App.java", "import com.example.service.impl.FooServiceImpl;\n")
+        self.write("src/a.php", "use App\\Service\\Foo;\nuse \\Vendor\\Pkg;\n")
+        self.write("src/lib.rs", "use std::io;\n")
+        self.write("src/a.c", "#include <stdio.h>\n")
+        self.write("src/b.js", "const fs = require('fs')\n")
+        self.write("src/c.rb", "require_relative 'helper'\n")
+        self.write("src/d.js", "require('./setup')\n")
+        self.write("src/e.rb", "require \"json\"\n")
+        self.write("src/f.go", "import (\n")
+        self.write("src/g.cs", "using System.Text;\n")
+        self.write("src/h.ts", "export { a } from './a'\n")
+        self.write("src/i.js", "module.exports = require('./x')\n")
+        self.write("src/j.rs", "pub use crate::x::Y;\n")
+        self.write("src/k.cs", "global using System;\n")
+        self.write("src/l.js", "} = require('./z')\n")
+        self.write("src/m.php", "require_once 'a.php';\n")
+        self.assertEqual(self._rows(self.digest()).get("import-added"), ["21", "app/views.py"])
+
+    def test_import_added_stays_silent_on_test_doc_and_generated_files(self):
+        """黙る条件: テスト・doc・生成物の import は数えない（core の変更が import を持たない）."""
+        self.write("src/a.test.ts", "import x from 'y'\n")
+        self.write("tests/test_a.py", "import os\n")
+        self.write("docs/g.md", "import x from 'y'\n")
+        self.write("README.md", "from a import b\n")
+        self.write("dist/bundle.js", "import a from 'b'\n")
+        self.write("vendor/lib/x.go", "import \"fmt\"\n")
+        self.write("src/a.ts", "const x = 1\n")
+        self.assertNotIn("import-added", self.sig(self.digest(), "## focus-signals"))
+
+    def test_import_added_stays_silent_on_lines_that_only_mention_import(self):
+        """黙る条件: 文字列・コメントの中の import と、import / use / from / require を語の一部に持つ行."""
+        self.write("src/a.ts", "\n".join([
+            "const msg = \"import foo from 'bar'\"",
+            "print(\"from a import b\")",
+            "// import x from 'y'",
+            "# from x import y",
+            "/* import z */",
+            " * import y",
+            "important(x)",
+            "imported = 1",
+            "importlib.reload(m)",
+            "importScripts('a')",
+            "fromage = 1",
+            "from_date = x",
+            "\"use strict\"",
+            "useEffect(() => {})",
+            "user.reuse(y)",
+            "requires(x)",
+            "# 代入の右辺の require( だけを数える",
+            "check(x) // falls back to require('y')",
+            "// const x = require('y')",
+            "if (a == require('b')) {}",
+            "x === require('z')",
+            "using (var r = open()) {}",
+            "using var r = open();",
+            "using var r = pool;",
+            "export const q = \"select a from 'users'\"",
+            "include Comparable",
+            "export const a = 1",
+        ]) + "\n")
+        self.assertNotIn("import-added", self.sig(self.digest(), "## focus-signals"))
+
+    def test_import_added_stays_silent_on_removed_imports(self):
+        """黙る条件: import を消しただけ（足した依存の向きが無い）."""
+        out = self._commit_then_rewrite("src/a.ts", "import a from 'a'\nrun()\n", "run()\n")
+        self.assertNotIn("import-added", self.sig(out, "## focus-signals"))
+
+    def test_import_added_is_named_in_the_pattern_consistency_row(self):
+        """シグナルの名前は表の起動条件と揃える。片方だけ直すと観点が起動しなくなる（#606）."""
+        row = next(l for l in GUIDE.read_text(encoding="utf-8").splitlines()
+                   if l.startswith("| pattern-consistency |"))
+        self.assertIn("`import-added`", row)
+        self.assertRegex(TRIAGE.read_text(encoding="utf-8"), r"(?m)^\s*sig import-added\s")
+
     def test_test_quality_fires_on_a_new_source_file_without_test_changes(self):
         """表の 2 つ目の条件: 新規ソースがあってテストの変更が 0（#295 で見つかった欠け）."""
         self.write("src/feature.ts", "export function run() { return 1 }\n")
