@@ -122,7 +122,7 @@ INDEX.md                         # プラグイン詳細一覧（CLAUDE.md の�
 
 | プラグイン | コマンド | スキル | agents | hooks | 説明 |
 |-----------|---------|-------|--------|-------|------|
-| code-review | 6 | 6 | - | SessionStart, Stop, PreToolUse | Phase 0 トリアージ + 動的エージェント構成のコードレビュー / セルフレビュー / コメント精査 / 受けたレビューコメントの仕分け / PR の読み順ガイド / 計測結果の更新 |
+| code-review | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | Phase 0 トリアージ + 動的エージェント構成のコードレビュー / セルフレビュー / コメント精査 / 受けたレビューコメントの仕分け / PR の読み順ガイド / 計測結果の更新 |
 | dev-workflow | 4 | 7 | - | SessionStart, PreToolUse, PostToolUse | Git コミット・PR 作成・UI 動作確認・バグ診断・worktree 並列開発 + 一括棚卸し（chrome-devtools MCP 同梱） |
 | harness-keeper | 2 | 5 | - | - | Claude Code 設定管理・CLAUDE.md 監査・CC アップデート追従・eval 回帰テスト・コンポーネント追加前判断 |
 | issue-workflow | 14 | 14 | 4 | SessionStart, UserPromptSubmit, FileChanged, PostToolUse | Issue 管理（旧 linear/indie の統合後継。backend 自動判定） |
@@ -252,6 +252,7 @@ Claude Code の hook を **Pub/Sub Message Bus** として運用するための�
 | `commit:created` | git commit 成功（PostToolUse Bash matcher で検知） | **dev-workflow**（実装済） | **issue-workflow:issue-maintain**（実装済） |
 | `review:completed` | code-review Step 7（レポート出力後） | **code-review**（実装済） | **issue-workflow:issue-maintain**（実装済） |
 | `failure:logged` | 再発しうる失敗を journal に記録 | **failure-journal**（実装済） | **issue-workflow:retrospective**（実装済） |
+| `commit:receipt_checked` | git commit の後に、commit した内容を直近の self-review でレビューした内容と照合（記録だけ） | **code-review**（実装済） | -（`code-review/scripts/receipt-report.sh` で集計） |
 
 ### Publisher / Subscriber の責務（要点）
 
