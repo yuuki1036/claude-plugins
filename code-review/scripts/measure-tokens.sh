@@ -26,17 +26,22 @@
 #   measure-tokens.sh --session <path>     # 特定の transcript
 #   measure-tokens.sh --list               # セッション候補を新しい順に表示
 #   measure-tokens.sh --since 2026-08-06T10:00Z # その時刻以降だけ集計（**UTC**。transcript が UTC のため）
+#   measure-tokens.sh --agents-until 2026-08-06T11:00 # sub 側だけ、その時刻より前の行に絞る（**UTC**。下記）
 #   measure-tokens.sh --json               # 機械可読（publish-review-event.sh が payload に載せる）
 #   measure-tokens.sh --per-agent          # 体ごとの cache_read と往復数（回内分散 / GitHub issue #156）
 set -uo pipefail
 
-SESSION=""; SINCE=""; LIST=0; AS_JSON=0; PER_AGENT=0
+SESSION=""; SINCE=""; AGENTS_UNTIL=""; LIST=0; AS_JSON=0; PER_AGENT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     # `$2` を素で読むと `set -u` の生エラー（`$2: unbound variable`）だけが出て、
     # **どの引数の指定漏れか**が残らない。他の同梱スクリプトと同じ形で弾く
     --session) [ $# -ge 2 ] || { echo "FATAL: --session に値が必要" >&2; exit 2; }; SESSION="$2"; shift 2 ;;
     --since)   [ $# -ge 2 ] || { echo "FATAL: --since に値が必要" >&2; exit 2; }; SINCE="$2"; shift 2 ;;
+    # **sub 側の行だけをその時刻より前に絞る。main 側には掛けない**（GitHub issue #607）。
+    # 例: review は決定系 doc の design-review を publish の前に呼ぶので、publish が `mark ext` の
+    # 時刻を渡して design-reviewer の agent を外す。締めフロー（精査・ドラフト）の main の消費は窓に残す
+    --agents-until) [ $# -ge 2 ] || { echo "FATAL: --agents-until に値が必要" >&2; exit 2; }; AGENTS_UNTIL="$2"; shift 2 ;;
     --list)    LIST=1; shift ;;
     --json)    AS_JSON=1; shift ;;
     --per-agent) PER_AGENT=1; shift ;;
@@ -111,10 +116,11 @@ fi
 SESSION_ID=$(basename "$SESSION" .jsonl)
 SUBGLOB="$HOME/.claude/projects/*/${SESSION_ID}/subagents"
 
-SESSION="$SESSION" SINCE="$SINCE" SUBDIR="$SUBGLOB" AS_JSON="$AS_JSON" PER_AGENT="$PER_AGENT" python3 <<'PY'
+SESSION="$SESSION" SINCE="$SINCE" AGENTS_UNTIL="$AGENTS_UNTIL" SUBDIR="$SUBGLOB" AS_JSON="$AS_JSON" PER_AGENT="$PER_AGENT" python3 <<'PY'
 import glob, json, os, re, sys
 
 path, since = os.environ["SESSION"], os.environ.get("SINCE") or None
+agents_until = os.environ.get("AGENTS_UNTIL") or None
 subdir = os.environ.get("SUBDIR") or ""
 buckets = {False: dict(n=0, out=0, cw=0, cr=0, inp=0), True: dict(n=0, out=0, cw=0, cr=0, inp=0)}
 # **モデル世代**（GitHub issue #169）。`effort` / `size_tier` で層別する設計だが、
@@ -235,6 +241,10 @@ for fpath, side in targets:
             # `--since` は取り込み内訳にも効かせる（usage 表だけ絞ると区間比較で桁が合わない）
             ts = e.get("timestamp") or ""
             if since and ts and ts < since:
+                continue
+            # sub 側の上限。比較は `since` と同じく文字列で、秒までの値を渡すとその秒の行も外れる
+            # （打つのは agent の起動の直前で、レビューの agent はその時点で回収済み）
+            if side and agents_until and ts and ts >= agents_until:
                 continue
             # main は会話の行（assistant / user / attachment）だけを読む（GitHub issue #346）。
             # 2.1.302 から入った `api-request-blob` は API リクエストの会話の写しで、過去の
@@ -707,7 +717,7 @@ if os.environ.get("PER_AGENT") == "1":
 if os.environ.get("AS_JSON") == "1":
     print(json.dumps({
         "session": os.path.basename(path),
-        "since": since, "first_ts": first_ts, "last_ts": last_ts,
+        "since": since, "first_ts": first_ts, "last_ts": last_ts, "agents_until": agents_until,
         # `n` は API メッセージ数。`usage_rows` は usage を持つ行数で、n との比が重複排除の
         # 効き（行ごとに足していたら何倍に膨らんでいたか）。`usage_msgs_no_stop` は確定行を
         # 持たないメッセージ数で、多いほど `output` が下限寄り（主に sub 側）

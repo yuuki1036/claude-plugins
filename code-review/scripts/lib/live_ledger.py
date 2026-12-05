@@ -8,8 +8,10 @@ publish の `tokens` / `dispatch` は transcript から事後に読むので、t
 mods が無効な環境では記録が無いのが普通なので、無ければ何も出さずに exit 1（gap は立てない）。
 
 使い方:
-  live_ledger.py <t0（epoch 秒）> [<記録のパス>]
+  live_ledger.py [--until <epoch 秒>] <t0（epoch 秒）> [<記録のパス>]
   記録のパスを省くと、`CLAUDE_CODE_SESSION_ID` と設定 dir（`lib/machine_label.py` の config_dir）から引く
+  `--until` は `review-timing.sh mark ext` の時刻。それより後の sub の step と起動を数えない
+  （GitHub issue #607。main は絞らない — measure-tokens.sh の `--agents-until` と同じ契約）
 """
 
 from __future__ import annotations
@@ -46,7 +48,7 @@ def _steps(ledger: dict) -> list[list]:
             and all(_num(x) for x in s[:1] + s[2:])]
 
 
-def summarize(ledger: dict, t0_ms: int) -> dict | None:
+def summarize(ledger: dict, t0_ms: int, until_ms: int | None = None) -> dict | None:
     """窓（t0 以降）の集計。窓に main の step が無ければ None（窓の空振りを 0 として載せない）."""
     if ledger.get("schema") != 1 or not _num(ledger.get("started")):
         return None
@@ -54,7 +56,7 @@ def summarize(ledger: dict, t0_ms: int) -> dict | None:
     main = [s for s in steps if s[1] == ""]
     if not main:
         return None
-    sub = [s for s in steps if s[1] != ""]
+    sub = [s for s in steps if s[1] != "" and (until_ms is None or s[0] < until_ms)]
 
     def k(rows, i):
         return round(sum(r[i] for r in rows) / 1000.0, 1)
@@ -64,7 +66,8 @@ def summarize(ledger: dict, t0_ms: int) -> dict | None:
         turns[s[1]] = turns.get(s[1], 0) + 1
     per_agent = sorted(turns.values(), reverse=True)
     spawns = [a for a in (ledger.get("agents") or {}).values()
-              if isinstance(a, dict) and _num(a.get("t")) and a["t"] >= t0_ms]
+              if isinstance(a, dict) and _num(a.get("t")) and a["t"] >= t0_ms
+              and (until_ms is None or a["t"] < until_ms)]
     return {
         "schema": 1,
         # mod が数え始めたのが t0 より後（途中で読み込まれた・再読み込みされた）なら、窓の頭が欠けている
@@ -88,8 +91,15 @@ def summarize(ledger: dict, t0_ms: int) -> dict | None:
 
 
 def main(argv: list[str]) -> int:
+    until_ms = None
+    if len(argv) >= 3 and argv[1] == "--until":
+        if not re.fullmatch(r"\d+", argv[2]):
+            print("usage: live_ledger.py [--until <epoch 秒>] <t0 epoch 秒> [<記録のパス>]", file=sys.stderr)
+            return 2
+        until_ms = int(argv[2]) * 1000
+        argv = argv[:1] + argv[3:]
     if len(argv) not in (2, 3) or not re.fullmatch(r"\d+", argv[1]):
-        print("usage: live_ledger.py <t0 epoch 秒> [<記録のパス>]", file=sys.stderr)
+        print("usage: live_ledger.py [--until <epoch 秒>] <t0 epoch 秒> [<記録のパス>]", file=sys.stderr)
         return 2
     path = argv[2] if len(argv) == 3 else ledger_path()
     if path is None:
@@ -99,7 +109,7 @@ def main(argv: list[str]) -> int:
             ledger = json.load(f)
     except (OSError, ValueError):
         return 1
-    out = summarize(ledger, int(argv[1]) * 1000) if isinstance(ledger, dict) else None
+    out = summarize(ledger, int(argv[1]) * 1000, until_ms) if isinstance(ledger, dict) else None
     if out is None:
         return 1
     print(json.dumps(out, separators=(",", ":")))
