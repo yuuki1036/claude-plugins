@@ -877,6 +877,14 @@ if _kv.get("scope_mode") in ("delta", "full"):
             _scope["delta_size_tier"] = _kv["delta_size_tier"]
     payload["review_scope"] = _scope
 
+# ---- レビューした内容の tree（`reviewed_tree` / GitHub issue #429）-------------------------
+# commit の後の hook（hooks/scripts/receipt-log.sh）が照合に使う。書くのは triage-signals.sh だけで、
+# 呼び出し側が書いた値は捨てる。self-review の回だけ載せ、行が無い回（旧版・tree を作れなかった回）は gap を立てない
+payload.pop("reviewed_tree", None)
+_rt = _kv.get("reviewed_tree", "")
+if is_self_review and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", _rt):
+    payload["reviewed_tree"] = _rt
+
 # **plan を呼ぶはずの回に plan ファイルが無い**（GitHub issue #387）。plan ファイルは triage-signals.sh が
 # 毎回の冒頭で消すので、ここで無ければその回は `plan-reviewers.sh plan` を呼んでいない（check だけ呼んだ回も
 # check が古い plan で通らないので同じ）。呼ぶはずの回は self-review が「delta が空でない回」（full か、

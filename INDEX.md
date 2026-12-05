@@ -15,7 +15,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [adr-keeper](#adr-keeper) | 0.4.3 | 1 | 1 | - | PreToolUse, SessionStart | - | 設計判断 (ADR) を append-only 蓄積 |
 | [bdd-spec](#bdd-spec) | 0.3.7 | 2 | 2 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 |
 | [harness-keeper](#harness-keeper) | 2.0.5 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
-| [code-review](#code-review) | 2.171.1 | 6 | 6 | - | SessionStart, Stop, PreToolUse | - | Phase 0 トリアージ + 動的構成コードレビュー |
+| [code-review](#code-review) | 2.172.0 | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | - | Phase 0 トリアージ + 動的構成コードレビュー |
 | [design-doc](#design-doc) | 0.7.3 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
 | [dev-workflow](#dev-workflow) | 1.48.4 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
 | [doc-freshness](#doc-freshness) | 0.5.5 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
@@ -59,8 +59,8 @@ review-triage は PR に既に付いたレビューコメント（bot / 人間�
 review-guide は PR（または `--base` のローカル diff）を人間が理解するための読み順ガイドを出す skill。triage-signals の分類 + リスク信号で候補を並べ、精読に値するものだけを 1〜5 件選ぶ（上限 5・`--top N` で下げられる。数合わせで埋めず、上限を超えた候補は流し読みに印を付けて残し、分割の検討を出す。横断の精読も上限に数え、テストは実装の精読に畳む）。explorer（sonnet・effort で 0/2/3 体）が辿った呼び出し関係を「入口 → ロジック → 永続化 → テスト」のスレッド順に並べ、各精読ファイルに 何をした / 難点 / 見る行 / レビュー観点 を付ける。主張 vs diff 突合・テスト対応表・人間の判断が効く箇所（既存コメント + 同一セッションの review 閾値割れ）も出す。severity は付けず、出力はセッション内のみ（投稿・commit なし。base モードでは読み順と比較先を git dir に 1 件だけ記録する）。`--walkthrough` はコミット前の読み合わせで、self-review の後に精読を 1 件 1 ターンで解説する（editor を開かずに読めるよう関連ファイルとコードの引用を入れ、レビュー観点の問いには自分でコードを読んで答える。手元で決まらない問いは「未確認」にして締めに集め、何で確かめたか（走らせたコマンドか読解のみか）を精読ごとに書き、「判断が要る」には「このまま」を必ず入れ、難点の言い換えだけの問いは答えの対象から外す）。直し方が 1 つに決まり diff の範囲で閉じる修正だけをその場で Edit で入れ（作業ツリーが diff の対象そのもののときだけ。それ以外は 1 問ずつ聞く）、以後の精読はその修正と利用者の要望を折り込む。本命を直したときは確かめ方と副作用を添える。1 精読 1 問の上限で聞けなかった問いは締めに持ち越し、締めでも 1 問ずつ聞く。締めで精読の外の気になる点を挙げ、`self-review 以降の変更: あり / なし / 不明` と `次の一手:` の 2 行を出す（呼び出し元が self-review をもう一度回すかの判断に使う。`あり` でも、変更をすべて挙げられ・解説で確かめ・実行時の挙動を変えないなら、次の一手を self-review ではなく決定的な検証（関連テスト・typecheck・lint）にする。review-guide 自身は self-review も commit も起動しない）。`--hide-guide` はガイドと解説を表示せずに読み合わせと同じ工程（精読の選抜・レビュー観点への答え・その場での修正・締めの判定）を 1 ターンで通し、精読ごとの結果と入れた修正の詳細を締めの前置きに出す（feature-dev の Phase 7 と issue-workflow の軽量フローは読み合わせを必須にし、利用者には表示するかだけを選ばせる）。mod `/guide-diff`（CC 2.1.287+ の mods）が base モードの読み順の記録を読み、分岐点からの diff を読み順どおりに 1 ファイルずつペインに送る（ペインを描けない場所ではテキストで一覧を返す）。mod はもう 1 つ、review / self-review のトークン消費をイベントからその場で数え、publish が transcript 由来の値と並べて `tokens_live` に載せる。review / self-review の間はプロンプトの上の帯に進み具合（段階・agent の完了数・経過分）を出す。`/review-retro [引数]` は振り返り集計をモデルを呼ばずに出す。metrics-update は計測結果の更新を固定の手順で回す skill で、`scripts/metrics-update.sh` が見た範囲・前回の記録からの差分・世代 × effort × size_tier × delta / full の比較表・`orchestration-measurement.md ## 15` の更新条件・計測ストアで落とした語彙を出し、skill はコメントする issue・起票・ベースラインの取り直しを決める（コメントと起票は承認の後に投稿する）。
 - **commands**: `review`, `self-review`, `comment-polish`, `review-triage`, `review-guide`, `metrics-update`
 - **skills**: `review`, `self-review`, `comment-polish`, `review-triage`, `review-guide`, `metrics-update`
-- **hooks**: SessionStart, Stop, PreToolUse
-- **publishes**: `review:completed`（Event Bus）
+- **hooks**: SessionStart, Stop, PreToolUse, PostToolUse
+- **publishes**: `review:completed`, `commit:receipt_checked`（Event Bus）
 
 ### design-doc
 技術設計書 (design doc) を実装に入らず作成・永続化。grill で前提確定 → 代替案トレードオフ比較 → 採用案を `.claude/designs/<YYYYMMDD>-<slug>.md` に保存。実装ブリッジ必須化 + supersede 機械化で死に文書化を防ぐ。doc-freshness と frontmatter 互換。export 非対話 API で他プラグインから doc 化可能。design-review で minimal/clean/pragmatic/risk 4 視点の静的レビュー（effort 別に agent 数をトリアージ、evidence-first）。
@@ -194,6 +194,7 @@ PJ の決定（living spec: repo の `.claude/living-specs/<slug>.md`。旧 livi
 | `commit:created` | dev-workflow | issue-workflow:issue-maintain |
 | `review:completed` | code-review | issue-workflow:issue-maintain |
 | `failure:logged` | failure-journal | issue-workflow:retrospective |
+| `commit:receipt_checked` | code-review | -（receipt-report.sh で集計） |
 
 ### Shared State（frontmatter で producer/consumer 明示）
 
