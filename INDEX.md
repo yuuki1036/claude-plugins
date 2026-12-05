@@ -18,7 +18,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [code-review](#code-review) | 2.173.0 | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | - | Phase 0 トリアージ + 動的構成コードレビュー |
 | [design-doc](#design-doc) | 0.7.3 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
 | [dev-workflow](#dev-workflow) | 1.48.5 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
-| [doc-freshness](#doc-freshness) | 0.5.5 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
+| [doc-freshness](#doc-freshness) | 0.5.6 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
 | [failure-journal](#failure-journal) | 0.12.1 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
 | [feature-dev](#feature-dev) | 2.32.0 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
 | [guardrail-protect](#guardrail-protect) | 0.10.3 | - | - | - | PreToolUse, PostToolUse | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック |
@@ -28,7 +28,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [plugin-feedback](#plugin-feedback) | 1.4.0 | 1 | 1 | - | SessionStart | - | プラグイン改善要望を GitHub Issue 化 |
 | [plugin-manager](#plugin-manager) | 1.11.8 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
 | [project-hub](#project-hub) | 0.20.4 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
-| [spec-advisor](#spec-advisor) | 0.1.9 | 1 | 1 | - | SessionStart | - | 開発タスクから設計・計画系 spec をルーティング提案 |
+| [spec-advisor](#spec-advisor) | 0.1.10 | 1 | 1 | - | SessionStart | - | 開発タスクから設計・計画系 spec をルーティング提案 |
 | [writing-polish](#writing-polish) | 0.13.0 | 2 | 2 | 1 | SessionStart | - | 文章を語句レベルで推敲・添削 + 計画書・報告書の組み立てレビュー |
 
 旧 `indie-workflow` / `linear-workflow` は `issue-workflow` に統合され、2026-08-17 にリポジトリから削除した（移行の経緯: `docs/issue-workflow-migration.md`）。

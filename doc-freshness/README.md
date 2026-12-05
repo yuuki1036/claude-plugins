@@ -12,7 +12,7 @@
 手動走査に加え、イベント駆動の鮮度検知 hook を持つ（`references/hook-config.md`）:
 
 - **PostToolUse (Edit/Write/MultiEdit)**: frontmatter 必須の project doc（`.claude/designs/` `.claude/adr/` `.claude/living-specs/`）への .md 作成/編集時に `last-validated` / `phase` の欠落を**非ブロッキング**で警告（常時 on・対象 dir 限定）
-- **SessionStart (once, opt-in)**: 対象 doc の stale をセッション開始時に 1 回まとめて通知（`.claude/doc-freshness.json` の `sessionStartCheck: true` で有効化）
+- **SessionStart (opt-in)**: 対象 doc の stale をセッション開始時に 1 回まとめて通知（`.claude/doc-freshness.json` の `sessionStartCheck: true` で有効化）。compaction の後と、subagent のセッションでは出さない
 
 ## frontmatter 規約
 

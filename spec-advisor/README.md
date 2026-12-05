@@ -18,7 +18,7 @@
 
 ## 2 つの起動経路
 
-- **Ambient**: SessionStart hook が短い標準指示を注入し、開発タスクを説明したときに自動でルーティングを促す。提案先の設計プラグインが 1 つも入っていなければ何も注入しない（inert）。
+- **Ambient**: SessionStart hook が短い標準指示を注入し、開発タスクを説明したときに自動でルーティングを促す。提案先の設計プラグインが 1 つも入っていなければ何も注入しない（inert）。compaction の後にも入れ直し、subagent の compaction では入れない。
 - **明示**: `/spec-advise` または「何から設計する？」「先に仕様書く？」等のフレーズで `spec-advise` skill を起動。
 
 ## 設計方針

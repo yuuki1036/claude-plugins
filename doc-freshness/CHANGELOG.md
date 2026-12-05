@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.5.6] - 2026-12-05
+
+### Fixed
+
+- **SessionStart の stale 通知（`stale-check.sh`）を、subagent が compaction したときと main の compaction の後には出さないようにした**。
+  - subagent: CC 2.1.323 から、subagent が compaction した後の SessionStart にも `agent_id` が渡る。stdin に空でない `agent_id`
+    があれば何も出さずに終える（issue-workflow などが #486 で入れた判定と同じ形 / GitHub issue #543）
+  - main の compaction の後: 通知は compaction で context から消えても出し直さない。`source` が `compact` なら出さない。startup・resume・clear では今までどおり出す
+- hooks.json の `once: true` を外した。公式 docs で `once` が効くのは skill の frontmatter に書いた hook だけで、
+  m1 の transcript でもこの hook は compaction の後に走っていた。compaction の後に出し直さないのは上の `source` の判定が受け持つ
+
 ## [0.5.5] - 2026-10-26
 
 ### Changed

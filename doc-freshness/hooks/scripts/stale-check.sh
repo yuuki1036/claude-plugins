@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# stale-check.sh — SessionStart hook (once, opt-in)
+# stale-check.sh — SessionStart hook（opt-in。compaction の後の source=compact では黙る）
 # frontmatter 必須の project doc（.claude/designs/ ・ .claude/adr/ 等）を走査し、
 # last-validated が phase 別閾値を超えた stale doc をまとめて 1 回警告する。
 #
@@ -12,7 +12,13 @@
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
 safe_hook_init "doc-freshness:stale-check"
 
-# stdin は使わないが safe_hook_init が消費済み
+INPUT=$(safe_hook_input)
+# subagent が compaction したときも、この hook は agent_id 付きで走る（CC 2.1.323+ / GitHub issue #543）。
+# main 向けの stale な doc の一覧を sub の文脈に入れないよう、agent_id があれば黙る。
+# payload の文字列値に出る "agent_id" は JSON で `\"` にエスケープされるので当たらない
+if [[ "$INPUT" =~ \"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"]+\" ]]; then
+  safe_hook_error NotFound "subagent compaction"
+fi
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
 CONFIG="${PROJECT_DIR}/.claude/doc-freshness.json"
@@ -22,6 +28,13 @@ CONFIG="${PROJECT_DIR}/.claude/doc-freshness.json"
 command -v jq >/dev/null 2>&1 || safe_hook_error Dependency "jq required for session stale check"
 [ "$(jq -r '.sessionStartCheck // false' "$CONFIG" 2>/dev/null)" = "true" ] \
   || safe_hook_error Validation "sessionStartCheck not enabled"
+
+# compaction の後には出し直さない（startup・resume・clear では出す）。
+# hooks.json の once: true には頼らない。公式 docs で once が効くのは skill の frontmatter の hook だけで、
+# m1 の transcript でもこの hook は compaction の後に走っていた（GitHub issue #543）
+if [ "$(jq -r '.source // empty' <<< "$INPUT" 2>/dev/null || true)" = "compact" ]; then
+  safe_hook_error Validation "compaction (notify once per session)"
+fi
 
 # 閾値と対象 prefix（config で上書き可、無ければデフォルト）
 # jq 失敗（config 破損等）でも set -e で中断しないよう || true でガードし、空はデフォルトに倒す
