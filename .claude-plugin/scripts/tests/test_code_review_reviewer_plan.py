@@ -523,6 +523,23 @@ class PlanCliTest(ScriptTestBase):
         self.assertEqual(self.sources(r.stdout), ["none"])
         self.assertNotIn("spec-compliance", r.stdout)
 
+    def test_feature_dev_minimal_session_context_is_not_a_spec_source(self):
+        """`/feature-dev` の直接起動で feature-dev が書く最小形（branch と work_mode だけ）は数えない（GitHub issue #574）.
+
+        数えると、仕様の無い回にも spec-compliance が起動する。issue_id か本文があれば今までどおり数える.
+        """
+        self.git("checkout", "-q", "-b", "feat/x")
+        minimal = "---\nshared_state_type: session\nproducer: feature-dev\nbranch: feat/x\nwork_mode: feature-dev\n---\n"
+        for text, expected in ((minimal, ["none"]), (minimal + "\n  \n", ["none"]),
+                               (minimal + "# 設計判断\n- x\n", ["session-context"]),
+                               (minimal.replace("work_mode", "issue_id: CP-1\nwork_mode"), ["session-context"])):
+            with self.subTest(text=text):
+                self.write(".claude/session-context.md", text)
+                r = self.cli("plan", "--effort", "high", "--size-tier", "large")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.sources(r.stdout), expected)
+                self.assertEqual("spec-compliance" in r.stdout, expected != ["none"])
+
     def test_issue_file_found_from_session_context_issue_id(self):
         """ブランチ名に Issue ID が無くても（GitHub の番号で切ったブランチ）、一致した session-context の issue_id で探す."""
         self.git("checkout", "-q", "-b", "fix/351-x")

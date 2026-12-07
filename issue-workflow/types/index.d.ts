@@ -1,7 +1,10 @@
 // issue-workflow の mod（hooks/issue-band.tsx）が $.state に置く値の型の契約
 
 export type IssueBand = {
+  /** `/feature-dev` を直接起動した回（session-context に issue_id が無い）は空 */
   issueId: string
+  /** session-context の work_mode のうち帯に出すもの（feature-dev / lightweight）。それ以外は空 */
+  workMode: string
   /** Issue ファイルの見出し `# <ID>: <タイトル>` のタイトル。ファイルが無ければ空 */
   title: string
   status: string

@@ -1,0 +1,133 @@
+// review-state: 今の変更に対して self-review と review-guide を済ませたかを、プロンプトの上の帯に出す mod
+//
+// review-progress はレビューの実行中しか帯を出さず、publish で消すので、済ませたことが帯に残らなかった
+// （GitHub issue #574）。記録は作業ツリーごとの git dir にある 2 つのファイル（self-review は
+// scripts/publish-review-event.sh が書く claude-self-review.json、review-guide は scripts/guide-order.sh が書く
+// claude-review-guide.json）で、ここは読むだけ。記録した tree と今の作業ツリーを `git diff --quiet` で比べる。
+//
+// 読み直すのは session.start と main の turn.complete だけ（prompt.submit のたびに git を叩かない）。どちらも
+// matcher の無いイベントで 1 プラグインに 1 度しか登録できず、$ は import をまたいで渡せない（読み込みで拒否される）
+// ので、2 つの handler はここに置き、guide-diff のコマンドの登録と review-progress の agent の完了もここで受ける
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, On } from 'claude-code'
+
+import type { ReviewCheck, ReviewState } from '../types'
+import { agentFinished } from './review-progress'
+import { parseGuideRecord, parseSelfRecord, reviewLine, treeCheck } from './review-state-lib'
+import type { CheckRecord } from './review-state-lib'
+
+const state = atom({ plugin: 'code-review', key: 'reviewState' } as const, null)
+const isHidden = atom({ plugin: 'code-review', key: 'reviewStateHidden' } as const, false)
+/** review-progress の帯の値（同じ key なので同じ値を指す。import した atom は update に渡せない） */
+const progress = atom({ plugin: 'code-review', key: 'progress' } as const, null)
+
+/** 比べる git は index のロックを取らない（利用者や Claude の git 操作とぶつけない） */
+async function git($: EngineInterface, args: string[], cwd: string) {
+  return $.process.run(['git', '--no-optional-locks', ...args], { cwd, timeoutMs: 10_000 })
+}
+
+async function text($: EngineInterface, path: string): Promise<string | null> {
+  try {
+    const t = await $.fs.read(path)
+    return typeof t === 'string' ? t : null
+  } catch {
+    return null
+  }
+}
+
+async function check($: EngineInterface, root: string, rec: CheckRecord): Promise<ReviewCheck> {
+  if (rec.tree !== '') {
+    const r = await git($, ['diff', '--quiet', ...(rec.isIndex ? ['--cached'] : []), rec.tree, '--'], root)
+    return treeCheck(r.exitCode)
+  }
+  const head = await git($, ['rev-parse', '-q', '--verify', 'HEAD'], root)
+  if (head.exitCode !== 0) return 'unknown'
+  return head.stdout.trim() === rec.head ? 'fresh' : 'committed'
+}
+
+/** 今の帯の中身。記録が 1 つも無い・git でない・detached HEAD なら null */
+async function loadReviewState($: EngineInterface): Promise<ReviewState | null> {
+  const cwd = await $.session.cwd()
+  const r = await git($, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--abbrev-ref', 'HEAD'], cwd)
+  if (r.exitCode !== 0) return null
+  const [root, gitDir, branch] = r.stdout.trim().split('\n')
+  if (!root || !gitDir || !branch || branch === 'HEAD') return null
+  const read1 = async (name: string, parse: (t: string) => CheckRecord | null) => {
+    const t = await text($, `${gitDir}/${name}`)
+    const rec = t === null ? null : parse(t)
+    // 別のブランチで回した記録は、今の変更に対するものではない
+    return rec !== null && rec.branch === branch ? rec : null
+  }
+  const self = await read1('claude-self-review.json', parseSelfRecord)
+  const guide = await read1('claude-review-guide.json', parseGuideRecord)
+  if (self === null && guide === null) return null
+  return {
+    self: self === null ? null : await check($, root, self),
+    guide: guide === null ? null : await check($, root, guide),
+    key: `${self?.at ?? ''}|${guide?.at ?? ''}`,
+  }
+}
+
+/** 記録を読み直して帯を更新する。失敗しても帯を消すだけで、呼んだ handler を止めない */
+async function refreshReviewState($: EngineInterface) {
+  let v: ReviewState | null = null
+  try {
+    v = await loadReviewState($)
+  } catch {
+    v = null
+  }
+  const prev = await read($, state)
+  // 新しい記録が来たら（self-review・review-guide を回し直したら）、隠していた帯をまた出す
+  if (v !== null && prev?.key !== v.key) await update($, isHidden, () => false)
+  await update($, state, () => v)
+}
+
+export function registerReviewState(on: On) {
+  on('session.start', async ($, e, next) => {
+    await refreshReviewState($)
+    // guide-diff と review-retro のコマンド（どちらも command.run は各ファイルが受ける）
+    await $.command.register({
+      name: 'guide-diff',
+      description: 'review-guide の読み順で、base branch との分岐点からの diff をファイルごとに送る',
+      argumentHint: '[N 番目から]',
+      immediate: true,
+    })
+    await $.command.register({
+      name: 'review-retro',
+      description: 'review / self-review の振り返り集計（review-retro.sh）をモデルを呼ばずに出す',
+      argumentHint: '[--logs <paths>] [--min-plugin-version <版>] [--last N]',
+    })
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    // review-progress の帯: 起動を数えた agent が終わった
+    if (e.agentId !== undefined && agentFinished(e.agentId)) {
+      const t = await $.clock.now()
+      await update($, progress, v => (v === null ? v : { ...v, now: t, lastEventAt: t, done: v.done + 1 }))
+    }
+    const r = await next(e)
+    if (e.agentId === undefined) await refreshReviewState($)
+    return r
+  })
+
+  // 他のプラグインの帯の上に重ねる（next を呼ばずに返すと、下の帯が消える）
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const below = await next(e)
+    const s = await read($, state)
+    const line = s === null ? null : reviewLine(s)
+    if (line === null || e.props.hasSurvey || (await read($, isHidden))) return below
+    const { Box, Button, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        <Box gap={1}>
+          <Text dimColor wrap="truncate-end">
+            {line}
+          </Text>
+          <Button key="hide-review-state" label="隠す" onPress={() => update($, isHidden, () => true)} />
+        </Box>
+        {below}
+      </Box>
+    )
+  })
+}

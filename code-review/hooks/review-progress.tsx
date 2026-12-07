@@ -24,6 +24,14 @@ const PUBLISH_RE = /publish-review-event\.sh/
 const running = new Set<string>()
 let tick: { cancel: () => void } | null = null
 
+/**
+ * 起動を数えた agent のターンが終わったか（終わったら数え終える）。turn.complete は review-state が受けて、
+ * true なら progress の done を進める（$ は import をまたいで渡せない）
+ */
+export function agentFinished(agentId: string): boolean {
+  return running.delete(agentId)
+}
+
 function stopTick() {
   tick?.cancel()
   tick = null
@@ -101,14 +109,6 @@ export function registerProgress(on: On, onSpawn: SpawnListener) {
       await update($, progress, v => (v === null ? v : { ...v, now: t, lastEventAt: t, isReported: true }))
     }
     return r
-  })
-
-  on('turn.complete', async ($, e, next) => {
-    if (e.agentId !== undefined && running.delete(e.agentId)) {
-      const t = await $.clock.now()
-      await update($, progress, v => (v === null ? v : { ...v, now: t, lastEventAt: t, done: v.done + 1 }))
-    }
-    return next(e)
   })
 
   // 他のプラグインの帯の上に重ねる（next を呼ばずに返すと、下の帯が消える）

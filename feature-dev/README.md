@@ -42,6 +42,7 @@
 ```
 
 スキルとしても起動する（`Skill feature-dev:feature-dev`、または自然言語トリガー）。
+起動すると最初に `scripts/session-context.sh` が `.claude/session-context.md` に作業モード（`work_mode: feature-dev`）を書く。issue-workflow の帯がそれを読んで作業モードを出す（session-context が無ければ `issue_id` の無い形で作る。gitignore されていない repo と既定ブランチでは作らない）。
 なお同名ペアではルーターに載るのは `commands/feature-dev.md` の description なので、
 トリガーフレーズを変えるときは command と SKILL.md を対で直すこと（GitHub issue #206）。
 

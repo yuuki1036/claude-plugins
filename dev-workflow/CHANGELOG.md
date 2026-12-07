@@ -2,6 +2,22 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.49.1] - 2026-12-07
+
+### Fixed
+
+- セッションの開始の handler を worktree-gc から verify-band に移した。1.49.0 は worktree-gc の handler から `$` を渡して動作確認の帯を読み直していたが、`$` を import 越しに渡すことを拒む版の Claude Code では hooks の読み込みに失敗し、dev-workflow の mod が全部動かなくなっていた（GitHub issue #574）。worktree-gc のコマンドの登録は変わらない
+
+## [1.49.0] - 2026-12-07
+
+### Added
+
+- **動作確認を済ませたかを、プロンプトの上の帯に出す mod を足した**（GitHub issue #574）。例: `動作確認: 済み pass · browser-pane · port 3000 · worktree`。実装は `hooks/verify-band.tsx`。読むのは、ui-verify の verify が書く `.claude/verification/<branch>.md` と、UI ファイルの変更で立つ `.claude/.ui-verify-pending` だけで、何も書かない
+- 記録の head の後にコミットが進んでいれば「（その後にコミットあり）」を、pending flag が unverified なら「UI の変更が未確認」を添える。head は 7 桁以上の前方一致で比べる（短い sha が書かれることがある）。記録が無ければ flag だけを出す（未 / snap で済み / 目視で済み）。別のブランチの記録は使わず、記録も flag も無ければ出さない。pending flag はブランチを区別しない
+- 記録と flag は、書き手と同じ cwd の `.claude/` を先に見て、無ければ git の toplevel の `.claude/` を見る。monorepo のサブディレクトリから起動した回でも読めるようにする。帯に出す値は repo のファイル由来（コミットされた記録を読むこともある）なので、制御文字を落とし、80 文字で切る
+- 読み直すのはセッションの開始と main のターンの終わり。セッションの開始の handler は worktree-gc から verify-band に移した（worktree-gc のコマンドの登録は変わらない）。「隠す」で消え、記録か flag が変わるとまた出る
+- verify モードの記録（verify.md の (e)）に `result: pass | fail | blocked` を足した。帯が合否を出すのに使う。書いていない古い記録では合否を出さない
+
 ## [1.48.5] - 2026-12-05
 
 ### Fixed

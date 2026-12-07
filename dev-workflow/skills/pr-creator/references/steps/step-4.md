@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step が言い換えている ui-verify の節。正本が変わったら本ファイルへの伝播を確認して pin を書き換える -->
-<!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(e) @c1dc7450 -->
+<!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(e) @cfdd5c2d -->
 
 ### 4. PR情報を生成
 

@@ -73,14 +73,7 @@ async function reap($: EngineInterface, dryRun: boolean) {
 export function registerWorktreeGc(on: On, options: PluginOptions) {
   const root = typeof options.worktree_gc_root === 'string' ? options.worktree_gc_root : ''
 
-  on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: COMMAND,
-      description: 'worktree を棚卸しし、ペインで選んで dry-run → 削除する（worktree-gc をモデルを呼ばずに）',
-      argumentHint: '[--all [root]] [--no-lsof]',
-    })
-    return next(e)
-  })
+  // コマンドの登録（session.start）は verify-band が行う（session.start は 1 プラグインに 1 度しか登録できない）
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const args = parseArgs(e.args)

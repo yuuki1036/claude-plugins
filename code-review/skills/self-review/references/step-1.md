@@ -3,8 +3,8 @@
 <!-- SSOT: code-review/references/triage-guide.md#4 @9c827464 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @d6a3bd92 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @f3e171ae -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @371d6649 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @79c6ba7d -->
+<!-- SSOT: code-review/references/triage-guide.md#6.5 @891cef60 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @d902cabd -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 と 1.4 は 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。
@@ -126,7 +126,7 @@ return 仕様（**dual format**: 人間可読 markdown ＋ 機械可読 JSON、m
 
 **コンテキスト収集（並列で実行）:**
 - CLAUDE.md・規約ファイル: `CLAUDE.md`, `.github/CONTRIBUTING.md`, `.eslintrc.*`, `prettier.config.*`
-- `.claude/session-context.md` と Issue / knowledge ファイルの探索（spec-compliance の reviewer に同梱するため）。**spec-compliance を起動するかは自分で決めない** — session-context（frontmatter の `branch` が現在のブランチと一致）と Issue ファイル（ブランチ名の Issue ID）は Step 2.2 の plan が自分で探す。knowledge は見つけたら plan に `--spec-source knowledge:<path>` で渡す
+- `.claude/session-context.md` と Issue / knowledge ファイルの探索（spec-compliance の reviewer に同梱するため）。**spec-compliance を起動するかは自分で決めない** — session-context（frontmatter の `branch` が現在のブランチと一致し、`issue_id` か本文があるもの）と Issue ファイル（ブランチ名の Issue ID）は Step 2.2 の plan が自分で探す。knowledge は見つけたら plan に `--spec-source knowledge:<path>` で渡す
 - プロジェクト特性シグナル（`package.json` の存在確認と主要依存の確認）
 
 **次は Step 1.4**（SKILL.md に戻り、その見出しを見る）

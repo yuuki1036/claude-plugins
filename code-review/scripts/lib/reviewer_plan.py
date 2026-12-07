@@ -513,6 +513,18 @@ def _read_text(path):
         return ""
 
 
+def _body_after_frontmatter(path):
+    """frontmatter の後に空白以外の本文があるか（frontmatter が無ければ全体を本文とみなす）."""
+    text = _read_text(path)
+    lines = text.split("\n")
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() == "---":
+                return "\n".join(lines[i + 1:]).strip() != ""
+        return False
+    return text.strip() != ""
+
+
 def detect_spec_sources(roots, branch, issue_ids, specs, diff_text="", pr_body="", issue_bodies=()):
     """仕様ソースを探す。戻り値は (sources, missing)。sources は [(label, detail)]。
 
@@ -537,7 +549,9 @@ def detect_spec_sources(roots, branch, issue_ids, specs, diff_text="", pr_body="
         for root in roots:
             path = os.path.join(root, ".claude", "session-context.md")
             meta = _frontmatter(path)
-            if meta.get("branch") == branch:
+            # feature-dev が `/feature-dev` の直接起動で書く最小形（branch と work_mode だけ / GitHub issue #574）は
+            # 仕様を持たないので数えない。数えると spec-compliance が仕様の無い回にも起動する
+            if meta.get("branch") == branch and (meta.get("issue_id") or _body_after_frontmatter(path)):
                 add("session-context", os.path.abspath(path))
                 # ブランチ名に Issue ID が無い回（GitHub の番号で切ったブランチ）も、session-context の issue_id で Issue ファイルを探す
                 if meta.get("issue_id"):

@@ -45,8 +45,26 @@ export type ReviewProgress = {
   isReported: boolean
 }
 
+/** 記録と今の作業ツリーを比べた結果: 済み / 後に変更あり / 後にコミットあり（tree を作れなかった review-guide の記録）/ 照合できない */
+export type ReviewCheck = 'fresh' | 'changed' | 'committed' | 'unknown'
+
+/** 今の変更に対して self-review と review-guide を済ませたか（hooks/review-state.tsx が帯に出す） */
+export type ReviewState = {
+  /** このブランチの記録が無ければ null（帯では「未」） */
+  self: ReviewCheck | null
+  guide: ReviewCheck | null
+  /** 2 つの記録の時刻。変わったら（回し直したら）隠した帯をまた出す */
+  key: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'code-review': { guideDiff: GuideView | null; progress: ReviewProgress | null; progressHidden: boolean }
+    'code-review': {
+      guideDiff: GuideView | null
+      progress: ReviewProgress | null
+      progressHidden: boolean
+      reviewState: ReviewState | null
+      reviewStateHidden: boolean
+    }
   }
 }

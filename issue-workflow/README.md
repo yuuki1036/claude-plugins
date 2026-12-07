@@ -55,11 +55,13 @@ Issue 管理ワークフロープラグイン。旧 linear-workflow / indie-work
 
 ## mod: 作業中の Issue を帯に出す
 
-mods が有効な端末・Desktop（Claude Code 2.1.287 以降）では、作業中の Issue をプロンプトの上に 1 行で出す。例: `MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band`
+mods が有効な端末・Desktop（Claude Code 2.1.287 以降）では、作業中の Issue をプロンプトの上に 1 行で出す。例: `feature-dev · MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band`
+
+- 先頭は作業モード（session-context の `work_mode`。feature-dev / 軽量フロー）。自分で進める回と、書いていない回は出さない。feature-dev は起動のたびに `work_mode` を書き、session-context が無ければ `issue_id` の無い形で作る。そのときは「作業モード · ブランチ」だけを出す
 
 - どの Issue かは `/start` が書く `.claude/session-context.md` で決まる。そのブランチが今のブランチと違えば（別の作業に移った）出さない。Issue が完了済みの回と、作業のある場所へ移らずに案内だけした回は、`/start` は書かない
 - タスクの数は `## 進捗`（無ければ `## 完了条件`）のチェックリスト。scope_size の上限（`scripts/scope-size.py` と同じ値。一致はテストが検証する）を超えたら警告も出す
-- 読み直すのは、プロンプトを送ったとき・Issue / session-context を Edit / Write したとき・`git checkout` / `git switch` の後。読むだけで何も書かない
+- 読み直すのは、プロンプトを送ったとき・Issue / session-context を Edit / Write したとき・`git checkout` / `git switch` と feature-dev の `session-context.sh` の後。読むだけで何も書かない
 - 「隠す」で消え、別の Issue に移るとまた出る。実装: `hooks/issue-band.tsx`
 - worktree の中では、worktree に無い Issue ファイルをメインのチェックアウトから読む（Issue ファイルを gitignore している repo 向け）
 

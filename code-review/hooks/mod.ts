@@ -5,6 +5,7 @@ import { registerGuideDiff } from './guide-diff'
 import { ledgerSpawned, registerLedger } from './review-ledger'
 import { registerProgress } from './review-progress'
 import { registerRetro } from './review-retro'
+import { registerReviewState } from './review-state'
 
 export const register: Register = on => {
   registerGuideDiff(on)
@@ -12,4 +13,5 @@ export const register: Register = on => {
   // `agent.spawn` は 1 度しか登録できないので、受ける review-progress から ledger へ渡す
   registerProgress(on, ledgerSpawned)
   registerRetro(on)
+  registerReviewState(on)
 }

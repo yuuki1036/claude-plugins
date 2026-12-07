@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.22.0] - 2026-12-07
+
+### Added
+
+- **作業中の帯の先頭に作業モード（feature-dev / 軽量フロー）を出すようにした**（GitHub issue #574）。帯は `.claude/session-context.md` の `work_mode` を読む。自分で進める回と、`work_mode` を書いていない回は出さない。`issue_id` が無く `work_mode` だけがある session-context（`/feature-dev` を直接起動した回に feature-dev が作る形）では、「作業モード · ブランチ」だけを出す。`issue_id` が不正な形なら、これまでどおり何も出さない
+- feature-dev の `session-context.sh` を Bash で実行した後にも、帯を読み直すようにした。作業モードが変わったら、隠した帯をまた出す
+
 ## [1.21.2] - 2026-11-29
 
 ### Changed

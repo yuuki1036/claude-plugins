@@ -15,6 +15,8 @@ Phase 4.8 の手順（`skills/feature-dev/references/phase-4.8.md`）は「3 状
 
 移動後に `pwd` と `git rev-parse --abbrev-ref HEAD` を確認し、Phase 5 以降の Edit / Bash がすべて worktree 側で走ることをユーザーに 1 行報告する。
 
+移動したら `bash "${CLAUDE_PLUGIN_ROOT}/scripts/session-context.sh"` をもう一度実行する（SKILL.md の「作業モードの記録」。帯が読むのは作業しているチェックアウトの session-context なので、worktree 側にも書く）。
+
 作成に失敗した場合（git repo でない / すでに worktree セッション中）は**分離を諦めて現ディレクトリで続行**し、理由を 1 行添える（実装自体を止めない）。
 
 ## Step 2: worktree 環境のセットアップ（DB / port 分離が要るプロジェクトのみ）

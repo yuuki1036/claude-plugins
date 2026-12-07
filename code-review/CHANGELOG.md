@@ -2,6 +2,25 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.175.1] - 2026-12-07
+
+### Fixed
+
+- 帯（review-state）の読み直しの handler を review-state に移した。2.175.0 は guide-diff と review-progress の handler から `$` を渡して呼んでいたが、`$` を import 越しに渡すことを拒む版の Claude Code では hooks の読み込みに失敗し、code-review の mod が全部動かなくなっていた（GitHub issue #574）。セッションの開始で行うコマンドの登録と、レビューの帯の agent の数え方は変わらない
+
+## [2.175.0] - 2026-12-07
+
+### Added
+
+- **self-review と review-guide を今の変更に対して済ませたかを、プロンプトの上の帯に出す mod を足した**（GitHub issue #574）。例: `レビュー: self-review 済み（後に変更あり） · review-guide 未`。review-progress の帯はレビューの実行中しか出ず、publish で消えるので、済ませたことが残らなかった。実装は `hooks/review-state.tsx`
+- 記録は作業ツリーごとの git dir に置く。self-review は publish（`publish-review-event.sh`）が、`claude-self-review.json` にブランチ・head・レビューした内容の tree・scope を書く（dry-run の回は書かない）。events.jsonl にはブランチを載せない（集計先に業務の語が入りうる）。review-guide は、`guide-order.sh` の記録 `claude-review-guide.json` に tree（tracked の snapshot）と branch を足した（schema は 1 のまま）。`triage-signals.sh` は `reviewed_scope=index|tracked` も出す
+- 帯は、記録した tree と今の作業ツリーを `git --no-optional-locks diff --quiet` で比べる。scope が index なら `--cached` を付ける。exit 0 なら「済み」、1 なら「済み（後に変更あり）」、それ以外（tree が gc で消えたなど）は「照合できない」と出す。tree を作れなかった review-guide の記録は head を比べ、違えば「済み（後にコミットあり）」と出す。別のブランチの記録と、branch を持たない古い版の記録は使わない。どちらも無ければ出さず、片方だけなら他方を「未」と出す。未追跡のファイルは比べない（self-review の diff も含まない）
+- 読み直すのはセッションの開始と main のターンの終わりだけ（プロンプトを送るたびに git を叩かない）。どちらのイベントも 1 プラグインで 1 度しか登録できないので、guide-diff（セッションの開始）と review-progress（ターンの終わり）にあった handler を review-state に移した。コマンドの登録と、レビューの帯の agent の数え方は変わらない
+
+### Changed
+
+- `reviewer_plan.py` が session-context を spec-compliance の仕様ソースに数える条件へ、「`issue_id` か本文がある」を足した。feature-dev が書く作業モードだけの最小形で、spec-compliance が毎回起動しないようにする。triage-guide の `## 2`・`## 3`・`### 6.5` と plan-reviewers.sh の冒頭コメントも合わせた
+
 ## [2.174.1] - 2026-12-07
 
 ### Changed

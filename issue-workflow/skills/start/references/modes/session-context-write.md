@@ -1,7 +1,7 @@
 <!-- 正本依存（SSoT pin）。このモードの本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#2 @de800e2d -->
 <!-- SSOT: docs/shared-state.md#frontmatter @1743b1a0 -->
-<!-- SSOT: docs/shared-state.md#type @576e90f1 -->
+<!-- SSOT: docs/shared-state.md#type @6476ed77 -->
 
 ## セッションコンテキスト書き出し（Feature ブランチモード共通）
 

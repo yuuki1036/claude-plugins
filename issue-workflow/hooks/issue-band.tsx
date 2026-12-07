@@ -12,8 +12,8 @@ import { bandLine, issueSummary, overLine, sessionContext } from './issue-band-l
 const band = atom({ plugin: 'issue-workflow', key: 'band' } as const, null)
 const isHidden = atom({ plugin: 'issue-workflow', key: 'bandHidden' } as const, false)
 
-/** 帯を読み直すきっかけになる Bash（ブランチの切り替え） */
-const BRANCH_RE = /\bgit\b.*\b(checkout|switch)\b/
+/** 帯を読み直すきっかけになる Bash（ブランチの切り替えと、feature-dev が session-context を書くスクリプト） */
+const BRANCH_RE = /\bgit\b.*\b(checkout|switch)\b|session-context\.sh/
 /** 帯を読み直すきっかけになるファイル（Issue と session-context） */
 const FILE_RE = /\.claude\/((indie|linear)\/[^/]+\/issues\/[^/]+\.md|session-context\.md)$/
 
@@ -55,6 +55,9 @@ export async function load($: EngineInterface): Promise<IssueBand | null> {
   const ctxText = await text($, `${root}/.claude/session-context.md`)
   const ctx = ctxText === null ? null : sessionContext(ctxText)
   if (ctx === null || ctx.branch !== branch) return null
+  const empty = { title: '', status: '', type: '', branch, scopeSize: '', done: 0, total: 0, limit: null }
+  // `/feature-dev` を直接起動した回は Issue が無い。作業モードとブランチだけを出す
+  if (ctx.issueId === '') return { issueId: '', workMode: ctx.workMode, ...empty }
   const main = await mainCheckout($, root)
   for (const base of main === null ? [root] : [root, main]) {
     for (const backend of ['indie', 'linear']) {
@@ -66,19 +69,19 @@ export async function load($: EngineInterface): Promise<IssueBand | null> {
       }
       for (const s of slugs) {
         const issue = await text($, `${base}/.claude/${backend}/${s.name}/issues/${ctx.issueId}.md`)
-        if (issue !== null) return issueSummary(issue, ctx.issueId, branch)
+        if (issue !== null) return issueSummary(issue, ctx.issueId, branch, ctx.workMode)
       }
     }
   }
   // Issue ファイルが見つからなくても、どの Issue の作業中かは出す
-  return { issueId: ctx.issueId, title: '', status: '', type: '', branch, scopeSize: '', done: 0, total: 0, limit: null }
+  return { issueId: ctx.issueId, workMode: ctx.workMode, ...empty }
 }
 
 async function refresh($: EngineInterface) {
   const v = await load($)
   const prev = await read($, band)
-  // 別の Issue に移ったら、隠していた帯をまた出す
-  if (v !== null && prev?.issueId !== v.issueId) await update($, isHidden, () => false)
+  // 別の Issue・作業モードに移ったら、隠していた帯をまた出す
+  if (v !== null && (prev?.issueId !== v.issueId || prev?.workMode !== v.workMode)) await update($, isHidden, () => false)
   await update($, band, () => v)
 }
 
