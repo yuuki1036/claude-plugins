@@ -2398,6 +2398,56 @@ class ReviewedTreePublishTest(ScriptTestBase):
                 self.assertFalse([g for g in got.get("measurement_gaps") or [] if "reviewed_tree" in g])
 
 
+class SelfReviewRecordTest(ScriptTestBase):
+    """publish が self-review の回だけ、作業ツリーの git dir に帯の記録を書く（GitHub issue #574）.
+
+    code-review の mod（review-state）はこの記録の tree と今の作業ツリーを比べて「済み / 後に変更あり」を出す。
+    記録を誤ると帯が嘘をつく（別ブランチ・PR レビュー・dry-run の回を「済み」と出す）ので、書かない側を厚く見る。
+    """
+
+    TREE = ReviewedTreePublishTest.TREE
+    _tree = ReviewedTreePublishTest._tree
+
+    def record_path(self) -> Path:
+        gd = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=self.root, capture_output=True,
+                            text=True, env=self._env()).stdout.strip()
+        return Path(gd) / "claude-self-review.json"
+
+    def git_out(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True,
+                              env=self._env(), check=True).stdout.strip()
+
+    def test_self_review_writes_branch_head_tree_and_scope(self):
+        subprocess.run(["git", "checkout", "-qb", "feat/x"], cwd=self.root, check=True, env=self._env())
+        for size, scope in (("reviewed_tree=%s\nreviewed_scope=index\n", "index"),
+                            ("reviewed_tree=%s\n", "tracked")):
+            with self.subTest(scope=scope):
+                self._tree(size % self.TREE)
+                data = json.loads(self.record_path().read_text(encoding="utf-8"))
+                self.assertEqual(
+                    {k: data[k] for k in ("schema", "branch", "head", "reviewed_tree", "scope")},
+                    {"schema": 1, "branch": "feat/x", "head": self.git_out("rev-parse", "HEAD"),
+                     "reviewed_tree": self.TREE, "scope": scope})
+                self.assertRegex(data["reviewed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_no_record_for_pr_review_or_without_a_tree(self):
+        for text, plugin in (("reviewed_tree=%s\n" % self.TREE, "code-review:review"),
+                             ("doc_only=0\n", "code-review:self-review"),
+                             ("reviewed_tree=%s\n" % self.TREE.upper(), "code-review:self-review")):
+            with self.subTest(plugin=plugin, text=text):
+                self._tree(text, plugin=plugin)
+                self.assertFalse(self.record_path().exists())
+
+    def test_dry_run_writes_no_record(self):
+        size = subprocess.run(
+            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; review_path size', "_",
+             str(PLUGIN)], cwd=self.root, capture_output=True, text=True, env=self._env())
+        Path(size.stdout.strip()).write_text("reviewed_tree=%s\n" % self.TREE, encoding="utf-8")
+        r = self.publish(BASE_PAYLOAD, "code-review:self-review", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.record_path().exists())
+
+
 class ReviewScopePublishTest(ScriptTestBase):
     """publish が範囲（`review_scope`）を triage-signals.sh の size ファイルから作る（GitHub issue #313）.
 

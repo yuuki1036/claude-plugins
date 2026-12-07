@@ -24,6 +24,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from git_env import scrub
 from skill_flow import flow_text
 from test_code_review_scripts import PLUGIN, ScriptTestBase
 
@@ -71,8 +72,9 @@ class DiffScriptTestBase(ScriptTestBase):
 
     @staticmethod
     def without_tree(text: str) -> str:
-        """size ファイルから `reviewed_tree=` の行を除く（tree の ID は repo ごとに違うので、別のテストで見る / #429）."""
-        return "".join(l for l in text.splitlines(keepends=True) if not l.startswith("reviewed_tree="))
+        """size ファイルから `reviewed_tree=` と `reviewed_scope=` の行を除く（tree の ID は repo ごとに違うので、別のテストで見る / #429・#574）."""
+        return "".join(l for l in text.splitlines(keepends=True)
+                       if not l.startswith(("reviewed_tree=", "reviewed_scope=")))
 
     def kv(self, out: str, name: str) -> dict[str, str]:
         pairs = {}
@@ -439,6 +441,7 @@ class TriageReviewedTreeTest(DiffScriptTestBase):
         res = self.run_in(TRIAGE, "--base", "HEAD")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.size_kv()["reviewed_tree"], self.expected_tree("src/a.ts", "src/b.ts"))
+        self.assertEqual(self.size_kv()["reviewed_scope"], "tracked", "帯の記録が作業ツリーと比べる（#574）")
 
     def test_staged_uses_the_index_only(self):
         self.write("src/b.ts", "b2\n")
@@ -448,6 +451,7 @@ class TriageReviewedTreeTest(DiffScriptTestBase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.size_kv()["reviewed_tree"], self.git("write-tree").stdout.strip())
         self.assertNotEqual(self.size_kv()["reviewed_tree"], self.expected_tree("src/a.ts", "src/b.ts"))
+        self.assertEqual(self.size_kv()["reviewed_scope"], "index", "帯の記録が index と比べる（#574）")
 
     def test_real_index_is_untouched_and_no_temp_index_is_left(self):
         self.write("src/a.ts", "a2\n")
@@ -2215,6 +2219,30 @@ class GuideOrderTest(DiffBaseFixture):
         ], "読み順（実装の流れ順）を並べ替えない")
         self.assertRegex(data["created_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(self.git("status", "--porcelain").stdout, "", "作業ツリーに何も足さない")
+
+    def test_records_branch_and_the_tree_of_tracked_files(self):
+        """帯（review-state）が「回した後に変更があるか」を見る tree（GitHub issue #574）.
+
+        期待値は独立に作る: 変更の無いツリーなら HEAD の tree、追跡ファイルを変えた後は一時 index に `add -u` した tree。
+        未追跡のファイルは入れない（帯の比較の `git diff <tree>` も未追跡を見ない）.
+        """
+        data = self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        self.assertEqual(data["branch"], "feat")
+        self.assertEqual(data["tree"], self.git("rev-parse", "HEAD^{tree}").stdout.strip())
+        (self.root / "mine.txt").write_text("changed\n")
+        (self.root / "untracked.txt").write_text("x\n")
+        data = self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        idx = self.root.parent / f"{self.root.name}-idx"
+        self.addCleanup(lambda: idx.unlink(missing_ok=True))
+        env = dict(scrub(), GIT_INDEX_FILE=str(idx))
+        subprocess.run(["git", "read-tree", "HEAD"], cwd=self.root, env=env, check=True)
+        subprocess.run(["git", "add", "-u"], cwd=self.root, env=env, check=True)
+        expected = subprocess.run(["git", "write-tree"], cwd=self.root, env=env, capture_output=True,
+                                  text=True, check=True).stdout.strip()
+        self.assertEqual(data["tree"], expected)
+        self.assertNotEqual(data["tree"], self.git("rev-parse", "HEAD^{tree}").stdout.strip())
+        self.assertEqual(self.git("status", "--porcelain").stdout, " M mine.txt\n?? untracked.txt\n",
+                         "本物の index を書き換えない")
 
     def test_each_option_may_come_last(self):
         """値を取る 3 つのオプションは、引数の末尾に置いても値を読む."""
