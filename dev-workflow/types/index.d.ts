@@ -1,4 +1,4 @@
-// dev-workflow の mod（hooks/worktree-gc.tsx）が $.state に置く値の型の契約
+// dev-workflow の mod（hooks/worktree-gc.tsx / hooks/verify-band.tsx）が $.state に置く値の型の契約
 
 /** scan.sh の 1 行（表示に使う分だけ取り出し、元の行は `line` にそのまま持つ） */
 export type GcRow = {
@@ -30,8 +30,20 @@ export type GcView = {
   note: string
 }
 
+/** verify-band の帯の中身（hooks/verify-band.tsx） */
+export type VerifyBand = {
+  /** `.claude/verification/<branch>.md`。無い・別ブランチなら null */
+  record: { result: string; head: string; env: string; at: string } | null
+  /** `.claude/.ui-verify-pending` の 1 行目（unverified / verified-local / verified-snap）。無ければ '' */
+  flag: string
+  /** 記録の head の後にコミットが進んだか */
+  isCommittedAfter: boolean
+  /** 記録と flag が変わったら、隠した帯をまた出す */
+  key: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'dev-workflow': { gc: GcView | null }
+    'dev-workflow': { gc: GcView | null; verifyBand: VerifyBand | null; verifyBandHidden: boolean }
   }
 }

@@ -115,6 +115,12 @@ git worktree ベースの並列開発環境をセットアップするスキル�
 
 **ペインで行う（mod `/worktree-gc-pane`）**: mods が有効な端末・Desktop（Claude Code 2.1.287 以降）では、`/worktree-gc-pane [--all [root]] [--no-lsof]` でモデルを呼ばずに棚卸しできる。fetch → `scan.sh` の結果をペインに並べ、削除候補の行を選んで「dry-run で確認」→「削除する」と押す（押すことが承認）。`reap.sh` には scan の行をそのまま渡す。Linear の Issue 状態で分類を補う段（`--issue-status`）は行わないので、それが要るときはスキルを使う。ペインを描けない場所では表をテキストで返すだけで、削除はしない。実装: `hooks/worktree-gc.tsx`
 
+**動作確認を済ませたかを帯に出す（mod）**: mods が有効な端末・Desktop では、今のブランチの動作確認をプロンプトの上に 1 行で出す。例: `動作確認: 済み pass · browser-pane · port 3000 · worktree`
+
+- 記録は ui-verify の verify が書く `.claude/verification/<branch>.md`（合否・head・環境）と、UI ファイルの変更で立つ `.claude/.ui-verify-pending`。書き手と同じ cwd の `.claude/` を先に見て、無ければ git の toplevel を見る
+- 記録の head の後にコミットが進んでいれば「（その後にコミットあり）」、pending flag が unverified なら「UI の変更が未確認」を添える。記録が無ければ flag だけを出す（未 / snap で済み / 目視で済み）。どちらも無ければ出さない
+- 読み直すのはセッションの開始と、main のターンの終わり。「隠す」で消え、記録か flag が変わるとまた出る。実装: `hooks/verify-band.tsx`
+
 ## chrome-devtools MCP の同梱
 
 ui-verify が使う chrome-devtools MCP は `.mcp.json` で同梱配布される。プラグインインストールで自動的に MCP サーバーが有効化され、起動時のツールロード往復を抑えるため `alwaysLoad: true` を設定している。

@@ -10,6 +10,7 @@ import type { EngineInterface, On, PluginOptions } from 'claude-code'
 
 import type { GcView } from '../types'
 import { parseScan, rowLabel, selectionKey, summaryText } from './worktree-gc-lib'
+import { refreshVerifyBand } from './verify-band'
 
 const PANE = 'worktree-gc'
 const COMMAND = 'worktree-gc-pane'
@@ -73,7 +74,9 @@ async function reap($: EngineInterface, dryRun: boolean) {
 export function registerWorktreeGc(on: On, options: PluginOptions) {
   const root = typeof options.worktree_gc_root === 'string' ? options.worktree_gc_root : ''
 
+  // session.start は matcher 無しでは 1 プラグインに 1 度しか登録できないので、verify-band の帯の読み込みもここで行う
   on('session.start', async ($, e, next) => {
+    await refreshVerifyBand($)
     await $.command.register({
       name: COMMAND,
       description: 'worktree を棚卸しし、ペインで選んで dry-run → 削除する（worktree-gc をモデルを呼ばずに）',

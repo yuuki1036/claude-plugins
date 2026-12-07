@@ -92,12 +92,13 @@
 ---
 shared_state_type: verification
 producer: dev-workflow:ui-verify
-consumers: [dev-workflow:pr-creator]
+consumers: [dev-workflow:pr-creator, dev-workflow:verify-band]
 schema_version: 2
 last_updated: <ISO8601>
 branch: <branch>
 base: <base-branch>
 head: <commit sha>
+result: pass | fail | blocked（ケース全体。fail が 1 件でもあれば fail、pass も fail も 0 件なら blocked）
 checkout: main | worktree
 toplevel: <Step 0 の TOPLEVEL>
 dev_port: <Step 0 の DEV_PORT>
