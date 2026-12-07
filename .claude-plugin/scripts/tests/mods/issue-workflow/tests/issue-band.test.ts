@@ -9,8 +9,10 @@ import scopeCases from './scope-size-cases'
 const ROOT = '/w/app'
 const SURFACES = ['terminal', 'desktop'] as const
 
-function ctx(branch: string, id: string) {
-  return `---\nshared_state_type: session\nproducer: issue-workflow\nbranch: ${branch}\nissue_id: ${id}\n---\n# セッションコンテキスト\n`
+function ctx(branch: string, id: string, workMode?: string) {
+  const id_ = id === '' ? '' : `issue_id: ${id}\n`
+  const mode = workMode === undefined ? '' : `work_mode: ${workMode}\n`
+  return `---\nshared_state_type: session\nproducer: issue-workflow\nbranch: ${branch}\n${id_}${mode}---\n# セッションコンテキスト\n`
 }
 
 function issue(id: string, opts: { scope?: string; progress?: string[]; done?: string[] } = {}) {
@@ -53,6 +55,7 @@ function stub(on: On, w: World) {
     return t === undefined ? { deny: `ENOENT ${e.path}` } : { value: t }
   })
   on('fs.list', (_$, e) => {
+    w.reads.push(`list:${e.path}`)
     const backend = e.path.split('/').pop() ?? ''
     const names = w.slugs[backend]
     return names ? { value: names.map(name => ({ name, isDirectory: true })) as never } : { deny: 'ENOENT' }
@@ -208,6 +211,79 @@ test('隠すと消え、別の Issue に移るとまた出る', async ($, on) =>
   w.files[`${ROOT}/.claude/indie/myapp/issues/MYAPP-4.md`] = issue('MYAPP-4')
   await submit($)
   expect((await band($)).line).toContain('MYAPP-4')
+})
+
+test('作業モード（feature-dev / 軽量フロー）を行の先頭に出し、self・キー無し・未知の値は出さない', async ($, on) => {
+  const w = newWorld()
+  stub(on, w)
+  const path = `${ROOT}/.claude/session-context.md`
+  const cases: [string | undefined, string][] = [
+    ['feature-dev', 'feature-dev · MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band'],
+    ['lightweight', '軽量フロー · MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band'],
+    ['self', 'MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band'],
+    [undefined, 'MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band'],
+    ['constructor', 'MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band'],
+  ]
+  for (const [mode, line] of cases) {
+    w.files[path] = ctx('feat/band', 'MYAPP-3', mode)
+    await submit($)
+    for (const s of SURFACES) {
+      const b = await band($, s)
+      expect(b.line, String(mode)).toBe(line)
+      await b.ui.unmount()
+    }
+  }
+})
+
+test('issue_id の無い session-context（/feature-dev を直接起動した回）は作業モードとブランチだけを出す', async ($, on) => {
+  const w = newWorld()
+  const path = `${ROOT}/.claude/session-context.md`
+  w.files[path] = ctx('feat/band', '', 'feature-dev')
+  stub(on, w)
+  await submit($)
+  let b = await band($)
+  expect(b.line).toBe('feature-dev · feat/band')
+  expect(b.below).toBe('BELOW')
+  expect(w.reads.filter(r => r.startsWith('list:')), 'Issue ファイルを探さない').toEqual([])
+  await b.ui.unmount()
+
+  // 出す作業モードが無ければ、Issue も無いので出さない
+  for (const mode of ['self', undefined]) {
+    w.files[path] = ctx('feat/band', '', mode)
+    await submit($)
+    b = await band($)
+    expect(b.line, String(mode)).toBeUndefined()
+    expect(b.below).toBe('BELOW')
+    await b.ui.unmount()
+  }
+
+  // ブランチが違えば出さない・ID が不正なら作業モードがあっても出さない
+  w.files[path] = ctx('feat/other', '', 'feature-dev')
+  await submit($)
+  b = await band($)
+  expect(b.line).toBeUndefined()
+  await b.ui.unmount()
+  w.files[path] = ctx('feat/band', '../x', 'feature-dev')
+  await submit($)
+  b = await band($)
+  expect(b.line).toBeUndefined()
+})
+
+test('feature-dev の session-context.sh の Bash で読み直し、作業モードが変わると隠した帯がまた出る', async ($, on) => {
+  const w = newWorld()
+  const path = `${ROOT}/.claude/session-context.md`
+  w.files[path] = ctx('feat/band', 'MYAPP-3', 'self')
+  stub(on, w)
+  await submit($)
+  const b = await band($)
+  await b.ui.press({ key: 'hide-issue' })
+  await b.ui.unmount()
+
+  w.files[path] = ctx('feat/band', 'MYAPP-3', 'feature-dev')
+  w.reads = []
+  await $.tool.call({ tool: 'Bash', command: 'bash /x/feature-dev/scripts/session-context.sh' })
+  expect(w.reads).toContain(path)
+  expect((await band($)).line).toBe('feature-dev · MYAPP-3 帯を出す · in-progress · feature · タスク 2/5 · feat/band')
 })
 
 test('frontmatter / issueSummary', () => {
