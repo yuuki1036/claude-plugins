@@ -18,14 +18,25 @@ export function frontmatter(text: string): Record<string, string> {
   return out
 }
 
-/** `.claude/session-context.md`（issue-workflow:start が書く）のブランチと Issue ID */
-export function sessionContext(text: string): { branch: string; issueId: string } | null {
+/** 帯に出す作業モード。self（自分で進める）と未知の値は出さない */
+export const WORK_MODE_LABEL: Record<string, string> = { 'feature-dev': 'feature-dev', lightweight: '軽量フロー' }
+
+/**
+ * `.claude/session-context.md`（issue-workflow:start が書き、`/feature-dev` を直接起動した回は feature-dev が
+ * `issue_id` 無しの最小形を書く）のブランチ・Issue ID・作業モード。
+ * `issue_id` が無ければ、作業モードを出せるときだけ返す
+ */
+export function sessionContext(text: string): { branch: string; issueId: string; workMode: string } | null {
   const fm = frontmatter(text)
   const branch = fm.branch ?? ''
   const issueId = fm.issue_id ?? ''
+  // `constructor` などの Object の既定のキーを作業モードと取り違えない
+  const workMode = Object.hasOwn(WORK_MODE_LABEL, fm.work_mode ?? '') ? (fm.work_mode as string) : ''
+  if (branch === '') return null
   // ID はファイル名に入るので、英数字・`-`・`_` 以外を含む値は採らない
-  if (branch === '' || !/^[A-Za-z0-9_-]+$/.test(issueId)) return null
-  return { branch, issueId }
+  if (issueId !== '' && !/^[A-Za-z0-9_-]+$/.test(issueId)) return null
+  if (issueId === '' && workMode === '') return null
+  return { branch, issueId, workMode }
 }
 
 /** scope_size ごとのタスク数の上限。正本は scripts/scope-size.py（mod から python を呼べないので複製し、一致は test_issue_workflow_scope_size.py が検証する） */
@@ -37,7 +48,7 @@ export const SCOPE_LIMIT: Record<string, number> = { small: 3, medium: 7, large:
  * 一致は両方の実装が読む共有 fixture（tests の mods/issue-workflow/tests/scope-size-cases.ts）を通す
  * issue-band.test.ts と test_issue_workflow_scope_size.py の SharedCasesTest が検証する
  */
-export function issueSummary(text: string, issueId: string, branch: string): IssueBand {
+export function issueSummary(text: string, issueId: string, branch: string, workMode = ''): IssueBand {
   const fm = frontmatter(text)
   const heading = text.split(/\r?\n/).find(l => l.startsWith('# '))
   const title = heading ? heading.slice(2).replace(new RegExp(`^${issueId}:\\s*`), '').trim() : ''
@@ -59,6 +70,7 @@ export function issueSummary(text: string, issueId: string, branch: string): Iss
   const scopeSize = fm.scope_size ?? ''
   return {
     issueId,
+    workMode,
     title,
     status: fm.status ?? '',
     type: fm.type ?? '',
@@ -71,7 +83,7 @@ export function issueSummary(text: string, issueId: string, branch: string): Iss
 }
 
 export function bandLine(b: IssueBand): string {
-  const parts = [b.title ? `${b.issueId} ${b.title}` : b.issueId, b.status, b.type]
+  const parts = [Object.hasOwn(WORK_MODE_LABEL, b.workMode) ? WORK_MODE_LABEL[b.workMode] : '', b.title ? `${b.issueId} ${b.title}` : b.issueId, b.status, b.type]
   if (b.total > 0) parts.push(`タスク ${b.done}/${b.total}`)
   parts.push(b.branch)
   return parts.filter(p => p !== '').join(' · ')
