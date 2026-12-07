@@ -348,6 +348,12 @@ printf '%s\n' "$CLASSIFIED" | awk -F'\t' 'NF { n++; if ($1 != "doc") o++ } END {
 {
   if [ -n "$REVIEWED_TREE" ]; then
     echo "reviewed_tree=${REVIEWED_TREE}"
+    # tree を何と比べるか（index = `--staged` の回 / tracked = 作業ツリー）。publish が帯の記録に写す（GitHub issue #574）
+    if [ "$STAGED" = "1" ]; then
+      echo "reviewed_scope=index"
+    else
+      echo "reviewed_scope=tracked"
+    fi
   fi
   echo "scope_mode=${SCOPE_MODE}"
   if [ "$SCOPE_MODE" = "delta" ]; then

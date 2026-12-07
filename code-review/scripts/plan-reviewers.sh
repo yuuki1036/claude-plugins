@@ -10,7 +10,7 @@
 #
 # plan は構成（実効上限・単独 / 束ねの reviewer 行・落とした観点と理由）を stdout に出し、セッションの
 # 一時ファイル（`review_path plan`）に保存する。check は stdin の確定テーブルをその plan と突き合わせる。
-# 仕様ソース（session-context の branch 一致・ブランチ名の Issue ID の Issue ファイル・--spec の実在）は
+# 仕様ソース（session-context の branch 一致で、issue_id か本文があるもの・ブランチ名の Issue ID の Issue ファイル・--spec の実在）は
 # plan が自分で探す。作業ツリーとメインのチェックアウトの両方を見る。repo の仕様書（diff が触ったもの・
 # session-context / Issue ファイル / PR 本文が言及したもの / GitHub issue #352）は、triage-signals.sh が書いた
 # diff と fetch-pr-context.sh の保存先から探す。PR に紐づく GitHub Issue の本文は呼び出し側が保存して

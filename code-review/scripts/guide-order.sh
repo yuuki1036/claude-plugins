@@ -44,11 +44,18 @@ fi
 gd=$(git rev-parse --absolute-git-dir 2>/dev/null) || { echo "FATAL: git の作業ツリーではない" >&2; exit 2; }
 commit=$(git rev-parse --verify -q "${diff_base}^{commit}") || { echo "FATAL: 比較先が commit として解決できない: ${diff_base}" >&2; exit 2; }
 head=$(git rev-parse -q --verify HEAD 2>/dev/null || echo "")
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+# 作業中の帯（hooks/review-state.tsx）が「回した後に変更があるか」を見る tree。追跡しているファイルの今の中身で、
+# 未コミットの変更も入る（head だけでは、ガイドを作った後の未コミットの編集が分からない / GitHub issue #574）。作れなければ空
+# shellcheck source=lib/review-paths.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/review-paths.sh"
+tree=$(review_snapshot_tree tracked 2>/dev/null) || tree=""
 
 out="$gd/claude-review-guide.json"
 jq -n --arg base "$base" --arg source "$source" --arg diff_base "$commit" --arg head "$head" \
+  --arg branch "$branch" --arg tree "$tree" \
   --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson files "$files_json" \
   '{schema: 1, base_branch: $base, base_source: $source, diff_base: $diff_base, head: $head,
-    created_at: $created, files: $files}' > "$out" || { echo "FATAL: 書き込めない: $out" >&2; exit 2; }
+    branch: $branch, tree: $tree, created_at: $created, files: $files}' > "$out" || { echo "FATAL: 書き込めない: $out" >&2; exit 2; }
 echo "guide_order=$out"
 exit 0

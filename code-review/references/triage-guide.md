@@ -21,7 +21,7 @@ Phase 0 実行前に以下の情報を収集する:
 | diff 全文 | **メインコンテキストでは読まない**。ダイジェストの `## meta` の `diff_file=` に保存済みで、agent へはパスで渡す。Phase 0 で個別に必要になったときだけ `${CLAUDE_PLUGIN_ROOT}/scripts/diff-slice.sh "$DIFF_FILE" <path>` で該当ファイルぶんを読む | No（原則読まない） |
 | PR コンテキスト（review skill のみ） | review の Step 1（`skills/review/references/step-1.md`）が `$PR_CTX_FILE` に保存した原本（説明・issue コメント・レビューサマリ・行単位 review comment）。Phase 0 はメインコンテキストが Read した内容を使う | review skill で PR ありの場合 |
 | CLAUDE.md | プロジェクトルートから読み込み | 存在する場合 |
-| session-context.md | 存在チェック + ブランチ一致チェック | 存在する場合 |
+| session-context.md | 存在チェック + ブランチ一致チェック + `issue_id` か本文があるか（feature-dev が書く作業モードだけの最小形は数えない） | 存在する場合 |
 | Issue/knowledge ファイルの有無 | ファイル存在チェック | 存在する場合 |
 | プロジェクト特性シグナル | `package.json` の主要依存 | 存在する場合 |
 
@@ -129,7 +129,7 @@ diff パターンマッチで各観点の必要性を判定する。
 | cross-cutting | 共通モジュール（`utils/`, `helpers/`, `shared/`, `common/`, `lib/`）の変更 |
 | layer-responsibility | `## focus-signals` に `layer-responsibility` が出ている（注入対象の AGENTS.md / CLAUDE.md が、ディレクトリ名と役割語を同じ行に持つ = 層の役割を文書化している、かつ core の変更がある）。シグナルが出ていなくても、Phase 0 で読んだ規約に層の役割が書かれていれば起動してよい。**束ねず単独で起動する**（`## 7`。**low / medium では設計バンドルに入る**） |
 | pattern-consistency | コードの変更ファイル数 >= 10（core と test を数え、doc・生成物は数えない。`## focus-signals` の `pattern-consistency` が件数を出す。閾値は `triage-signals.sh` の `PATTERN_MIN_FILES` に複製してあり、テストが突き合わせる / GitHub issue #295）、**または** `## focus-signals` に `import-added` が出ている（core のファイルに import / from-import / export-from / use / using / require / include の行を足した。足した依存の向きが同じ層の既存ファイルと揃っているかは、変更ファイルが少なくても diff の中だけでは分からない。テスト・doc・生成物の行は数えない / GitHub issue #606。担当は `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/pattern-consistency.md` の「新しく足した import・依存の向き」） |
-| spec-compliance | `session-context.md` / Issue ファイル / knowledge ファイルが存在する、self-review に `--spec` で仕様ファイルが渡された、review で PR に紐づく Issue（`closingIssuesReferences`）がある、または repo の仕様書がある（diff が触った・session-context / Issue ファイル / PR 本文 / PR に紐づく GitHub Issue の本文が言及した。パスの要素に `docs` / `spec` / `adr` / `designs` / `features` などを持つ文書。plan が `doc_locate.py` で探す / GitHub issue #352） |
+| spec-compliance | `session-context.md`（branch が今のブランチと一致し、`issue_id` か本文があるもの）/ Issue ファイル / knowledge ファイルが存在する、self-review に `--spec` で仕様ファイルが渡された、review で PR に紐づく Issue（`closingIssuesReferences`）がある、または repo の仕様書がある（diff が触った・session-context / Issue ファイル / PR 本文 / PR に紐づく GitHub Issue の本文が言及した。パスの要素に `docs` / `spec` / `adr` / `designs` / `features` などを持つ文書。plan が `doc_locate.py` で探す / GitHub issue #352） |
 | ui-quality | フロントエンド変更（`.tsx`/`.jsx`/`.vue`/`.svelte`/`components/`/`pages/`/`app/`）・翻訳 / 文言ファイル（`locales/`/`locale/`/`i18n/`/`messages/`。文言の短縮で落ちた情報を見る / GitHub issue #272）、または diff に `aria-`/`role=`/`<img`/`<button`/`tabindex`/`onClick`/`onKeyDown` 等のアクセシビリティ・インタラクション関連の変更がある |
 | doc-substance | **高価値 doc**（`CLAUDE.md` / `AGENTS.md` / `CONTRIBUTING*` / `README*` / `.claude/adr/**` / `.claude/designs/**` / 決定系 doc（`## decision-docs` に挙がるもの。`## focus-signals` の `doc-substance` にも数えてある））の prose 変更を含む、**または** 任意 `*.md` で実質 prose 変更（frontmatter / list マーカー / link-only 行を除いた追加・変更 prose 行が概ね 10 行以上）、**または** 既存の節の書き換え（`## focus-signals` の `doc-rewritten-lines` が 3 以上 = 消えた側の語を持つ行。変えた節と変えていない節の矛盾を照合する / GitHub issue #269）。混在 PR（`*.md` < 80%）で doc 内容が無観点で素通りするのを防ぐ。詳細・effort 制御は下記「doc-substance の起動（重要度ゲート）」 |
 
@@ -408,7 +408,7 @@ self-review に `--since=<tree>` が渡され、`## delta` が `scope_mode=delta
   - `## prior-fixes` の行の観点（前回の対象。`--prior-findings` の分を含む）
   - delta の `### focus-signals` / `### red-flags` で立つ観点と specialist
   - 最小保証の 2 体（reviewer-bugs / reviewer-claude-md）
-  - Stage 1 の型判定（spec-compliance・Markdown 推敲）は従来どおり行う。`--spec` や session-context があれば spec-compliance は起動する
+  - Stage 1 の型判定（spec-compliance・Markdown 推敲）は従来どおり行う。`--spec` や session-context（`issue_id` か本文があるもの）があれば spec-compliance は起動する
 - **体数**: 前回の対象の観点は `--focus` と同じく**規模キャップの外**に置き、専任の reviewer を起動する（相乗りにすると、修正の確認が他の観点の片手間になる）。ただし `## 7` の effort 上限は超えない — 超える分の観点だけを近い観点の reviewer に相乗りさせる。観点のキーが specialist や `recall-skeptic` / `meta` の行の割り当ては prior-fixes-guide.md の 1 節。残りの観点と explorer に、`## 7` の effort 上限と `delta_size_tier` の規模キャップ（`### 6.2` の表）の小さい方を掛ける（`--focus` か、語彙内の観点が残る `--exclude` と一緒のときは規模キャップを掛けない。下の項）
 - **担当ファイル**: delta のファイル一覧を `diff-slice.sh <delta_file> --list` で取り、`## files` と合わせて割り当てる。delta には、base の状態へ戻して diff 全体から外れたファイルも入る（`## files` には出ない）。漏らすと、戻したことで壊れた呼び出し側を誰も見ない
 - **run の中のゲート**: meta-reviewer の size-tier（`### 6.3` の例外）と Round 2 の圧縮は `delta_size_tier` で判定する

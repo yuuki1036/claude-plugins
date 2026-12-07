@@ -7,7 +7,7 @@
 <!-- SSOT: code-review/references/triage-dynamic-gates.md#8.5 @2ddbb3d9 -->
 <!-- SSOT: code-review/references/triage-dynamic-gates.md#9 @96ffb977 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.3 @2847e600 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @371d6649 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.5 @891cef60 -->
 
 **このファイルは、対応するフェーズを実行すると決まってから Read する。** スキップ条件は Step ファイル（review は `skills/review/references/step-5.*.md`、self-review は `skills/self-review/references/step-4.*.md`）にあり、全フェーズがスキップされるなら読む必要はない。中核（常時必要）は `orchestration-guide.md`、起動ゲートと選定ルールは `triage-dynamic-gates.md`。
 

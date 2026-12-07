@@ -9,6 +9,7 @@ import type { EngineInterface, On } from 'claude-code'
 
 import type { GuideFile, GuideView } from '../types'
 import { GROUP_LABEL, baseLine, fileLine, parseNumstat, parseRecord, summaryText, trimDiff } from './guide-diff-lib'
+import { refreshReviewState } from './review-state'
 
 const PANE = 'guide-diff'
 const COMMAND = 'guide-diff'
@@ -94,8 +95,10 @@ async function show($: EngineInterface, move: (index: number, count: number) => 
 }
 
 export function registerGuideDiff(on: On) {
-  // session.start は matcher 無しでは 1 プラグインに 1 度しか登録できないので、他の mod のコマンドもここで登録する
+  // session.start は matcher 無しでは 1 プラグインに 1 度しか登録できないので、他の mod のコマンドと
+  // review-state の帯の読み込みもここで行う
   on('session.start', async ($, e, next) => {
+    await refreshReviewState($)
     await $.command.register({
       name: COMMAND,
       description: 'review-guide の読み順で、base branch との分岐点からの diff をファイルごとに送る',

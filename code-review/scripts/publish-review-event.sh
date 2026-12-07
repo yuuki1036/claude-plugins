@@ -1502,6 +1502,42 @@ if [ "$PLUGIN" = "code-review:self-review" ]; then
   bash "$HERE/prior-fixes.sh" clear >/dev/null 2>&1 || true
 fi
 
+# ---- 作業中の帯の記録（self-review のみ / GitHub issue #574） -------------------------------
+# code-review の mod（hooks/review-state.tsx）が「今の変更に対して self-review を済ませたか」を出すための記録。
+# events.jsonl には branch が無く（載せると集計先に業務の語が入りうる）、全ブランチ分が 1 本に混ざるので、
+# 作業ツリーごとの git dir に最新の 1 回だけを書く（guide-order.sh の claude-review-guide.json と同じ置き場所）。
+# tree は payload に載せたもの（検証済み）を使い、無い回（tree を作れなかった）は書かない。publish の成否には依らない
+if [ "$PLUGIN" = "code-review:self-review" ]; then
+  SR_GD=$(git rev-parse --absolute-git-dir 2>/dev/null || true)
+  if [ -n "$SR_GD" ]; then
+    REVIEW_PAYLOAD="$MERGED" SR_OUT="$SR_GD/claude-self-review.json" SR_SIZE="$(review_path size)" \
+      SR_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)" \
+      SR_HEAD="$(git rev-parse -q --verify HEAD 2>/dev/null || true)" \
+      python3 - <<'PY' || echo "WARN: 帯の記録（claude-self-review.json）を書けなかった" >&2
+import json, os, tempfile
+from datetime import datetime, timezone
+tree = json.loads(os.environ["REVIEW_PAYLOAD"]).get("reviewed_tree")
+if tree:
+    scope = "tracked"
+    try:
+        with open(os.environ["SR_SIZE"], encoding="utf-8") as f:
+            for line in f.read().splitlines():
+                if line in ("reviewed_scope=index", "reviewed_scope=tracked"):
+                    scope = line.split("=", 1)[1]
+    except OSError:
+        pass
+    record = {"schema": 1, "branch": os.environ["SR_BRANCH"], "head": os.environ["SR_HEAD"],
+              "reviewed_tree": tree, "scope": scope,
+              "reviewed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    out = os.environ["SR_OUT"]
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out), prefix=".claude-self-review.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(record, f)
+    os.replace(tmp, out)
+PY
+  fi
+fi
+
 # ---- self-review Step 7 で直すもの（publish の成否に関わらず出す / GitHub issue #279・#589） ----
 # 直すものは payload の件数だけで決まるので、ここで機械的に出す。記憶で選び直すと、指摘だけを
 # 直して Markdown 推敲を落とした実例がある（#279 の頃は聞く質問を出していた）。直し方の正本は

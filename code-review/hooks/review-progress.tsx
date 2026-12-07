@@ -8,6 +8,7 @@ import { atom, read, update } from 'claude-code'
 import type { AgentSpawnInput, AgentSpawnResult, EngineInterface, On } from 'claude-code'
 
 import type { ReviewProgress } from '../types'
+import { refreshReviewState } from './review-state'
 
 /** 経過時間の表示を進める間隔 */
 export const TICK_MS = 60_000
@@ -108,7 +109,10 @@ export function registerProgress(on: On, onSpawn: SpawnListener) {
       const t = await $.clock.now()
       await update($, progress, v => (v === null ? v : { ...v, now: t, lastEventAt: t, done: v.done + 1 }))
     }
-    return next(e)
+    const r = await next(e)
+    // turn.complete は 1 プラグインに 1 度しか登録できないので、review-state の帯の読み直しもここで呼ぶ
+    if (e.agentId === undefined) await refreshReviewState($)
+    return r
   })
 
   // 他のプラグインの帯の上に重ねる（next を呼ばずに返すと、下の帯が消える）
