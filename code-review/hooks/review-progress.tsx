@@ -8,7 +8,6 @@ import { atom, read, update } from 'claude-code'
 import type { AgentSpawnInput, AgentSpawnResult, EngineInterface, On } from 'claude-code'
 
 import type { ReviewProgress } from '../types'
-import { refreshReviewState } from './review-state'
 
 /** 経過時間の表示を進める間隔 */
 export const TICK_MS = 60_000
@@ -24,6 +23,14 @@ const PUBLISH_RE = /publish-review-event\.sh/
 /** このレビューで main が起動した agent（完了の突き合わせに使う） */
 const running = new Set<string>()
 let tick: { cancel: () => void } | null = null
+
+/**
+ * 起動を数えた agent のターンが終わったか（終わったら数え終える）。turn.complete は review-state が受けて、
+ * true なら progress の done を進める（$ は import をまたいで渡せない）
+ */
+export function agentFinished(agentId: string): boolean {
+  return running.delete(agentId)
+}
 
 function stopTick() {
   tick?.cancel()
@@ -101,17 +108,6 @@ export function registerProgress(on: On, onSpawn: SpawnListener) {
       const t = await $.clock.now()
       await update($, progress, v => (v === null ? v : { ...v, now: t, lastEventAt: t, isReported: true }))
     }
-    return r
-  })
-
-  on('turn.complete', async ($, e, next) => {
-    if (e.agentId !== undefined && running.delete(e.agentId)) {
-      const t = await $.clock.now()
-      await update($, progress, v => (v === null ? v : { ...v, now: t, lastEventAt: t, done: v.done + 1 }))
-    }
-    const r = await next(e)
-    // turn.complete は 1 プラグインに 1 度しか登録できないので、review-state の帯の読み直しもここで呼ぶ
-    if (e.agentId === undefined) await refreshReviewState($)
     return r
   })
 

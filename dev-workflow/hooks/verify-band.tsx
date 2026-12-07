@@ -5,7 +5,8 @@
 // verified-snap）。pending flag はブランチを区別しないので、記録のある回は「UI の変更が未確認」を添えるだけにする。
 //
 // 読み直すのは session.start と main の turn.complete だけ（prompt.submit のたびに git を叩かない）。session.start は
-// matcher 無しでは 1 プラグインに 1 度しか登録できないので、worktree-gc の handler が refreshVerifyBand を呼ぶ
+// matcher 無しでは 1 プラグインに 1 度しか登録できず、$ は import をまたいで渡せない（読み込みで拒否される）ので、
+// handler はここに置き、worktree-gc のコマンドの登録もここで行う
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
@@ -29,7 +30,7 @@ async function text($: EngineInterface, path: string): Promise<string | null> {
 }
 
 /** 今の帯の中身。記録も flag も無い・git でない・detached HEAD なら null */
-export async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
+async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
   const cwd = await $.session.cwd()
   const r = await git($, ['rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD'], cwd)
   if (r.exitCode !== 0) return null
@@ -56,7 +57,7 @@ export async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | n
 }
 
 /** 記録を読み直して帯を更新する。失敗しても帯を消すだけで、呼んだ handler を止めない */
-export async function refreshVerifyBand($: EngineInterface) {
+async function refreshVerifyBand($: EngineInterface) {
   let v: VerifyBand | null = null
   try {
     v = await loadVerifyBand($)
@@ -70,6 +71,17 @@ export async function refreshVerifyBand($: EngineInterface) {
 }
 
 export function registerVerifyBand(on: On) {
+  on('session.start', async ($, e, next) => {
+    await refreshVerifyBand($)
+    // worktree-gc のコマンド（command.run は worktree-gc が受ける）
+    await $.command.register({
+      name: 'worktree-gc-pane',
+      description: 'worktree を棚卸しし、ペインで選んで dry-run → 削除する（worktree-gc をモデルを呼ばずに）',
+      argumentHint: '[--all [root]] [--no-lsof]',
+    })
+    return next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     if (e.agentId === undefined) await refreshVerifyBand($)

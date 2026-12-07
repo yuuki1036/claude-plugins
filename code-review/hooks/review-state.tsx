@@ -6,17 +6,20 @@
 // claude-review-guide.json）で、ここは読むだけ。記録した tree と今の作業ツリーを `git diff --quiet` で比べる。
 //
 // 読み直すのは session.start と main の turn.complete だけ（prompt.submit のたびに git を叩かない）。どちらも
-// matcher の無いイベントで 1 プラグインに 1 度しか登録できないので、guide-diff と review-progress の handler が
-// refreshReviewState を import して呼ぶ
+// matcher の無いイベントで 1 プラグインに 1 度しか登録できず、$ は import をまたいで渡せない（読み込みで拒否される）
+// ので、2 つの handler はここに置き、guide-diff のコマンドの登録と review-progress の agent の完了もここで受ける
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { ReviewCheck, ReviewState } from '../types'
+import { agentFinished } from './review-progress'
 import { parseGuideRecord, parseSelfRecord, reviewLine, treeCheck } from './review-state-lib'
 import type { CheckRecord } from './review-state-lib'
 
 const state = atom({ plugin: 'code-review', key: 'reviewState' } as const, null)
 const isHidden = atom({ plugin: 'code-review', key: 'reviewStateHidden' } as const, false)
+/** review-progress の帯の値（同じ key なので同じ値を指す。import した atom は update に渡せない） */
+const progress = atom({ plugin: 'code-review', key: 'progress' } as const, null)
 
 /** 比べる git は index のロックを取らない（利用者や Claude の git 操作とぶつけない） */
 async function git($: EngineInterface, args: string[], cwd: string) {
@@ -43,7 +46,7 @@ async function check($: EngineInterface, root: string, rec: CheckRecord): Promis
 }
 
 /** 今の帯の中身。記録が 1 つも無い・git でない・detached HEAD なら null */
-export async function loadReviewState($: EngineInterface): Promise<ReviewState | null> {
+async function loadReviewState($: EngineInterface): Promise<ReviewState | null> {
   const cwd = await $.session.cwd()
   const r = await git($, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--abbrev-ref', 'HEAD'], cwd)
   if (r.exitCode !== 0) return null
@@ -66,7 +69,7 @@ export async function loadReviewState($: EngineInterface): Promise<ReviewState |
 }
 
 /** 記録を読み直して帯を更新する。失敗しても帯を消すだけで、呼んだ handler を止めない */
-export async function refreshReviewState($: EngineInterface) {
+async function refreshReviewState($: EngineInterface) {
   let v: ReviewState | null = null
   try {
     v = await loadReviewState($)
@@ -80,6 +83,34 @@ export async function refreshReviewState($: EngineInterface) {
 }
 
 export function registerReviewState(on: On) {
+  on('session.start', async ($, e, next) => {
+    await refreshReviewState($)
+    // guide-diff と review-retro のコマンド（どちらも command.run は各ファイルが受ける）
+    await $.command.register({
+      name: 'guide-diff',
+      description: 'review-guide の読み順で、base branch との分岐点からの diff をファイルごとに送る',
+      argumentHint: '[N 番目から]',
+      immediate: true,
+    })
+    await $.command.register({
+      name: 'review-retro',
+      description: 'review / self-review の振り返り集計（review-retro.sh）をモデルを呼ばずに出す',
+      argumentHint: '[--logs <paths>] [--min-plugin-version <版>] [--last N]',
+    })
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    // review-progress の帯: 起動を数えた agent が終わった
+    if (e.agentId !== undefined && agentFinished(e.agentId)) {
+      const t = await $.clock.now()
+      await update($, progress, v => (v === null ? v : { ...v, now: t, lastEventAt: t, done: v.done + 1 }))
+    }
+    const r = await next(e)
+    if (e.agentId === undefined) await refreshReviewState($)
+    return r
+  })
+
   // 他のプラグインの帯の上に重ねる（next を呼ばずに返すと、下の帯が消える）
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
