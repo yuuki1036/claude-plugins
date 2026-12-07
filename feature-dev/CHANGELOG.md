@@ -5,6 +5,13 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.0] - 2026-12-07
+
+### Added
+
+- **起動したら最初に、作業モードを `.claude/session-context.md` に書くようにした**（GitHub issue #574）。issue-workflow の帯は session-context の `work_mode` を読んで作業モードを出す。issue-workflow の start から起動した回は start が書くが、`/feature-dev` を直接起動した回はどこにも残らなかった。新しい `scripts/session-context.sh` が書く。今のブランチの session-context があれば `work_mode` と `last_updated` だけを書き換え、`issue_id` と本文には触れない。無いとき（別のブランチの session-context しか無いときも）は、`issue_id` の無い最小形（`producer: feature-dev`）を新しく書く。detached HEAD と、`.claude/session-context.md` が gitignore されていない repo では作らない（未追跡のファイルとしてコミットに入るため）。既定ブランチ（origin/HEAD が指すもの。引けなければ main / master）でも新しく作らない。session-context を消す手順は無いので、作ると以後そのブランチで開く別の作業の帯にも feature-dev と出続ける。worktree に移った後（Phase 4.8）にも、もう一度実行する
+- hook で書く案は採らなかった。`/feature-dev` の slash 起動は Skill ツールを通らないので、PostToolUse では拾えない
+
 ## [2.32.0] - 2026-11-29
 
 ### Changed

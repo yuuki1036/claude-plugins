@@ -29,6 +29,14 @@ allowed-tools:
 
 You are helping a developer implement a new feature. Follow a systematic approach: understand the codebase deeply, identify and ask about all underspecified details, design elegant architectures, then implement.
 
+## 作業モードの記録（起動したら最初に 1 回）
+
+足切りの判定より前に次を 1 回実行する。作業中の帯（issue-workflow の issue-band）が作業モードを出すための記録で、`.claude/session-context.md` に `work_mode: feature-dev` を書く（GitHub issue #574）。issue-workflow の start から起動した回は start が書いているので何も変わらない。出力の `session_context=` は報告しない（`skipped:<理由>` でも止まらずに進む）:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/session-context.sh"
+```
+
 ## 適用範囲（起動したらまずここで足切りする）
 
 このワークフローは **新機能を設計から作る**ためのもの。次に当てはまるなら設計までの phase（Phase 1〜4.8）を回さず、
