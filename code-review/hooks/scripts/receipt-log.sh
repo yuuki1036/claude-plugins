@@ -124,10 +124,12 @@ if [ -n "$TREES" ]; then
   COMPARED=0; UNSURE=0; LIVE=()
   # 新しい tree から順に比べ、一致しなかったファイルだけを次の tree に回す
   while IFS= read -r t; do
-    [ ${#REMAIN[@]} -gt 0 ] || break
+    if [ ${#REMAIN[@]} -eq 0 ]; then
+      break  # mutation-ok: continue にしても残りの tree は毎回この if で読み飛ばされ、COMPARED・UNSURE・LIVE は変わらない
+    fi
     if ! git cat-file -e "${t}^{tree}" 2>/dev/null; then
       UNSURE=1
-      continue
+      continue  # mutation-ok: 外しても下の diff-tree が消えた tree で失敗して UNSURE=1 のまま。LIVE に入っても、UNSURE=1 の回は LIVE を読まない
     fi
     LIVE+=("$t")
     if git --literal-pathspecs diff-tree -r --no-renames --name-only -z "$t" "$SHA" -- "${REMAIN[@]}" > "$TMP" 2>/dev/null; then
