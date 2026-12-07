@@ -15,6 +15,17 @@
 
 - `reviewer_plan.py` が session-context を spec-compliance の仕様ソースに数える条件に、「`issue_id` か本文がある」を足した。feature-dev が書く作業モードだけの最小形で、spec-compliance が毎回起動しないようにする。triage-guide の `## 2`・`## 3`・`### 6.5` と plan-reviewers.sh の冒頭コメントも合わせた
 
+## [2.174.1] - 2026-12-07
+
+### Changed
+
+- **nightly の変異テストで生存した 17 個を片づけた**（GitHub issue #615）。12 個は殺すテストを足した。`receipt-log.sh` は、消えた tree と一致しなかった tree が並ぶ回と、親との比較で git が失敗する回（失敗する git を PATH の前に置いて再現する）。`receipt-report.sh` は、event 名を文字列として含むだけの行、ts・payload・sha を欠いた行、同じ sha の 2 行目、`--json` の `since`。`measure-tokens.sh` は、`--agents-until` と同じ timestamp の sub の行も外れること。残る 5 個は等価変異として `# mutation-ok:` で外した。`receipt-log.sh` のループの打ち切りと読み飛ばし、`receipt-report.sh` の前段の絞り込みと `ensure_ascii`、`lib/live_ledger.py` の引数の長さの境界の 5 つ。この印は行の変異をすべて外すので、殺せる変異と同じ行にあった `receipt-log.sh` の打ち切りと `live_ledger.py` の長さの判定は、等価な変異だけが乗る行に分けた。挙動は変えていない
+
+### Fixed
+
+- **`receipt-report.sh` が、改行を含む `--since` を受け付けていた**（GitHub issue #615 のセルフレビューで見つけた）。日付の検査を grep の行ごとの照合から文字列全体の照合に替え、引数の誤りとして exit 2 で止める。これまではどれか 1 行が日付なら通り、どの行も期間の外になって 0 件を返していた
+- **`receipt-report.sh` が、深い入れ子の JSON の行で集計ごと異常終了していた**。`json.loads` の RecursionError も壊れた行として読み飛ばす
+
 ## [2.174.0] - 2026-12-05
 
 ### Added

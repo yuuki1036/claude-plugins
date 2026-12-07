@@ -7078,6 +7078,17 @@ class OutsideAgentFenceTest(TranscriptFixture):
         self.assertEqual((full["sub_agents"], cut["sub_agents"]), (2, 1))
         self.assertEqual(cut["main"], full["main"], "main 側まで絞っている")
 
+    def test_sub_line_exactly_at_the_limit_is_excluded(self):
+        """上限は「その時刻より前」: 上限と同じ timestamp の sub の行も外す."""
+        base = datetime(2026, 8, 18, 1, 0, 0)
+        self.write_transcript([[20], [500]], ends={0: 200, 1: 600}, base=base)
+        session = str(self.home / ".claude" / "projects" / self.slug() / "s1.jsonl")
+        # 2 体目の起動行の timestamp そのもの（終了行は上限より後なので、起動行だけが境界に乗る）
+        at = (base + timedelta(seconds=500)).isoformat() + "Z"
+        cut = json.loads(self.run_script(MEASURE, "--json", "--session", session,
+                                         "--agents-until", at, env=self.env_home()).stdout)
+        self.assertEqual(cut["sub_agents"], 1)
+
     def test_ext_keeps_the_first_mark(self):
         """2 件目の doc の前に打ち直しても最初の値を残す（後ろへずらすと 1 件目の agent が窓に入る）."""
         path = self.ts_file()
