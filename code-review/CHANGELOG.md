@@ -13,7 +13,7 @@
 
 ### Changed
 
-- `reviewer_plan.py` が session-context を spec-compliance の仕様ソースに数える条件に、「`issue_id` か本文がある」を足した。feature-dev が書く作業モードだけの最小形で、spec-compliance が毎回起動しないようにする。triage-guide の `## 2`・`## 3`・`### 6.5` と plan-reviewers.sh の冒頭コメントも合わせた
+- `reviewer_plan.py` が session-context を spec-compliance の仕様ソースに数える条件へ、「`issue_id` か本文がある」を足した。feature-dev が書く作業モードだけの最小形で、spec-compliance が毎回起動しないようにする。triage-guide の `## 2`・`## 3`・`### 6.5` と plan-reviewers.sh の冒頭コメントも合わせた
 
 ## [2.174.1] - 2026-12-07
 
