@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -503,6 +504,68 @@ class ReceiptLogTest(HookTestCase):
             repo.commit("feat: x", filename="a.txt", body="2")
             self._run(root)
             self.assertEqual(self._flags(self._receipts(root)[0]), (True, True, False))
+
+    def test_missing_tree_with_an_unmatched_tree_is_unverifiable(self):
+        """消えた tree と、比べられたが一致しなかった tree が並ぶ: 消えた方が一致の相手だったかもしれないので鳴らさない."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            self._review(root, "0" * 40)
+            (root / "a.txt").write_text("2")
+            self._review(root, repo.write_tree())
+            repo.commit("feat: x", filename="a.txt", body="3")
+            self._run(root)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (False, False, False))
+
+    def _failing_git(self, tree: str, parent: str) -> dict:
+        """`tree` と `parent` を両方引数に持つ git の呼び出しだけを失敗させる env_extra（PATH の差し替え）を返す（親との比較の失敗の再現）."""
+        real = shutil.which("git")
+        self.assertIsNotNone(real, "git が見つからない（テストの前提）")
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        wrapper = Path(d.name) / "git"
+        wrapper.write_text(
+            "#!/bin/bash\n"
+            "a=0; b=0\n"
+            'for x in "$@"; do [ "$x" = "%s" ] && a=1; [ "$x" = "%s" ] && b=1; done\n'
+            'if [ "$a" = 1 ] && [ "$b" = 1 ]; then exit 128; fi\n'
+            'exec "%s" "$@"\n' % (tree, parent, real))
+        wrapper.chmod(0o755)
+        return {"PATH": d.name + os.pathsep + os.environ.get("PATH", "")}
+
+    def _two_unmatched_reviews(self, root: Path) -> tuple:
+        """古い順に 2 つのレビュー（どちらも commit と一致せず、どちらも親と違う）を残して commit する."""
+        repo = self._repo(root)
+        repo.commit("init", filename="a.txt", body="1")
+        parent = repo.head_sha()
+        (root / "a.txt").write_text("2")
+        older = repo.write_tree()
+        self._review(root, older)
+        (root / "a.txt").write_text("3")
+        newer = repo.write_tree()
+        self._review(root, newer)
+        repo.commit("fix: x", filename="a.txt", body="4")
+        return older, newer, parent
+
+    def test_git_error_against_parent_stops_at_unverifiable(self):
+        """親との比較が git のエラーで決められなければ、残りの tree を見ずに「照合できない」で止める."""
+        with TempGitRepo() as root:
+            older, newer, parent = self._two_unmatched_reviews(root)
+            res = self.run_hook(self.bash_payload(self.CMD), cwd=root,
+                                env_extra=self._failing_git(newer, parent))
+            self.assertSilent(res)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (False, False, False))
+
+    def test_change_found_before_a_git_error_still_fires(self):
+        """レビューで見ていたと分かった時点で止める: その後ろの tree で git が失敗しても結果を変えない."""
+        with TempGitRepo() as root:
+            older, newer, parent = self._two_unmatched_reviews(root)
+            res = self.run_hook(self.bash_payload(self.CMD), cwd=root,
+                                env_extra=self._failing_git(older, parent))
+            self.assertSilent(res)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertEqual(self._flags(self._receipts(root)[0]), (True, False, True))
 
     def test_amend_is_checked(self):
         """amend は commit の内容を変えるので照合する（新しい sha で記録される）."""

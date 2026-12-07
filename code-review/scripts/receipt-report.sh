@@ -35,7 +35,8 @@ while [ $# -gt 0 ]; do
     *) echo "FATAL: 未知の引数: $1" >&2; exit 2 ;;
   esac
 done
-if [ -n "$SINCE" ] && ! printf '%s' "$SINCE" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+# grep は行ごとに照合するので使わない（改行を含む値は、どれか 1 行が日付なら通る）
+if [ -n "$SINCE" ] && ! [[ "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
   echo "FATAL: --since は YYYY-MM-DD（受領: '$SINCE'）" >&2
   exit 2
 fi
@@ -98,10 +99,10 @@ for path in sys.argv[1:]:
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             if '"commit:receipt_checked"' not in line:
-                continue
+                continue  # mutation-ok: 速さのための前段の絞り込み。外しても下の event の判定が同じ行を落とす（差が出るのは event 名を \u エスケープで書いた行だけで、publish はそう書かない）
             try:
                 ev = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):  # 深い入れ子の行は RecursionError になる
                 continue
             if not isinstance(ev, dict) or ev.get("event") != "commit:receipt_checked":
                 continue
@@ -129,7 +130,7 @@ fire = counts["changed"] + counts["no_receipt"]
 if as_json:
     print(json.dumps({"n": n, "since": since or None, "would_fire": fire,
                       "would_fire_rate": round(fire / n, 3) if n else None,
-                      "counts": counts}, ensure_ascii=False))
+                      "counts": counts}, ensure_ascii=False))  # mutation-ok: 値は数・null・YYYY-MM-DD の日付と ASCII のキーだけで、非 ASCII を含まない
     sys.exit(0)
 
 print("## commit 時のレビュー照合")

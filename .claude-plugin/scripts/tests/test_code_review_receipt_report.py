@@ -96,6 +96,44 @@ class ReceiptReportTest(unittest.TestCase):
                    raw=b'{"event":"commit:receipt_checked" broken\n\xff\xfe\n')
         self.assertEqual(self.as_json()["n"], 1)
 
+    def test_lines_that_only_mention_the_event_are_ignored(self):
+        """event 名を文字列として含むだけの行（別のイベント・JSON の配列・深い入れ子）を数えず、集計も止めない."""
+        other = receipt("zz", *CHANGED)
+        other["event"] = "commit:created"
+        other["payload"]["note"] = "commit:receipt_checked"
+        deep = b'[' * 1_000_000 + b'"commit:receipt_checked"\n'
+        self.write(receipt("a1", *MATCHED), other, raw=b'["commit:receipt_checked"]\n' + deep)
+        got = self.as_json()
+        self.assertEqual((got["n"], got["counts"]["matched"], got["counts"]["changed"]), (1, 1, 0))
+
+    def test_rows_without_ts_payload_or_sha_are_ignored(self):
+        """ts が無い・payload が dict でない・sha が空か文字列でない行を数えず、集計も止めない."""
+        no_ts = receipt("b1", *CHANGED)
+        del no_ts["ts"]
+        bad_payload = receipt("b2", *CHANGED)
+        bad_payload["payload"] = ["b2"]
+        empty_sha = receipt("", *CHANGED)
+        int_sha = receipt("b3", *CHANGED)
+        int_sha["payload"]["sha"] = 123
+        for bad in (no_ts, bad_payload, empty_sha, int_sha):
+            with self.subTest(bad=bad):
+                self.log.unlink(missing_ok=True)
+                self.write(receipt("a1", *MATCHED), bad)
+                got = self.as_json()
+                self.assertEqual((got["n"], got["counts"]["changed"]), (1, 0))
+
+    def test_first_row_wins_for_the_same_sha(self):
+        """同じ sha が 2 回あれば先に読んだ行の区分を使う（後の行で上書きしない）."""
+        self.write(receipt("a1", *MATCHED), receipt("a1", *CHANGED))
+        got = self.as_json()
+        self.assertEqual((got["n"], got["counts"]["matched"], got["counts"]["changed"]), (1, 1, 0))
+
+    def test_json_since_echoes_the_option_or_null(self):
+        """`--json` の `since` は、指定が無ければ null、あれば指定した日付."""
+        self.write(receipt("a1", *MATCHED))
+        self.assertIsNone(self.as_json()["since"])
+        self.assertEqual(self.as_json("--since", "2026-12-06")["since"], "2026-12-06")
+
     def test_no_log_is_not_an_error(self):
         res = self.run_report()
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -110,6 +148,7 @@ class ReceiptReportTest(unittest.TestCase):
 
     def test_bad_arguments_exit_2(self):
         for args in (("--since", "2026/12/06"), ("--since",), ("--logs",), ("--logs", "/no/such/file"),
+                     ("--since", "2026-12-06\n日本"),
                      ("--what",)):
             with self.subTest(args=args):
                 self.assertEqual(self.run_report(*args).returncode, 2)

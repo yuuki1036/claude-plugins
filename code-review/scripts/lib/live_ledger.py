@@ -92,7 +92,8 @@ def summarize(ledger: dict, t0_ms: int, until_ms: int | None = None) -> dict | N
 
 def main(argv: list[str]) -> int:
     until_ms = None
-    if len(argv) >= 3 and argv[1] == "--until":
+    long_enough = len(argv) >= 3  # mutation-ok: > にすると長さ 3 の `--until` の回が下の検査へ回り、`--until` は数字でないので usage と exit 2 になる（元の経路でも、値を取ると t0 が無く同じ結果）
+    if long_enough and argv[1] == "--until":
         if not re.fullmatch(r"\d+", argv[2]):
             print("usage: live_ledger.py [--until <epoch 秒>] <t0 epoch 秒> [<記録のパス>]", file=sys.stderr)
             return 2
