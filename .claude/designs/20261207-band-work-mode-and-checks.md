@@ -50,13 +50,13 @@ tags: [mods, band, issue-workflow, code-review, dev-workflow, feature-dev]
 - `publish-review-event.sh` が self-review の回だけ、作業ツリーごとの git dir に `claude-self-review.json`（branch / head / reviewed_tree / scope / reviewed_at）を書く。events.jsonl には branch を載せない（集計先に業務の語が入りうる）
 - `guide-order.sh` の記録に tree（tracked の snapshot）と branch を足す（schema は 1 のまま。`parseRecord` は知らないキーを無視する）
 - 判定は `git --no-optional-locks diff --quiet <tree>`（scope が index なら `--cached`）。exit 0 が済み、1 が後に変更あり、それ以外は照合できない。tree を作れなかった guide の記録は head を比べ、違えば「後にコミットあり」。branch が今と違う記録と、branch を持たない古い版の記録は無い扱い。両方とも無ければ行を出さず、片方だけなら他方を「未」と出す
-- 読み直すのは session.start と main の turn.complete だけ（prompt.submit では git を叩かない）。既存の guide-diff（session.start）と review-progress（turn.complete）の handler から呼んでもらう
+- 読み直すのは session.start と main の turn.complete だけ（prompt.submit では git を叩かない）。どちらも 1 プラグインに 1 度しか登録できず、`$` は import をまたいで渡せない（CI が固定している版では読み込みで拒否される）ので、2 つの handler を review-state に移し、guide-diff のコマンドの登録と review-progress の agent の完了もそこで受ける
 
 ### 動作確認（dev-workflow の新しい mod verify-band）
 
 - `.claude/verification/<branch>.md` の frontmatter（result / head / browser / dev_port / checkout / signed_in_as）と、`.claude/.ui-verify-pending` の 1 行目を読む。書き手は cwd 相対で書くので、cwd を先に見て、無ければ toplevel を見る。表示する値は制御文字を落として 80 文字で切る。verify.md の (e) に `result: pass|fail|blocked` を足す
 - 記録があれば「済み <result> · 環境」。head が今と違えば「その後にコミットあり」、flag が unverified なら「UI の変更が未確認」を足す。記録が無く flag が unverified なら「未」、verified-snap / verified-local なら「snap で済み」「目視で済み」。どちらも無ければ出さない
-- 読み直すのは session.start（worktree-gc の handler から）と main の turn.complete
+- 読み直すのは session.start と main の turn.complete。session.start の handler は worktree-gc から verify-band に移し、worktree-gc のコマンドの登録もそこで行う（理由は review-state と同じ）
 
 ## 検討した代替案
 
