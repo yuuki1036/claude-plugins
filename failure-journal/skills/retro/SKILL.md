@@ -4,6 +4,7 @@ description: >
   failure journal を集計し、直近 30 日で同一 tag が 3 回以上再発したパターンを抽出して規約還流提案を生成する。
   集計前に candidates.jsonl（セッション中の自己訂正を Claude 自身が記録した候補）をレビューして journal に昇格し、
   候補が無い期間は transcript サルベージにフォールバックして取りこぼしを回収する。
+  auto memory の feedback（人が直した内容）も、規約・事後条件・hook への昇格候補として並べる。
   閾値超え tag ごとに「AGENTS.md/CLAUDE.md・hook・skill のどれに反映すべきか」と「既存ガードレールでカバーできていない理由」を出力する。
   トリガー: 「retro」「振り返り集計」「再発パターン抽出」「failure 集計」
   「同じ失敗を何回踏んだ」「規約還流」「未起票の失敗を拾って」「/retro」
@@ -23,6 +24,7 @@ failure journal を集計し、再発する失敗パターンを検出して規�
 
 - `references/aggregation-rules.md` — 集計窓・閾値・jq 集計コマンド（macOS/Linux 両対応）/ 還流先判定ルール
 - `references/transcript-salvage.md` — transcript 走査による未起票失敗のサルベージ手順・precision・制約
+- `../log-failure/references/journal-schema.md` の memory-reviews.jsonl 節 — Phase 0.7 で見せた memory の台帳
 
 ---
 
@@ -50,7 +52,7 @@ log-failure は手動起票のため、**Claude が自己訂正した失敗は�
 
 ## Phase 0.6: transcript サルベージ（フォールバック）
 
-以下の**いずれか**の場合のみ実行する（該当しなければ skip して Phase 1 へ）:
+以下の**いずれか**の場合のみ実行する（該当しなければ skip して Phase 0.7 へ）:
 
 - 引数 `--salvage` が明示された（candidates と併用して網羅性を上げたいとき）
 - Phase 0.5 の候補が 0 件だった（自己申告ルール導入前の期間・ルール未浸透環境の後方互換）
@@ -84,9 +86,46 @@ log-failure は手動起票のため、**Claude が自己訂正した失敗は�
 
 > **打ち切りは必ず可視化する**（`log()` 相当の明示）。黙って上位 N 件に絞ると「これで全部」と読まれる。
 
-引数 `--no-salvage` が指定された場合、または transcript ディレクトリが存在しない場合は本 Phase をスキップして Phase 1 へ進む（`--no-salvage` でも Phase 0.5 の候補レビューは実行する）。**ただしディレクトリ不在は無言でスキップせず、探したパスを提示する**（slug 導出ミスが「失敗 0 件」に化けるのを防ぐため）。
+引数 `--no-salvage` が指定された場合、または transcript ディレクトリが存在しない場合は本 Phase をスキップして Phase 0.7 へ進む（`--no-salvage` でも Phase 0.5 の候補レビューは実行する）。**ただしディレクトリ不在は無言でスキップせず、探したパスを提示する**（slug 導出ミスが「失敗 0 件」に化けるのを防ぐため）。
 
 > **既知の盲点（sidechain）**: subagent は SessionStart ルールを受けないため候補を書かない。subagent 内の失敗は candidates に載らず、transcript サルベージも `isSidechain != true` で除外している（意図的。agent プロンプトの誤検出回避を優先）。多段 agent スキル内の失敗はオーケストレーターが訂正した時点で候補化されることに期待する設計。
+
+---
+
+## Phase 0.7: memory の feedback のレビュー（人の修正 → 昇格候補）
+
+candidates とサルベージが拾うのは Claude が自分で訂正した失敗だけで、**人が直した内容**は拾えない（GitHub issue #430）。人の修正は Claude Code の auto memory に `metadata.type: feedback` として溜まるので、本 Phase はそれを読み、規約・事後条件・hook への昇格候補として並べる。昇格させるかは人が承認する。
+
+引数 `--no-memory` が指定されたらスキップして Phase 1 へ進む。
+
+1. 未レビューの feedback を出す:
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/memory-feedback.sh" list
+   ```
+   - memory の置き場は `~/.claude/projects/<slug>/memory`。slug はメインのチェックアウトの絶対パスの英数字以外（`/`・`.`・空白など）を `-` に置き換えたもの（worktree で回してもメイン側の memory を引く）。台帳もメインのチェックアウトの `.claude/failure-journal/memory-reviews.jsonl` に置く。Claude Code の設定で置き場を変えているなら `--memory-dir` で渡す
+   - **`exists: false` は黙って飛ばさず、`memory_dir` を提示する**（slug の導出ミスが「feedback 0 件」に化けるのを防ぐ。Phase 0.6 のディレクトリ不在と同じ扱い）
+   - `already_reviewed` は前の retro で見せた件数で、その feedback は `items` に出ない。`changed: true` の項目は、見せた後に本文が直された feedback（直した内容を見せ直す）
+   - exit 2 は判定不能（jq・sha256 のコマンドが無い）。原因を報告して Phase 1 へ進む
+   - `items` が 0 件なら、その旨（と `already_reviewed`）を 1 行記録して Phase 1 へ
+2. `items` の各ファイルを Read し、昇格先を 1 つ選ぶ（Phase 4 の 2 の軸（規約 / hook / skill）に、事後条件と昇格させない `none` を足したもの）:
+   - `hook`: 文字列・ファイルの有無・exit code などで決定的に判定できる
+   - `postcondition`: skill の完了条件・事後条件として、その skill の終わりに確かめられる
+   - `skill`: 自然言語の判断が要る（手順の中で文脈を見て判断する）
+   - `convention`: 恒常的に参照したい規約・背景（置き場は Phase 4 の 2 と同じ決め方。グローバル CLAUDE.md は提案しない）
+   - `none`: 好み・口調・この会話だけの約束など、昇格させる型ではない
+   - 既に同じ内容の hook・規約・事後条件がある（還流済み）と分かったら、`none` にしてその場所を添える
+3. 一覧（ファイル名・`description`・昇格先・根拠 1 行。`changed: true` は印を付ける）を提示し、**承認を得る**。memory の本文はレポートに写さず、`description` と昇格先の根拠で示す
+4. **レビューした全項目を台帳に書く**（承認した項目は `accepted`、見送った項目は `rejected`）。書かないと次の retro で同じ feedback がまた出る:
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/memory-feedback.sh" mark --file '<file>' --digest <digest> --verdict accepted --target <昇格先>
+   ```
+   - `<file>` は引用符で囲む（ファイル名に空白などが入っていてもそのまま渡すため）
+   - 昇格先が `none` の項目は `--verdict rejected --target none` で書く（`accepted` と `none` の組は exit 2）
+   - `--digest` は 1 の出力の値をそのまま渡す（Read の後に計算し直さない）
+   - memory のファイルは書き換えない。台帳に残すのはファイル名と digest だけで、本文は残さない
+5. `accepted` の項目は journal に入れない（件数で数える失敗ではなく、人がもう決めた規則のため）。Phase 5 の「人の修正からの昇格候補」の節に出し、Phase 6 で対応方針を聞く
+
+> effort に関わらず逐次で読む（memory は数十件規模で、Agent を並列にする量ではない）。
 
 ---
 
@@ -172,6 +211,13 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/retro-aggregate.sh"
 - claimed-fact-without-source: 分割宣言 2026-08-31 / 宣言後の umbrella 起票 2 件
   → 打ち手は新しい規約ではなく log-failure Phase 2 の照会（サブ tag が現象を覆えているか）
 
+### 人の修正からの昇格候補（memory の feedback）
+| memory | 昇格先 | 根拠 |
+|--------|-------|------|
+| feedback_commit_route.md | hook (PreToolUse で直接の git commit を検出) | コマンド文字列で決定的に判定できる |
+| feedback_pr_state.md（直された） | postcondition (PR 作成 skill の完了条件) | 作成後に PR の状態を確かめれば足りる |
+（今回見せた 2 件 / 前回までに見せた 11 件 / 見送り 0 件）
+
 ### 詳細
 
 🔁 delegated-run-without-isolation (3 回 / 分母 3・除外 0)
@@ -187,19 +233,19 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/retro-aggregate.sh"
 
 **分母・除外件数・還流実績は省略しない。** 分子だけを出すと、還流で減ったのか発生が止まったのかが読めない。
 
-閾値超え 0 件でも、`quiet_since_remediation` の tag があれば「還流後に再発していない tag」の節は出す（Phase 3 の 1）。**`split_not_adopted: true` の tag があれば「分割が降りていない tag」の節も閾値と無関係に出す**（分割の非追随は閾値には現れない）。すべて 0 件なら「再発パターンはありません」と報告する。
+閾値超え 0 件でも、`quiet_since_remediation` の tag があれば「還流後に再発していない tag」の節は出す（Phase 3 の 1）。**Phase 0.7 で `accepted` にした項目があれば「人の修正からの昇格候補」の節も閾値と無関係に出す**（見せた件数・前回までに見せた件数・見送った件数を添える）。**`split_not_adopted: true` の tag があれば「分割が降りていない tag」の節も閾値と無関係に出す**（分割の非追随は閾値には現れない）。すべて 0 件なら「再発パターンはありません」と報告する。
 
 ---
 
 ## Phase 6: 還流アクション確認（任意）
 
-閾値超えが 1 件以上ある場合、**AskUserQuestion** で対応方針を確認する:
+閾値超えが 1 件以上ある場合か、Phase 0.7 で `accepted` にした昇格候補が 1 件以上ある場合に、**AskUserQuestion** で対応方針を確認する:
 
-- question: "検出された再発パターンへの還流方針を選んでください"
+- question: "検出された再発パターン・昇格候補への還流方針を選んでください"
 - header: "還流方針"
 - options:
   1. label: "提案のみ" / description: "レポートを残し、還流は手動で実施"
-  2. label: "Issue 化" / description: "閾値超え tag を plugin-feedback / Issue 管理へ連携（別途実行）"
+  2. label: "Issue 化" / description: "閾値超え tag・昇格候補を plugin-feedback / Issue 管理へ連携（別途実行）"
   3. label: "還流 / 分割を記録" / description: "打った手を remediations.jsonl へ、宣言した分割を splits.jsonl へ append する"
   4. label: "対応しない" / description: "レポート確認のみ"
 
@@ -227,21 +273,23 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/retro-aggregate.sh"
 1. Phase 0:   journal 読み込み（retro 実行中のみ Read）
 2. Phase 0.5: 候補レビュー（candidates.jsonl → 承認 → journal 昇格 → verdict 書き戻し）
 3. Phase 0.6: transcript サルベージ（フォールバック: --salvage 明示 or 候補 0 件のみ）
-4. Phase 1:   窓・閾値の決定（30 日 / 3 回）
-5. Phase 2:   tag 別集計（retro-aggregate.sh: 窓フィルタ → 還流記録と join → count）
-6. Phase 3:   閾値超え tag 抽出（分子は最後の還流日以降の発生。分母・除外件数を併記）
-7. Phase 4:   還流先提案（分割宣言の確認 → hook / skill / 規約 + 未カバー理由）
-8. Phase 5:   レポート出力
-9. Phase 6:   還流アクション確認（任意、AskUserQuestion。還流の記録もここ）
+4. Phase 0.7: memory の feedback のレビュー（未レビュー分 → 昇格先を付けて承認 → 台帳に記録）
+5. Phase 1:   窓・閾値の決定（30 日 / 3 回）
+6. Phase 2:   tag 別集計（retro-aggregate.sh: 窓フィルタ → 還流記録と join → count）
+7. Phase 3:   閾値超え tag 抽出（分子は最後の還流日以降の発生。分母・除外件数を併記）
+8. Phase 4:   還流先提案（分割宣言の確認 → hook / skill / 規約 + 未カバー理由）
+9. Phase 5:   レポート出力
+10. Phase 6:   還流アクション確認（任意、AskUserQuestion。還流の記録もここ）
 ```
 
 ---
 
 ## 注意事項
 
-- **副作用は承認後のみ**: Phase 0.5 / 0.6 の journal append・verdict 書き戻しと Phase 6 の還流アクション・remediations append のみが書き込み。いずれも承認を経る。Phase 1〜5 は read-only
+- **副作用は承認後のみ**: Phase 0.5 / 0.6 の journal append・verdict 書き戻し、Phase 0.7 の台帳（memory-reviews.jsonl）への append、Phase 6 の還流アクション・remediations append のみが書き込み。いずれも承認を経る。Phase 1〜5 は read-only
 - **サルベージの自動 append 禁止**: 検知は grep で決定的だが precision は約 35%。誤起票は閾値集計を直接汚すため、必ず一覧提示 → 承認を挟む
 - **journal / candidates は retro 実行中のみ Read**: 集計のために読むのは本スキル実行中だけ。常時 Read すると fingerprint が AI の出力に汚染され集計が不安定になる（candidates への **append** はセッション中いつでもよい — 自己申告ルールの責務。Read だけを禁じる）
+- **memory は読むだけ**: Phase 0.7 は memory のファイルを書き換えない。見せた記録は台帳に置き、台帳にも本文を写さない（ファイル名と digest だけ）
 - **還流先の判断のみ**: 実際の AGENTS.md/hook/skill 編集は責務外。「どこに何を反映すべきか」の提案までを担う
 - **還流済みの発生は分子から外す**: 対策を打った後も窓を抜けるまで鳴り続けると、次の retro が同じ手を再提案する（GitHub issue #193）。ただし**分母と除外件数を必ず併記**する — 黙って分子を減らすと「収まった」と誤読される
 - **分割済み tag に分割を再提案しない**: `split_declared_at` が非 null なら宣言済み。`split_not_adopted: true` は「失敗が続いている」ではなく「**宣言が起票側に降りていない**」で、打ち手は skill 層（GitHub issue #195）
