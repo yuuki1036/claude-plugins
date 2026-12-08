@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.11.0] - 2026-12-08
+
+### Added
+
+- **reply-language-check: 最終応答の地の文が settings の `language`（日本語）と違えば、Stop で書き直しを促す**（GitHub issue #420）。
+  コード・URL・パス・ファイル名を除いた地の文に、かなが 1 字も無く、英単語が 15 語以上あると当たる。`language` は
+  `.claude/settings.local.json` → `.claude/settings.json` → ユーザーの `settings.json` の順で読む。Stop hook の注入で
+  再開したターン（`stop_hook_active`。この hook 以外の注入でも立つ）では知らせず、同じターンに 2 回は注入しない（Stop の注入は会話を続けるので、
+  直らない検出を毎回出すとターンが終わらなくなる）。m1 の transcript（2026-10-01〜12-08）の最終応答で測ると 17 件当たり、
+  目視ですべて英語の応答だった。人が応答の言語を直した 2 件を防ぐ検査として入れた。
+  - blocker: `language` の設定は system prompt への指示にとどまり、設定していても英語の応答が残った。既存の Stop hook
+    （code-review）はレビューの記録を扱うもので、応答の言語の判定とは目的が重ならない
+  - fallback: この hook が無い環境では、今までどおり `language` の設定（system prompt への指示）だけが効く
+
 ## [0.10.3] - 2026-11-29
 
 ### Fixed
