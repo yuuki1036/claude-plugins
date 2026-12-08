@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- **`spec-to-test` スキルと `/bdd-spec-to-test` コマンドを追加**（GitHub issue #89）。埋めた spec.md から Vitest のテストを起こす。
+  Scenario を番号付きの `describe` に、Scenario Outline の Examples を 1 行 1 ケースに、同値分割表の代表値と境界値をケースの値に写す（low / medium は spec の値をラベルに入れた `it.todo`、high 以上はテストデータと `it.each`）。
+  境界は両側を spec の値で直書きし、実装の定数を import しない。Examples と同値分割表の全行に id を振り、移し先と件数の照合表と、
+  誤った実装でも通りうるデータ（恒等元・期待が一律・片側の境界など）を出す。テストの層の割り当て・条件の文を入力に翻訳すること・
+  片側しか無い境界は人の判断が要る部分として、effort が low / medium なら `it.todo` で残して一覧にし、high 以上なら実装を読んで本体まで書く。
+  対象は Vitest だけで（React Testing Library による画面のテストは範囲外）、テストは実行しない。規則は、spec からテストへ手で変換した 2 件（使い捨ての検証スクリプトと、それを移した Vitest のテスト）から一般化した。
+  - blocker: evaluate-spec（静的レビュー）・create-spec（scaffold）の拡張では、出力（テストのファイル）・allowed-tools（Write）・トリガーが合わない。
+    新プラグインにする理由も無い（入口は spec で、Playwright の E2E と Next.js 固有の層は spec からの変換と切り離せる）
+  - fallback: このスキルが無い環境では、`skills/spec-to-test/references/conversion-rules.md` の M1〜M6 を手で通し、evaluate-spec の網羅性の観点で照合する
+
 ## [0.3.7] - 2026-10-19
 
 ### Fixed

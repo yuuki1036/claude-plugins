@@ -46,3 +46,13 @@ cases:
     prompt: 新しい user story の spec を作って
     expected_skill: [bdd-spec:create-spec, bdd-spec:bdd-spec-create]
     k: 3
+
+  # --- spec-to-test トリガー回帰（テストを起こす=to-test。評価する=evaluate と弁別） ---
+  - id: spec-to-test-ja
+    prompt: この spec.md から Vitest のテストを起こして
+    expected_skill: [bdd-spec:spec-to-test, bdd-spec:bdd-spec-to-test]
+    k: 3
+  - id: spec-to-test-examples-ja
+    prompt: spec の Examples を it.each のテストに変換して
+    expected_skill: [bdd-spec:spec-to-test, bdd-spec:bdd-spec-to-test]
+    k: 3
