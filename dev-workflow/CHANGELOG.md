@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.50.0] - 2026-12-08
+
+### Changed
+
+- **pr-creator: PR の既定を draft から ready に変える**（GitHub issue #420）。pr-creator を使う人すべての既定が変わる。
+  draft で出したいときは「draft で」と頼むか、リポジトリの PR 作成ルールに draft を書く（どちらの回も `--draft` を付ける）。
+  m1 では draft で出した PR を人が ready に直す手戻りがあった。ready を既定とする取り決めは repo ごとの記録にしか無く、
+  ほかの repo では 2026-11-04 以降も draft で 2 件出ていた。
+
 ## [1.49.1] - 2026-12-07
 
 ### Fixed
