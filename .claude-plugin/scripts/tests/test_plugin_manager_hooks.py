@@ -1170,7 +1170,7 @@ class StaleSkillTest(HookTestCase):
         self.assertIn("p: 1.1.0 → 1.2.0", out)
 
     def test_fork_after_compact_split_with_prerelease_is_silent(self):
-        """1.0.0-rc1 と 1.0.0 はどちらが新しいか決められないので拾わない（文字列の比較で rc1 を採って誤って知らせない）."""
+        """1.1.0-rc1 と 1.1.0 はどちらが新しいか決められないので拾わない（文字列の比較で rc1 を採って誤って知らせない）."""
         self.fork_setup()
         rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
         new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
@@ -1230,12 +1230,32 @@ class StaleSkillTest(HookTestCase):
                 {"name": "ps", "content": f"{old.parents[2]}/a"},
                 {"name": ":s", "content": f"{old.parents[2]}/a"},
                 {"name": "p:", "content": f"{old.parents[2]}/a"}]}),
-            json.dumps({"type": "attachment", "attachment": f'"compact_file_reference" {path}'}),
+            # attachment が dict でない行。印は値として別のキーに持たせる（attachment の文字列に書くと
+            # json.dumps が引用符をエスケープして前段で読み飛ばされ、dict でない attachment の判定まで届かない）
+            json.dumps({"type": "attachment", "attachment": path, "note": "compact_file_reference"}),
         ]
         res = self.fork_start(self.transcript(extra_lines=odd))
         self.assertQuiet(res)
         self.assertNotIn(PY_ERROR, res.stderr)
         self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_notifies_from_non_skill_file_reference(self):
+        """SKILL.md 以外を指す compact_file_reference でも、プラグイン単位の版で知らせる."""
+        old = self.fork_setup()
+        ref = old.parents[2] / "references" / "x.md"
+        tp = self.transcript(extra_lines=[self.attachment({"type": "compact_file_reference", "filename": str(ref)})])
+        out = self.fork_start(tp).stdout
+        self.assertIn("p: 1.0.0 → 1.1.0", out)
+        self.assertNotIn("p:s", out)
+
+    def test_branch_after_compact_non_skill_attachment_does_not_hide_old_read(self):
+        """プラグイン単位でも、compaction の前に読んだ旧版は後ろの attachment の新しい版に上書きされない."""
+        old = self.fork_setup()
+        tp = self.transcript(old.parents[2] / "references" / "x.md")
+        new_ref = self.cache / "p" / "1.1.0" / "references" / "y.md"
+        with tp.open("a") as fh:
+            fh.write(self.attachment({"type": "compact_file_reference", "filename": str(new_ref)}) + "\n")
+        self.assertIn("p: 1.0.0 → 1.1.0", self.fork_start(tp).stdout)
 
     def test_fork_after_compact_skips_non_cache_file_reference(self):
         """版の階層を持たないキャッシュのパスの compact_file_reference は読み飛ばし、他の attachment の版は拾う."""
