@@ -1234,7 +1234,18 @@ class StaleSkillTest(HookTestCase):
         ]
         res = self.fork_start(self.transcript(extra_lines=odd))
         self.assertQuiet(res)
+        self.assertNotIn(PY_ERROR, res.stderr)
         self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_skips_non_cache_file_reference(self):
+        """版の階層を持たないキャッシュのパスの compact_file_reference は読み飛ばし、他の attachment の版は拾う."""
+        old = self.fork_setup()
+        # 前段の印（/plugins/cache/）は含むが、CACHE_RE の <marketplace>/<plugin>/<版>/ に当たらないパス
+        top = "/home/u/.claude/plugins/cache/README.md"
+        refs = [self.attachment({"type": "compact_file_reference", "filename": f}) for f in (top, str(old))]
+        res = self.fork_start(self.transcript(extra_lines=refs))
+        self.assertIn("p: 1.0.0 → 1.1.0", res.stdout)
+        self.assertNotIn(PY_ERROR, res.stderr)
 
     def test_non_fork_start_does_not_create_state(self):
         """startup の payload の入れ子に `"source": "fork"` があっても、状態ファイルを作らない."""
