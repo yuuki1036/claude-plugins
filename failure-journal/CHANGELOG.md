@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.13.0] - 2026-12-08
+
+### Added
+
+- **`/retro` が auto memory の feedback（人が直した内容）を読み、規約・事後条件・hook への昇格候補として並べるようにした**（GitHub issue #430）。これまで自動で拾っていたのは Claude の自己訂正だけで、人が直した内容を昇格させる経路は手動の起票しかなかった。新しい Phase 0.7 で、未レビューの feedback に昇格先（`convention` / `postcondition` / `hook` / `skill` / `none`）を付けて一覧にし、承認を取る。承認した候補は journal に入れず、レポートの「人の修正からの昇格候補」の節に出して、Phase 6 で対応方針を聞く（閾値を超えた失敗が 0 件でも聞く）。`--no-memory` でこの Phase を飛ばせる
+- 一度見せた feedback を次の retro で出し直さないよう、台帳 `.claude/failure-journal/memory-reviews.jsonl` を足した。台帳はメインのチェックアウトの `.claude/failure-journal/` に置き、worktree で回しても同じ台帳を使う（memory の置き場もメインのチェックアウトのパスから決まる）。1 行にファイル名・本文の sha256・verdict・昇格先を残し、本文は残さない。memory の本文を直すと digest が変わるので、次の retro で見せ直す。memory のファイルは書き換えない
+- 同梱スクリプト `scripts/memory-feedback.sh` を足した。`list` は未レビューの feedback を JSON で出し、`mark` は台帳に 1 行足す。memory の置き場はメインのチェックアウトのパスから決めるので、worktree で retro を回してもメイン側の memory を読む
+
 ## [0.12.1] - 2026-11-29
 
 ### Fixed

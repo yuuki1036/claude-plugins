@@ -58,6 +58,17 @@ jq -nc --arg ts "$ts" --arg tag "$tag" --arg target "$target" --arg ref "$ref" \
   >> .claude/failure-journal/remediations.jsonl
 ```
 
+## memory-reviews.jsonl（retro が見せた memory の台帳）
+
+`/retro` Phase 0.7 が auto memory の feedback（人が直した内容）を昇格候補として見せたときに、その結果を 1 行 append する。次の retro は、今の本文と同じ digest の行がある feedback を出さない（GitHub issue #430）。
+
+- パス: メインのチェックアウトの `.claude/failure-journal/memory-reviews.jsonl`（append-only。worktree で回しても同じ台帳を使う）
+- スキーマ: `{"reviewed_at":"<ISO8601 UTC>","file":"<memory のファイル名>","digest":"<本文の sha256>","verdict":"accepted|rejected","target":"convention|postcondition|hook|skill|none"}`
+  - `target` は昇格先。`accepted` の行には必ず書き、`rejected` の行では省いてよい。`none` は `rejected` の行にだけ書く
+  - **本文は書かない**。memory はマシンごと・プロジェクトごとに repo の外にあり、台帳から本文を辿れなくてよい
+- 書くのは `scripts/memory-feedback.sh mark` だけ（手で書かない。digest の形と verdict の値をスクリプトが確かめる）
+- memory のファイルは書き換えない。memory の本文を直すと digest が変わり、次の retro で `changed: true` として見せ直す
+
 ## splits.jsonl（umbrella tag の分割宣言）
 
 **分割は doc に表を書くだけでは起票側に降りない**（GitHub issue #195）。log-failure Phase 2 が寄せ先候補として見るのは「journal に実在する tag」だけで、宣言直後のサブ tag は 0 件だから構造的に候補にならない。宣言は**機械が引ける場所**に置く。

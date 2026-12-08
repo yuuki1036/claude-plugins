@@ -36,6 +36,8 @@ TESTS_DIR = Path(__file__).resolve().parent
 #: git を直接叩くファイル → その経路を通す代表テスト
 #: （`hook_harness` は基底なので、それを使うテストモジュール側で代表する）
 REPRESENTATIVES = {
+    "test_failure_journal_memory_feedback.py":
+        "test_failure_journal_memory_feedback.MemoryFeedbackTestCase.test_default_paths_use_main_checkout_from_worktree",
     "test_code_review_metrics_update.py":
         "test_code_review_metrics_update.StateTest.test_commits_since_previous_main_touching_code_review_only",
     "test_doc_locate.py":

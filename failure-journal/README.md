@@ -9,6 +9,7 @@
 1. **セッション中**: SessionStart hook が注入する自己申告ルールにより、Claude が自己訂正した瞬間に `candidates.jsonl` へ候補を 1 行 append する（人間の操作不要）。人間が気づいた失敗は従来どおり `/log-failure` で journal に直接 append する
 2. 一定期間後に `/retro` で candidates を**承認レビューして journal に昇格**し、閾値超え（直近 30 日 × 3 回以上）のパターンを抽出する。閾値の分子は**最後の還流日以降の発生**で、既に手を打った発生は数えない（分母と除外件数は併記する）
 3. 抽出したパターンごとに「AGENTS.md/CLAUDE.md・hook・skill のどれに反映すべきか」と「既存ガードレールでカバーできていない理由」を提案する
+4. 同じ `/retro` で、Claude Code の auto memory に溜まった feedback（人が直した内容）を読み、規約・事後条件・hook への昇格候補として並べる。見せた feedback は台帳（`memory-reviews.jsonl`）に残し、memory の本文を直さない限り次の retro では出さない。memory のファイルは書き換えない
 
 candidates 方式を採る理由: 失敗の大半は Claude の自己訂正で人間の目に触れず、手動起票では拾えないためです（実測の起票率 ≒2.5%）。「retro 時に過去の transcript を掘る」のではなく、**検知できる唯一の主体（Claude 自身）に検知した瞬間書かせる**ことで、transcript の 30 日消滅・grep precision 35%・却下候補の再浮上という旧サルベージ設計の制約を回避します。transcript サルベージは候補が無い期間のフォールバック（Phase 0.6）として残ります。
 
@@ -31,7 +32,7 @@ candidates 方式を採る理由: 失敗の大半は Claude の自己訂正で�
 | コマンド | 説明 |
 |---|---|
 | `/log-failure [現象]` | 再発しうる失敗を journal に append。tag を規約検証し、`failure:logged` event を publish |
-| `/retro [日数] [--salvage] [--no-salvage]` | candidates を承認レビューして journal に昇格し、集計・閾値超え抽出・還流提案を出力。候補 0 件なら transcript サルベージにフォールバック（`--salvage` で強制実行、`--no-salvage` で禁止） |
+| `/retro [日数] [--salvage] [--no-salvage] [--no-memory]` | candidates を承認レビューして journal に昇格し、集計・閾値超え抽出・還流提案を出力。候補 0 件なら transcript サルベージにフォールバック（`--salvage` で強制実行、`--no-salvage` で禁止）。memory の feedback も昇格候補として並べる（`--no-memory` でスキップ） |
 
 ## journal の保存と運用
 
