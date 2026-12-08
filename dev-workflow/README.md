@@ -7,7 +7,7 @@ Git 操作・PR 作成・UI 動作確認・バグ診断・git worktree 並列環
 | コマンド | 対応スキル | 役割 |
 |----------|-----------|------|
 | `/commit` | git-commit-helper | 変更を分析して原子性重視の高品質コミットを作成 |
-| `/pr` | pr-creator | 差分とコミット履歴からドラフト PR を自動作成 |
+| `/pr` | pr-creator | 差分とコミット履歴から PR を自動作成 |
 | `/ui-verify` | ui-verify | Web UI の動作確認・スタイル調整・スクリーンショット取得 |
 | `/diagnose` | diagnose | 厄介なバグ・性能劣化を feedback loop 駆動の 6 Phase 規律で診断 |
 
@@ -33,7 +33,7 @@ worktree-setup / worktree-teardown はコマンドを持たず、トリガーフ
 
 ### pr-creator
 
-差分とコミット履歴から description を自動生成してドラフト PR を作成するスキル。Linear Issue 連携にも対応。
+差分とコミット履歴から description を自動生成して PR を作成するスキル。Linear Issue 連携にも対応。
 
 - リポジトリの PR テンプレート自動検出・準拠
 - ブランチ名から Linear Issue ID を抽出して情報を取得
@@ -42,7 +42,7 @@ worktree-setup / worktree-teardown はコマンドを持たず、トリガーフ
 - UI PR の Screenshots は、このチェックアウトが今のブランチに切り替わった後に撮った ui-verify の撮影を使い（`scripts/pick-screenshot-dir.sh` が選ぶ）、無ければ snap で撮る。前に別のブランチで撮った画面は添付しない
 - 処理の流れや集計の範囲を変える PR では、変更の要点を 1〜2 枚の図にして添付するかを提案（UI 変更の有無は問わない。`--no-diagrams` で止める）。図の型は主題ごとに選ぶ: 状態の移り変わりは状態遷移図、層をまたぐ呼び出しの順と分岐はシーケンス図、流れ・範囲は箱と矢印。JSON の定義から `scripts/diagram-svg.py` が SVG を組み、`scripts/svg-to-png.sh` で PNG にする
 - 添付できるかは `scripts/attach-check.sh` が決める（gh の `--attach` 対応・書き込み権限）。guardrail-protect が有効で、base リポジトリが private と確定しないときも添付を外す（public-leak-guard が `gh pr create` ごと止めるため）。外した回は、理由と PR 作成後の手動での添付をレポートで案内する
-- 常にドラフト PR として作成
+- 既定は ready の PR として作成（draft を頼まれたか、リポジトリ規約が draft を指定すれば draft）
 
 **トリガー例**: 「PR 作って」「プルリクエスト作成」「/pr」
 

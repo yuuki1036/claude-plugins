@@ -2,11 +2,11 @@
 
 ```bash
 git push -u origin <current-branch>
-gh pr create --draft --title "<title>" --body "<description>" \
+gh pr create --title "<title>" --body "<description>" \
   --attach <ATTACH[0]> --attach <ATTACH[1]>   # Step 4.5 / 4.6 で添付がある場合のみ。1 ファイル 1 フラグ
 ```
 
-リポジトリ規約（Step 1）が draft 以外を指定している場合は `--draft` を外す。**Step 4.95 で提示した種別どおりに実行する**（提示と実作成を食い違わせない）。`--attach` は `--web` / `--dry-run` と併用できない。
+既定は ready なので `--draft` を付けない。利用者が draft を頼んだ回と、リポジトリ規約（Step 1）が draft を指定している場合だけ `--draft` を付ける。**Step 4.95 で提示した種別どおりに実行する**（提示と実作成を食い違わせない）。`--attach` は `--web` / `--dry-run` と併用できない。
 
 作成後は、Step 1 の 4. で取り込んだ「その他」手順のうち作成後に行うもの（ラベル付与・reviewer 割当・PR 分類など）を実行する。
 

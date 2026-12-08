@@ -111,6 +111,20 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/reply-language-check.sh"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
