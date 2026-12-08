@@ -1091,6 +1091,151 @@ class StaleSkillTest(HookTestCase):
         self.assertIn("p:s →", res.stdout)
         self.assertNotIn(PY_ERROR, res.stderr)
 
+    # --- compaction の後の CLI の fork（GitHub issue #541） ---
+    # `claude --resume <id> --fork-session` の fork 先は compact_boundary から始まり、compaction の前の Read と
+    # Skill は attachment（compact_file_reference / invoked_skills）にしか残らない
+
+    def attachment(self, att: dict, kind="attachment") -> str:
+        return json.dumps({"type": kind, "attachment": att, "sessionId": "fork-1"})
+
+    def invoked(self, content, name="p:s") -> str:
+        return self.attachment({"type": "invoked_skills", "skills": [
+            {"name": name, "path": f"plugin:{name}", "content": content}]})
+
+    def test_fork_after_compact_notifies_from_file_reference(self):
+        old = self.fork_setup()
+        tp = self.transcript(extra_lines=[self.attachment(
+            {"type": "compact_file_reference", "filename": str(old), "pathOnly": True})])
+        out = self.fork_start(tp).stdout
+        self.assertIn("p: 1.0.0 → 1.1.0", out)
+        self.assertIn("p:s", out)
+
+    def test_fork_after_compact_notifies_from_invoked_skill_base(self):
+        """invoked_skills の content の行頭の Base directory を拾う（1 行目でなくても）."""
+        old = self.fork_setup()
+        tp = self.transcript(extra_lines=[self.invoked(f"# 見出し\nBase directory for this skill: {old.parent}\n\n手順")])
+        self.assertIn("p:s →", self.fork_start(tp).stdout)
+
+    def test_fork_after_compact_notifies_from_invoked_skill_cache_path(self):
+        """Base directory が無ければ、content に出る自分のプラグインのキャッシュのパスの版を使う."""
+        old = self.fork_setup()
+        tp = self.transcript(extra_lines=[self.invoked(f"`{old.parents[2]}/scripts/x.sh` を走らせる")])
+        out = self.fork_start(tp).stdout
+        self.assertIn("p: 1.0.0 → 1.1.0", out)
+        self.assertIn("p:s", out)
+
+    def test_fork_after_compact_read_after_attachment_wins(self):
+        """compaction の後に新しい版を読み直していれば知らせない."""
+        old = self.fork_setup()
+        tp = self.transcript(self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md", extra_lines=[self.attachment(
+            {"type": "compact_file_reference", "filename": str(old)})])
+        self.assertQuiet(self.fork_start(tp))
+
+    def test_branch_after_compact_read_beats_later_invoked_skill(self):
+        """compaction の前に読み直した新しい版は、後ろの行の invoked_skills（呼んだ時点の旧版）に消されない.
+
+        compaction の後の `/branch` は、compaction の前の行と attachment が同じ transcript に写る
+        """
+        old = self.fork_setup()
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        tp = self.transcript(new)
+        with tp.open("a") as fh:
+            fh.write(self.invoked(f"Base directory for this skill: {old.parent}\n\n手順") + "\n")
+        self.assertQuiet(self.fork_start(tp))
+
+    def test_branch_after_compact_attachment_does_not_hide_old_read(self):
+        """compaction の前に旧版を読んでいれば、後ろの attachment の新しい版で黙らない（transcript の Read を優先する）."""
+        old = self.fork_setup()
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        tp = self.transcript(old)
+        with tp.open("a") as fh:
+            fh.write(self.attachment({"type": "compact_file_reference", "filename": str(new)}) + "\n")
+        self.assertIn("p: 1.0.0 → 1.1.0", self.fork_start(tp).stdout)
+
+    def test_fork_after_compact_file_references_in_newest_first_order_are_silent(self):
+        """compact_file_reference は読んだ順に並ばない。同じ skill の版が割れたら最大の版を採るので、新しい順でも黙る."""
+        old = self.fork_setup()
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        refs = [self.attachment({"type": "compact_file_reference", "filename": str(p)}) for p in (new, old)]
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=refs)))
+
+    def test_fork_after_compact_split_versions_all_older_notify(self):
+        """割れた版がどれも installed より古ければ、最大の版で知らせる（1.0.0 → 1.1.0 と読み直した後に 1.2.0 が入った）."""
+        old = self.fork_setup()
+        mid = self.version_dir("p", "1.1.0") / "skills" / "s" / "SKILL.md"
+        self.version_dir("p", "1.2.0")
+        self.install({"p": "1.2.0"})
+        refs = [self.attachment({"type": "compact_file_reference", "filename": str(p)}) for p in (old, mid)]
+        out = self.fork_start(self.transcript(extra_lines=refs)).stdout
+        self.assertIn("p: 1.1.0 → 1.2.0", out)
+
+    def test_fork_after_compact_split_with_prerelease_is_silent(self):
+        """1.0.0-rc1 と 1.0.0 はどちらが新しいか決められないので拾わない（文字列の比較で rc1 を採って誤って知らせない）."""
+        self.fork_setup()
+        rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        refs = [self.attachment({"type": "compact_file_reference", "filename": str(p)}) for p in (rc, new)]
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=refs)))
+        self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_split_with_non_semver_is_silent(self):
+        """割れた版に semver として読めないものが混じれば、どれが最後か決められないので拾わない."""
+        old = self.fork_setup()
+        odd = self.version_dir("p", "abc123") / "skills" / "s" / "SKILL.md"
+        refs = [self.attachment({"type": "compact_file_reference", "filename": str(p)}) for p in (old, odd)]
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=refs)))
+        self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_invoked_skill_with_two_versions_is_silent(self):
+        """自分のプラグインのキャッシュのパスが 2 つの版にまたがれば、どちらを読んだか決められないので拾わない."""
+        old = self.fork_setup()
+        new = self.cache / "p" / "1.1.0"
+        tp = self.transcript(extra_lines=[self.invoked(f"{old.parents[2]}/a と {new}/b")])
+        self.assertQuiet(self.fork_start(tp))
+        self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_ignores_other_plugin_paths(self):
+        """content に出るのが別のプラグインのキャッシュのパスだけなら拾わない."""
+        self.fork_setup()
+        other = self.version_dir("q", "0.1.0")
+        tp = self.transcript(extra_lines=[self.invoked(f"{other}/skills/s/SKILL.md を読む")])
+        self.assertQuiet(self.fork_start(tp))
+        self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_ignores_quoted_base_directory(self):
+        """行頭でない Base directory は拾わない（自分のプラグインのパスも無い content）."""
+        old = self.fork_setup()
+        line = self.invoked(f"前置き Base directory for this skill: {old.parent}", name="x:s")
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=[line])))
+        self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_ignores_odd_attachments(self):
+        """形の違う attachment・attachment でない行は拾わず、例外にもしない."""
+        old = self.fork_setup()
+        path = str(old)
+        odd = [
+            # type が attachment でない行（attachment のキーだけある）
+            self.attachment({"type": "compact_file_reference", "filename": path}, kind="user"),
+            # 前段の印を含むが、版を持たない種類の attachment
+            # （content に書くと json.dumps が引用符をエスケープして印に当たらないので、値として持たせる）
+            self.attachment({"type": "hook_success", "hookName": "invoked_skills", "content": path}),
+            self.attachment({"type": "compact_file_reference", "filename": ["/plugins/cache/"]}),
+            self.attachment({"type": "compact_file_reference", "filename": "/tmp/x.md"}),
+            self.attachment({"type": "invoked_skills", "skills": f"/plugins/cache/ {path}"}),
+            self.attachment({"type": "invoked_skills", "skills": [
+                f"/plugins/cache/ {path}",
+                {"name": "p:s", "content": None},
+                {"name": "p:s", "content": ["/plugins/cache/"]},
+                {"name": None, "content": f"{old.parents[2]}/a"},
+                {"name": "ps", "content": f"{old.parents[2]}/a"},
+                {"name": ":s", "content": f"{old.parents[2]}/a"},
+                {"name": "p:", "content": f"{old.parents[2]}/a"}]}),
+            json.dumps({"type": "attachment", "attachment": f'"compact_file_reference" {path}'}),
+        ]
+        res = self.fork_start(self.transcript(extra_lines=odd))
+        self.assertQuiet(res)
+        self.assertFalse(self.state_file("fork-1").exists())
+
     def test_non_fork_start_does_not_create_state(self):
         """startup の payload の入れ子に `"source": "fork"` があっても、状態ファイルを作らない."""
         tp = self.transcript(self.fork_setup())
