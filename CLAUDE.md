@@ -132,7 +132,7 @@ INDEX.md                         # プラグイン詳細一覧（CLAUDE.md の�
 | notebooklm-workflow | 2 | 2 | - | SessionStart | NotebookLM 連携ワークフロー（notebooklm-mcp-cli を .mcp.json で同梱） |
 | guardrail-protect | - | - | - | PreToolUse, PostToolUse, Stop | git commit の hook 迂回・lint/hook 設定ファイルの骨抜き編集・隔離なしの hook スクリプト実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みをブロック + 設定と違う言語の応答を知らせる |
 | doc-freshness | 1 | 1 | - | PostToolUse, SessionStart | frontmatter による project doc の鮮度機械強制（走査 + hook 検知 + stale 通知） |
-| bdd-spec | 2 | 2 | - | - | BDD spec の scaffold（create）と 5 観点静的レビュー（evaluate）の責務分離ペア |
+| bdd-spec | 3 | 3 | - | - | BDD spec の scaffold（create）・5 観点静的レビュー（evaluate）・Vitest のテストへの変換（to-test） |
 | adr-keeper | 1 | 1 | - | PreToolUse, SessionStart | 設計判断 (ADR) の append-only 蓄積と supersede 機械化 |
 | failure-journal | 2 | 2 | - | SessionStart, SubagentStart | 再発失敗の fingerprint 集計と閾値超えの規約還流提案（自己訂正の candidates 自己申告つき） |
 | writing-polish | 2 | 2 | 1 | SessionStart | 文章の語句レベル推敲（最小差分 diff → 採否、過剰修正抑制、日英対応）+ 計画書・報告書の組み立てレビュー（前例との突き合わせ・読み手役 agent） |

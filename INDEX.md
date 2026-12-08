@@ -13,7 +13,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | プラグイン | version | cmd | skill | agent | hooks | mcp | 概要 |
 |-----------|---------|----:|------:|-------|-------|-----|------|
 | [adr-keeper](#adr-keeper) | 0.4.3 | 1 | 1 | - | PreToolUse, SessionStart | - | 設計判断 (ADR) を append-only 蓄積 |
-| [bdd-spec](#bdd-spec) | 0.3.7 | 2 | 2 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 |
+| [bdd-spec](#bdd-spec) | 0.4.0 | 3 | 3 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 + テストへの変換 |
 | [harness-keeper](#harness-keeper) | 2.0.5 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
 | [code-review](#code-review) | 2.175.1 | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | - | Phase 0 トリアージ + 動的構成コードレビュー |
 | [design-doc](#design-doc) | 0.7.3 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
@@ -44,9 +44,9 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 - **hooks**: PreToolUse（adr-write-guard: `.claude/adr/` への新規作成で id・ファイル名・現在時刻・必須見出しを検査し、外れたら止める）, SessionStart（check-deps）
 
 ### bdd-spec
-BDD spec 駆動の scaffold + 評価。create で user story dir + epic.md（Why/What 散文）+ spec.md（Feature/Scenario/Examples + 同値分割表 + 状態遷移表（stateful のみ・任意））を生成、evaluate で構文/粒度/網羅性（同値分割表⇔Scenario 双方向トレース）/トレーサビリティ/遷移カバレッジ（状態遷移表⇔Scenario、stateful のみ dormant）の 5 観点を severity×confidence で静的レビュー。
-- **commands**: `bdd-spec-create`, `bdd-spec-evaluate`
-- **skills**: `create-spec`, `evaluate-spec`
+BDD spec 駆動の scaffold + 評価。create で user story dir + epic.md（Why/What 散文）+ spec.md（Feature/Scenario/Examples + 同値分割表 + 状態遷移表（stateful のみ・任意））を生成、evaluate で構文/粒度/網羅性（同値分割表⇔Scenario 双方向トレース）/トレーサビリティ/遷移カバレッジ（状態遷移表⇔Scenario、stateful のみ dormant）の 5 観点を severity×confidence で静的レビュー、to-test で埋めた spec から Vitest のテスト（Scenario → describe・Examples の行と同値分割表の代表値・境界値 → ケース）と照合表を起こす。
+- **commands**: `bdd-spec-create`, `bdd-spec-evaluate`, `bdd-spec-to-test`
+- **skills**: `create-spec`, `evaluate-spec`, `spec-to-test`
 
 ### harness-keeper
 Claude Code 自体の設定管理・改善ツール。CLAUDE.md 監査改善、CC アップデート追従、eval 回帰テスト、新コンポーネント追加前の退路確保判断。

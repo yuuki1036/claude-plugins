@@ -1,6 +1,6 @@
 # bdd-spec
 
-BDD spec 駆動の scaffold プラグイン。user story ディレクトリ + epic / spec 2 ファイル粒度 + BDD 階層化 + 同値分割表テンプレを生成する。
+BDD spec 駆動の scaffold プラグイン。user story ディレクトリ + epic / spec 2 ファイル粒度 + BDD 階層化 + 同値分割表テンプレを生成し、埋めた spec を静的レビューし、Vitest のテストに写す。
 
 ## 使い方
 
@@ -78,6 +78,20 @@ scaffold した spec を埋めた後、`bdd-spec-evaluate` で 5 観点の静的
 
 severity（🔴/🟡/🔵）× confidence（機械判定は 100、意味判断は不確実性に応じて）でフィルタし、修正は confidence 100 の機械確定分のみ承認後に自動化する（over-correction 抑制）。
 
+## テストへの変換
+
+evaluate を通した spec を、`bdd-spec-to-test` で Vitest のテストに写せる:
+
+```
+/bdd-spec-to-test spec=features/{story}/spec.md                          # 出力先は既存のテストの置き方から決める
+/bdd-spec-to-test spec=features/{story}/spec.md out=lib/foo.test.ts      # 出力先を明示
+```
+
+- **機械で写す部分**: Scenario → 番号付きの `describe`、Scenario Outline の Examples → 1 行 1 ケース、同値分割表の代表値と境界値 → ケースの値（境界は両側を spec の値で直書きし、実装の定数を import しない）。effort が low / medium なら各行を spec の値をラベルに入れた `it.todo` で起こし、high 以上ならテストデータと `it.each` にする
+- **照合表**: Examples と同値分割表の全行に id を振り、移し先のケースがあるか・件数が合うかを出す。誤った実装でも通りうるデータ（恒等元・期待が一律・片側の境界など）も挙げる
+- **人の判断が要る部分**: テストの層の割り当て・条件の文を入力に翻訳すること・片側しか無い境界・外部サービスの偽物と時計。effort が low / medium なら `it.todo` で残して一覧にし、high 以上なら実装を読んで本体まで書く
+- 対象は Vitest だけ。`vitest` が依存に無ければテストのファイルは書かず、照合表と骨格の案だけを出す。テストは実行しない
+
 ## スコープ
 
 ### v0.1.0 (Phase 1)
@@ -96,12 +110,17 @@ severity（🔴/🟡/🔵）× confidence（機械判定は 100、意味判断�
 - ✅ `bdd-spec-evaluate` に遷移カバレッジ観点（第 5 観点）を追加。状態遷移表 ⇔ Scenario の双方向トレース（stateful spec のみ dormant 発火）
 - ✅ アプリのワークフローを DAG ではなく巡回する FSM としてモデル化し、巡回辺の網羅を辺カバレッジで検証（グラフは Scenario の「カバーする辺」注記から再構成し別管理しない）
 
-動的検証（実際に Scenario を実行する）はスコープ外。
+### v0.4.0 (Phase 4)
+
+- ✅ `bdd-spec-to-test` で、埋めた spec から Vitest のテストと照合表を起こす（Scenario → describe・Examples → 1 行 1 ケース・同値分割表 → ケースの値）
+
+テストのファイルは起こすが、実行はしない。Playwright の E2E・Next.js 固有の層（Server Component / Route Handler / Server Actions）のテスト戦略・React Testing Library による画面のテストはスコープ外。
 
 ## 既存 plugin との関係
 
 - `feature-dev` から `Skill bdd-spec:create-spec`（Phase 1.3 scaffold）と `Skill bdd-spec:evaluate-spec`（Phase 1.4 品質ゲート）の呼び出しを前提に API を安定化
 - create-spec（Generator）と evaluate-spec（Evaluator）は責務分離。生成時の思い込みに引きずられず独立に穴を見つける設計
+- spec-to-test は evaluate-spec を通した spec を前提にする。自分では evaluate-spec を呼ばず、scaffold 段階の spec は変換せずに案内する（判定は evaluate-spec の rubric と同じ）
 
 ## 構成
 
@@ -109,5 +128,7 @@ severity（🔴/🟡/🔵）× confidence（機械判定は 100、意味判断�
 |------|------|------|
 | コマンド | `/bdd-spec-create` | user story dir + epic/spec scaffold |
 | コマンド | `/bdd-spec-evaluate` | 埋めた spec を 5 観点で静的レビュー |
+| コマンド | `/bdd-spec-to-test` | 埋めた spec から Vitest のテストと照合表を起こす |
 | スキル | `create-spec` | scaffold ロジック + template 流し込み |
 | スキル | `evaluate-spec` | 5 観点評価（構文/粒度/網羅性/トレーサビリティ/遷移カバレッジ） |
+| スキル | `spec-to-test` | spec → Vitest の変換（機械で写す部分 + effort に応じた人の判断の部分）と照合表 |
