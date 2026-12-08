@@ -351,6 +351,7 @@ def check_allowed_tools_exists(plugin_dir: Path, errors: list[str]) -> None:
 COMMAND_SKILL_ALIASES: dict[tuple[str, str], str] = {
     ("bdd-spec", "bdd-spec-create"): "create-spec",
     ("bdd-spec", "bdd-spec-evaluate"): "evaluate-spec",
+    ("bdd-spec", "bdd-spec-to-test"): "spec-to-test",
     ("harness-keeper", "catch-up"): "cc-catch-up",
     ("harness-keeper", "revise-claude-md"): "claude-md-improver",
     ("dev-workflow", "commit"): "git-commit-helper",
