@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.11.9] - 2026-12-08
+
+### Fixed
+
+- **compaction の後に CLI の `claude --resume <id> --fork-session` で fork したセッションでも、stale-skill が親の読んだ版を拾うようにした**（GitHub issue #541）。このときの fork 先の transcript は compact_boundary から始まり、compaction の前の Read の tool_use も Skill の注入行も写らない（CC 2.1.337 で実測）。そこで、compaction が残す 2 種類の attachment からも版を取る。compact_file_reference からは、版つきのパスを持つ `filename` を取る。invoked_skills からは、`content` の行頭の `Base directory for this skill:` を取り、無ければ `content` に出る自分のプラグインのキャッシュのパスが 1 つの版だけのときにその版を取る。compact_file_reference は最近読んだファイルの数件しか残らず（8 件読んだ回は 5 件）、invoked_skills は対話モードの compaction だけが書く。どちらにも残らなかった Read は拾えない
+- attachment は compaction の時点の写しで、読んだ順に並ばない。そのため attachment の版は、transcript の Read から記録が取れなかったプラグイン・skill にだけ埋める。attachment どうしで版が割れたら semver の最大を採り、semver でない版が混じるか、最大の組に版が 2 つある（`1.0.0-rc1` と `1.0.0`）なら拾わない。版は上がる一方なので、最大が最後に読んだ版になる（割れた版がどれも installed より古い回も知らせる）。compaction の後の `/branch` とデスクトップアプリの fork では compaction の前の Read が写るので、そちらを優先する
+- CLI の対話モードの `/branch` は今の拾い方で足りることを測り、docstring に書いた。SessionStart は `fork` で届き、その時点で fork 先の transcript は書き終わっている（compaction の後の `/branch` でも、compaction の前の行まで写る）
+
 ## [1.11.8] - 2026-11-29
 
 ### Fixed

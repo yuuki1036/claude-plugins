@@ -32,6 +32,10 @@ SKILL_RE = re.compile(r"^skills/([^/]+)/SKILL\.md$")
 # CLAUDE_CONFIG_DIR に空白があってもよいよう、パスは行末まで取る）
 SKILL_BASE = "Base directory for this skill: "
 SKILL_BASE_RE = re.compile(re.escape(SKILL_BASE) + r"([^\n]*/skills/[^/\n]+?)[ \t]*(?:\n|$)")
+# invoked_skills の content の行頭にある Base directory（content の 1 行目とは限らない）
+SKILL_BASE_LINE_RE = re.compile(r"(?m)^" + SKILL_BASE_RE.pattern)
+# compaction の後の transcript に残る attachment のうち、親が読んだ版を持つもの（GitHub issue #541）
+ATTACHMENT_MARKERS = ('"compact_file_reference"', '"invoked_skills"')
 HEADING_RE = re.compile(r"^## \[([^\]]+)\]")
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 CHANGELOG_LIMIT = 5
@@ -163,13 +167,11 @@ def record(payload: dict, state: dict, installed: dict | None) -> bool:
         path = tin.get("file_path")
         if not isinstance(path, str):
             return False
-        m = CACHE_RE.search(path)
-        if not m:
+        parsed = parse_cache_path(path)
+        if not parsed:
             return False
-        mp, plugin, ver, rest = m.groups()
-        rec = plugins.setdefault(f"{plugin}@{mp}", {})
-        sm = SKILL_RE.match(rest)
-        skill = sm.group(1) if sm else None
+        key, ver, skill = parsed
+        rec = plugins.setdefault(key, {})
         # subagent・in-process teammate の Read も main と同じ session_id で届く（GitHub issue #542）。
         # 記録は続ける（パスだけ渡されて agent が読んだ skill の記録が抜けないように）が、main が読んだ版は上書きしない。
         # payload を JSON として読むので、読んだファイルの中身に出る "agent_id" の字面には当たらない
@@ -216,8 +218,16 @@ def adopt_fork_transcript(payload: dict, state: dict) -> bool:
     `fork_pending` を立て、transcript が現れた hook（SessionStart の時点で既にあればその場）でここを 1 回通す。
     デスクトップアプリの fork は SessionStart(fork) を通らず、main が copied_transcript で見分けて
     fork_pending を立てる。
+    CLI の 2 つの経路も測った（CC 2.1.337 / GitHub issue #541）:
+    - 対話モードの `/branch`: SessionStart は fork で届き、その時点で fork 先の transcript は書き終わっている。
+      親の Read の tool_use と Skill の注入行が写り（compaction の後の `/branch` でも compaction の前の行まで写る）、
+      写した行の sessionId は fork 先の id に書き換わる。SessionStart のその場で取り込める
+    - compaction の後の `--resume <id> --fork-session`: 冒頭の `claude -p --resume --fork-session` と同じく、
+      SessionStart と最初の UserPromptSubmit の時点では transcript が無い。fork 先は compact_boundary から始まり、
+      compaction の前の行は attachment にしか残らない（attachment_reads）
     拾うのは、プラグインのキャッシュのファイルへの Read と、Skill tool が注入した skill の
-    `Base directory for this skill: <パス>` の行（パスに版が入っている）。同名の command の本文の注入には
+    `Base directory for this skill: <パス>` の行（パスに版が入っている）と、compaction が残した attachment
+    （attachment_reads。transcript の Read が無いところだけ埋める / fill_from_attachments）。同名の command の本文の注入には
     パスが残らないので拾えない（今の installed で埋めると、更新後に fork した回の旧版を新しい版と取り違えて黙る）。
     返り値は state を書き換えたか。transcript がまだ無ければ何もせず、次の hook で試し直す
     """
@@ -227,24 +237,29 @@ def adopt_fork_transcript(payload: dict, state: dict) -> bool:
     if not isinstance(tp, str) or not os.path.isfile(tp):
         return False
     found: dict = {}
+    late: list[str] = []
     with open(tp, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             # json.loads は該当しうる行にだけかける（数十 MB の transcript を 5 秒の timeout に収める）
             # 2 つの if に分けるのは、or を and にする変異（等価）を無くし、等価でない変異を印の無い行に置くため
             if "/plugins/cache/" not in line:
                 continue  # mutation-ok(1): 速さのための前段。外しても後段の判定で同じ結果になる
-            if '"tool_use"' not in line and SKILL_BASE not in line:
+            if '"tool_use"' not in line and SKILL_BASE not in line and not any(m in line for m in ATTACHMENT_MARKERS):
                 continue  # mutation-ok(1): 上と同じ前段の読み飛ばし
             try:
                 entry = json.loads(line)
             except ValueError:
                 continue
+            if isinstance(entry, dict) and entry.get("type") == "attachment":
+                late.extend(transcript_reads(entry))
+                continue
             for path in transcript_reads(entry):
                 # 順に上書きするので、同じプラグインを何度か読んでいれば最後に読んだ版が残る
                 record({"tool_name": "Read", "tool_input": {"file_path": path}}, {"plugins": found}, None)
+    fill_from_attachments(found, late)
     # fork した後に PostToolUse が記録した分は transcript の分より新しいので、そちらを勝たせる。
     # ただし Skill の記録の版は呼んだ時点の installed の値で、読み直した証拠ではないので、
-    # transcript に版があればそちらを残す（plugin 単位の version も skill 単位も同じ）
+    # transcript（attachment から埋めた分を含む）に版があればそちらを残す（plugin 単位の version も skill 単位も同じ）
     for key, rec in state["plugins"].items():
         base = found.setdefault(key, {})
         if "version" in rec and (rec.get("version_from") != "skill" or "version" not in base):
@@ -259,6 +274,56 @@ def adopt_fork_transcript(payload: dict, state: dict) -> bool:
     state["plugins"] = found
     del state["fork_pending"]
     return True
+
+
+def parse_cache_path(path: str) -> tuple[str, str, str | None] | None:
+    """プラグインのキャッシュのパスを (`<plugin>@<marketplace>`, 版, skill 名か None) に分ける。キャッシュの外なら None."""
+    m = CACHE_RE.search(path)
+    if not m:
+        return None
+    mp, plugin, ver, rest = m.groups()
+    sm = SKILL_RE.match(rest)
+    return f"{plugin}@{mp}", ver, sm.group(1) if sm else None
+
+
+def fill_from_attachments(found: dict, paths: list[str]) -> None:
+    """compaction が残した attachment の版を、transcript の Read の記録が無いところにだけ埋める.
+
+    attachment は compaction の時点でまとめて書かれた写しで、行の並びは読んだ順ではない（compact_file_reference は
+    新しい順のことが多く、invoked_skills の content は skill を呼んだ時点の版）。行順に上書きすると、compaction の前に
+    読み直した新しい版を古い版で消す。compaction の前の行も写る経路（`/branch`・デスクトップアプリの fork）では
+    transcript の Read を優先する。attachment どうしで同じプラグイン・skill の版が割れたら、並びからは最後に読んだ版を
+    決められないので、semver の最大を採る（版は上がる一方なので、最大が最後に読んだ版になる）。割れた版がどれも
+    installed より古い回（1.0.0 → 1.1.0 と読み直した後に 1.2.0 が入った）も知らせられる。semver として読めない版が
+    混じるか、最大の組に版が 2 つ以上ある（1.0.0-rc1 と 1.0.0）なら拾わない
+    """
+    versions: dict = {}
+    for path in paths:
+        parsed = parse_cache_path(path)
+        if not parsed:
+            continue
+        key, ver, skill = parsed
+        versions.setdefault((key, None), set()).add(ver)
+        if skill:
+            versions.setdefault((key, skill), set()).add(ver)
+    for (key, skill), vers in versions.items():
+        if len(vers) == 1:
+            ver = next(iter(vers))
+        else:
+            parsed_vers = [(semver(v), v) for v in vers]
+            if any(sv is None for sv, _ in parsed_vers):
+                continue
+            top = max(sv for sv, _ in parsed_vers)
+            newest = [v for sv, v in parsed_vers if sv == top]
+            # SEMVER_RE は前方一致で、1.0.0-rc1 と 1.0.0 は同じ組になる。どちらが新しいか決められない
+            if len(newest) != 1:
+                continue
+            ver = newest[0]
+        rec = found.setdefault(key, {})
+        if skill is None:
+            rec.setdefault("version", ver)
+        else:
+            rec.setdefault("skills", {}).setdefault(skill, ver)
 
 
 def copied_transcript(payload: dict) -> bool:
@@ -285,8 +350,12 @@ def copied_transcript(payload: dict) -> bool:
 
 
 def transcript_reads(entry: object) -> list[str]:
-    """transcript の 1 行から、読んだファイルのパスを返す（assistant の Read と、Skill が注入した行）."""
-    if not isinstance(entry, dict) or not isinstance(entry.get("message"), dict):
+    """transcript の 1 行から、読んだファイルのパスを返す（assistant の Read と、Skill が注入した行と、compaction の後の attachment）."""
+    if not isinstance(entry, dict):
+        return []
+    if entry.get("type") == "attachment" and isinstance(entry.get("attachment"), dict):
+        return attachment_reads(entry["attachment"])
+    if not isinstance(entry.get("message"), dict):
         return []
     content = entry["message"].get("content")
     if not isinstance(content, list):
@@ -305,6 +374,47 @@ def transcript_reads(entry: object) -> list[str]:
                 m = SKILL_BASE_RE.match(block["text"])
                 if m:
                     out.append(f"{m.group(1)}/SKILL.md")
+    return out
+
+
+def attachment_reads(att: dict) -> list[str]:
+    """compaction が残した attachment から、読んだファイルのパスを返す（GitHub issue #541）.
+
+    `claude --resume <id> --fork-session` で compaction の後に fork すると、fork 先の transcript は compact_boundary
+    から始まり、compaction の前の Read の tool_use も Skill が注入した行も写らない（CC 2.1.337 で実測）。残るのは
+    次の 2 つだけなので、ここから版を拾う:
+    - compact_file_reference: compaction の前に読んだファイル（最近のものから数件だけ。8 件読んだ回は 5 件だった）。
+      `filename` に版つきのパスがある
+    - invoked_skills: compaction の前に使った skill（`skills[]` の `name` は `<plugin>:<skill>`、`path` は版を持たない）。
+      `content` の行頭に `Base directory for this skill:` があればそのパスを使う。無ければ、`content` に出る自分の
+      プラグインのキャッシュのパスが 1 つの版だけのときにその版を使う（2 つ以上あればどれを読んだか決められない）。
+      対話モードの compaction だけが書き、`claude -p` の compaction は書かない
+    """
+    kind = att.get("type")
+    if kind == "compact_file_reference":
+        name = att.get("filename")
+        return [name] if isinstance(name, str) else []
+    if kind != "invoked_skills" or not isinstance(att.get("skills"), list):
+        return []
+    out = []
+    for item in att["skills"]:
+        if not isinstance(item, dict) or not isinstance(item.get("content"), str):
+            continue
+        content = item["content"]
+        m = SKILL_BASE_LINE_RE.search(content)
+        if m:
+            out.append(f"{m.group(1)}/SKILL.md")
+            continue
+        name = item.get("name")
+        if not isinstance(name, str) or ":" not in name:
+            continue
+        plugin, skill = name.split(":", 1)
+        if not plugin or not skill:
+            continue
+        found = set(re.findall(r"/plugins/cache/([^/\s]+)/" + re.escape(plugin) + r"/([^/\s]+)/", content))
+        if len(found) == 1:
+            mp, ver = found.pop()
+            out.append(f"/plugins/cache/{mp}/{plugin}/{ver}/skills/{skill}/SKILL.md")
     return out
 
 
