@@ -87,10 +87,19 @@ def load_state(path: Path) -> dict | None:
         if "skills_from_skill" in rec:
             names = rec["skills_from_skill"] if isinstance(rec["skills_from_skill"], list) else []
             rec["skills_from_skill"] = [n for n in names if isinstance(n, str)]
+        if "version_candidates" in rec:
+            rec["version_candidates"] = str_list(rec["version_candidates"])
+        if "skill_candidates" in rec:
+            cands = rec["skill_candidates"] if isinstance(rec["skill_candidates"], dict) else {}
+            rec["skill_candidates"] = {k: str_list(v) for k, v in cands.items()}
     data["plugins"] = plugins
     if not isinstance(data.get("notified"), dict):
         data["notified"] = {}
     return data
+
+
+def str_list(value: object) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
 
 
 def new_state(sid: str) -> dict:
@@ -145,13 +154,13 @@ def keep_recorded(rec: dict, ver: str, skill: str | None, pending: bool) -> None
     優先しないよう、取り込み前（pending）の記録にだけ印を付ける（印の名前は Skill 由来だが、状態ファイルの形を
     変えないので改名しない）
     """
-    if "version" not in rec:
+    if "version" not in rec and "version_candidates" not in rec:
         rec["version"] = ver
         if pending:
             rec["version_from"] = "skill"
     if skill is not None:
         skills = rec.setdefault("skills", {})
-        if skill not in skills:
+        if skill not in skills and skill not in rec.get("skill_candidates", {}):
             skills[skill] = ver
             if pending:
                 rec.setdefault("skills_from_skill", []).append(skill)
@@ -181,8 +190,10 @@ def record(payload: dict, state: dict, installed: dict | None) -> bool:
             return True
         rec["version"] = ver
         rec.pop("version_from", None)
+        rec.pop("version_candidates", None)
         if skill is not None:
             rec.setdefault("skills", {})[skill] = ver
+            rec.get("skill_candidates", {}).pop(skill, None)
             if skill in rec.get("skills_from_skill", []):
                 rec["skills_from_skill"].remove(skill)
         return True
@@ -259,18 +270,26 @@ def adopt_fork_transcript(payload: dict, state: dict) -> bool:
     fill_from_attachments(found, late)
     # fork した後に PostToolUse が記録した分は transcript の分より新しいので、そちらを勝たせる。
     # ただし Skill の記録の版は呼んだ時点の installed の値で、読み直した証拠ではないので、
-    # transcript（attachment から埋めた分を含む）に版があればそちらを残す（plugin 単位の version も skill 単位も同じ）
+    # transcript（attachment から埋めた分と、決めきれない候補を含む）に版があればそちらを残す（plugin 単位の version も
+    # skill 単位も同じ）。Read の記録が勝つときは候補を消す（build_notices は version を候補より先に見るが、状態を小さく保つ）
     for key, rec in state["plugins"].items():
         base = found.setdefault(key, {})
-        if "version" in rec and (rec.get("version_from") != "skill" or "version" not in base):
+        if "version" in rec and (
+            rec.get("version_from") != "skill" or ("version" not in base and "version_candidates" not in base)
+        ):
             base["version"] = rec["version"]
+            base.pop("version_candidates", None)
         from_skill = set(rec.get("skills_from_skill", []))
         skills = base.setdefault("skills", {})
+        cands = base.get("skill_candidates", {})
         for name, ver in rec.get("skills", {}).items():
-            if name not in from_skill or name not in skills:
+            if name not in from_skill or (name not in skills and name not in cands):
                 skills[name] = ver
+                cands.pop(name, None)
         if not skills:
             del base["skills"]
+        if "skill_candidates" in base and not cands:
+            del base["skill_candidates"]
     state["plugins"] = found
     del state["fork_pending"]
     return True
@@ -295,7 +314,10 @@ def fill_from_attachments(found: dict, paths: list[str]) -> None:
     transcript の Read を優先する。attachment どうしで同じプラグイン・skill の版が割れたら、並びからは最後に読んだ版を
     決められないので、semver の最大を採る（版は上がる一方なので、最大が最後に読んだ版になる）。割れた版がどれも
     installed より古い回（1.0.0 → 1.1.0 と読み直した後に 1.2.0 が入った）も知らせられる。semver として読めない版が
-    混じるか、最大の組に版が 2 つ以上ある（1.0.0-rc1 と 1.0.0）なら拾わない
+    混じるか、最大の組に版が 2 つ以上ある（1.0.0-rc1 と 1.0.0）と、最後に読んだ版は決められない。そのときは
+    候補（最大の組と、semver として読めない版。最大の組より古い semver の版は最後に読んだ版になりえないので外す）を
+    記録し（version_candidates / skill_candidates）、古いかは build_notices が発言のたびに installed と比べて決める。
+    取り込みの時点の installed で決めると、fork の後に入った更新を知らせられない
     """
     versions: dict = {}
     for path in paths:
@@ -307,23 +329,36 @@ def fill_from_attachments(found: dict, paths: list[str]) -> None:
         if skill:
             versions.setdefault((key, skill), set()).add(ver)
     for (key, skill), vers in versions.items():
-        if len(vers) == 1:
-            ver = next(iter(vers))
-        else:
-            parsed_vers = [(semver(v), v) for v in vers]
-            if any(sv is None for sv, _ in parsed_vers):
-                continue
-            top = max(sv for sv, _ in parsed_vers)
-            newest = [v for sv, v in parsed_vers if sv == top]
-            # SEMVER_RE は前方一致で、1.0.0-rc1 と 1.0.0 は同じ組になる。どちらが新しいか決められない
-            if len(newest) != 1:
-                continue
-            ver = newest[0]
+        newest = newest_group(vers)
         rec = found.setdefault(key, {})
+        # semver として読めない版は読める版との前後を決められない。SEMVER_RE は前方一致で、1.0.0-rc1 と 1.0.0 は
+        # 同じ組になるので、最大の組に版が 2 つ以上あってもどちらが新しいか決められない
+        decided = len(newest) == 1 and all(semver(v) is not None for v in vers)
+        cands = sorted(set(newest) | {v for v in vers if semver(v) is None})
         if skill is None:
-            rec.setdefault("version", ver)
-        else:
-            rec.setdefault("skills", {}).setdefault(skill, ver)
+            if "version" in rec:
+                continue
+            if decided or len(vers) == 1:
+                rec["version"] = newest[0]
+            else:
+                rec["version_candidates"] = cands
+        elif skill not in rec.get("skills", {}):
+            if decided or len(vers) == 1:
+                rec.setdefault("skills", {})[skill] = newest[0]
+            else:
+                rec.setdefault("skill_candidates", {})[skill] = cands
+
+
+def newest_group(vers: set[str] | list[str]) -> list[str]:
+    """semver として読める版の最大の組を辞書順で返す（読める版が無いときだけ全部）.
+
+    先頭が、決めきれない候補の代表（最後に読んだ版に近い版）。通知の旧版と CHANGELOG の見出しの起点に使う
+    """
+    semvers = [(sv, v) for sv, v in ((semver(v), v) for v in vers) if sv is not None]
+    if not semvers:
+        return sorted(vers)
+    top = max(sv for sv, _ in semvers)
+    return sorted(v for sv, v in semvers if sv == top)
 
 
 def copied_transcript(payload: dict) -> bool:
@@ -474,8 +509,15 @@ def build_notices(state: dict, installed: dict) -> list[str]:
             continue
         plugin = key.split("@", 1)[0]
         skills = rec.get("skills") if isinstance(rec.get("skills"), dict) else {}
+        # 決めきれない候補（fill_from_attachments）は、どれも installed に無ければ、どれを最後に読んだにせよ古い。
+        # どれかがあれば、それを最後に読んだかもしれないので古いとしない
+        cands = rec.get("skill_candidates") if isinstance(rec.get("skill_candidates"), dict) else {}
+        read = dict(skills)
+        for s, vs in cands.items():
+            if s not in read and vs and not set(vs) & versions:
+                read[s] = newest_group(vs)[0]
         stale = {}
-        for s, v in sorted(skills.items()):
+        for s, v in sorted(read.items()):
             if v in versions:
                 continue
             # 新しい版でその skill が消えていれば、読み直す先が無い
@@ -489,6 +531,9 @@ def build_notices(state: dict, installed: dict) -> list[str]:
         else:
             # skill 単位で古いものが無くても、Read で読んだ旧版のファイル（references など）が残っていれば知らせる
             v = rec.get("version")
+            vs = rec.get("version_candidates")
+            if not v and vs and not set(vs) & versions:
+                v = newest_group(vs)[0]
             if not isinstance(v, str) or not v or v in versions:
                 continue
             old = {v}
