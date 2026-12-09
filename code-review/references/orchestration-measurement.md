@@ -619,6 +619,7 @@ find ~ -maxdepth 6 -name events.jsonl -path '*/.claude/*' -not -path '*/node_mod
 | 最大ギャップの内訳（agent 実行 / オーケストレーター） | `## 16` の `dispatch` と issue #153（**打ち手の提示は n >= 5 から**） |
 | 計測の健全性（欠測内訳） | `## 14` の打点規約 |
 | 区間・トークン・報告件数を世代 × effort × 規模 × delta / full で割った表（`metrics-update.sh`。retro はこの切り方をしない） | `## 15`（ベースラインの取り直しと、節の先頭の `METRICS-BASELINE` の印による更新条件 / GitHub issue #480） |
+| 前回の記録以降の層・層どうしの食い違い（`metrics-update.sh`） | metrics-update の Step 6（改善の仮説 / GitHub issue #644） |
 
 **⚠️ シグナル行が出たときだけ行動する。** 各シグナルは対応するロールバック条件・再監視条件のトリガーで、閾値とサンプル数下限はスクリプト側に埋めてある（例: skeptic 価値率は `fired >= 15` かつ 25% 未満、meta は `fired >= 10` かつ 20% 未満）。**シグナルが出ていない指標を眺めて打ち手を決めない** — 「サンプルが無いうちは判断しない」（triage-guide.md `## 7`）を集計側でも守るための設計。
 

@@ -49,7 +49,7 @@ PR に既に付いているレビューコメント（AI レビュー bot・人�
 
 code-review の計測結果（`review:completed` の蓄積）を更新し、関連 issue へのコメントと改善案の起票までを固定の手順で回す。集計は `scripts/metrics-update.sh` が出し、skill はどの issue にコメントするか・起票するか・`orchestration-measurement.md ## 15` のベースラインを取り直すかを決める。
 
-- 集計（`metrics-update.sh`）: 見た範囲（計測ストアと手元のログの件数・main の commit・版）、前回の記録からの差分（マシン別・plugin 別・版別の新しい回と、`code-review/` を触った commit）、世代 × effort × size_tier × delta / full で割った比較表（区間・トークン・報告件数・dispatch の欠測率。再レビューを除く。`--split-version` で版の前後に割る）、`## 15` の更新条件、計測ストアの同期で落とした語彙
+- 集計（`metrics-update.sh`）: 見た範囲（計測ストアと手元のログの件数・main の commit・版）、前回の記録からの差分（マシン別・plugin 別・版別の新しい回と、`code-review/` を触った commit）、世代 × effort × size_tier × delta / full で割った比較表（区間・トークン・報告件数・dispatch の欠測率。再レビューを除く。`--split-version` で版の前後に割る）、前回の記録以降の層（前回以前の回との中央値の比較）、層どうしの食い違い（effort を上げた層で下がる指標）、`## 15` の更新条件、計測ストアの同期で落とした語彙
 - 計測ストア（`REVIEW_METRICS_DIR`、既定 `~/.claude/review-metrics`）は任意。無ければ手元の `events.jsonl` だけで回す
 - 既定は読むだけで、`--record` を付けたときだけ前回の実行時点を `~/.claude/code-review/metrics-update-state.json` に書く
 - コメントと起票は、本文ファイルを書いてから承認を得て投稿する。本文には retro の「集計」行と「マシン / 版」行を付け、業務情報を置き換える

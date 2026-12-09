@@ -7,8 +7,8 @@
 #   metrics-update.sh retro [--logs <path>...] [--store <dir> | --no-store] [review-retro.sh の引数...]
 #   metrics-update.sh workdir    # 本文ファイルと --json の出力を置く作業用 dir を作り、`dir=<path>` を出す
 #
-# report（既定）は見た範囲・前回からの差分・比較表・`## 15` の更新条件・語彙落ちを出す。既定は読むだけで、
-# `--record` を付けたときだけ前回の実行時点を状態ファイルに書く。retro は report と同じ母集団
+# report（既定）は見た範囲・前回からの差分・比較表・前回の記録以降の層・層どうしの食い違い・`## 15` の更新条件・
+# 語彙落ちを出す。既定は読むだけで、`--record` を付けたときだけ前回の実行時点を状態ファイルに書く。retro は report と同じ母集団
 # （計測ストアの events と手元のログ）を `review-retro.sh --logs` に渡す。本体は lib/metrics_update.py。
 # workdir は毎回新しい名前で 0700 の dir を作る（mktemp -d）。固定の名前にすると、共有の /tmp で他の利用者が
 # 先に置いた symlink の先へ書きうる（mkdir -p・chmod・[ -O ] はどれも symlink をたどる）。

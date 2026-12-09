@@ -643,6 +643,155 @@ class ComparisonMoreTest(unittest.TestCase):
         self.assertEqual((r["reported_n"], r["reported"]), (1, 3))
 
 
+class SincePreviousComparisonTest(unittest.TestCase):
+    """前回の記録以降の層と、前回以前の回の中央値を並べる（GitHub issue #644）."""
+
+    STATE = {"last_ts_by_machine": {"m1": "2026-11-10T00:00:00Z", "m2": "2026-11-01T00:00:00Z"}}
+
+    @staticmethod
+    def row(ts, **kw):
+        return {"ts": ts, "plugin": SELF, "p": payload(**kw), "src": "x"}
+
+    def run_spc(self, rows, state=STATE, **kw):
+        return mu.since_previous_comparison(rows, state, mu.Aliaser(), **kw)
+
+    def test_first_run_has_no_rows(self):
+        out = self.run_spc([self.row("2026-11-20T00:00:00Z")], state=None)
+        self.assertEqual((out["first_run"], out["rows"]), (True, []))
+
+    def test_rows_are_split_per_machine_and_only_layers_with_new_runs_are_listed(self):
+        rows = [self.row("2026-11-0%dT00:00:00Z" % d, major_count=1) for d in range(1, 6)]   # m1 の前回以前 5 件
+        rows += [self.row("2026-11-1%dT00:00:00Z" % d, major_count=9) for d in range(1, 6)]  # m1 の以降 5 件
+        # m2 の回は m1 の最新より前の時刻でも、m2 としては前回より後なので「以降」に入る
+        rows.append(self.row("2026-11-05T00:00:00Z", machine_id="m2", major_count=9))
+        rows.append(self.row("2026-11-01T00:00:00Z", effort="high"))   # 以降の回が無い層は出さない
+        out = self.run_spc(rows)
+        self.assertFalse(out["first_run"])
+        self.assertEqual(len(out["rows"]), 1)
+        r = out["rows"][0]
+        self.assertEqual((r["effort"], r["n_before"], r["n_since"]), ("medium", 5, 6))
+        rep = r["metrics"]["reported"]
+        # 報告件数 = blocker + critical + major + minor（minor は既定の 2）
+        self.assertEqual((rep["before"], rep["since"], rep["n_before"], rep["n_since"]), (3, 11, 5, 6))
+        self.assertTrue(rep["comparable"])
+
+    def test_metric_is_not_comparable_below_the_minimum_on_either_side(self):
+        n = mu.MIN_LAYER_N
+        old = [self.row("2026-11-01T00:00:00Z")] * n
+        new = [self.row("2026-11-20T00:00:00Z")] * (n - 1)
+        r = self.run_spc(old + new)["rows"][0]
+        self.assertFalse(r["metrics"]["reported"]["comparable"])
+        r = self.run_spc(old[:-1] + new + [self.row("2026-11-20T00:00:00Z")])["rows"][0]
+        self.assertFalse(r["metrics"]["reported"]["comparable"])
+        r = self.run_spc(old + new + [self.row("2026-11-20T00:00:00Z")])["rows"][0]
+        self.assertTrue(r["metrics"]["reported"]["comparable"])
+
+    def test_empty_text_names_the_generation_filter(self):
+        # 前回以降の回が別の世代だけのとき、「回が無い」と読ませず世代で絞ったことを出す
+        sp = self.run_spc([self.row("2026-11-20T00:00:00Z")], generation="opus-4-8")
+        self.assertEqual(sp["rows"], [])
+        self.assertIn("世代 opus-4-8 以外と再レビューを除く", "\n".join(mu.render_since_previous(sp, None)))
+        sp = self.run_spc([self.row("2026-11-01T00:00:00Z")])
+        self.assertIn("回が無い（再レビューを除く）", "\n".join(mu.render_since_previous(sp, None)))
+
+    def test_token_metrics_use_the_token_count_as_their_n(self):
+        old = [self.row("2026-11-01T00:00:00Z")] * mu.MIN_LAYER_N
+        new = [self.row("2026-11-20T00:00:00Z", tokens=None)] * mu.MIN_LAYER_N
+        m = self.run_spc(old + new)["rows"][0]["metrics"]
+        self.assertTrue(m["reported"]["comparable"])
+        self.assertEqual((m["sub_output_k"]["n_since"], m["sub_output_k"]["comparable"]), (0, False))
+
+    def test_fleet_minutes_use_the_runs_with_a_measured_span_as_their_n(self):
+        # fleet 分が -1（測定不能）の回は中央値に入らないので、母数にも数えない
+        old = [self.row("2026-11-01T00:00:00Z")] * mu.MIN_LAYER_N
+        new = [self.row("2026-11-20T00:00:00Z", duration_fleet_min=-1)] * (mu.MIN_LAYER_N - 1)
+        new.append(self.row("2026-11-20T00:00:00Z", duration_fleet_min=40))
+        m = self.run_spc(old + new)["rows"][0]["metrics"]
+        self.assertTrue(m["reported"]["comparable"])
+        self.assertEqual((m["fleet_min"]["since"], m["fleet_min"]["n_since"], m["fleet_min"]["comparable"]),
+                         (40, 1, False))
+
+    def test_sub_token_metrics_count_only_runs_with_a_sub_value(self):
+        # tokens-sub の回は publish が sub_* だけを None にする。main は残るので main の母数には入る
+        tok = {"schema": 3, "window": "since-t0", "main_output_k": 10, "sub_output_k": None, "sub_cache_read_k": None}
+        old = [self.row("2026-11-01T00:00:00Z")] * mu.MIN_LAYER_N
+        new = [self.row("2026-11-20T00:00:00Z", tokens=tok)] * (mu.MIN_LAYER_N - 1)
+        new.append(self.row("2026-11-20T00:00:00Z"))
+        m = self.run_spc(old + new)["rows"][0]["metrics"]
+        self.assertEqual((m["sub_output_k"]["n_since"], m["sub_output_k"]["comparable"]), (1, False))
+        self.assertEqual((m["sub_cache_read_k"]["n_since"], m["sub_cache_read_k"]["comparable"]), (1, False))
+        self.assertEqual((m["main_output_k"]["n_since"], m["main_output_k"]["comparable"]), (mu.MIN_LAYER_N, True))
+
+    def test_rereview_and_other_generations_are_left_out(self):
+        rows = [self.row("2026-11-20T00:00:00Z", invocation={"rereview": True}),
+                self.row("2026-11-20T00:00:00Z", models={"main": "claude-opus-4-8"})]
+        self.assertEqual(self.run_spc(rows, generation="opus-5-5")["rows"], [])
+
+
+class InversionsTest(unittest.TestCase):
+    """effort を上げた層で下がる指標（GitHub issue #644）."""
+
+    @staticmethod
+    def layer(effort, reported, sub_out, n=5, size="large", **kw):
+        r = {"generation": "opus-5-5", "effort": effort, "size_tier": size, "scope": "full", "version_group": None,
+             "n": n, "reported": reported, "reported_n": n, "sub_output_k": sub_out, "sub_output_n": n}
+        r.update(kw)
+        return r
+
+    def test_higher_effort_with_a_lower_median_is_listed(self):
+        out = mu.inversions([self.layer("medium", 2, 54.8), self.layer("high", 1, 7.6)])
+        got = {(r["metric"], r["lower_effort"], r["lower"], r["higher_effort"], r["higher"]) for r in out["rows"]}
+        self.assertEqual(got, {("reported", "medium", 2, "high", 1), ("sub_output_k", "medium", 54.8, "high", 7.6)})
+
+    def test_equal_or_higher_is_not_listed(self):
+        self.assertEqual(mu.inversions([self.layer("medium", 2, 10), self.layer("high", 2, 11)])["rows"], [])
+
+    def test_layers_below_the_minimum_are_skipped_and_the_neighbours_compared(self):
+        n = mu.MIN_LAYER_N
+        rows = [self.layer("medium", 3, 10), self.layer("high", 0, 0, n=n - 1), self.layer("xhigh", 2, 20)]
+        out = mu.inversions(rows)["rows"]
+        self.assertEqual([(r["metric"], r["lower_effort"], r["higher_effort"]) for r in out],
+                         [("reported", "medium", "xhigh")])
+
+    def test_the_minimum_is_per_metric(self):
+        rows = [self.layer("medium", 3, 30), self.layer("high", 1, 10, sub_output_n=mu.MIN_LAYER_N - 1)]
+        self.assertEqual([r["metric"] for r in mu.inversions(rows)["rows"]], ["reported"])
+
+    def test_different_size_or_unknown_effort_is_not_compared(self):
+        rows = [self.layer("medium", 3, 30), self.layer("high", 1, 10, size="small"), self.layer("?", 0, 0)]
+        self.assertEqual(mu.inversions(rows)["rows"], [])
+
+    def test_missing_median_is_skipped(self):
+        rows = [self.layer("medium", 3, None), self.layer("high", 1, 10)]
+        self.assertEqual([r["metric"] for r in mu.inversions(rows)["rows"]], ["reported"])
+
+
+class ImprovementCandidatesCliTest(Env):
+    def test_json_and_text_carry_the_new_sections_without_changing_the_state_shape(self):
+        old = [ev("2026-11-0%dT00:00:00Z" % d, payload(effort=e)) for d in range(1, 6) for e in ("medium", "high")]
+        store = self.store({"m1": old})
+        self.assertEqual(self.run_cli("--store", str(store), "--record").returncode, 0)
+        st = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(st["schema_version"], 1)
+        self.assertNotIn("comparison", st, "状態ファイルの形は変えない（前回以降の切り分けは last_ts_by_machine で足りる）")
+        self.store({"m1": old + [ev("2026-11-20T00:00:00Z", payload(major_count=5))]})
+        out = self.run_json("--store", str(store))
+        spc = out["since_previous_comparison"]
+        self.assertEqual([(r["effort"], r["n_before"], r["n_since"]) for r in spc["rows"]], [("medium", 5, 1)])
+        self.assertEqual(out["inversions"]["rows"], [])
+        r = self.run_cli("--store", str(store))
+        self.assertIn("### 前回の記録以降の層", r.stdout)
+        self.assertIn("3 → 7 *", r.stdout, "母数が足りない指標は * で印を付ける")
+        self.assertIn("### 層どうしの食い違い（effort を上げた層で下がる指標）: 0 件", r.stdout)
+
+    def test_inversion_is_rendered(self):
+        rows = [ev("2026-11-0%dT00:00:00Z" % d, payload(effort="medium", major_count=3)) for d in range(1, 6)]
+        rows += [ev("2026-11-1%dT00:00:00Z" % d, payload(effort="high", major_count=0)) for d in range(1, 6)]
+        r = self.run_cli("--store", str(self.store({"m1": rows})))
+        self.assertIn("- opus-5-5 / small / full: 報告件数 が medium 5（n=5）→ high 2（n=5）", r.stdout)
+        self.assertIn("前回の記録が無いので出さない", r.stdout)
+
+
 class BaselineMoreTest(unittest.TestCase):
     def test_section_at_the_very_start_is_found(self):
         m = mu.parse_baseline_marker("\n## 15. a\n<!-- METRICS-BASELINE: generation=g taken=2026-01-01 -->\n")
@@ -724,6 +873,8 @@ def base_res(scope=None, commits=None, comparison=None, baseline=None, runs=None
     cp = {"generation": None, "rereview_excluded": 0, "split_version": None, "rows": []}
     cp.update(comparison or {})
     return {"scope": sc, "since_previous": {"first_run": True, "n": 0}, "commits": cm, "comparison": cp,
+            "since_previous_comparison": {"first_run": True, "min_n": mu.MIN_LAYER_N, "rows": []},
+            "inversions": {"min_n": mu.MIN_LAYER_N, "metrics": list(mu.INVERSION_METRICS), "rows": []},
             "baseline": baseline or {"marker": {"status": "no-marker"}, "due": None},
             "vocab_drops": {"local_only": True, "runs": runs or []}}
 

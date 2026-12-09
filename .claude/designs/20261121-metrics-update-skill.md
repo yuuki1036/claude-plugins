@@ -62,6 +62,8 @@ tags: [code-review, metrics, skill]
 - 入力: 計測ストアの `events/*.jsonl`（既定の場所に無ければ飛ばす。明示して無ければ exit 2）と手元の `events.jsonl`（`review_event_logs` か `--logs`）
 - 既定は読むだけ。`--record` のときだけ状態ファイル（既定 `~/.claude/code-review/metrics-update-state.json`、`--state` で差し替え）に日時・main の commit・ストアの件数・code-review の版・マシンごとに見た最新の `ts`（`last_ts_by_machine`）を書く。次回はそこからの差分（新しい回のマシン別・plugin 別・版別の件数、`code-review/` を触った commit）を出す。新しい回は**マシンごとの最新の `ts`** で切る（別のマシンの回は後から同期されるので、全体の最新の `ts` で切ると落とす）
 - 比較表: 世代 × effort × size_tier × delta / full で、区間・トークン・報告件数・dispatch の欠測率の中央値と n。再レビューは除き、除いた件数を出す。`--split-version` でその版の前後に割る。dispatch とトークンは 2.130.6 以上に絞る
+- 前回の記録以降の層（GitHub #644 で追加）: 前回の記録以降の回がある層ごとに、前回以前の回と以降の回の中央値を指標ごとの母数つきで並べる。前回以前と以降の切り分けは差分と同じ `last_ts_by_machine` で、状態ファイルの形は変えない。両側の母数が 5 以上の指標だけを比べる材料にする
+- 層どうしの食い違い（GitHub #644 で追加）: 同じ世代・規模・範囲（・版）で effort を 1 段上げた層の中央値が下の層より小さい指標を挙げる。母数が 5 未満の層は飛ばして隣どうしを比べる。誤りの判定ではなく改善の仮説の候補
 - `## 15` の判定: 節に機械可読の印（`<!-- METRICS-BASELINE: generation=... taken=... review_xhigh_need=<件数> -->`）を置き、`taken`（表に入れた最後の回の翌日）以降で世代の分かる直近 4 回に印の世代が 1 回も無いか（最新の 1 回では決めず、件数の多さでも、新しい世代の連続でも決めない）と、xhigh 以上の review の件数を判定する。件数 0 は xhigh の条件を消化済みの意味で、2026-11-21 時点の印は 0（2026-10-25 に xhigh 列を取り直したので、次は世代が変わったとき）
 - 語彙落ち: `sanitize_drops` を持つストアの行を列挙し、手元に同じ `(ts, plugin)` の生の行があれば差（落ちたキーのパス・`other` になった値・`missing_coverage` の落ちた語）を出す。ストアが意図して落とすキー（`bin/sanitize.py` の `DENY_KEYS`）は印を付ける。手元表示のみ
 - 判定関数（世代・再レビュー・delta）と版マーカー・数値の読み方は `lib/payload_judge.py` に置き、retro と同じものを import する（GitHub #536。当初は複製して parity テストで縛っていた）
@@ -69,7 +71,7 @@ tags: [code-review, metrics, skill]
 
 ### skill の手順
 
-main の fetch とストアの pull・同期 → 作業用 dir（`metrics-update.sh workdir`。毎回新しい 0700 の dir）→ 集計（`--json`）→ 同じ母集団で retro → issue の選定（固定の `gh` 2 本: open の `[code-review]` / 前回の記録以降に close。候補は本文とコメントを読む）→ `## 15` の書き換えの判断 → コメント（本文はファイルに書く呼び出しと投稿の呼び出しを分け、置き換え表と retro の「集計」「マシン / 版」の 2 行を付け、投稿前に承認）→ 改善案があれば起票（同じ流れ）→ `--record` → 「見た範囲」のレポート。
+main の fetch とストアの pull・同期 → 作業用 dir（`metrics-update.sh workdir`。毎回新しい 0700 の dir）→ 集計（`--json`）→ 同じ母集団で retro → issue の選定（固定の `gh` 2 本: open の `[code-review]` / 前回の記録以降に close。候補は本文とコメントを読む）→ `## 15` の書き換えの判断 → コメント（本文はファイルに書く呼び出しと投稿の呼び出しを分け、置き換え表と retro の「集計」「マシン / 版」の 2 行を付け、投稿前に承認）→ 改善案があれば起票（同じ流れ。⚠️ 行・前回比・食い違い・語彙落ちから仮説を並べて既存の issue と突き合わせ、前回比と食い違いの仮説は high 以上で別の agent が payload を読んで確かめてから起票の候補にする / GitHub #644）→ `--record` → 「見た範囲」のレポート。
 
 ## 検討した代替案
 
