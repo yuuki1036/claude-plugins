@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.176.0] - 2026-12-09
+## [2.177.0] - 2026-12-09
 
 ### Added
 
@@ -10,7 +10,23 @@
   - `metrics-update.sh` に 2 つの出力を足した。1 つ目は前回の記録以降の層（`since_previous_comparison`）で、前回の記録以降の回がある層ごとに、前回以前の回と以降の回の中央値を並べる。2 つ目は層どうしの食い違い（`inversions`）で、同じ世代・規模・範囲で effort を上げた層の中央値が下がる指標を挙げる（報告件数と sub out k）。どちらも、母数が 5 件に満たない層は比べる材料にしない（母数は指標ごとに、値のある回だけで数える。fleet 分の測定不能や、sub の体数を数えられなかった回は入れない）
   - 前回以前と以降の切り分けには、状態ファイルの `last_ts_by_machine` をそのまま使う。状態ファイルの形（schema_version 1）は変えていないので、今ある状態ファイルで次の回から差分が出る
   - Step 6 に仮説の工程を足した。⚠️ 行・前回比・食い違い・語彙落ちから仮説を並べ、既存の issue（open と close）と突き合わせる。⚠️ 行と語彙落ちから立てた仮説は、これまでどおり既存に無ければ起票を検討する（語彙落ちは `## 16` の表に無いキーだけを仮説にする）。それ以外の既存に無い仮説は、effort に応じて別の agent が確かめてから起票する。low / medium の回は確かめずに「未検証」として報告に並べるだけにする。high では 1 体、xhigh / max では最大 3 体の agent が個々の回の payload を読んで判定する（transcript は第三者の書いた文を含むので読ませない）。確かめ方は `references/hypothesis-check.md` に書いた
-  - 実行後レポートに、⚠️ 以外から出た仮説の件数と、確かめて残った件数を出すようにした
+  - 実行後レポートに、比較表から出た仮説（前回比・食い違い）の件数と、確かめて残った件数を出すようにした
+
+## [2.176.0] - 2026-12-09
+
+### Added
+
+- **self-review の Step 7 で直した修正を見直さないまま push しようとしたら、最初の push を 1 回止める**（GitHub issue #637）。直した行に入った退行が、push の後に外のレビューで見つかった実例がある。Step 7 の `prior-fixes.sh after-fix` が回し直すべきか（`next=`）を記録に残し、次の self-review の Step 1 が新しい `prior-fixes.sh review-started` で見直しの開始を記録する。`git push` の前の PreToolUse hook（新しい `hooks/scripts/unreviewed-fix-guard.sh`）が新しい `prior-fixes.sh push-check` を呼び、回し直すべきなのに見直しが始まっていなければ push を止めて、`--since=<tree>` を付けた回し直しを案内する。同じ作業ツリーのまま push をもう一度実行すれば通す。上限に達した回（`next=stop`）・記録が無い回・判定できない回・`--dry-run`・ブランチを消すだけの push は止めない
+  - blocker: 回し直すかを決めるのは呼び出し元のフローで、Step 7 の報告で示すだけでは、回し直さずに push した回を止められない。push の時点で記録を読めるのは code-review だけで、dev-workflow の push-reminder.sh から読むとプラグイン間の依存になる
+  - fallback: hook が無い環境では、Step 7 の報告の「レビューを通していない修正」の節（`--since=<fix_base>` での回し直しの案内）が従来どおり残る
+  - push かどうかと push する作業ツリーは `hooks/scripts/push-target.py` が字句の近似で決める。heredoc の本文・引用・コメントの中の push は push と見なさず、パイプの後ろの `-n` も `--dry-run` と見なさない。`-nv` のようにまとめた短いオプションと `:<branch>` の削除は dry-run・削除として通す。`timeout` や `if` の後ろの push と、`cd` と `git -C`（引用したパスを含む）で別の作業ツリーへ push する回は拾い、`$` を含むパスのように push 先を決められない回は止めない
+- **agent の指示がテンプレートを Read させたかを計測に残す**（GitHub issue #637）。`measure-tokens.sh --json` が main の Agent 呼び出しの指示を数え、テンプレートのパスを渡さず指示を書き下ろした体を `agent_prompts.handwritten` に出す（`/references/prompts/` を含まない体と、reviewer・specialist で共通指示と観点のテンプレートの片方しか読ませていない体）。publish が payload の `agent_prompts` に載せ、書き下ろした体が 1 体以上なら WARN を出してレポート末尾に `⚠️ 計測:` の 1 行を足させる
+
+### Changed
+
+- **指摘への修正を確かめる self-review（`--since` と `--rereview` の回）で、体数を規模で下げず、冷や読み skeptic を effort と surface を問わず起動するようにした**（GitHub issue #638）。指摘に応じた直後の差分は小さいので、規模と effort で強度を落とすと見落としが残る（実測: レビュー指摘への対応 80 行を medium・small 帯で回し、オプションを消したことでテストが外のリポジトリへ書くようになった退行を誰も拾わなかった）。plan に `--rereview` を足し、`--delta` と `--rereview` の回は規模キャップを reviewer・explorer・specialist のどれにも掛けない。skeptic を止めるのは userConfig と `--focus` / `--exclude` だけ。`recall_skeptic.gate_schema` を 4 に上げた（初回の diff 全体の回のゲートは 3 と同じ。retro の価値率と監視クエリは再レビュー・delta の回を外す）
+- review-triage は、fix now が 1 件以上の回の最後に、その指摘を `--prior-findings` の JSON で出し、直す前の tree を控えて `/code-review:self-review --rereview --since=<tree> --prior-findings=<path>` で確かめるよう勧める（外部の指摘を reviewer に前回の対象として届け、直した差分を主に見させる）
+- reviewer の指示に 2 つ足した（GitHub issue #637 / #638）。delta が消した・変えたもの（オプション・引数・設定・分岐など）が果たしていた役割を、呼び出し側とテストを grep して確かめる。前回の指摘が示した種類の問題を、修正した行の外まで探す。冷や読み skeptic にも、消した・変えたものの役割を確かめる手順を足した（修正を確かめる回はこの手順を必ず回す）
 
 ## [2.175.5] - 2026-12-09
 

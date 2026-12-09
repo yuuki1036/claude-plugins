@@ -779,7 +779,7 @@ SCHEMA_MARKERS = {
     "below_threshold_counts": {"schema": 1},
     "appendix":           {"schema": 1},
     "adversarial_verify": {"calibration_schema": 3, "gate_schema": 2},
-    "recall_skeptic":     {"attribution_schema": 2, "gate_schema": 3},
+    "recall_skeptic":     {"attribution_schema": 2, "gate_schema": 4},
     "meta_reviewer":      {"gate_schema": 3},
     "md_polish":          {"gate_schema": 1},
 }
@@ -1007,8 +1007,15 @@ for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polis
         # 導出由来の印になる（下流が「書き忘れが直った」と読まないため）。
         # **`surface=true` の回は導出しない**（effort / config / scope / emergency を判別できない）。
         # `surface` の欠落・非 bool も同じ扱いで、推測で埋めると別の汚染を作る。
+        # 再レビューと delta の回も導出しない — surface を問わず skeptic を起動する回なので、
+        # 起動しなかった理由は `no-surface` ではなく config か scope になる（#638）。
         # 申告済みの値は触らない（この分岐は欠落時だけ通る。#132「黙って正規化しない」）
-        if field == "recall_skeptic" and d.get("surface") is False:
+        try:
+            _rr = (json.loads(os.environ.get("REVIEW_INVOCATION") or "") or {}).get("rereview") is True
+        except (ValueError, AttributeError):
+            _rr = False
+        _delta = (payload.get("review_scope") or {}).get("mode") == "delta"
+        if field == "recall_skeptic" and d.get("surface") is False and not _rr and not _delta:
             d["skip_reason"] = "no-surface"
             sys.stderr.write(
                 "WARN: recall_skeptic.skip_reason が無いので surface=false から no-surface を"
@@ -1075,6 +1082,8 @@ for _parent, _field, _gap in (("adversarial_verify", "inflated_axes", "axis-unkn
         gaps.append(_gap)
 
 # ---- トークン消費と発行パターン（issue #126 / #142 / #143） -----------------
+# `agent_prompts` は機械計測の値だけを載せる。呼び出し側が書いた値は捨てる（`models` と同じ fail-closed）
+payload.pop("agent_prompts", None)
 if os.environ.get("REVIEW_TOKENS_WANTED") == "1" and "session-unresolved" in gaps:
     # **transcript を id から引けなかった回は計測していない**（GitHub issue #246）。原因は 1 つ
     # なので `tokens` / `models` / `dispatch` の gap を重ねて立てない。呼び出し側が書いた値も
@@ -1355,6 +1364,23 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
         # 判定できなかった（agent 0 体 / transcript や meta.json を引けない）。**「一括だった」
         # にも「逐次だった」にも倒さない** — 規約が守られたことの証拠が無い回として残す
         gaps.append("dispatch")
+
+    # 手書きの指示で起動した agent（GitHub issue #637）。テンプレート（`references/prompts/`）を
+    # Read させずに指示を書き下ろすと、観点の手順と報告の形が agent に届かない。値は `measure-tokens.sh` が
+    # transcript の Agent 呼び出しから数える。旧版の measure-tokens.sh は鍵を持たないので、そのときは載せない
+    _ap = tok.get("agent_prompts") if isinstance(tok, dict) else None
+    if (isinstance(_ap, dict) and isinstance(_ap.get("total"), int)
+            and isinstance(_ap.get("handwritten"), int) and _ap["total"] > 0):
+        payload["agent_prompts"] = {"schema": 1, "total": _ap["total"], "handwritten": _ap["handwritten"]}
+        if _ap["handwritten"] > 0:
+            sys.stderr.write(
+                "WARN: agent の指示を手書きした（%d 体 / %d 体中）。指示には `references/prompts/` の"
+                "テンプレートのパスを渡し、agent 自身に Read させる（reviewer・specialist は共通指示と観点の"
+                "テンプレートの両方）\n"
+                "  → **レポート末尾に 1 行追記すること**: "
+                "`⚠️ 計測: agent の指示を手書きした（%d 体 / テンプレートを Read させていない / #637）`\n"
+                % (_ap["handwritten"], _ap["total"], _ap["handwritten"])
+            )
 
 # ---- mod がその場で数えた usage（`tokens_live`） ----------------------------------
 # **呼び出し側が書いた値は捨てる**（機械計測の値だけ / `models` と同じ fail-closed）。transcript から

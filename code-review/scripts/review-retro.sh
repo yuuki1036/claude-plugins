@@ -2247,7 +2247,7 @@ signals.extend(layered_signal(
     skeptic_gated, lambda d: d.get("valuable", 0), lambda d: d.get("fired", 0), 15,
     lambda v, f: pct(v, f) < 25,
     lambda label, v, f, note:
-        "冷や読み skeptic の価値率が %.0f%%（%s / fired %d 件 / gate_schema 3 = xhigh/max 起点）。"
+        "冷や読み skeptic の価値率が %.0f%%（%s / fired %d 件 / gate_schema 3 以上 = xhigh/max 起点）。"
         "層の撤去を検討する撤去条件"
         "（triage-dynamic-gates.md `## 8.5`）に該当%s" % (pct(v, f), label, f, note),
     pending=layer_pending.setdefault("skeptic 価値率", []),

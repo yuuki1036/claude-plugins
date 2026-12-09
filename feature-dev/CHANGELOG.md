@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.2] - 2026-12-09
+
+### Changed
+
+- code-review の triage-guide.md `### 6.5` と self-review の step-1.md「1.」（`--since` と `--rereview` の回は規模キャップを掛けず、skeptic を起動する / GitHub issue #638）の変更に合わせて、Phase 6・6.9・7 と review-loop.md の SSoT pin を打ち直した。review-loop.md の `--rereview` の説明に、code-review 側の挙動の変化を 1 文足した
+
 ## [2.33.1] - 2026-12-09
 
 ### Changed

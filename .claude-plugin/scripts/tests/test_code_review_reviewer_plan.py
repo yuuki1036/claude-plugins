@@ -217,7 +217,8 @@ class ComputePlanTest(unittest.TestCase):
     def test_delta_prior_is_outside_size_cap_and_never_dropped(self):
         p = plan("high", "small", activated=["security"], spec=True, prior=["performance"], delta=True)
         self.assertIn(("performance",), rows(p))
-        self.assertEqual(p["reviewer_cap"], 3)
+        # 再レビューの回は規模キャップを掛けない（GitHub issue #638）
+        self.assertEqual(p["reviewer_cap"], 6)
         self.assertEqual(p["reviewer_cap_total"], 6)
         self.assertIn(("spec-compliance",), rows(p))
         # effort 上限を超える前回の対象は相乗りになる
@@ -256,13 +257,40 @@ class ComputePlanTest(unittest.TestCase):
         self.assertIn(("cross-cutting", "type-design"), rows(p))
 
     def test_spare_counts_only_rows_outside_prior(self):
-        p = plan("high", "small", activated=["security", "error-handling"], prior=["performance"], delta=True)
+        # low の上限 4 を最小保証 2・security・前回の対象の専任で使い切る。専任でない行は 3 なので、
+        # reviewer_cap だけで数えると spare=1 になる
+        p = plan("low", "small", activated=["security"], prior=["performance"], delta=True)
         self.assertEqual(rp.render_plan(p).count("\nspare=0\n"), 1)
 
     def test_prior_on_full_scope_piggybacks_instead_of_dropping(self):
         p = plan("high", "small", activated=["security"], spec=True, prior=["security"])
         self.assertNotIn("security", dropped(p))
         self.assertEqual([x["key"] for x in p["piggyback"]], ["security"])
+
+    def test_rereview_and_delta_skip_size_cap(self):
+        """修正を確かめる再レビューの回は帯で体数を下げない。effort 上限だけを掛ける（GitHub issue #638）."""
+        many = ["security", "error-handling", "test-quality", "performance"]
+        for kw in ({"delta": True}, {"rereview": True}):
+            for tier in ("small", "medium"):
+                p = plan("high", tier, activated=many, spec=True, **kw)
+                self.assertIsNone(p["size_cap"], (kw, tier))
+                self.assertEqual(p["reviewer_cap"], 6, (kw, tier))
+                self.assertEqual(p["cap_source"], "effort", (kw, tier))
+                self.assertNotIn("size-cap", dropped(p).values(), (kw, tier))
+                self.assertEqual(p["explorer_cap"], rp.EFFORT_CAP["explorer"]["high"], (kw, tier))
+        # 対: 初回（再レビューでない）の small は規模キャップが掛かる
+        p = plan("high", "small", activated=many, spec=True)
+        self.assertEqual(p["size_cap"], 3)
+        self.assertEqual(p["cap_source"], "size")
+        self.assertIn("size-cap", dropped(p).values())
+
+    def test_rereview_renders_and_keeps_focus_scope(self):
+        p = plan("high", "small", activated=["security"], rereview=True)
+        self.assertIn("\nrereview=1\n", rp.render_plan(p))
+        self.assertIn("\nrereview=0\n", rp.render_plan(plan("high", "small")))
+        p = plan("high", "small", focus=["security"], rereview=True)
+        self.assertEqual(p["scope"], "focus")
+        self.assertEqual(p["cap_source"], "scope")
 
     def test_focus_scope_skips_size_cap_and_min_guarantee(self):
         p = plan("high", "small", focus=["security", "performance", "error-handling", "config"])
@@ -464,13 +492,13 @@ class CheckTableTest(unittest.TestCase):
 
     def test_dropped_focus_cannot_be_revived_as_prior_or_piggyback(self):
         """落とした観点を prior の行や相乗りで書き足すと規模キャップと単独維持を越えられる（#351 の書き換え）."""
-        p = plan("high", "small", activated=["security", "error-handling"], spec=True, prior=["performance"], delta=True)
-        self.assertEqual(dropped(p), {"security": "size-cap", "error-handling": "size-cap"})
+        p = plan("low", "small", activated=["security", "error-handling"], spec=True, prior=["performance"], delta=True)
+        self.assertEqual(dropped(p), {"error-handling": "overflow"})
         fake_prior = [l for l in as_table(p) if not l.startswith("dropped\terror")] + ["reviewer\tR9\tprior\terror-handling"]
         got = check(p, fake_prior)
         self.assertIn("bad-prior", got)
         self.assertIn("dropped-revived", got)
-        fake_pig = [l for l in as_table(p) if not l.startswith("dropped\tsecurity")] + ["piggyback\tR1\tsecurity"]
+        fake_pig = [l for l in as_table(p) if not l.startswith("dropped\terror")] + ["piggyback\tR1\terror-handling"]
         got = check(p, fake_pig)
         self.assertIn("bad-piggyback", got)
         self.assertIn("dropped-revived", got)
@@ -510,6 +538,16 @@ class PlanCliTest(ScriptTestBase):
 
     def sources(self, out: str) -> list[str]:
         return [l.split("\t")[1] for l in out.splitlines() if l.startswith("spec_source\t")]
+
+    def test_rereview_flag_lifts_size_cap(self):
+        """`--rereview` を CLI から渡せる。渡すと small の帯でも規模キャップが外れる（GitHub issue #638）."""
+        r = self.cli("plan", "--effort", "high", "--size-tier", "small", "--rereview")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("\nrereview=1\n", r.stdout)
+        self.assertIn("\ncap_source=effort\n", r.stdout)
+        r = self.cli("plan", "--effort", "high", "--size-tier", "small")
+        self.assertIn("\nrereview=0\n", r.stdout)
+        self.assertIn("\ncap_source=size\n", r.stdout)
 
     def test_session_context_counts_only_when_branch_matches(self):
         self.git("checkout", "-q", "-b", "feat/x")

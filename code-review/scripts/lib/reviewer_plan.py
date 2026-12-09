@@ -223,7 +223,7 @@ def _piggyback_target(rows, key):
 
 
 def compute_plan(effort, size_tier, activated=(), prior=(), delta=False, focus=(), exclude=(),
-                 spec_sources=(), spec_missing=()):
+                 spec_sources=(), spec_missing=(), rereview=False):
     """構成を決める（純関数）。引数の語彙の検査は呼び出し側（`parse_plan_args`）が済ませている前提。"""
     effort_source = "given"
     if not effort:
@@ -256,8 +256,10 @@ def compute_plan(effort, size_tier, activated=(), prior=(), delta=False, focus=(
     # reviewer・explorer・specialist のどれにも規模キャップを掛けない。語彙外の値だけの `--exclude` は
     # 上で空になり scope=full のまま掛かる（GitHub issue #535）
     # （triage-guide `## 4` 末尾の plan の節 / GitHub issue #509）。
-    # unknown の帯もキャップなし — small に倒すと大きな diff が最小構成で黙って処理される
-    size_tier_capped = size_tier if scope == "full" else None
+    # unknown の帯もキャップなし — small に倒すと大きな diff が最小構成で黙って処理される。
+    # 修正を確かめる再レビューの回（`--since` の delta・`--rereview`）も掛けない。対応の差分は小さいことが多く、
+    # 帯で絞ると、外部のレビューで指摘が出た直後の見落としが残りやすい回ほど体数が減る（GitHub issue #638）
+    size_tier_capped = size_tier if scope == "full" and not (delta or rereview) else None
     size_cap = SIZE_CAP["reviewer"].get(size_tier_capped)
     reviewer_cap = effort_cap if size_cap is None else min(effort_cap, size_cap)
     # 前回の対象の専任は規模キャップの外・effort 上限の内（triage-guide `### 6.5`）
@@ -294,6 +296,7 @@ def compute_plan(effort, size_tier, activated=(), prior=(), delta=False, focus=(
         "size_tier": size_tier,
         "scope": scope,
         "delta": bool(delta),
+        "rereview": bool(rereview),
         "effort_cap": effort_cap,
         "size_cap": size_cap,
         "reviewer_cap": reviewer_cap,
@@ -325,7 +328,7 @@ def render_plan(plan, plan_file=""):
         return str(x)
 
     lines = ["## reviewer-plan"]
-    for key in ("effort", "effort_source", "size_tier", "scope", "delta", "effort_cap", "size_cap",
+    for key in ("effort", "effort_source", "size_tier", "scope", "delta", "rereview", "effort_cap", "size_cap",
                 "reviewer_cap", "reviewer_cap_total", "cap_source", "explorer_cap",
                 "specialist_cap", "redundant_pairs", "min_guarantee"):
         lines.append("%s=%s" % (key, v(plan[key])))
@@ -641,7 +644,7 @@ def _plan_main(ns):
         print("WARN: size_tier=unknown のため規模キャップを掛けずに effort 上限だけで構成した", file=sys.stderr)
     plan = compute_plan(effort, ns.size_tier, activated=activated, prior=prior, delta=ns.delta,
                         focus=_csv(ns.focus), exclude=_csv(ns.exclude),
-                        spec_sources=found + extra, spec_missing=missing)
+                        spec_sources=found + extra, spec_missing=missing, rereview=ns.rereview)
     plan["prior_specialist"] = prior_specialist
     text = render_plan(plan, ns.plan_file)
     text += "".join("prior_specialist\t%s\n" % k for k in prior_specialist)
@@ -691,6 +694,7 @@ def main(argv=None):
     p.add_argument("--activated", default="")
     p.add_argument("--prior", default="")
     p.add_argument("--delta", action="store_true")
+    p.add_argument("--rereview", action="store_true")
     p.add_argument("--focus", default="")
     p.add_argument("--exclude", default="")
     p.add_argument("--spec", action="append")
