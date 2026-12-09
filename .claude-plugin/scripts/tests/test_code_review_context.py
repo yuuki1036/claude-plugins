@@ -52,6 +52,10 @@ def take_json_fields(rest):
 if not args:
     die("usage: gh <command>", 2)
 
+if fixtures.get("stderr_hint"):
+    # 最近の gh は成功時にも stderr へ案内の行を出す（GitHub issue #626）
+    sys.stderr.write("hint: if you need to wait for this pull request, use `gh event listen`\n")
+
 if args[0] == "pr" and args[1] == "view":
     rest = args[2:]
     pr = rest.pop(0) if rest and not rest[0].startswith("-") else None
@@ -258,6 +262,29 @@ class FetchPrContextTest(ScriptTestBase):
         res = self.fetch("42")
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("ERROR", res.stderr)
+
+    def test_stderr_hint_on_success_does_not_break_the_json(self):
+        """成功時に gh が stderr へ出す行を JSON に混ぜない（GitHub issue #626）."""
+        self.set_fixtures(
+            stderr_hint=True,
+            comments=[{"author": {"login": "bob"}, "createdAt": "2026-08-01T10:00:00Z",
+                       "body": "全体へのコメント"}],
+            line_comments=[{"id": 1, "user": {"login": "bob"}, "path": "src/a.ts", "line": 12,
+                            "created_at": "2026-08-01T10:00:00Z", "body": "ここ危ない"}])
+        res = self.fetch("42")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("- #42 認証フローの修正", res.stdout)
+        self.assertIn("- [@bob, 2026-08-01] 全体へのコメント", res.stdout)
+        self.assertIn("- [#1] [@bob, src/a.ts:12] ここ危ない", res.stdout)
+        self.assertNotIn("hint:", res.stdout)
+
+    def test_fetch_failure_reports_the_label_and_the_gh_error(self):
+        """stdout と分けても、失敗時のエラー文には gh の stderr が載る."""
+        self.set_fixtures(pr_view_fails=True)
+        res = self.fetch("42")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("PR メタ情報 の取得に失敗しました: could not resolve to a PullRequest",
+                      res.stderr)
 
     def test_line_comment_api_failure_exits_nonzero(self):
         self.set_fixtures(api_fails=True)
