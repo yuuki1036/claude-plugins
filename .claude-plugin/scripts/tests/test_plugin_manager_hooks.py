@@ -366,6 +366,23 @@ class StaleSkillTest(HookTestCase):
         self.assertIn("p: 1.0.0 → 1.1.0", res.stdout)
         self.assertEqual(res.stderr.strip(), "")
 
+    def test_broken_candidates_are_dropped(self):
+        """決めきれない候補（version_candidates / skill_candidates）の型が崩れていれば、崩れた値だけ捨てて読む."""
+        self.version_dir("p", "1.0.0")
+        self.version_dir("p", "1.1.0")
+        self.version_dir("r", "1.1.0")
+        self.install({"p": "1.1.0", "r": "1.1.0"})
+        self.state_file().parent.mkdir(parents=True)
+        self.state_file().write_text(json.dumps({"schema_version": 1, "session_id": SID, "notified": {}, "plugins": {
+            f"p@{MP}": {"skill_candidates": {"s": [1, "1.0.0"], "t": "x"}},
+            f"q@{MP}": {"skill_candidates": ["1.0.0"]},
+            f"r@{MP}": {"version_candidates": "1.0.0"}}}))
+        res = self.prompt()
+        self.assertIn("p: 1.0.0 → 1.1.0", res.stdout)
+        self.assertIn("p:s →", res.stdout)
+        self.assertNotIn("r:", res.stdout)
+        self.assertEqual(res.stderr.strip(), "")
+
     def test_other_schema_version_is_not_read(self):
         self.stale_setup()
         st = json.loads(self.state_file().read_text())
@@ -1169,22 +1186,211 @@ class StaleSkillTest(HookTestCase):
         out = self.fork_start(self.transcript(extra_lines=refs)).stdout
         self.assertIn("p: 1.1.0 → 1.2.0", out)
 
-    def test_fork_after_compact_split_with_prerelease_is_silent(self):
-        """1.1.0-rc1 と 1.1.0 はどちらが新しいか決められないので拾わない（文字列の比較で rc1 を採って誤って知らせない）."""
+    def refs(self, *paths) -> list[str]:
+        return [self.attachment({"type": "compact_file_reference", "filename": str(p)}) for p in paths]
+
+    def fork_state(self) -> dict:
+        return json.loads(self.state_file("fork-1").read_text())["plugins"]
+
+    def test_fork_after_compact_split_with_prerelease_installed_is_silent(self):
+        """1.1.0-rc1 と 1.1.0 はどちらが新しいか決められない。installed の 1.1.0 を最後に読んだかもしれないので黙る."""
         self.fork_setup()
         rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
         new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
-        refs = [self.attachment({"type": "compact_file_reference", "filename": str(p)}) for p in (rc, new)]
-        self.assertQuiet(self.fork_start(self.transcript(extra_lines=refs)))
-        self.assertFalse(self.state_file("fork-1").exists())
+        tp = self.transcript(extra_lines=self.refs(rc, new))
+        self.assertQuiet(self.fork_start(tp))
+        self.assertQuiet(self.fork_prompt(tp))
+        rec = self.fork_state()[f"p@{MP}"]
+        self.assertEqual(rec["skill_candidates"], {"s": ["1.1.0", "1.1.0-rc1"]})
+        self.assertNotIn("version", rec)
+        self.assertNotIn("skills", rec)
 
-    def test_fork_after_compact_split_with_non_semver_is_silent(self):
-        """割れた版に semver として読めないものが混じれば、どれが最後か決められないので拾わない."""
+    def test_fork_after_compact_split_with_prerelease_all_older_notify(self):
+        """決められない候補（1.1.0-rc1 と 1.1.0）がどれも installed（1.2.0）に無ければ、古い版を読んだとして知らせる."""
+        self.fork_setup()
+        rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        self.version_dir("p", "1.2.0")
+        self.install({"p": "1.2.0"})
+        out = self.fork_start(self.transcript(extra_lines=self.refs(rc, new))).stdout
+        self.assertIn("p: 1.1.0 → 1.2.0", out)
+        self.assertIn("p:s", out)
+
+    def test_fork_after_compact_split_with_non_semver_all_older_notify(self):
+        """semver として読めない版が混じっても、候補がどれも installed に無ければ知らせる."""
         old = self.fork_setup()
         odd = self.version_dir("p", "abc123") / "skills" / "s" / "SKILL.md"
-        refs = [self.attachment({"type": "compact_file_reference", "filename": str(p)}) for p in (old, odd)]
-        self.assertQuiet(self.fork_start(self.transcript(extra_lines=refs)))
-        self.assertFalse(self.state_file("fork-1").exists())
+        out = self.fork_start(self.transcript(extra_lines=self.refs(old, odd))).stdout
+        self.assertIn("p: 1.0.0 → 1.1.0", out)
+        self.assertIn("p:s", out)
+
+    def test_fork_after_compact_split_with_non_semver_reports_newest_semver(self):
+        """semver でない版が混じっても、知らせる旧版は semver として読める版の最大（1.0.0 でも SHA でもなく 1.1.0）."""
+        old = self.fork_setup()
+        mid = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        sha = self.version_dir("p", "0f3e9a1") / "skills" / "s" / "SKILL.md"
+        self.version_dir("p", "1.2.0")
+        self.install({"p": "1.2.0"})
+        out = self.fork_start(self.transcript(extra_lines=self.refs(old, mid, sha))).stdout
+        self.assertIn("p: 1.1.0 → 1.2.0", out)
+
+    def test_fork_after_compact_split_with_non_semver_installed_is_silent(self):
+        """semver でない版が混じり、候補の 1 つが installed なら、それを最後に読んだかもしれないので拾わない."""
+        self.fork_setup()
+        odd = self.version_dir("p", "abc123") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=self.refs(odd, new))))
+        self.assertEqual(self.fork_state()[f"p@{MP}"]["version_candidates"], ["1.1.0", "abc123"])
+
+    def test_fork_after_compact_undecided_installed_in_other_scope_is_silent(self):
+        """installed の entry が複数あれば、どれかの版が候補にあるだけで拾わない（user scope の版だけで比べない）."""
+        old = self.fork_setup()
+        odd = self.version_dir("p", "abc123") / "skills" / "s" / "SKILL.md"
+        self.install({"p": [
+            {"scope": "user", "installPath": str(self.cache / "p" / "1.1.0"), "version": "1.1.0"},
+            {"scope": "project", "installPath": str(self.cache / "p" / "abc123"), "version": "abc123"}]})
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=self.refs(old, odd))))
+
+    def test_fork_after_compact_decided_split_records_version_not_candidates(self):
+        """semver だけで最大が 1 つに決まる組は、候補ではなく版として記録する."""
+        old = self.fork_setup()
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=self.refs(old, new))))
+        rec = self.fork_state()[f"p@{MP}"]
+        self.assertEqual(rec["version"], "1.1.0")
+        self.assertEqual(rec["skills"], {"s": "1.1.0"})
+        self.assertNotIn("version_candidates", rec)
+        self.assertNotIn("skill_candidates", rec)
+
+    def test_fork_after_compact_undecided_ignores_older_semver_installed_in_other_scope(self):
+        """最大の組より古い semver の版は候補にしない。別 scope に入っている古い版と重なっても黙らない."""
+        old = self.fork_setup()
+        rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        self.version_dir("p", "1.2.0")
+        self.install({"p": [
+            {"scope": "user", "installPath": str(self.cache / "p" / "1.2.0"), "version": "1.2.0"},
+            {"scope": "project", "installPath": str(self.cache / "p" / "1.0.0"), "version": "1.0.0",
+             "projectPath": "/x"}]})
+        out = self.fork_start(self.transcript(extra_lines=self.refs(old, rc, new))).stdout
+        self.assertIn("p: 1.1.0 → 1.2.0", out)
+        self.assertIn("p:s", out)
+
+    def test_fork_after_compact_undecided_not_installed_is_silent(self):
+        """決められない候補のプラグインが入っていなければ、古いかを決められないので拾わない."""
+        self.fork_setup()
+        a = self.version_dir("q", "1.0.0") / "skills" / "s" / "SKILL.md"
+        b = self.version_dir("q", "abc123") / "skills" / "s" / "SKILL.md"
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=self.refs(a, b))))
+
+    def test_fork_after_compact_undecided_without_installed_file_is_silent(self):
+        """installed_plugins.json を読めなければ黙り、候補は記録しておく（読めるようになった後の発言で比べる）."""
+        old = self.fork_setup()
+        odd = self.version_dir("p", "abc123") / "skills" / "s" / "SKILL.md"
+        (self.cfg / "plugins" / "installed_plugins.json").unlink()
+        tp = self.transcript(extra_lines=self.refs(old, odd))
+        self.assertQuiet(self.fork_start(tp))
+        self.assertQuiet(self.fork_prompt(tp))
+        self.assertEqual(self.fork_state()[f"p@{MP}"]["skill_candidates"], {"s": ["1.0.0", "abc123"]})
+
+    def test_fork_after_compact_undecided_notifies_after_later_update(self):
+        """取り込みの時点で候補の 1 つが installed でも、その後に更新が入れば次の発言で知らせる（判定は発言ごと）."""
+        self.fork_setup()
+        rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        tp = self.transcript(extra_lines=self.refs(rc, new))
+        self.assertQuiet(self.fork_start(tp))
+        self.version_dir("p", "1.2.0")
+        self.install({"p": "1.2.0"})
+        out = self.fork_prompt(tp).stdout
+        self.assertIn("p: 1.1.0 → 1.2.0", out)
+        self.assertIn("p:s", out)
+        self.assertQuiet(self.fork_prompt(tp))
+
+    def test_fork_after_compact_undecided_plugin_level_notifies_after_later_update(self):
+        """プラグイン単位の候補（SKILL.md 以外のファイル）も、更新が入った後の発言で知らせる."""
+        self.fork_setup()
+        odd = self.version_dir("p", "abc123") / "references" / "x.md"
+        new = self.cache / "p" / "1.1.0" / "references" / "x.md"
+        tp = self.transcript(extra_lines=self.refs(odd, new))
+        self.assertQuiet(self.fork_start(tp))
+        self.version_dir("p", "1.2.0")
+        self.install({"p": "1.2.0"})
+        out = self.fork_prompt(tp).stdout
+        self.assertIn("p: 1.1.0 → 1.2.0", out)
+        self.assertNotIn("p:s", out)
+
+    def test_fork_after_compact_undecided_installed_again_is_silent(self):
+        """更新の後に候補の版へ戻した（installed が候補のどれかになった）なら黙る."""
+        self.fork_setup()
+        rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        tp = self.transcript(extra_lines=self.refs(rc, new))
+        self.assertQuiet(self.fork_start(tp))
+        self.install({"p": "1.1.0-rc1"})
+        self.assertQuiet(self.fork_prompt(tp))
+
+    def test_read_after_fork_beats_undecided_candidates(self):
+        """fork の後に Read した版は候補に勝つ。読み直した版が installed なら、更新前の候補で知らせない."""
+        self.fork_setup()
+        rc = self.version_dir("p", "1.1.0-rc1") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        tp = self.transcript(extra_lines=self.refs(rc, new))
+        self.assertQuiet(self.fork_start(tp))
+        newest = self.version_dir("p", "1.2.0") / "skills" / "s" / "SKILL.md"
+        self.install({"p": "1.2.0"})
+        self.read(newest, sid="fork-1")
+        self.assertQuiet(self.fork_prompt(tp))
+        rec = self.fork_state()[f"p@{MP}"]
+        self.assertNotIn("s", rec.get("skill_candidates", {}))
+        self.assertNotIn("version_candidates", rec)
+
+    def undecided_refs(self, rel: str) -> list[str]:
+        """1.1.0-rc1 と 1.1.0 の同じファイルを指す attachment（どちらを最後に読んだか決められない）."""
+        rc = self.version_dir("p", "1.1.0-rc1") / rel
+        return self.refs(rc, self.cache / "p" / "1.1.0" / rel)
+
+    def test_skill_after_fork_does_not_hide_undecided_candidates(self):
+        """fork の後の Skill の呼び出しは読んだ証拠ではないので、候補を installed の版で上書きしない.
+
+        skill 単位の候補（p:s の行）とプラグイン単位の候補（references だけを読んだ回）の両方を見る
+        """
+        for rel, line in (("skills/s/SKILL.md", "p:s →"), ("references/x.md", "skills/ の、使う skill")):
+            with self.subTest(rel=rel):
+                self.fork_setup()
+                tp = self.transcript(extra_lines=self.undecided_refs(rel))
+                self.assertQuiet(self.fork_start(tp))
+                self.version_dir("p", "1.2.0")
+                self.install({"p": "1.2.0"})
+                self.skill("p:s", sid="fork-1")
+                out = self.fork_prompt(tp).stdout
+                self.assertIn("p: 1.1.0 → 1.2.0", out)
+                self.assertIn(line, out)
+                self.state_file("fork-1").unlink()
+
+    def test_skill_before_adopt_does_not_beat_undecided_candidates(self):
+        """取り込みの前の Skill の記録（installed の版）は、決めきれない候補に勝たない（skill 単位もプラグイン単位も）."""
+        for rel, line in (("skills/s/SKILL.md", "p:s →"), ("references/x.md", "skills/ の、使う skill")):
+            with self.subTest(rel=rel):
+                self.fork_setup()
+                tp = self.home / "fork.jsonl"
+                tp.unlink(missing_ok=True)
+                self.assertQuiet(self.fork_start(tp))
+                self.version_dir("p", "1.2.0")
+                self.install({"p": "1.2.0"})
+                self.skill("p:s", sid="fork-1")
+                self.transcript(extra_lines=self.undecided_refs(rel))
+                out = self.fork_prompt(tp).stdout
+                self.assertIn("p: 1.1.0 → 1.2.0", out)
+                self.assertIn(line, out)
+                self.state_file("fork-1").unlink()
+
+    def test_fork_after_compact_read_beats_undecided_attachment(self):
+        """transcript で新しい版を Read していれば、決められない候補がどれも古くても黙る（Read を優先する）."""
+        old = self.fork_setup()
+        odd = self.version_dir("p", "abc123") / "skills" / "s" / "SKILL.md"
+        new = self.cache / "p" / "1.1.0" / "skills" / "s" / "SKILL.md"
+        self.assertQuiet(self.fork_start(self.transcript(new, extra_lines=self.refs(old, odd))))
 
     def test_fork_after_compact_invoked_skill_with_two_versions_is_silent(self):
         """自分のプラグインのキャッシュのパスが 2 つの版にまたがれば、どちらを読んだか決められないので拾わない."""
