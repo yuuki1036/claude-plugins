@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -489,12 +490,8 @@ class PriorFixesPublishTest(PriorFixesFixture):
         self.assertIn("## prior-fixes", self.match())
 
 
-class FixBaseTest(PriorFixesFixture):
-    """Step 7 が直した行（レビューを通していない行）と、回し直しの上限（GitHub issue #446）.
-
-    指摘を直すたびに回し直し、回すたびに新しい指摘を直して 11 回続いた。直す前の作業ツリーを記録し、
-    `--since` でその修正を確かめる回し直しだけを数え、effort の上限で `next=stop` を出す。
-    """
+class FixBaseFixture(PriorFixesFixture):
+    """before-fix / after-fix の土台（テストを持たない）."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -520,6 +517,14 @@ class FixBaseTest(PriorFixesFixture):
         after["_before_reruns"] = before["reruns"]
         after["_raw"] = r.stdout
         return after
+
+
+class FixBaseTest(FixBaseFixture):
+    """Step 7 が直した行（レビューを通していない行）と、回し直しの上限（GitHub issue #446）.
+
+    指摘を直すたびに回し直し、回すたびに新しい指摘を直して 11 回続いた。直す前の作業ツリーを記録し、
+    `--since` でその修正を確かめる回し直しだけを数え、effort の上限で `next=stop` を出す。
+    """
 
     def test_after_fix_lists_the_lines_changed_since_before_fix(self):
         self.write("src/a.ts", "one\n")
@@ -628,6 +633,286 @@ class FixBaseTest(PriorFixesFixture):
             with self.subTest(args=args):
                 self.assertEqual(self.prior("before-fix", args=args).returncode, 2)
 
+
+
+class PushCheckTest(FixBaseFixture):
+    """直した修正を見直さないまま push したら 1 回止める（GitHub issue #637）.
+
+    Step 7 で直した約 130 行を見直さずに push し、外部のレビューの指摘 2 件がどちらもその行から出た。
+    止めるのは `next=rerun` で、見直しが始まっておらず、記録の後に作業ツリーが変わっている回だけ。
+    """
+
+    def check(self) -> dict[str, str]:
+        r = self.prior("push-check")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.kv(r.stdout)
+
+    def fixbase_path(self) -> Path:
+        return Path(subprocess.run(
+            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; review_path fixbase',
+             "_", str(PLUGIN)], cwd=self.root, capture_output=True, text=True, env=self._env()).stdout.strip())
+
+    def fixbase(self) -> dict[str, str]:
+        try:
+            return self.kv(self.fixbase_path().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+
+    def test_an_unreviewed_fix_is_blocked_once(self):
+        a = self.fix_round()
+        got = self.check()
+        self.assertEqual(got["push_check"], "block")
+        self.assertEqual((got["fix_base"], got["changed_files"], got["changed_lines"]),
+                         (a["fix_base"], "1", "1"))
+        # 同じ作業ツリーの 2 回目は通す
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": "already-blocked"})
+        # 止めた後にさらに変えたら、もう一度止める
+        self.write("src/a.ts", "more\n")
+        self.assertEqual(self.check()["push_check"], "block")
+
+    def test_after_fix_records_next(self):
+        for effort, edit, want in (("medium", "v1", "rerun"), ("low", "v2", "stop")):
+            with self.subTest(effort=effort):
+                self.fix_round(effort=effort, edit=edit)
+                self.assertEqual(self.fixbase()["next"], want)
+        self.write("src/a.ts", "same\n")
+        self.fix_round(edit="same")
+        self.assertEqual(self.fixbase()["next"], "none")
+
+    def test_missing_after_fix_writes_nothing(self):
+        r = self.prior("after-fix")
+        self.assertEqual(r.stdout.strip(), "fix_base=missing")
+        self.assertEqual(self.fixbase(), {})
+
+    def test_before_fix_clears_the_push_keys(self):
+        a = self.fix_round(edit="v1")
+        self.check()
+        self.prior("review-started", args=("--since", a["fix_base"]))
+        self.assertEqual({k for k in ("next", "reviewed", "blocked") if k in self.fixbase()},
+                         {"next", "reviewed", "blocked"})
+        self.prior("before-fix", args=("--since", a["fix_base"]))
+        self.assertEqual(set(self.fixbase()), {"tree", "reruns"})
+        self.assertEqual(self.fixbase()["reruns"], "1")
+
+    def test_silent_without_a_record(self):
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": "no-record"})
+
+    def test_silent_at_the_rerun_limit(self):
+        self.fix_round(effort="low")
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": "next-stop"})
+
+    def test_silent_when_nothing_changed(self):
+        self.write("src/a.ts", "same\n")
+        self.fix_round(edit="same")
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": "next-none"})
+
+    def test_silent_without_after_fix(self):
+        """after-fix を回していない記録（前の版の記録を含む）は、判定の材料が無いので通す."""
+        self.prior("before-fix")
+        self.write("src/a.ts", "x\n")
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": "next-missing"})
+
+    def test_review_started_with_the_recorded_tree_counts_as_reviewed(self):
+        for args in (lambda t: ("--since", t), lambda t: ("--since=" + t,), lambda t: ()):
+            with self.subTest(args=args(":")):
+                a = self.fix_round(edit="v-%d" % id(args))
+                r = self.prior("review-started", args=args(a["fix_base"]))
+                self.assertEqual(r.stdout.strip(), "review_started=marked")
+                self.assertEqual(self.check(), {"push_check": "pass", "reason": "reviewed"})
+
+    def test_review_started_that_does_not_cover_the_fix_still_blocks(self):
+        """別の起点の `--since` と `--staged` は直した行を見ないので、見直しに数えない（対）."""
+        for args, want in ((("--since", "0" * 40), "other-since"), (("--staged",), "staged")):
+            with self.subTest(want=want):
+                self.fix_round(edit=want)
+                r = self.prior("review-started", args=args)
+                self.assertEqual(r.stdout.strip(), "review_started=" + want)
+                self.assertEqual(self.check()["push_check"], "block")
+
+    def test_review_started_without_a_record(self):
+        self.assertEqual(self.prior("review-started").stdout.strip(), "review_started=no-record")
+
+    def test_silent_when_the_fix_was_reverted(self):
+        self.write("src/a.ts", "orig\n")
+        self.fix_round(edit="changed")
+        self.write("src/a.ts", "orig\n")
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": "unchanged"})
+
+    def test_silent_when_the_recorded_tree_is_gone(self):
+        self.fix_round()
+        path = self.fixbase_path()
+        path.write_text(path.read_text(encoding="utf-8").replace(self.fixbase()["tree"], "0" * 40), encoding="utf-8")
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": "unavailable"})
+
+    def test_push_check_rejects_arguments(self):
+        self.assertEqual(self.prior("push-check", args=("--since", "x")).returncode, 2)
+
+
+class UnreviewedFixGuardTest(FixBaseFixture):
+    """hooks/scripts/unreviewed-fix-guard.sh（PreToolUse: git push / #637）.
+
+    push-check の記録を使うので、土台は FixBaseFixture と同じ（hook_harness の TempGitRepo では記録の置き場が揃わない）。
+    **黙る条件を厚く** — PreToolUse の暴発は Bash の呼び出しすべてに及ぶ。
+    """
+
+    GUARD = PLUGIN / "hooks" / "scripts" / "unreviewed-fix-guard.sh"
+
+    def hook(self, command: str = "git push", tool: str = "Bash", cwd: str | None = None,
+             raw: str | None = None) -> subprocess.CompletedProcess[str]:
+        payload = {"tool_name": tool, "tool_input": {"command": command}}
+        if cwd is not None:
+            payload["cwd"] = cwd
+        r = subprocess.run(["bash", str(self.GUARD)], cwd=self.root,
+                           input=raw if raw is not None else json.dumps(payload, ensure_ascii=False),
+                           capture_output=True, text=True, timeout=60,
+                           # 書き込み先を決める変数は継承させない（docs/testing-pitfalls.md ⑤）
+                           env=self._env(CLAUDE_PLUGIN_ROOT=str(PLUGIN), CLAUDE_PROJECT_DIR=str(self.root)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Unexpected", r.stderr)
+        return r
+
+    def denied(self, r: subprocess.CompletedProcess[str]) -> str:
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "deny"))
+        return out["permissionDecisionReason"]
+
+    def test_denies_the_first_push_of_an_unreviewed_fix(self):
+        a = self.fix_round()
+        reason = self.denied(self.hook())
+        self.assertIn(f"--since={a['fix_base']}", reason)
+        self.assertIn("1 ファイル・1 行", reason)
+        # 同じ作業ツリーの 2 回目は通す
+        self.assertEqual(self.hook().stdout.strip(), "")
+
+    def test_matches_push_with_git_options(self):
+        for cmd in ("git -C . push origin HEAD", "cd . && git push -u origin b", "git --no-pager push",
+                    # 後ろのコマンドや前のコマンドの -n / -d を push の --dry-run / --delete と取り違えない
+                    "git push -u origin HEAD 2>&1 | tail -n 20", "git log -n 3 && git push",
+                    "git branch -d old && git push -u origin HEAD"):
+            with self.subTest(cmd=cmd):
+                self.fix_round(edit=cmd)
+                self.denied(self.hook(cmd))
+
+    def test_silent_for_commands_that_are_not_push(self):
+        self.fix_round()
+        for cmd in ("git status", "git commit -m 'git push later'", 'echo "git push"',
+                    "git pushx", "legit push", "git log --grep push", ""):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.hook(cmd).stdout.strip(), "")
+
+    def test_heredoc_body_mentioning_push_neither_denies_nor_spends_the_block(self):
+        # 本文に push と書いたコミット・PR 作成を push とみなすと、blocked= を使い切って本物の push が素通りする
+        self.fix_round()
+        push = "git " + "push"
+        for cmd in (f"git commit -m \"$(cat <<'EOF'\nfix: 見直していない修正の {push} を止める\nEOF\n)\"",
+                    f"gh pr create --body \"$(cat <<EOF\n手順: {push} origin b\nEOF\n)\""):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.hook(cmd).stdout.strip(), "")
+        self.denied(self.hook())
+
+    def test_silent_when_quotes_are_unbalanced(self):
+        self.fix_round()
+        self.assertEqual(self.hook("git " + "push 'origin").stdout.strip(), "")
+
+    def test_silent_for_dry_run_and_delete(self):
+        self.fix_round()
+        for cmd in ("git push --dry-run", "git push -n origin b", "git push --delete origin b",
+                    "git push origin -d b"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.hook(cmd).stdout.strip(), "")
+
+    def test_silent_for_other_tools_and_bad_input(self):
+        self.fix_round()
+        self.assertEqual(self.hook(tool="Edit").stdout.strip(), "")
+        self.assertEqual(self.hook(raw="not json").stdout.strip(), "")
+
+    def test_silent_without_a_record_or_after_review(self):
+        self.assertEqual(self.hook().stdout.strip(), "")
+        a = self.fix_round()
+        self.prior("review-started", args=("--since", a["fix_base"]))
+        self.assertEqual(self.hook().stdout.strip(), "")
+
+    def test_silent_when_next_is_stop(self):
+        self.fix_round(effort="low")
+        self.assertEqual(self.hook().stdout.strip(), "")
+
+    def test_reads_the_record_of_the_tree_being_pushed(self):
+        # git -C / cd で別の作業ツリーへ push する回は、hook の cwd ではなく push 先の記録を引く
+        self.fix_round()
+        other = Path(self._cfg_tmp.name) / "other"
+        other.mkdir()
+        subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True,
+                       env=self._env())
+        for cmd in (f"git -C {other} push", f"cd {other} && git push"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.hook(cmd).stdout.strip(), "")
+        self.denied(self.hook())
+
+    def test_silent_outside_git_and_uses_payload_cwd(self):
+        self.fix_round()
+        outside = Path(self._cfg_tmp.name) / "plain"
+        outside.mkdir()
+        self.assertEqual(self.hook(cwd=str(outside)).stdout.strip(), "")
+        self.denied(self.hook(cwd=str(self.root)))
+
+
+
+class PushTargetTest(unittest.TestCase):
+    """hooks/scripts/push-target.py（push の判定と push する作業ツリー / #637）.
+
+    hook を通さず CLI を直接叩く。**push でない形を厚く**（見逃しは止まらないだけだが、誤検出は blocked= を使い切る）.
+    """
+
+    SCRIPT = PLUGIN / "hooks" / "scripts" / "push-target.py"
+    PUSH = "git " + "push"
+
+    def target(self, command: str, cwd: str = "/w") -> str | None:
+        r = subprocess.run([sys.executable, str(self.SCRIPT), cwd], input=command,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout.strip()
+        if not out:
+            return None
+        kind, _, path = out.partition("\t")
+        self.assertEqual(kind, "push")
+        return path
+
+    def test_finds_push_behind_wrappers_comments_and_continuations(self):
+        p = self.PUSH
+        for cmd in (p, f"# 枝を送る\n{p} -u origin HEAD", f"git log --format=%h#%s -1 && {p}",
+                    f"timeout 120 {p} origin HEAD", f"if {p} origin HEAD; then echo ok; fi",
+                    f"for b in a c; do {p} origin $b; done", f"{{ {p}; }}", f"env FOO=1 {p}",
+                    f"! {p}", f"/usr/bin/{p}", f"git --no-pager push", f"git -c a.b=c push",
+                    f"{p} -u origin HEAD 2>&1 | tail -n 20", f"git log -n 3 && {p}",
+                    f"git branch -d old && {p}", f"grep x <<<\"word\"\n{p}",
+                    f"git commit -m \"$(cat <<'EOF'\nfix: a \\\nEOF\n)\" && {p}"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.target(cmd), "/w")
+
+    def test_silent_for_commands_that_are_not_push(self):
+        p = self.PUSH
+        for cmd in ("git status", f"git commit -m '{p} later'", f'echo "{p}"', "git pushx", "legit push",
+                    "git log --grep push", "", f"{p} --dry-run", f"{p} -n origin b", f"{p} --delete origin b",
+                    f"{p} origin -d b", f"{p} origin HEAD \\\n  --dry-run", f"{p} 'origin",
+                    f"git commit -m \"$(cat <<'EOF'\nfix: {p} を止める\nEOF\n)\"",
+                    f"gh pr create --body \"$(cat <<EOF\n手順: {p} origin b\nEOF\n)\"",
+                    f"cat <<\\EOF > f\n{p}\nEOF", f"{p} -nv", f"{p} origin :old",
+                    f'cd "$WT" && {p}', f'git -C "$(pwd)" push'):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.target(cmd))
+
+    def test_resolves_the_tree_from_cd_and_dash_c(self):
+        p = self.PUSH
+        self.assertEqual(self.target(f"git -C /tmp \\\n  push"), "/tmp")
+        self.assertEqual(self.target(f"cd a && cd b && {p}"), "/w/a/b")
+        self.assertEqual(self.target(f"cd /a && git -C sub push"), "/a/sub")
+        self.assertEqual(self.target(f"(cd /a && make) ; {p}"), "/w")
+        self.assertEqual(self.target(f"cd ~/repo && {p}"), str(Path.home() / "repo"))
+        self.assertEqual(self.target(f'cd "/repo/b c" && {p}'), "/repo/b c")
+        self.assertEqual(self.target(f"git -C '/repo/b' push origin main"), "/repo/b")
+        self.assertEqual(self.target(f"cd /repo/b 2>/dev/null && {p}"), "/repo/b")
+        self.assertEqual(self.target(f"cd -- /repo/b && {p}"), "/repo/b")
+        self.assertEqual(self.target(f"pushd /repo/b && {p}"), "/repo/b")
 
 if __name__ == "__main__":
     unittest.main()
