@@ -9,6 +9,12 @@ cases:
         name: latency_budget
         max_latency_ms: 60000
 
+  # デスクトップアプリのコミットボタンが送る依頼文（GitHub issue #633）
+  - id: commit-app-button-ja
+    prompt: 作業ツリーの変更を、内容に合ったメッセージでコミットしてください
+    expected_skill: [dev-workflow:git-commit-helper, dev-workflow:commit]
+    k: 3
+
   - id: pr-ja
     prompt: PR作って
     # コマンド名 /pr とスキル名 pr-creator が非対称なため両方を許容（#186）

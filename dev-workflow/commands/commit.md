@@ -1,5 +1,5 @@
 ---
-description: "変更を分析して原子性重視の高品質コミットを作成する"
+description: "変更を分析して原子性重視の高品質コミットを作成する。コミットを頼まれたら、言い回しを問わず git commit を直接打たずにこれを使う"
 allowed-tools:
   - Bash
   - Read

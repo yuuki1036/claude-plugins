@@ -3,7 +3,8 @@ name: git-commit-helper
 description: |
   原子性重視の高品質コミット作成。
   変更を分析し、論理的な作業単位に分割して、Conventional Commits準拠の日本語メッセージでコミットする。
-  トリガー: ユーザーが「コミットして」「/git-commit-helper」「変更をコミット」と言った時。
+  トリガー: コミットを頼まれた時。言い回しは問わない（「コミットして」「変更をコミット」「〜をコミットしてください」「/git-commit-helper」）。
+  git commit を直接打つ前に、このスキルを通す。
   引数: --no-protect (Protected branchへの直接コミット許可), --with-push (コミット後に自動プッシュ)
 effort: medium
 allowed-tools:
