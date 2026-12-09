@@ -9,7 +9,7 @@
 - **self-review の Step 7 で直した修正を見直さないまま push しようとしたら、最初の push を 1 回止める**（GitHub issue #637）。直した行に入った退行が、push の後に外のレビューで見つかった実例がある。Step 7 の `prior-fixes.sh after-fix` が回し直すべきか（`next=`）を記録に残し、次の self-review の Step 1 が新しい `prior-fixes.sh review-started` で見直しの開始を記録する。`git push` の前の PreToolUse hook（新しい `hooks/scripts/unreviewed-fix-guard.sh`）が新しい `prior-fixes.sh push-check` を呼び、回し直すべきなのに見直しが始まっていなければ push を止めて、`--since=<tree>` を付けた回し直しを案内する。同じ作業ツリーのまま push をもう一度実行すれば通す。上限に達した回（`next=stop`）・記録が無い回・判定できない回・`--dry-run`・ブランチを消すだけの push は止めない
   - blocker: 回し直すかを決めるのは呼び出し元のフローで、Step 7 の報告で示すだけでは、回し直さずに push した回を止められない。push の時点で記録を読めるのは code-review だけで、dev-workflow の push-reminder.sh から読むとプラグイン間の依存になる
   - fallback: hook が無い環境では、Step 7 の報告の「レビューを通していない修正」の節（`--since=<fix_base>` での回し直しの案内）が従来どおり残る
-  - push かどうかと push する作業ツリーは `hooks/scripts/push-target.py` が字句の近似で決める。heredoc の本文・引用・コメントの中の push、パイプの後ろの `-n` を `--dry-run` と見なさない。`timeout` や `if` の後ろの push、`cd` と `git -C` で別の作業ツリーへ push する回は拾う
+  - push かどうかと push する作業ツリーは `hooks/scripts/push-target.py` が字句の近似で決める。heredoc の本文・引用・コメントの中の push は push と見なさず、パイプの後ろの `-n` も `--dry-run` と見なさない。`-nv` のようにまとめた短いオプションと `:<branch>` の削除は dry-run・削除として通す。`timeout` や `if` の後ろの push と、`cd` と `git -C`（引用したパスを含む）で別の作業ツリーへ push する回は拾い、`$` を含むパスのように push 先を決められない回は止めない
 - **agent の指示がテンプレートを Read させたかを計測に残す**（GitHub issue #637）。`measure-tokens.sh --json` が main の Agent 呼び出しの指示を数え、テンプレートのパスを渡さず指示を書き下ろした体を `agent_prompts.handwritten` に出す（`/references/prompts/` を含まない体と、reviewer・specialist で共通指示と観点のテンプレートの片方しか読ませていない体）。publish が payload の `agent_prompts` に載せ、書き下ろした体が 1 体以上なら WARN を出してレポート末尾に `⚠️ 計測:` の 1 行を足させる
 
 ### Changed
