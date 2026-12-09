@@ -133,6 +133,13 @@ class SessionContextTest(unittest.TestCase):
         self.assertEqual([l for l in got.split("\n") if not l.startswith("last_updated:")],
                          [l for l in expected.split("\n") if not l.startswith("last_updated:")])
         self.assertNotEqual(self.frontmatter()["last_updated"], "2026-01-01T00:00:00+09:00")
+        self.assertEqual(sum(l.startswith("last_updated:") for l in got.split("\n")), 1, "書き換えて、足さない")
+
+    def test_adds_last_updated_inside_the_frontmatter_when_missing(self):
+        self.file.parent.mkdir()
+        self.file.write_text(START_WRITTEN.replace("last_updated: 2026-01-01T00:00:00+09:00\n", ""), encoding="utf-8")
+        self.assertEqual(self.run_script(), "session_context=updated")
+        self.assertRegex(self.frontmatter()["last_updated"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
     def test_adds_the_mode_inside_the_frontmatter_when_missing(self):
         self.file.parent.mkdir()
@@ -151,7 +158,9 @@ class SessionContextTest(unittest.TestCase):
 
     def test_another_branch_or_no_frontmatter_is_replaced_by_the_minimal_form(self):
         self.file.parent.mkdir()
-        for text in (START_WRITTEN.replace("branch: feat/x", "branch: feat/old"), "# frontmatter が無い\n"):
+        # 3 つ目: 先頭が `---` でなければ、後ろの `---` までを frontmatter とみなさない
+        for text in (START_WRITTEN.replace("branch: feat/x", "branch: feat/old"), "# frontmatter が無い\n",
+                     "# 見出し\nbranch: feat/x\nissue_id: CP-1\n---\n"):
             with self.subTest(text=text[:20]):
                 self.file.write_text(text, encoding="utf-8")
                 self.assertEqual(self.run_script(), "session_context=created")
