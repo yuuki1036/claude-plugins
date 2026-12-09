@@ -60,6 +60,14 @@ ABSENT_WINDOW = 4
 LOG_LIMIT = 30
 #: 語彙落ちの回を列挙する上限
 DROPS_LIMIT = 20
+#: 層どうしを比べるとき、両方の層にこの件数（指標ごとの母数）が要る。下回る層の中央値は 1〜2 回の外れ値で動く
+MIN_LAYER_N = 5
+#: 前回比で並べる指標（比較表の行のキー）と、その中央値の母数のキー
+COMPARE_METRICS = (("reported", "reported_n"), ("sub_output_k", "sub_output_n"), ("sub_cache_read_k", "sub_cache_read_n"),
+                   ("main_output_k", "main_output_n"), ("fleet_min", "fleet_n"))
+#: 食い違いを探す指標。effort を上げれば増えると読める 2 つ（#644 の例）
+INVERSION_METRICS = ("reported", "sub_output_k")
+EFFORT_ORDER = ("low", "medium", "high", "xhigh", "max")
 
 
 def median(xs):
@@ -253,13 +261,16 @@ def last_ts_by_machine(rows, aliaser):
     return out
 
 
-def diff_since(rows, state, aliaser):
-    """前回の記録より後の回。マシンごとの最新の ts で切る — 別のマシンの回は後から同期されるので、
+def is_new(row, state, aliaser):
+    """前回の記録より後の回か。マシンごとの最新の ts で切る — 別のマシンの回は後から同期されるので、
     全体の最新の ts で切ると、前回より前の時刻で publish されて後から届いた回を落とす."""
+    return row["ts"] > state["last_ts_by_machine"].get(machine_of(row, aliaser), "")
+
+
+def diff_since(rows, state, aliaser):
     if state is None:
         return {"first_run": True, "n": len(rows), "by_machine": {}, "by_plugin": {}, "by_version": {}}
-    seen = state["last_ts_by_machine"]
-    new = [r for r in rows if r["ts"] > seen.get(machine_of(r, aliaser), "")]
+    new = [r for r in rows if is_new(r, state, aliaser)]
     return {
         "first_run": False,
         "n": len(new),
@@ -291,8 +302,8 @@ def dispatch_missing(p):
     return not isinstance(p.get("dispatch"), dict) or (isinstance(gaps, list) and "dispatch" in gaps)
 
 
-def comparison(rows, split=None, generation=None):
-    """世代 × effort × size_tier × delta/full（× 版の前後）で割った中央値の表。`generation` で 1 世代に絞る."""
+def group_layers(rows, split=None, generation=None):
+    """(層 → payload の list, 除いた再レビューの件数)。層は世代 × effort × size_tier × delta/full（× 版の前後）."""
     groups = {}
     rereview = 0
     for r in rows:
@@ -305,34 +316,105 @@ def comparison(rows, split=None, generation=None):
         key = (gen_of(p), text_of(p.get("effort"), "?"), text_of(p.get("size_tier"), "?"), scope_mode_of(p),
                version_group(p, split))
         groups.setdefault(key, []).append(p)
-    table = []
-    for key in sorted(groups, key=lambda k: tuple("" if x is None else str(x) for x in k)):
-        ps = groups[key]
+    return groups, rereview
 
-        def med(field, src=ps):
-            return median([v for v in (num(q.get(field)) for q in src) if v is not None and v >= 0])
 
-        reported = [sum(q[k] for k in REPORT_KEYS) for q in ps
-                    if all(num(q.get(k)) is not None for k in REPORT_KEYS)]
-        tok = [q["tokens"] for q in ps if tokens_ok(q)]
-        rel = [q for q in ps if reliable(q)]
-        miss = [q for q in rel if dispatch_missing(q)]
-        inter = [num(q["dispatch"].get("max_inter_wave_sec")) for q in rel if not dispatch_missing(q)]
+def layer_order(key):
+    return tuple("" if x is None else str(x) for x in key)
 
-        def tmed(field):
-            return median([v for v in (num(t.get(field)) for t in tok) if v is not None])
 
-        table.append({
-            "generation": key[0], "effort": key[1], "size_tier": key[2], "scope": key[3],
-            "version_group": key[4], "n": len(ps),
-            "fleet_min": med("duration_fleet_min"), "duration_min": med("duration_min"),
-            "reported": median(reported), "reported_n": len(reported),
-            "main_output_k": tmed("main_output_k"), "sub_output_k": tmed("sub_output_k"),
-            "sub_cache_read_k": tmed("sub_cache_read_k"), "tokens_n": len(tok),
-            "dispatch_missing": len(miss), "dispatch_n": len(rel),
-            "max_inter_wave_sec": median([v for v in inter if v is not None and v >= 0]),
-        })
+def layer_fields(key):
+    return {"generation": key[0], "effort": key[1], "size_tier": key[2], "scope": key[3], "version_group": key[4]}
+
+
+def layer_stats(ps):
+    """1 つの層の中央値。比較表の 1 行から層のキーを除いたもの."""
+    def vals(field):
+        return [v for v in (num(q.get(field)) for q in ps) if v is not None and v >= 0]
+
+    def med(field):
+        return median(vals(field))
+
+    reported = [sum(q[k] for k in REPORT_KEYS) for q in ps
+                if all(num(q.get(k)) is not None for k in REPORT_KEYS)]
+    tok = [q["tokens"] for q in ps if tokens_ok(q)]
+    rel = [q for q in ps if reliable(q)]
+    miss = [q for q in rel if dispatch_missing(q)]
+    inter = [num(q["dispatch"].get("max_inter_wave_sec")) for q in rel if not dispatch_missing(q)]
+
+    # publish は sub の体数を数えられなかった回（tokens-sub）で sub_* だけを None にするので、母数は指標ごとに数える
+    def tvals(field):
+        return [v for v in (num(t.get(field)) for t in tok) if v is not None]
+
+    return {
+        "n": len(ps),
+        "fleet_min": med("duration_fleet_min"), "fleet_n": len(vals("duration_fleet_min")),
+        "duration_min": med("duration_min"),
+        "reported": median(reported), "reported_n": len(reported),
+        "main_output_k": median(tvals("main_output_k")), "main_output_n": len(tvals("main_output_k")),
+        "sub_output_k": median(tvals("sub_output_k")), "sub_output_n": len(tvals("sub_output_k")),
+        "sub_cache_read_k": median(tvals("sub_cache_read_k")), "sub_cache_read_n": len(tvals("sub_cache_read_k")),
+        "tokens_n": len(tok),
+        "dispatch_missing": len(miss), "dispatch_n": len(rel),
+        "max_inter_wave_sec": median([v for v in inter if v is not None and v >= 0]),
+    }
+
+
+def comparison(rows, split=None, generation=None):
+    """世代 × effort × size_tier × delta/full（× 版の前後）で割った中央値の表。`generation` で 1 世代に絞る."""
+    groups, rereview = group_layers(rows, split, generation)
+    table = [dict(layer_fields(key), **layer_stats(groups[key])) for key in sorted(groups, key=layer_order)]
     return {"rereview_excluded": rereview, "split_version": split, "generation": generation, "rows": table}
+
+
+def since_previous_comparison(rows, state, aliaser, split=None, generation=None):
+    """前回の記録以降の回がある層ごとに、前回以前の回と以降の回の中央値を並べる（GitHub issue #644）。
+
+    全期間の比較表は前回以降の回を古い回と混ぜて割るので、崩れても中央値に出にくい。前回の比較表を
+    状態ファイルに残して差を取る形にしなかったのは、残した表も全期間の累計で同じく薄まるうえ、状態ファイルの
+    形を変えずに済むから（前回以降の回の切り分けは `last_ts_by_machine` で足りる）。
+    `comparable` は、前回以前と以降の両方の母数が `MIN_LAYER_N` 以上の指標."""
+    if state is None:
+        return {"first_run": True, "min_n": MIN_LAYER_N, "generation": generation, "rows": []}
+    new = [r for r in rows if is_new(r, state, aliaser)]
+    old = [r for r in rows if not is_new(r, state, aliaser)]
+    gnew, _ = group_layers(new, split, generation)
+    gold, _ = group_layers(old, split, generation)
+    table = []
+    for key in sorted(gnew, key=layer_order):
+        since, before = layer_stats(gnew[key]), layer_stats(gold.get(key, []))
+        metrics = {}
+        for m, n_key in COMPARE_METRICS:
+            metrics[m] = {"before": before[m], "since": since[m], "n_before": before[n_key], "n_since": since[n_key],
+                          "comparable": before[n_key] >= MIN_LAYER_N and since[n_key] >= MIN_LAYER_N}
+        table.append(dict(layer_fields(key), n_before=before["n"], n_since=since["n"], metrics=metrics))
+    return {"first_run": False, "min_n": MIN_LAYER_N, "generation": generation, "rows": table}
+
+
+def inversions(table_rows):
+    """同じ世代・規模・範囲（・版）で effort を 1 段上げた層の中央値が、下の層より小さい指標（GitHub issue #644）。
+
+    改善の仮説の候補で、誤りの判定ではない（上の effort で偽陽性が減って報告件数が下がるのは正常でありうる）。
+    比べるのは、その指標の母数が `MIN_LAYER_N` 以上の層だけを effort の順に並べたときに隣り合う層どうし
+    （母数の足りない中間の層は飛ばす）."""
+    by_layer = {}
+    for r in table_rows:
+        if r["effort"] in EFFORT_ORDER:
+            key = (r["generation"], r["size_tier"], r["scope"], r["version_group"])
+            by_layer.setdefault(key, {})[r["effort"]] = r
+    n_key = dict(COMPARE_METRICS)
+    out = []
+    for key in sorted(by_layer, key=layer_order):
+        efs = by_layer[key]
+        for m in INVERSION_METRICS:
+            levels = [e for e in EFFORT_ORDER if e in efs and efs[e][n_key[m]] >= MIN_LAYER_N
+                      and efs[e][m] is not None]
+            for lo, hi in zip(levels, levels[1:]):
+                if efs[hi][m] < efs[lo][m]:
+                    out.append({"generation": key[0], "size_tier": key[1], "scope": key[2], "version_group": key[3],
+                                "metric": m, "lower_effort": lo, "lower": efs[lo][m], "n_lower": efs[lo][n_key[m]],
+                                "higher_effort": hi, "higher": efs[hi][m], "n_higher": efs[hi][n_key[m]]})
+    return {"min_n": MIN_LAYER_N, "metrics": list(INVERSION_METRICS), "rows": out}
 
 
 # ---- `## 15` の更新条件 -----------------------------------------------------------
@@ -499,6 +581,7 @@ def build(args, aliaser):
         marker = {"status": "no-doc"}
     drops = vocab_drops(store_index, local_index, deny_keys(store))
     store_shown = store_display(store, aliaser) if store else None
+    comp = comparison(rows, args.split_version, args.generation)
     return {
         "scope": {
             "store": store_shown,
@@ -514,7 +597,10 @@ def build(args, aliaser):
         },
         "since_previous": diff_since(rows, state, aliaser),
         "commits": git_log_since(args.repo, state.get("main_commit") if state else None, gi["main_commit"]),
-        "comparison": comparison(rows, args.split_version, args.generation),
+        "comparison": comp,
+        "since_previous_comparison": since_previous_comparison(rows, state, aliaser, args.split_version,
+                                                               args.generation),
+        "inversions": inversions(comp["rows"]),
         "baseline": baseline_due(rows, marker),
         "vocab_drops": {"local_only": True, "runs": drops},
         "_state": {
@@ -538,6 +624,49 @@ def fmt(v):
 
 def short(sha):
     return sha[:7] if sha else "未取得"
+
+
+METRIC_LABELS = {"reported": "報告件数", "sub_output_k": "sub out k", "sub_cache_read_k": "sub cache_read k",
+                 "main_output_k": "main out k", "fleet_min": "fleet 分"}
+
+
+def layer_cells(r, split):
+    return [r["generation"], r["effort"], r["size_tier"], r["scope"]] + ([r["version_group"]] if split else [])
+
+
+def render_since_previous(sp, split):
+    out = ["### 前回の記録以降の層（前回以前の回との比較）"]
+    if sp["first_run"]:
+        return out + ["- 前回の記録が無いので出さない", ""]
+    if not sp["rows"]:
+        gen = "世代 %s 以外と" % sp["generation"] if sp.get("generation") else ""
+        return out + ["- 前回の記録以降の回が無い（%s再レビューを除く）" % gen, ""]
+    out.append("> 中央値の「前回以前 → 以降」。* は前回以前か以降の母数が %d 未満で、比べる材料にしない" % sp["min_n"])
+    head = ["世代", "effort", "size", "範囲"] + (["版"] if split else []) + ["n 以前/以降"] + \
+        [METRIC_LABELS[m] for m, _ in COMPARE_METRICS]
+    out.append("| " + " | ".join(head) + " |")
+    out.append("|" + "---|" * len(head))
+    for r in sp["rows"]:
+        cells = layer_cells(r, split) + ["%d/%d" % (r["n_before"], r["n_since"])]
+        for m, _ in COMPARE_METRICS:
+            c = r["metrics"][m]
+            cells.append("%s → %s%s" % (fmt(c["before"]), fmt(c["since"]), "" if c["comparable"] else " *"))
+        out.append("| " + " | ".join(cells) + " |")
+    out.append("")
+    return out
+
+
+def render_inversions(inv, split):
+    out = ["### 層どうしの食い違い（effort を上げた層で下がる指標）: %d 件" % len(inv["rows"])]
+    if inv["rows"]:
+        out.append("> 改善の仮説の候補で、誤りの判定ではない。母数 %d 以上の層どうしだけを比べた" % inv["min_n"])
+    for r in inv["rows"]:
+        layer = " / ".join([r["generation"], r["size_tier"], r["scope"]] + ([r["version_group"]] if split else []))
+        out.append("- %s: %s が %s %s（n=%d）→ %s %s（n=%d）"
+                   % (layer, METRIC_LABELS[r["metric"]], r["lower_effort"], fmt(r["lower"]), r["n_lower"],
+                      r["higher_effort"], fmt(r["higher"]), r["n_higher"]))
+    out.append("")
+    return out
 
 
 def render_text(res):
@@ -592,6 +721,8 @@ def render_text(res):
              fmt(r["max_inter_wave_sec"])]
         out.append("| " + " | ".join(cells) + " |")
     out.append("")
+    out.extend(render_since_previous(res["since_previous_comparison"], cp["split_version"]))
+    out.extend(render_inversions(res["inversions"], cp["split_version"]))
     bl = res["baseline"]
     out.append("### `## 15` の更新条件")
     mk = bl["marker"]

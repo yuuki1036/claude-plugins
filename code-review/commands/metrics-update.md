@@ -1,5 +1,5 @@
 ---
-description: "code-review の計測結果（review:completed の蓄積）を更新し、前回からの差分・比較表・`## 15` の更新条件・語彙落ちを集計して、関連 issue へのコメントと改善案の起票までを固定の手順で回す。投稿・起票は承認を取ってから行う トリガー: 「計測を更新」「計測結果を更新して」「metrics update」「/metrics-update」 引数: [--split-version <版>]（省略可）"
+description: "code-review の計測結果（review:completed の蓄積）を更新し、前回からの差分・比較表・前回以降の層の前回比・層どうしの食い違い・`## 15` の更新条件・語彙落ちを集計して、関連 issue へのコメントと改善案の起票までを固定の手順で回す。投稿・起票は承認を取ってから行う トリガー: 「計測を更新」「計測結果を更新して」「metrics update」「/metrics-update」 引数: [--split-version <版>]（省略可）"
 allowed-tools:
   - Bash
   - Read
