@@ -3,7 +3,7 @@
 #
 # Usage:
 #   plan-reviewers.sh plan --effort <low|medium|high|xhigh|max> --size-tier <small|medium|large|unknown> \
-#     [--activated <観点,...>] [--prior <観点,...>] [--delta] [--focus <観点,...> | --exclude <観点,...>] \
+#     [--activated <観点,...>] [--prior <観点,...>] [--delta] [--rereview] [--focus <観点,...> | --exclude <観点,...>] \
 #     [--spec <path>]... [--spec-source pr-issue:#N | knowledge:<path>]... [--issue-id <ID>]... \
 #     [--pr-issue-body <file>]... [--pr <N>]
 #   <確定テーブル> | plan-reviewers.sh check [--pr <N>]

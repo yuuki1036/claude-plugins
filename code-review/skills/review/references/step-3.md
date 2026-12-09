@@ -1,11 +1,11 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @fc3ef2fd -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @cb14cd94 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#8a @4886881f -->
 <!-- SSOT: code-review/references/triage-guide.md#2.5 @b0730968 -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @9c827464 -->
+<!-- SSOT: code-review/references/triage-guide.md#4 @2e507504 -->
 <!-- SSOT: code-review/references/triage-guide.md#5 @80247591 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @2847e600 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @d902cabd -->
+<!-- SSOT: code-review/references/triage-guide.md#6.3 @7bac5e24 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @8b4697ae -->
 ### 3. Phase 0: トリアージ
 
 `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` を Read で読み込み、そのロジックに従ってエージェント構成を決定する。

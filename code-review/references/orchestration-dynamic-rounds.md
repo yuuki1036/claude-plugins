@@ -4,10 +4,10 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#0 @d7242421 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @22cde26f -->
 <!-- SSOT: code-review/references/triage-dynamic-gates.md#8 @0f1352c3 -->
-<!-- SSOT: code-review/references/triage-dynamic-gates.md#8.5 @2ddbb3d9 -->
+<!-- SSOT: code-review/references/triage-dynamic-gates.md#8.5 @bd7a1cf9 -->
 <!-- SSOT: code-review/references/triage-dynamic-gates.md#9 @96ffb977 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @2847e600 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @891cef60 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.3 @7bac5e24 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.5 @d4c4fce6 -->
 
 **このファイルは、対応するフェーズを実行すると決まってから Read する。** スキップ条件は Step ファイル（review は `skills/review/references/step-5.*.md`、self-review は `skills/self-review/references/step-4.*.md`）にあり、全フェーズがスキップされるなら読む必要はない。中核（常時必要）は `orchestration-guide.md`、起動ゲートと選定ルールは `triage-dynamic-gates.md`。
 
@@ -66,10 +66,11 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave [--pr N]
 
 1. **surface 判定**: 変更 diff に対し triage-dynamic-gates.md `## 8.5` の判定を行う。DB 書込（`INSERT`/`UPDATE`/`DELETE` の生 SQL または ORM 書込 API `.create(`/`.update(`/`.save(`/`.upsert(` 等）/ 金銭・数量 numeric 演算 / 認可・認証、いずれかの正規表現ヒット、**または** reviewer が `[surface:high-risk]` フラグを返した場合に high-risk surface と判定する。review では **PR 自己申告 D1-High** も OR 判定に含める（self-review は PR を持たないため正規表現 + reviewer フラグのみ）
    - **判定は Phase 0（reviewer 起動前）で行う**（v2.41.0）。正規表現 + PR 自己申告は diff だけで決まるため事前に取れる。effort ゲートも通過していれば、下記 2 の skeptic を **reviewer 一括発行と同一メッセージで発火**する（triage-dynamic-gates.md `## 8.5` 起動タイミング）。結果の統合・dedup（下記 3）だけを 5.8 / 4.8 の位置で行う
+   - **self-review の `--since` と `--rereview` の回**は surface の値を問わず相乗りで発火する（effort ゲートも当てない。triage-dynamic-gates.md `## 8.5` の「修正を確かめる回の例外」/ #638）。この回に fallback は無い
    - **fallback（直列）**: reviewer の `[surface:high-risk]` フラグ由来で事後に surface=true になった場合のみ、reviewer 完了後に単独起動する。正規表現が取り逃した ORM 抽象越えのケースに限られる
 2. **手順 1 の相乗りで発火済みの場合、本手順は実行しない**（fallback 経路でのみ実行する。二重起動は「PR あたり skeptic 1 体・1 round」の上限違反であり `recall_skeptic.fired` の計測も壊す）。fallback のときのみ、`${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` を使用し、skeptic agent を **1 体**、`model: opus`, `effort: max` で起動する（isolation は orchestration-guide.md `## 0` に従う）
    - **findings / reviewer の推論は渡さない**（独立性の核）。diff と最小 focus、base ref のみ渡す。前回の指摘への修正（`prior_fixes:`）も findings なので渡さない
-   - **self-review の `--since` の回は `$DIFF_FILE` として delta の patch（`delta_file`）を渡し**、共通ブロックの `diff_file` は読まないと明記する。fallback の起動も、reviewer のフラグが delta の hunk を指すときだけ（triage-dynamic-gates.md `## 8.5` / GitHub issue #313）
+   - **self-review の `--since` の回は `$DIFF_FILE` として delta の patch（`delta_file`）を渡し**、共通ブロックの `diff_file` は読まないと明記する（GitHub issue #313）。この回は起動の判定を手順 1 の相乗りの側で済ませているので、fallback は無い（#638）
    - **共通ブロック（`agent_ctx_file`）のパスを渡す**: PR 番号・期待 HEAD SHA・`{{MAIN_ROOT}}` / `{{SEVERITY_THRESHOLD}}` はそこに入っているので**プロンプトに再掲しない**（v2.63.0 / orchestration-guide.md `## 3.5`。値の意味は `## 1` / `## 1.1`）。**`{{SEVERITY_THRESHOLD}}` は両 skill 共通で必須**（`## 2`）
 3. skeptic の指摘（`[recall-skeptic]` タグ付き）を既存指摘に統合。重複は dedup（同一ファイル ±5 行 + 類似内容）。skeptic の指摘も通常のスコアリング・報告マトリクス・**反証レイヤーの対象**に含める
    - **dedup 時はタグを残す側へ引き継ぐ**（どちらの本文を採用するかに関わらず）。reviewer 指摘と重複したときにタグごと捨てると skeptic の寄与が不可視になり過少計上される。**独立の skeptic が同じ問題に到達した事実は、reviewer が先に見つけていても失われない**

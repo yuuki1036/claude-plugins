@@ -1,11 +1,11 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @fc3ef2fd -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @cb14cd94 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#8a @4886881f -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @9c827464 -->
+<!-- SSOT: code-review/references/triage-guide.md#4 @2e507504 -->
 <!-- SSOT: code-review/references/triage-guide.md#5 @80247591 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @2847e600 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @891cef60 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @d902cabd -->
+<!-- SSOT: code-review/references/triage-guide.md#6.3 @7bac5e24 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.5 @d4c4fce6 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @8b4697ae -->
 ### 2. Phase 0: トリアージ
 
 `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` を Read で読み込み、そのロジックに従ってエージェント構成を決定する。
@@ -28,15 +28,16 @@ reviewer の体数・単独か束ねか・落とす観点は**自分で数えず
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --effort "${CLAUDE_EFFORT}" --size-tier <Step 1 の size_tier> \
   --activated <Stage 1 で起動条件を満たした観点をカンマ区切り> \
-  [--spec <path>] [--spec-source knowledge:<path>] [--focus <観点> | --exclude <観点>] [--prior <観点>] [--delta]
+  [--spec <path>] [--spec-source knowledge:<path>] [--focus <観点> | --exclude <観点>] [--prior <観点>] [--delta] [--rereview]
 ```
 
 - `--activated` には最小保証の 2 体と spec-compliance を入れない（前者は plan が足す。後者は入れると exit 2 — 仕様ソースから plan が決める）
 - `spec_source` の `repo-spec-touched`（diff が触った仕様書）/ `repo-spec-ref`（session-context・Issue ファイルが言及した仕様書）は plan が Step 1 の diff と参照から見つける。引数では渡さない
-- `## prior-fixes` が出た回は `--prior <行の観点をカンマ区切り>` を渡す（`--focus` の回も。前回の対象は絞り込みの外に置き、上限に収まらなければ落とさず相乗りにする / prior-fixes-guide.md の 1 節）。`--since` の回（`scope_mode=delta`）はさらに `--size-tier` に `delta_size_tier` を渡して `--delta` を足す（前回の対象は規模キャップの外の専任になり、effort 上限を超える分は相乗りになる / triage-guide.md `### 6.5`）
-- **delta が空（`delta_files=0`）の回は、構成を plan で決めず、check も呼ばない**。triage-guide.md `### 6.5` のとおり、前回の対象の観点の reviewer だけで直ったかを確かめる（前回の対象も無ければ agent を起動しない）。plan は最小保証と仕様ソースの spec-compliance を必ず足すので、この回の構成を表せない。前回の対象を確かめる回だけ、Round 2（Phase 4.5）の圧縮を決める `cap_source` を得るために plan を呼ぶ: `--effort "${CLAUDE_EFFORT}"` / `--size-tier <delta_size_tier>` と、渡されていれば `--focus` / `--exclude` を付け（`--activated` は空でよい）、`cap_source` の行だけを使う（構成の行は読まない。帯を手で当てて決めない / 2026-11-28 決定・GitHub issue #535）
+- `## prior-fixes` が出た回は `--prior <行の観点をカンマ区切り>` を渡す（`--focus` の回も。前回の対象は絞り込みの外に置き、上限に収まらなければ落とさず相乗りにする / prior-fixes-guide.md の 1 節）。`--since` の回（`scope_mode=delta`）はさらに `--size-tier` に `delta_size_tier` を渡して `--delta` を足す（規模キャップを掛けず effort 上限だけで決める。前回の対象は専任になり、effort 上限を超える分は相乗りになる / triage-guide.md `### 6.5`）
+- `--rereview` の回は plan に `--rereview` を渡す（規模キャップを掛けない。`--delta` と併せてよい / GitHub issue #638）
+- **delta が空（`delta_files=0`）の回は、構成を plan で決めず、check も呼ばない**。triage-guide.md `### 6.5` のとおり、前回の対象の観点の reviewer で直ったかを確かめ、skeptic も相乗りさせる（前回の対象も無ければ skeptic を含めて agent を起動せず、`skip_reason` は `no-surface`）。plan は最小保証と仕様ソースの spec-compliance を必ず足すので、この回の構成を表せない。前回の対象を確かめる回だけ、Round 2（Phase 4.5）の圧縮を決める `cap_source` を得るために plan を呼ぶ: `--effort "${CLAUDE_EFFORT}"` / `--size-tier <delta_size_tier>` / `--delta`（`--rereview` の回はそれも）と、渡されていれば `--focus` / `--exclude` を付け（`--activated` は空でよい）、`cap_source` の行だけを使う（構成の行は読まない。帯を手で当てて決めない / 2026-11-28 決定・GitHub issue #535）
 - 出力の読み方（kind・`piggyback`・`dropped` の理由・`excluded`・`spare`）と check の規則の一覧は triage-guide.md `## 4` 末尾の「plan の出力の読み方」。`dropped` の観点は `missing_coverage` に識別子で記録し、理由をレポートの「⚠️ 欠損観点」に写す
-- explorer と specialist の体数は従来どおり triage-guide で決める。上限は出力の `explorer_cap` / `specialist_cap`（effort 上限と規模キャップの min。`--focus` の回と、語彙内の観点が残る `--exclude` の回は effort 上限だけ）
+- explorer と specialist の体数は従来どおり triage-guide で決める。上限は出力の `explorer_cap` / `specialist_cap`（effort 上限と規模キャップの min。`--focus` の回と、語彙内の観点が残る `--exclude` の回と、`--since`（delta）・`--rereview` の回は effort 上限だけ）
 - exit 2 は引数の誤り（理由は stderr）。直して呼び直す
 
 数値を含まない規則は従来どおり:
@@ -63,6 +64,7 @@ TABLE
 
 Phase 0 の最後に、triage-dynamic-gates.md `## 8.5` の surface 判定（diff への正規表現 grep。self-review は PR を持たないため自己申告経路は無い。`--since` の回は `## delta` の `### surface` で判定する）を **必ず実施** する。安価な grep なので構成に関わらず常に行う（silent skip 防止・issue #85）。
 
+- **`--since`（delta）の回と `--rereview` の回は surface の値を問わず**、Phase 4.8 のスキップ条件（userConfig・`--focus` / `--exclude` によるスコープ絞り込み。この回は effort と surface ではスキップしない）に該当しなければ skeptic を相乗りさせる（2026-12-09 決定 / GitHub issue #638）。surface の判定は記録のため通常どおり行う
 - surface=true **かつ Phase 4.8 のスキップ条件（userConfig / effort / `--focus`・`--exclude` によるスコープ絞り込み）のいずれにも該当しない**場合、skeptic を **Step 4 の reviewer 一括発行に相乗りさせる**（同一メッセージ内で発火。1 wave 削減）。**条件は個別に列挙せず Phase 4.8 の定義を参照すること**（Step ごとにファイルを読む構成では 4.8 の本文をまだ読んでいないので、この時点で `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-4.8.md` のスキップ条件を Read して判定する / GitHub issue #426）（相乗りで起動が前倒しされるため、4.8 に到達してからスキップ判定しても手遅れ）
 - surface=true だがスキップ条件に該当する場合は、`skip_reason` を記録して Step 6 レポートと payload に出す（従来どおり）
 - reviewer の `[surface:high-risk]` フラグ由来で事後に surface=true になる経路は Phase 4.8 の fallback で拾う

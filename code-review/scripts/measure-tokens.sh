@@ -154,6 +154,29 @@ tool_of = {}      # tool_use_id -> ツール名（main のみ）
 # 5 体が `uuid` 別・`message.id` 共通で、各行の content は 1 ブロックだけ）。`uuid` で束ねると
 # **一括発行した回まで「1 体ずつの wave」に見え、全件が serial に落ちる**
 agent_dispatch = {}
+# main が発行した Agent の tool_use id → テンプレートを読ませずに指示を書き下ろしたか（判定は `_handwritten` /
+# GitHub issue #637）。書き下ろすと観点の手順・報告の形が agent に届かない（実測で 1 回）
+agent_prompts = {}
+
+
+def _handwritten(prompt):
+    """テンプレートを Read させずに書き下ろした指示か。
+
+    reviewer と specialist は共通指示（reviewer-common.md）と観点のテンプレート（focus/ か specialist/）の
+    両方を読ませる。片方だけの指示は、もう片方を書き下ろしたものとして数える（#637 のセルフレビュー）。
+    ほかのテンプレート（skeptic・反証・meta・explorer など）を渡した指示は書き下ろしに数えない。それらは
+    worktree の準備のために reviewer-common.md を並べることがある
+    """
+    names = re.findall(r"/references/prompts/([\w./-]+\.md)", prompt)
+    if not names:
+        return True
+    if any(n != "reviewer-common.md" and not n.startswith(("focus/", "specialist/")) for n in names):
+        return False
+    common = "reviewer-common.md" in names
+    focus = any(n.startswith(("focus/", "specialist/")) for n in names)
+    return common != focus
+
+
 # toolUseId -> 結果が返り、かつ `is_error` でないか（GitHub issue #154）。
 # **`description` は読まない** — 自由文で書式が安定しないうえ、Round 2 は仕様上
 # 同じ reviewer を再起動して出力を置換するので、字面では再試行と区別できない
@@ -296,6 +319,11 @@ for fpath, side in targets:
                         if blk.get("type") == "tool_use":
                             tool_of[blk.get("id")] = blk.get("name") or "?"
                             if blk.get("name") == "Agent":
+                                _prompt = (blk.get("input") or {}).get("prompt")
+                                # レビューの agent だけを数える。`AGENTS_UNTIL` 以降の起動は sub 側と同じく外す
+                                if isinstance(_prompt, str) and blk.get("id") and not (
+                                        agents_until and ts and ts >= agents_until):
+                                    agent_prompts.setdefault(blk.get("id"), _handwritten(_prompt))
                                 # 最初に見た値を残す（#346）。blob は上で除いてあり、ここは発行元のキーを
                                 # 持たない行が同じ Agent 呼び出しを再掲したときの保険（上書きすると、その体が
                                 # `unresolved` に落ちる）
@@ -748,6 +776,10 @@ if os.environ.get("AS_JSON") == "1":
         "wave_clock": wave_clock,
         # **モデル世代**（issue #169）。層別キーは `main`（単一世代の回だけ非 null）
         "models": models_out,
+        # 手書きの指示で起動した体数（issue #637）。`handwritten` はテンプレートを読ませずに書き下ろした体
+        # （`_handwritten`）。publish が payload の `agent_prompts` に載せ、1 体以上なら警告する
+        "agent_prompts": {"total": len(agent_prompts),
+                          "handwritten": sum(1 for v in agent_prompts.values() if v)},
     }, ensure_ascii=False, separators=(",", ":")))
     sys.exit(0)
 

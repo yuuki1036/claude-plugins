@@ -188,7 +188,7 @@ diff に以下の **危険パターン** が検出された場合、対応する
 - 文字列マッチは false positive を伴うが、specialist の役割は「人間判断を促す」ことなので積極的に起動して問題ない。**トリガー感度（検出正規表現）は effort に関わらず変更しない**（recall 直撃のため）
 - specialist には `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と、対応する Focus テンプレート `${CLAUDE_PLUGIN_ROOT}/references/prompts/specialist/<key>.md` を Read させる（reviewer の Focus テンプレートの位置に specialist のテンプレートが入る。渡し方は orchestration-guide.md `## 3.5`）
 - specialist の指摘は **大半が BLOCKER または CRITICAL** になるため、低 confidence でも報告マトリクスで人間に届く
-- specialist は reviewer 枠とは別カウント（specialist 起動で reviewer 枠を圧迫しない）。**体数は `## 7` の effort 適応表と `### 6.2` の規模キャップの min**（規模側は small 1 体 / medium 2 体。`--focus` の回と、語彙内の観点が残る `--exclude` の回は effort 上限だけ）: high 以下では複数 red-flag ヒット時に 1〜2 体へ束ねて該当テンプレートを連結注入する（specialist-guardrail-bypass のみ単独 1 体を維持）。xhigh / max は個別起動・上限 6 体。束ね時の出力規約は `${CLAUDE_PLUGIN_ROOT}/references/prompts/bundle-rules.md` を参照
+- specialist は reviewer 枠とは別カウント（specialist 起動で reviewer 枠を圧迫しない）。**体数は `## 7` の effort 適応表と `### 6.2` の規模キャップの min**（規模側は small 1 体 / medium 2 体。`--focus` の回と、語彙内の観点が残る `--exclude` の回と、self-review の `--since`（delta）と `--rereview` の回は effort 上限だけ）: high 以下では複数 red-flag ヒット時に 1〜2 体へ束ねて該当テンプレートを連結注入する（specialist-guardrail-bypass のみ単独 1 体を維持）。xhigh / max は個別起動・上限 6 体。束ね時の出力規約は `${CLAUDE_PLUGIN_ROOT}/references/prompts/bundle-rules.md` を参照
 
 ### PR コンテキストによる観点追加・冗長化（review skill のみ）
 
@@ -213,7 +213,7 @@ review の Step 1（`skills/review/references/step-1.md`）が保存した PR �
 | 大規模リファクタ（10+ファイル） | 3-5 | アーキテクチャレイヤー単位 |
 | 共通モジュールの変更 | +1 | 呼び出し元の影響範囲調査 |
 
-- **上限**: `## 7` の effort 適応表と `### 6.2` の規模キャップの **min**（effort 側は high 4 体 / xhigh・max 6 体、規模側は small 0 体 / medium 2 体）。`--focus` の回と、語彙内の観点が残る `--exclude` の回は規模キャップを掛けず、effort 上限だけになる（`## 4` 末尾の plan の節 / GitHub issue #509。語彙外の値だけの `--exclude` は引数なしと同じに掛ける / GitHub issue #535）
+- **上限**: `## 7` の effort 適応表と `### 6.2` の規模キャップの **min**（effort 側は high 4 体 / xhigh・max 6 体、規模側は small 0 体 / medium 2 体）。`--focus` の回と、語彙内の観点が残る `--exclude` の回と、self-review の `--since`（delta）と `--rereview` の回は規模キャップを掛けず、effort 上限だけになる（`## 4` 末尾の plan の節 / GitHub issue #509。語彙外の値だけの `--exclude` は引数なしと同じに掛ける / GitHub issue #535）
 
 ### reviewer の冗長度判定
 
@@ -239,7 +239,7 @@ review の Step 1（`skills/review/references/step-1.md`）が保存した PR �
 
 他の観点も必要に応じて angle を設定する。
 
-- **reviewer 上限**: `## 7` の effort 適応表と `### 6.2` の規模キャップの **min**（effort 側は high 6 体 / xhigh・max 10 体、規模側は small 3 体 / medium 5 体。最小保証の 2 体は規模キャップより優先。`--focus` の回と、語彙内の観点が残る `--exclude` の回は effort 上限だけ）
+- **reviewer 上限**: `## 7` の effort 適応表と `### 6.2` の規模キャップの **min**（effort 側は high 6 体 / xhigh・max 10 体、規模側は small 3 体 / medium 5 体。最小保証の 2 体は規模キャップより優先。`--focus` の回と、語彙内の観点が残る `--exclude` の回、self-review の `--since` と `--rereview` の回は effort 上限だけ）
 - **単独維持の観点が上限に収まらないときの順**（small の 3 体など）: 最小保証の 2 体（bug-detection・claude-md-compliance）→ **仕様ソースがあれば spec-compliance** → security → layer-responsibility（low / medium では単独ではなく設計バンドル）→ 残りは束ねる。仕様ソースのある回で spec-compliance を落とすと、Issue や spec との照合がその回まるごと起きない。落ちた観点は従来どおり `missing_coverage` に記録する
 - **この順・上限・束ねは `scripts/plan-reviewers.sh plan` が適用する**（self-review Step 2.2 / review Step 3.2。GitHub issue #351 — 表を読んで数えた回に high の上限 6 を 5 と数え、spec-compliance より security を先に取った）。オーケストレーターは数え直さず plan の行に従い、起動前に `check` で突き合わせる（orchestration-guide.md `### 8a`）。順・単独維持の観点・設計バンドル・`## 7` / `### 6.2` の表は `scripts/lib/reviewer_plan.py` に複製してあり、テストが本ファイルと突き合わせる（変えるときは両方直す）
 - **plan の出力の読み方**（self-review / review 共通）:
@@ -247,7 +247,7 @@ review の Step 1（`skills/review/references/step-1.md`）が保存した PR �
   - `dropped	<観点>	<理由>` は起動しない観点。`missing_coverage` に識別子で記録し、理由をレポートの「⚠️ 欠損観点」に写す: `size-cap` = 規模キャップで未起動 / `effort-cap` = effort 上限で未起動（単独維持の観点・low・medium の設計バンドル）/ `overflow` = 束ねても reviewer 上限を超えた
   - `excluded` は `--focus` / `--exclude` で外した観点（欠損ではない）。`out_of_vocab` は「語彙外の focus」に書く。`--focus` の値が語彙外だけの回は `scope=focus` のまま reviewer の行が出ない（前回の対象の行は残る。全体レビューに倒さない / GitHub issue #388）。`--exclude` の値が語彙外だけの回は逆に `scope=full` で、引数なしと同じく規模キャップを掛ける（外す観点が 1 つも残らない / GitHub issue #535）。`spec_source	none` は仕様ソースなし、`spec_missing` は `--spec` のファイルが無い。`spec_source	repo-spec-touched` / `repo-spec-ref` は plan が diff と参照から見つけた repo の仕様書（引数では渡さない。PR に紐づく GitHub Issue の本文が言及した文書は、`--pr-issue-body` で本文を渡した回だけ `repo-spec-ref` に数える / GitHub issue #391）
   - `prior_specialist	<key>` は前回の対象の specialist。plan の範囲外なので check には流さず、prior-fixes-guide.md の 1 節のとおり red-flag の有無によらず起動して前回の対象を渡す
-  - `--focus` の回と、語彙内の観点が残る `--exclude` の回は規模キャップを reviewer・explorer・specialist のどれにも掛けない（effort 上限は掛ける / GitHub issue #509）。size_tier が `unknown` の回も規模キャップを掛けない（small に倒すと大きな diff が最小構成で黙って処理される）
+  - `--focus` の回と、語彙内の観点が残る `--exclude` の回は規模キャップを reviewer・explorer・specialist のどれにも掛けない（effort 上限は掛ける / GitHub issue #509）。size_tier が `unknown` の回も規模キャップを掛けない（small に倒すと大きな diff が最小構成で黙って処理される）。`--delta` / `--rereview` を渡した回も掛けない（出力の `rereview` 行が渡したかを写す / GitHub issue #638）
   - `spare` は前回の対象の専任でない行を足せる残りの枠。`cap_source` は効いた上限（`effort` / `size` / `scope`）
   - check の NG の規則: `over-cap` / `min-guarantee` / `spec-missing` / `solo-bundled` / `over-bundled` / `redundant-not-allowed` / `unknown-focus` / `not-in-plan` / `unaccounted` / `wrong-reason` / `dropped-revived`（落とした観点を起こした）/ `bad-prior`（prior の行が plan と違う）/ `bad-piggyback`（plan に無い相乗り）/ `not-plan-row`（行の観点の組が plan と違う。束ね直して体数を変えた）。直し方は NG 行の 4 列目
 
@@ -347,7 +347,7 @@ Phase 0 の出力はエージェント構成テーブルとして表示する。
 
 ## 6. 規模判定と規模キャップ（体数上限の第 2 系統）
 
-体数の実効上限は **effort 上限（`## 7`）と規模キャップ（本節）の min** で決まる。`--focus` の回・語彙内の観点が残る `--exclude` の回と、帯が `unknown` の回は規模キャップを掛けず、effort 上限だけになる（`### 6.3` の「規模キャップを掛ける回」の外 / GitHub issue #509）。
+体数の実効上限は **effort 上限（`## 7`）と規模キャップ（本節）の min** で決まる。`--focus` の回・語彙内の観点が残る `--exclude` の回と、帯が `unknown` の回は規模キャップを掛けず、effort 上限だけになる（`### 6.3` の「規模キャップを掛ける回」の外 / GitHub issue #509）。self-review の `--since`（delta）の回と `--rereview` の回も掛けない（指摘に応じた直後の差分は小さく、規模で体数を下げると見落としが残る / 2026-12-09 決定・GitHub issue #638）。
 
 effort だけで上限を決めると、小さな PR にも effort 上限いっぱいの体数が張り付く。実測（GitHub issue #96）: 9 ファイル / `+116 -22`（うち本番コードは 3 ファイル `+22 -13`、残りはテスト 5 + doc 1）の PR を xhigh で流したところ explorer 4 + reviewer 10 + specialist 1 + Round 2 explorer 2 = **17 体**が起動し、レポートまで 95 分・締めまで 130 分かかった。旧 `## 6` は「Phase 0 が明確な判断を下せない場合」限定のフォールバックだったため、diff シグナルが読めてしまうと規模が上限に一切効かなかった。
 
@@ -373,7 +373,7 @@ core が 0（テスト・doc のみの PR）の場合は `## 2.5` のモード�
 
 - **判定は large → medium → small の順**に上から当て、最初に条件を満たした帯を採る（条件が重なる場合は大きい帯が勝つ。例: 2 ファイル / 600 行は行数で large）
 - **large 帯は規模キャップを課さない**（effort 上限がそのまま実効上限になる）
-- **`--focus` の回・語彙内の観点が残る `--exclude` の回と、帯が `unknown` の回も規模キャップを掛けない**（本節冒頭。explorer・reviewer・specialist のどれにも掛けない / GitHub issue #509。語彙外の値だけの `--exclude` は引数なしと同じに掛ける / GitHub issue #535）
+- **`--focus` の回・語彙内の観点が残る `--exclude` の回と、帯が `unknown` の回も規模キャップを掛けない**（self-review の `--since` と `--rereview` の回も同じ / #638。本節冒頭。explorer・reviewer・specialist のどれにも掛けない / GitHub issue #509。語彙外の値だけの `--exclude` は引数なしと同じに掛ける / GitHub issue #535）
 - **最小保証（reviewer-bugs + reviewer-claude-md の 2 体）は規模キャップより優先**する。small でもこの 2 体は必ず起動する
 - キャップに収まらない観点は、effort 上限超過と同じ扱いで `missing_coverage` に識別子 `<focus>` を**必ず記録**する（脱落を silent にしない。**規模キャップで落ちた旨はレポート本文へ**。該当するのは plan の `dropped` 行の理由が `size-cap` のもの。規模キャップを外して割り当て直すと入る観点だけがこの理由になるので、large では出ない）。近接観点のバンドル（`## 7`）による吸収を先に試みる
 - 判定した帯と core の実数は Phase 0 の出力（`## 5`）とレポート冒頭・`review:completed` payload の `size_tier` に必ず出す（キャップが効いたことを事後に検証できるようにする）
@@ -383,8 +383,8 @@ core が 0（テスト・doc のみの PR）の場合は `## 2.5` のモード�
 規模キャップが削るのは **breadth（並べる体数）だけ**。depth を担う層は帯に関わらず effort の指定どおり動かす。
 
 - **削る**: explorer / reviewer / specialist の体数、冗長ペア、Round 2 の追加 explorer（**plan が `cap_source=size`（帯の reviewer の規模キャップ（`### 6.2`）が effort 上限（`## 7`）を下回った）を出した回は、Round 2 は effort に関わらず triage-dynamic-gates.md `## 8` の 1 段圧縮経路を使う**）
-  - Round 2 の圧縮の条件の正本はこの項（GitHub issue #515）。規模キャップを掛けるか（`--focus` の回・語彙内の観点が残る `--exclude` の回・帯が `unknown` の回は掛けない）は plan だけが判定し、オーケストレーターは帯を手で当てない。構成を plan で決めない回（review の default-mode 以外のモードと、self-review の `--since` で delta が空の回 — `### 6.5`）も、`cap_source` を得るために plan を呼び、`cap_source` の行だけを使う（構成の行は読まず、check も呼ばない。呼び方は review の Step 3.2・self-review の Step 2.2 / 2026-11-28 決定・GitHub issue #535）
-  - self-review の `--since` の回は、plan の `--size-tier` に `delta_size_tier` を渡す（`### 6.5`）
+  - Round 2 の圧縮の条件の正本はこの項（GitHub issue #515）。規模キャップを掛けるか（`--focus` の回・語彙内の観点が残る `--exclude` の回・帯が `unknown` の回・self-review の `--since`（delta）と `--rereview` の回は掛けない）は plan だけが判定し、オーケストレーターは帯を手で当てない。構成を plan で決めない回（review の default-mode 以外のモードと、self-review の `--since` で delta が空の回 — `### 6.5`）も、`cap_source` を得るために plan を呼び、`cap_source` の行だけを使う（構成の行は読まず、check も呼ばない。呼び方は review の Step 3.2・self-review の Step 2.2 / 2026-11-28 決定・GitHub issue #535）
+  - self-review の `--since` の回は、plan の `--size-tier` に `delta_size_tier` を渡して `--delta` を足す。`--rereview` の回は `--rereview` を足す。どちらの回も plan は規模キャップを掛けないので、`cap_source=size` にならず Round 2 を圧縮しない（`### 6.5` / #638）
 - **削らない**: reviewer 個々の effort（`## 7` の連動表どおり。xhigh 指定なら reviewer は `xhigh` のまま）、冷や読み skeptic（5.8）、反証レイヤー（5.9）、self-review の Markdown 推敲 agent（体数の上限の外。core が 0 行の doc だけの変更でも起動する）。いずれも 1〜数体で、小さな diff ほど 1 体あたりの費用対効果が高い
 - **例外 1 つだけ: meta-reviewer（5.6）は `small` 帯かつ BLOCKER 不在のときスキップする**（v2.60.0 / triage-dynamic-gates.md `## 8`）。**この原則に対する唯一の例外**であり、根拠が n=1 と弱いためロールバック条件つきの暫定措置として入れてある（`design-notes/triage-rationale.md`）。**他の depth 層へ横展開しないこと** — skeptic / 反証は帯連動させない
 
@@ -409,11 +409,11 @@ self-review に `--since=<tree>` が渡され、`## delta` が `scope_mode=delta
   - delta の `### focus-signals` / `### red-flags` で立つ観点と specialist
   - 最小保証の 2 体（reviewer-bugs / reviewer-claude-md）
   - Stage 1 の型判定（spec-compliance・Markdown 推敲）は従来どおり行う。`--spec` や session-context（`issue_id` か本文があるもの）があれば spec-compliance は起動する
-- **体数**: 前回の対象の観点は `--focus` と同じく**規模キャップの外**に置き、専任の reviewer を起動する（相乗りにすると、修正の確認が他の観点の片手間になる）。ただし `## 7` の effort 上限は超えない — 超える分の観点だけを近い観点の reviewer に相乗りさせる。観点のキーが specialist や `recall-skeptic` / `meta` の行の割り当ては prior-fixes-guide.md の 1 節。残りの観点と explorer に、`## 7` の effort 上限と `delta_size_tier` の規模キャップ（`### 6.2` の表）の小さい方を掛ける（`--focus` か、語彙内の観点が残る `--exclude` と一緒のときは規模キャップを掛けない。下の項）
+- **体数**: 前回の対象の観点は `--focus` と同じく**規模キャップの外**に置き、専任の reviewer を起動する（相乗りにすると、修正の確認が他の観点の片手間になる）。ただし `## 7` の effort 上限は超えない — 超える分の観点だけを近い観点の reviewer に相乗りさせる。観点のキーが specialist や `recall-skeptic` / `meta` の行の割り当ては prior-fixes-guide.md の 1 節。残りの観点と explorer には `## 7` の effort 上限だけを掛け、`delta_size_tier` の規模キャップは掛けない（2026-12-09 決定 / GitHub issue #638。指摘に応じた直後の差分は小さいことが多く、規模で体数を下げると見落としが残る）
 - **担当ファイル**: delta のファイル一覧を `diff-slice.sh <delta_file> --list` で取り、`## files` と合わせて割り当てる。delta には、base の状態へ戻して diff 全体から外れたファイルも入る（`## files` には出ない）。漏らすと、戻したことで壊れた呼び出し側を誰も見ない
-- **run の中のゲート**: meta-reviewer の size-tier（`### 6.3` の例外）と Round 2 の圧縮は `delta_size_tier` で判定する
+- **run の中のゲート**: meta-reviewer の size-tier（`### 6.3` の例外）は `delta_size_tier` で判定する。Round 2 は圧縮しない（規模キャップを掛けないので `cap_source=size` にならない）。冷や読み skeptic は effort と surface を問わず起動する（triage-dynamic-gates.md `## 8.5` の「修正を確かめる回の例外」/ #638）
 - **payload の `size_tier` は diff 全体の帯のまま**（`### 6.2` の「payload の `size_tier` に出す」の例外）。delta の帯は publish が `review_scope.delta_size_tier` に載せる。retro は delta の回を `size_tier` で層別する表から外す
-- **delta が空**（`delta_files=0`。修正が何も変えなかった回と、変更が未追跡ファイルだけの回。delta は追跡しているファイルに限る）: 前回の対象があれば、その観点の reviewer だけで直ったかを確かめる。前回の対象を確かめる回の Round 2 の圧縮は、構成を決めない plan を `delta_size_tier` の帯で呼び、その `cap_source` で `### 6.3` のとおり決める（構成の行は読まず、check も呼ばない。plan は最小保証と仕様ソースの spec-compliance を必ず足すので、この回の構成は表せない）。前回の対象も無ければ agent を起動せず指摘 0 件で終え、`mark t1` と `mark wave` を続けて打つ。`--embed` なら `findings: []` の FINDINGS_JSON と marker を返し、publish する（空の delta を返さずに止めると、呼び出し元が止まり方を決められない）
+- **delta が空**（`delta_files=0`。修正が何も変えなかった回と、変更が未追跡ファイルだけの回。delta は追跡しているファイルに限る）: 前回の対象があれば、その観点の reviewer だけで直ったかを確かめる。前回の対象を確かめる回の Round 2 の圧縮は、構成を決めない plan を `delta_size_tier` の帯と `--delta`（`--rereview` の回はそれも）で呼び、その `cap_source` で `### 6.3` のとおり決める（構成の行は読まず、check も呼ばない。plan は最小保証と仕様ソースの spec-compliance を必ず足すので、この回の構成は表せない）。冷や読み skeptic も上の「run の中のゲート」のとおり起動する。前回の対象も無ければ skeptic を含めて agent を起動せず指摘 0 件で終え（`recall_skeptic.skip_reason` は `no-surface`。読む差分も前回の対象も無いので、修正を確かめる回の例外の外とする）、`mark t1` と `mark wave` を続けて打つ。`--embed` なら `findings: []` の FINDINGS_JSON と marker を返し、publish する（空の delta を返さずに止めると、呼び出し元が止まり方を決められない）
 - **`--focus` / `--exclude` と一緒のとき**（読む範囲は delta のまま。skeptic と反証は `scope` でスキップする。`--exclude` の値が語彙外だけの回は絞り込みに数えず、`--exclude` が無い回と同じに扱う — skeptic と反証も動かし、規模キャップも掛ける / GitHub issue #535）:
   - `--focus`: 指定した観点と前回の対象の観点を規模キャップの外で起動し、それ以外は起動しない
   - `--exclude`: 指定した観点を構成から外し、残りは上の規則（delta のシグナル・最小保証・前回の対象）で決める。体数には規模キャップを掛けず、effort 上限だけを掛ける（GitHub issue #509）。前回の対象の観点は外さない（prior-fixes-guide.md の 1 節）
@@ -421,7 +421,7 @@ self-review に `--since=<tree>` が渡され、`## delta` が `scope_mode=delta
 ## 7. 最小保証とフェーズ上限（effort 適応 / effort 側上限の正本。実効上限は `### 6.2` との min）
 
 - **最小保証**: reviewer-bugs（focus: bug-detection）+ reviewer-claude-md（focus: claude-md-compliance）の2体は Phase 0 の判断・規模キャップに関わらず常に起動
-- **実効上限 = min(effort 上限（本表）, 規模キャップ（`### 6.2`))**（規模キャップを掛ける回。`--focus` の回・語彙内の観点が残る `--exclude` の回と、帯が `unknown` の回は effort 上限だけ — `### 6.2`）。effort 上限は「深さの予算」、規模キャップは「広さの上限」で、両者は独立に効く。どちらか小さい方を採る（GitHub issue #96。effort 上限だけを見ると小 PR に上限いっぱいの体数が張り付く）
+- **実効上限 = min(effort 上限（本表）, 規模キャップ（`### 6.2`))**（規模キャップを掛ける回。`--focus` の回・語彙内の観点が残る `--exclude` の回・self-review の `--since`（delta）と `--rereview` の回と、帯が `unknown` の回は effort 上限だけ — `### 6.2`）。effort 上限は「深さの予算」、規模キャップは「広さの上限」で、両者は独立に効く。どちらか小さい方を採る（GitHub issue #96。effort 上限だけを見ると小 PR に上限いっぱいの体数が張り付く）
 - effort 上限は実行時 effort = `${CLAUDE_EFFORT}` で決まる。**本表が effort 側上限の正本**（SKILL.md・他節の上限言及はここを参照する）:
 
 | 枠 | low / medium | high（既定） | xhigh / max |

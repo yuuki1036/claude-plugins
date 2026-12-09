@@ -54,3 +54,6 @@ Step 7 の修正は再レビューを通らない。回し直すたびに新し�
 - `before-fix` は最初に前回の記録を消す。tree を作れない・書けない回は記録が残らず、続く `after-fix` は `fix_base=missing` を出す（前回の起点からの変更を、今回直した分として出さない）
 - 回し直すかは呼び出し元のフローが決める。単独で起動した回は利用者の指示があったときだけで、`next=stop` の回は勧めない（Step 7 の「レビューを通していない修正を示す」）
 - `--embed` の回は Step 7 を通らないので記録しない。feature-dev は Phase 6.9 で回数を数える
+- **push の前に 1 回止める（2026-12-09 決定 / GitHub issue #637）**: 回し直さないまま push して、直した行に入った退行が外のレビューで見つかった実例がある。`after-fix` は記録に `next=` を残す。次の self-review の Step 1 は `prior-fixes.sh review-started [--since <tree>] [--staged]` を呼び、見直しが始まったら `reviewed=1` を書く（`--since` が記録の tree と同じ回と、`--since` も `--staged` も無い全体の回し直し。`--staged` の回と別の tree を渡した回は書かない）。PreToolUse の hook（`hooks/scripts/unreviewed-fix-guard.sh`）は `git push` の前に `prior-fixes.sh push-check` を呼ぶ。`next=rerun` で見直しが始まっておらず、記録の後に作業ツリーが変わっていれば `push_check=block` を出し、hook が push を止める。止めたときの tree を `blocked=` に書くので、同じ作業ツリーのまま push をもう一度実行すれば通る（見直さないと決めた回の逃げ道）
+  - 止めないのは: 記録が無い / `next=none`・`stop` / `next=` が無い（旧版の after-fix の記録）/ 見直し済み / 作業ツリーが記録から変わっていない / tree を作れない・記録を書けない（判定できない回は通す）。hook は `--dry-run` と、ブランチを消すだけの push（`--delete`）も止めない
+  - `before-fix` は記録を消して `tree=` と `reruns=` だけを書き直すので、`next=` / `reviewed=` / `blocked=` は次の修正のたびに消える

@@ -26,7 +26,8 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 - `--focus <観点>` — レビュー対象を特定の観点に絞る（最小保証 reviewer も focus に含まれない限り起動しない。カンマ区切りで複数指定可）
 - `--exclude <観点1,観点2>` — 同一セッションで既に検証済みの観点をスキップする
 - `--embed` — 他 plugin からの呼び出し用。終端の Step 7（指摘の修正と報告）を skip し、レポート + 機械可読 findings JSON を return する（feature-dev Phase 6 等で使用）
-- `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。観点と体数は delta で決める（feature-dev の G-V ループと Phase 6.9 が渡す）
+- `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。観点は delta で決め、体数は規模で下げない（feature-dev の G-V ループと Phase 6.9 が渡す）
+- `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する。体数を規模で下げず、冷や読み skeptic を effort と surface を問わず起動する
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
 
 ### review-triage
@@ -201,7 +202,7 @@ React/Next.js プロジェクトでは ui-quality に modern-web-checklist の�
 - **Phase 5.5 Adaptive deepening**: reviewer の `unmet_information` 申告をトリガーに Round 2 を 1 回実行（high 既定は該当 reviewer 再起動のみの 1 段圧縮・再起動 reviewer が自力探索 / xhigh・max は追加 explorer → reviewer 再起動の 2 段。規模キャップが effort 上限を下回った回は effort に関わらず 1 段圧縮）
 - **Phase 5.6 Meta-reviewer**: BLOCKER / CRITICAL 検出時、または報告見込みの MAJOR が 3 件以上あるときに、他 reviewer の見落とし観点を探すメタレビューを 1 ラウンド実行（effort xhigh/max のみ）。**反証レイヤー (Phase 5.9) と同一 wave で発行**し、meta が足した指摘だけを上限 5 件の追加反証バッチに回す（v2.61.0）。MAJOR 経路は v2.62.0 で追加 — 高 severity の存在だけを条件にしていた旧ゲートは実測 14 件中 1 回しか起動せず、価値率を測るサンプルすら貯まらなかった
 
-- **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す（effort xhigh/max）。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
+- **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す（effort xhigh/max。self-review の `--since` と `--rereview` の回は effort と surface を問わず起動する）。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
 - **Phase 5.9 反証レイヤー**: reviewer の指摘を独立エージェントが 5 件ずつのバッチで反証し、偽陽性を先回りで摘出する（effort high 以上）。**高 severity は消さず係争注記**にとどめ、MAJOR 以下のみ取り下げる
 
 いずれも `plugin.json` の userConfig（`enable_adaptive_rounds` / `enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic`）で無効化できる。
@@ -261,6 +262,14 @@ bash <plugin>/scripts/review-retro.sh --logs ... --show-paths   # 母集団行�
 ```
 
 出力にはマシンの生の名前とリポジトリのパスを出さない。マシンは label（`~/.config/claude-review/machine-label` に置いた `m1` などの値。未設定なら salt 付き HMAC の `m-xxxxxxxx`）で、`--logs` のパスは `<repo sha=xxxxxxxx>/.claude/events.jsonl` の形で出る。`~/.config/claude-review/post-publish` を実行可能にして置くと、publish が成功するたびに切り離して起動する（計測ストアへの同期を蹴る任意のフック。publish は待たない。shebang の無いスクリプトは `/bin/sh` で読む）。計測ストアとローカルのログを `--logs` で合算しても、同じイベントは `(ts, plugin)` で 1 件に数える。
+
+### 直した修正を見直さないままの push を止める（v2.176.0）
+
+self-review の Step 7 で直した修正を回し直さないまま push すると、最初の push を 1 回止める（GitHub issue #637）。直した行に入った退行が、push の後に外のレビューで見つかった実例がある。
+
+- Step 7 の `prior-fixes.sh after-fix` が、回し直すべきか（`next=`）を記録に残す。次の self-review の Step 1 が見直しの開始を記録する
+- `git push` の前の PreToolUse hook（`hooks/scripts/unreviewed-fix-guard.sh`）が `prior-fixes.sh push-check` を呼び、回し直すべきなのに見直しが始まっていなければ push を止めて、`--since=<tree>` を付けた回し直しを案内する
+- 同じ作業ツリーのまま push をもう一度実行すれば通す。回し直しの上限に達した回（`next=stop`）・記録が無い回・判定できない回・`--dry-run`・ブランチを消すだけの push は止めない
 
 ### commit 時のレビュー照合の記録（v2.172.0 / 実験）
 

@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#0 @d7242421 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @22cde26f -->
 <!-- SSOT: code-review/references/orchestration-guide.md#1 @25f2409b -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @ad2cb12f -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @bb203619 -->
 ### 4. 探索フェーズ（explorer 並列起動）
 
 Phase 0 が explorer を 1 体以上配置した場合のみ実行。explorer が不要と判断された場合はスキップして Step 4.9 へ。

@@ -3,8 +3,8 @@
 <!-- 正本依存（SSoT pin）。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-dynamic-rounds.md#6 @d8b24aeb -->
 <!-- SSOT: code-review/references/orchestration-dynamic-rounds.md#10 @9f4ea1e1 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @ad2cb12f -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @2847e600 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @bb203619 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.3 @7bac5e24 -->
 
 **このファイルは、対応するフェーズの起動可否を判断する段になってから Read する。** Phase 0 のエージェント構成決定（Stage 0〜2）には不要 — そちらは `triage-guide.md` だけで完結する。実行手順は `orchestration-dynamic-rounds.md`。
 
@@ -130,7 +130,7 @@ high-risk surface を含む変更に限り、事前所見と無関係に **findi
 3. **認可・認証**: 権限チェック / セッション / トークン / ロール判定に関わる変更
 4. **PR 自己申告 D1-High**: PR 本文・ラベルで著者が「高リスク」「D1-High」「要注意」と申告した変更（`${CLAUDE_PLUGIN_ROOT}/references/prompts/pr-context-rules.md` の D1-High 検出で拾う。review skill のみ）
 
-**self-review の `--since` の回（GitHub issue #313）**: 判定は delta（ダイジェストの `## delta` の `### surface`）に当て、起動した skeptic には `$DIFF_FILE` として delta の patch（`delta_file`）を渡す。reviewer のフラグによる fallback も、フラグが delta の hunk を指すときだけ起動する。修正が認可・永続層・金額に触れた回だけ effort max の 1 体を払い、触れていない回は再レビューのたびに足さない。
+**self-review の `--since` の回（GitHub issue #313）**: 判定は delta（ダイジェストの `## delta` の `### surface`）に当て、起動した skeptic には `$DIFF_FILE` として delta の patch（`delta_file`）を渡す。surface の判定は記録に残すが、起動は下の「修正を確かめる回の例外」で決まる。
 
 **偽陰性の保険**: 正規表現は ORM 抽象の深い経由（動的メソッド・ラッパー越しの書込）を取り逃しうる。reviewer はコード読解で high-risk surface に触れると判断したら `[surface:high-risk]` を申告する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` の「high-risk surface フラグ」で全 reviewer に指示。PR 自己申告 `${CLAUDE_PLUGIN_ROOT}/references/prompts/pr-context-rules.md` とは独立経路）。オーケストレーターは **正規表現ヒット ∨ reviewer フラグ ∨ PR 自己申告 D1-High で OR 判定**する。surface 偽陰性は recall 補強が丸ごと不発になるため、網羅は正規表現に依存しきらない。
 
@@ -140,6 +140,7 @@ high-risk surface を含む変更に限り、事前所見と無関係に **findi
   - **surface 判定は Phase 0 で先に行う**（相乗り発火の可否を reviewer 起動前に決めるため）。正規表現 + PR 自己申告 D1-High は Phase 0 で判定でき、effort ゲートを通過していれば reviewer 一括発行に skeptic を混ぜる
 - **上限**: **PR あたり skeptic 1 体・1 round のみ**（per-surface 起動ではない）。skeptic の指摘も通常の scoring・報告マトリクス・反証レイヤーの対象
 - **surface 非該当ならスキップ**: high-risk surface を含まない変更では起動しない（noise 爆発を避け high-risk に限定）
+- **修正を確かめる回の例外（2026-12-09 決定 / GitHub issue #638）**: self-review の `--since`（delta）の回と `--rereview` の回は、**effort と surface の判定を問わず skeptic を 1 体起動する**（reviewer wave に相乗り）。指摘に応じた直後の差分は小さく、effort と surface のゲートを当てると skeptic は起動しない。一方で同じ差分に見落としが残りやすい（実測: レビュー指摘への対応 80 行を medium・small 帯で回し、オプションを消したことでテストが外のリポジトリへ書くようになった退行を誰も拾わなかった）。止めるのは `enable_recall_skeptic: false` と `--focus` / `--exclude`（scope）と `--emergency` だけ。surface の判定は通常どおり記録する
 - **計測（skip 時も surface 判定は記録する）**: effort / userConfig / scope でスキップした場合も、正規表現部分の surface 判定（diff への grep で安価）だけは Phase 0 の構成判断（縮退構成・小 diff）と独立に必ず実施し、`review:completed` payload の `recall_skeptic` に記録する（review の Step 7（`skills/review/references/step-7.md`）/ self-review の Step 6.4（`skills/self-review/references/step-6.4.md`）の payload 規約参照）。加えて surface=true なら、`--embed` / event 発火の有無に依存しない **human レポート（Step 7 / Step 6 の「動的ラウンド」行）にも skeptic の起動有無（未起動時は skip_reason）を必ず出す**（headless 通常実行での silent skip を防ぐ・issue #85）
 
 ### high 起点のロールバック（v2.136.0 / #264）と以後の監視
@@ -159,21 +160,26 @@ high-risk surface を含む変更に限り、事前所見と無関係に **findi
 - **戻す範囲は全世代にした（世代で分岐させない）。** 該当したのは opus-5-5 層だけだが、opus-4-8 の 30% は xhigh 16 件が主で high の起動は 7 件しかなく、high を残す根拠にならない。opus-5 は n=4。世代分岐は分岐点を増やし新しい世代のたびに見直しが要るので、規約の世代分岐を採らない既存の判断（#210 の候補 2）と揃えた
 - 戻したことで消えるのは high 帯の skeptic 1 体ぶんのトークンで、壁時計は変わらない（reviewer wave に相乗りしているため）
 
-**ゲートを動かしたので `recall_skeptic.gate_schema` を 3 に上げた**（2 = high 起点 / 3 = xhigh/max 起点。`orchestration-measurement.md ## 16`）。以後の監視は 3 の層だけで読む:
+**ゲートを動かしたので `recall_skeptic.gate_schema` を 3 に上げた**（2 = high 起点 / 3 = xhigh/max 起点。`orchestration-measurement.md ## 16`）。**4 は修正を確かめる回の例外を足した版**（#638）で、初回の diff 全体の回のゲートは 3 と同じ。以後の監視は 3 以上の層を読み、**再レビューと delta の回は外す**（例外で effort・surface を問わず起動するため）:
 
 ```bash
-# ① 実装が効いているか: gate_schema >= 3 では effort=high の起動が 0 件のはず。
+# ① 実装が効いているか: gate_schema >= 3 の初回の diff 全体の回では effort=high の起動が 0 件のはず。
 #    0 でなければ SKILL 側のスキップ条件が戻っていない信号。
 #    **gate_schema で絞るのは必須**（GitHub issue #115）。high 起点の時期のサンプルは
 #    high で起動したまま永久に残るため、絞らないと常に「信号あり」を返す。日付では切らない（配布ラグ）
+#    再レビュー・delta の回は effort を問わず起動するので外す（#638）
 grep '"event":"review:completed"' .claude/events.jsonl | \
   jq -s '[.[] | select(.payload.recall_skeptic.fired == true and .payload.effort == "high"
-           and (.payload.recall_skeptic.gate_schema // 1) >= 3)] | length'
+           and (.payload.recall_skeptic.gate_schema // 1) >= 3
+           and (.payload.invocation.rereview != true)
+           and (.payload.review_scope.mode != "delta"))] | length'
 
 # ② xhigh/max 起点の価値率（撤去の判断材料）
 #    gate_schema >= 3 は attribution_schema >= 2 を含む（同じ publish が両方を注入する）
+#    再レビュー・delta の回は起動の条件が違うので外す（review-retro.sh も同じく外す / #313）
 grep '"event":"review:completed"' .claude/events.jsonl | \
-  jq -s '[.[] | select(.payload.recall_skeptic.fired == true and (.payload.recall_skeptic.gate_schema // 1) >= 3)] |
+  jq -s '[.[] | select(.payload.recall_skeptic.fired == true and (.payload.recall_skeptic.gate_schema // 1) >= 3
+           and (.payload.invocation.rereview != true) and (.payload.review_scope.mode != "delta"))] |
     if length == 0 then "no data"
     else {n: length, valuable: ([.[] | select(.payload.recall_skeptic.findings_added > 0)] | length)} end'
 ```

@@ -8,6 +8,8 @@
 #   prior-fixes.sh clear    # 今回の diff に入った分を記録から消す（publish-review-event.sh が呼ぶ）
 #   prior-fixes.sh before-fix [--since <tree>]   # Step 7 が直す前の作業ツリーを記録する（GitHub issue #446）
 #   prior-fixes.sh after-fix [--effort <effort>]  # 直した後に、レビューを通していない行と回し直しの回数を出す
+#   prior-fixes.sh review-started [--since <tree>] [--staged]  # self-review の Step 1。直した後の見直しが始まったら記録する
+#   prior-fixes.sh push-check     # push の前に、見直していない修正があるかを出す（hook の unreviewed-fix-guard.sh が呼ぶ）
 #
 # 記録は作業ツリー単位（`review_path priorfix`）なので、次のセッションの self-review からも読める。
 # match は triage-signals.sh が書いた diff（`review_path diff`）を読む。record / match / clear の本体は
@@ -19,6 +21,14 @@
 # after-fix がその後に変わったファイルと行数（= レビューを通していない行）を出す。次の self-review が
 # `--since=<その tree>` で回し直した回だけ回数を 1 足し、effort で決めた上限に来たら `next=stop` を出す。
 # 記録は作業ツリーごと（`review_path fixbase`）で、ブランチを見ない（detached HEAD でも出す）。
+#
+# review-started / push-check（GitHub issue #637）: 直した修正を見直さないまま push しても止まらなかった。
+# 記録に 3 つのキーを足す。after-fix が `next=`（hook からは Step 7 の effort が見えないので、上限の判定を残す）、
+# 次の self-review の Step 1 が `reviewed=1`（`--since=<記録の tree>` か、`--since` も `--staged` も無い回。
+# 後者は diff 全体を見直すので、prior-fixes-guide.md の 5 節と同じく見直しに数える）、push-check が止めた
+# 回の作業ツリーの tree を `blocked=`。同じ作業ツリーで 2 回目の push は通す。どのキーも before-fix が消す。
+# push-check は判定できない回をすべて通す（fail-open）。止めるのは `next=rerun` で、見直しが始まっておらず、
+# 記録の後に作業ツリーが変わっている回だけ
 #
 # 終了コード（before-fix / after-fix は引数の誤りだけ 2 で、ほかは失敗も 0 で返し、`fix_base=missing` /
 # `fix_base=unavailable` の行で知らせる。下の 3 つは record / match / clear のもの）:
@@ -49,11 +59,27 @@ max_reruns() {
   esac
 }
 
+# 記録の 1 キーを書き換える（同じキーの行を除いて足す）。同じ dir の一時ファイルから mv するので、途中で
+# 失敗しても記録は前の中身のまま残る
+fixbase_set() {
+  local tmp
+  tmp=$(mktemp "${BASEFILE}.XXXXXX" 2>/dev/null) || return 1
+  if { grep -v "^$1=" "$BASEFILE" 2>/dev/null; printf '%s=%s\n' "$1" "$2"; } > "$tmp" && mv -f "$tmp" "$BASEFILE" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
 case "$CMD" in
-  before-fix|after-fix)
+  before-fix|after-fix|review-started|push-check)
     BASEFILE=$(review_path fixbase) || exit 2
-    SINCE=""; EFFORT=""
+    SINCE=""; EFFORT=""; STAGED=0
     shift
+    if [ "$CMD" = push-check ] && [ $# -gt 0 ]; then
+      echo "usage: prior-fixes.sh push-check（引数は受けない）" >&2
+      exit 2
+    fi
     while [ $# -gt 0 ]; do
       # self-review は `--since=<tree>` の形で受けるので、`=` の形も空白区切りと同じに読む
       case "$1" in
@@ -61,16 +87,77 @@ case "$CMD" in
         --effort=*) EFFORT="${1#--effort=}"; shift ;;
         --since) [ $# -ge 2 ] || { echo "FATAL: --since に値が必要" >&2; exit 2; }; SINCE="$2"; shift 2 ;;
         --effort) [ $# -ge 2 ] || { echo "FATAL: --effort に値が必要" >&2; exit 2; }; EFFORT="$2"; shift 2 ;;
-        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix [--effort <effort>]" >&2; exit 2 ;;
+        --staged) STAGED=1; shift ;;
+        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix [--effort <effort>] | review-started [--since <tree>] [--staged]" >&2; exit 2 ;;
       esac
     done
     # add -A はリポジトリ全体が対象なので、作業ツリーのルートで走らせる
-    cd "$REVIEW_WT" 2>/dev/null || { echo "fix_base=unavailable"; exit 0; }
+    if ! cd "$REVIEW_WT" 2>/dev/null; then
+      case "$CMD" in
+        review-started) echo "review_started=unavailable" ;;
+        push-check) printf 'push_check=pass\nreason=unavailable\n' ;;
+        *) echo "fix_base=unavailable" ;;
+      esac
+      exit 0
+    fi
     PREV_TREE=""; PREV_RERUNS=0
     if [ -f "$BASEFILE" ]; then
       PREV_TREE=$(sed -n 's/^tree=//p' "$BASEFILE" | head -1)
       PREV_RERUNS=$(sed -n 's/^reruns=//p' "$BASEFILE" | head -1)
       case "$PREV_RERUNS" in ''|*[!0-9]*) PREV_RERUNS=0 ;; esac
+    fi
+    if [ "$CMD" = review-started ]; then
+      if [ -z "$PREV_TREE" ]; then
+        echo "review_started=no-record"
+      elif [ "$STAGED" = 1 ]; then
+        # index だけを見る回は、未ステージの修正を見ないので見直しに数えない
+        echo "review_started=staged"
+      elif [ -n "$SINCE" ] && [ "$SINCE" != "$PREV_TREE" ]; then
+        echo "review_started=other-since"
+      elif fixbase_set reviewed 1; then
+        echo "review_started=marked"
+      else
+        echo "review_started=unavailable"
+      fi
+      exit 0
+    fi
+    if [ "$CMD" = push-check ]; then
+      pass() { echo "push_check=pass"; echo "reason=$1"; exit 0; }
+      if [ -z "$PREV_TREE" ]; then
+        pass no-record
+      fi
+      PREV_NEXT=$(sed -n 's/^next=//p' "$BASEFILE" | head -1)
+      case "$PREV_NEXT" in
+        none) pass next-none ;;
+        stop) pass next-stop ;;
+        rerun) : ;;
+        # after-fix を回していない・前の版の記録。判定の材料が無いので通す
+        *) pass next-missing ;;
+      esac
+      if [ "$(sed -n 's/^reviewed=//p' "$BASEFILE" | head -1)" = 1 ]; then
+        pass reviewed
+      fi
+      if ! git cat-file -e "${PREV_TREE}^{tree}" 2>/dev/null || ! NEW=$(current_tree); then
+        pass unavailable
+      fi
+      STAT=$(git diff --no-renames --numstat "$PREV_TREE" "$NEW" 2>/dev/null || true)
+      if [ -z "$STAT" ]; then
+        pass unchanged
+      fi
+      if [ "$(sed -n 's/^blocked=//p' "$BASEFILE" | head -1)" = "$NEW" ]; then
+        pass already-blocked
+      fi
+      # 止めたことを記録できないと、同じ作業ツリーでも毎回止まり続けるので通す
+      if ! fixbase_set blocked "$NEW"; then
+        pass unavailable
+      fi
+      FILES=$(printf '%s\n' "$STAT" | wc -l | tr -d ' ')
+      LINES=$(printf '%s\n' "$STAT" | awk -F'\t' '{ a = ($1 == "-") ? 0 : $1; d = ($2 == "-") ? 0 : $2; s += a + d } END { print s + 0 }')
+      echo "push_check=block"
+      echo "fix_base=$PREV_TREE"
+      echo "changed_files=$FILES"
+      echo "changed_lines=$LINES"
+      exit 0
     fi
     if [ "$CMD" = before-fix ]; then
       # 前回の記録は読んだので先に消す。tree を作れない・書けない回に前回の記録が残ると、after-fix が
@@ -125,6 +212,8 @@ case "$CMD" in
     else
       NEXT=rerun
     fi
+    # push-check が上限の判定を読む（hook からは effort が見えない）。書けなくても報告は続ける
+    fixbase_set next "$NEXT" || true
     echo "fix_base=$PREV_TREE"
     echo "changed_files=$FILES"
     echo "changed_lines=$LINES"
@@ -171,5 +260,5 @@ case "$CMD" in
     fi
     exec python3 "$HERE/lib/prior_fixes.py" match "$FILE" "$BRANCH" "$(review_path diff)" ;;
   clear)  exec python3 "$HERE/lib/prior_fixes.py" clear "$FILE" "$BRANCH" "$(review_path diff)" ;;
-  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix [--effort <effort>]" >&2; exit 2 ;;
+  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix [--effort <effort>]|review-started [--since <tree>] [--staged]|push-check" >&2; exit 2 ;;
 esac

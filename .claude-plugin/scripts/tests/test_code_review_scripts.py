@@ -889,7 +889,8 @@ class TranscriptFixture(ScriptTestBase):
                          ends: dict[int, int] | None = None,
                          base: datetime | None = None,
                          main_models: tuple[str, ...] = ("claude-opus-5",),
-                         sub_models: tuple[str, ...] | None = None) -> None:
+                         sub_models: tuple[str, ...] | None = None,
+                         prompts: list[str] | None = None) -> None:
         """cwd に対応する slug へ session + subagent を置く.
 
         `waves[i]` は**同一メッセージから発行した** agent の起動オフセット（秒）。
@@ -925,11 +926,13 @@ class TranscriptFixture(ScriptTestBase):
         for wave_no, offsets in enumerate(waves):
             for off in offsets:
                 ts = (base + timedelta(seconds=off)).isoformat() + "Z"
+                tool_use = {"type": "tool_use", "id": "tu-%d" % idx, "name": "Agent"}
+                # `prompts` を渡したときだけ Agent の指示を持たせる（#637。既定の fixture は指示を持たない）
+                if prompts is not None:
+                    tool_use["input"] = {"prompt": prompts[idx]}
                 rows.append(json.dumps({
                     "type": "assistant", "timestamp": ts, "uuid": "u-%d" % idx,
-                    "message": {"id": "msg-%d" % wave_no,
-                                "content": [{"type": "tool_use", "id": "tu-%d" % idx,
-                                             "name": "Agent"}]}}))
+                    "message": {"id": "msg-%d" % wave_no, "content": [tool_use]}}))
                 # agent transcript は「起動行 + 終了行」の 2 行。**末尾行の timestamp が
                 # 終了時刻**（GitHub issue #153）。`ends` にその体の index が
                 # 無ければ終了行を持たない（欠測経路の再現）
@@ -1151,6 +1154,47 @@ class ApiRequestBlobTest(TranscriptFixture):
                                                "name": "Agent"}]}})
         d = json.loads(self._measure("--json").stdout)["dispatch"]
         self.assertEqual(d["verdict"], "batched", "後の写しで発行元を上書きしている")
+
+
+class AgentPromptTemplateTest(TranscriptFixture):
+    """agent の指示がテンプレートを Read させたかを計測に残す（GitHub issue #637）."""
+
+    TEMPLATE = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
+                "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/bug-detection.md` を Read してから始める")
+    COMMON_ONLY = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` を Read し、観点は次のとおり"
+    SKEPTIC = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` を Read せよ"
+
+    def test_counts_handwritten_prompts_and_warns(self):
+        self.write_transcript([[0, 0, 0]], prompts=[self.TEMPLATE, "手書きの指示", "これも手書き"])
+        r = self.publish(env=self.env_home())
+        self.assertEqual(self.last_payload()["agent_prompts"], {"schema": 1, "total": 3, "handwritten": 2})
+        self.assertIn("agent の指示を手書きした（2 体 / テンプレートを Read させていない / #637）", r.stderr)
+
+    def test_silent_when_every_prompt_names_a_template(self):
+        self.write_transcript([[0, 0]], prompts=[self.TEMPLATE, self.SKEPTIC])
+        r = self.publish(env=self.env_home())
+        self.assertEqual(self.last_payload()["agent_prompts"]["handwritten"], 0)
+        self.assertNotIn("手書き", r.stderr)
+
+    def test_counts_a_reviewer_given_only_one_of_its_two_templates(self):
+        # 共通指示だけ渡して観点の手順を書き下ろした reviewer も手書きに数える
+        self.write_transcript([[0, 0]], prompts=[self.TEMPLATE, self.COMMON_ONLY])
+        self.publish(env=self.env_home())
+        self.assertEqual(self.last_payload()["agent_prompts"]["handwritten"], 1)
+
+    def test_absent_without_prompts_and_drops_caller_value(self):
+        """指示を数えられない回は載せない。呼び出し側が書いた値は機械計測のふりをさせない."""
+        self.write_transcript([[0, 5]])
+        self.publish(dict(BASE_PAYLOAD, agent_prompts={"total": 9, "handwritten": 0}), env=self.env_home())
+        self.assertNotIn("agent_prompts", self.last_payload())
+
+    def test_measure_tokens_skips_agents_after_agents_until(self):
+        self.write_transcript([[0], [100]], prompts=[self.TEMPLATE, "後から起動した手書き"])
+        r = subprocess.run(["bash", str(PLUGIN / "scripts" / "measure-tokens.sh"), "--json",
+                            "--agents-until", "2026-08-18T01:01:00Z"],
+                           cwd=self.root, capture_output=True, text=True, env=self.env_home(), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["agent_prompts"], {"total": 1, "handwritten": 0})
 
 
 class TokenAndDispatchPayloadTest(TranscriptFixture):
@@ -2470,6 +2514,17 @@ class ReviewScopePublishTest(ScriptTestBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return self.last_payload().get("review_scope")
 
+    def test_a_delta_run_does_not_derive_no_surface(self):
+        # delta の回は surface を問わず skeptic を起動するので、起動しなかった理由は no-surface ではない（#638）
+        p = {k: (dict(v) if isinstance(v, dict) else v) for k, v in BASE_PAYLOAD.items()}
+        p["recall_skeptic"] = {"fired": False, "surface": False, "skip_reason": None}
+        self._size_file().write_text("doc_only=0\nscope_mode=delta\ndelta_lines=3\ndelta_size_tier=small\n",
+                                     encoding="utf-8")
+        self.assertEqual(self.publish(p).returncode, 0)
+        got = self.last_payload()
+        self.assertIsNone(got["recall_skeptic"]["skip_reason"])
+        self.assertIn("payload:recall_skeptic.skip_reason", got["measurement_gaps"])
+
     def test_a_delta_run_carries_its_size(self):
         got = self._scope("doc_only=0\nscope_mode=delta\ndelta_lines=12\ndelta_size_tier=small\n")
         self.assertEqual(got, {"schema": 1, "mode": "delta", "delta_lines": 12, "delta_size_tier": "small"})
@@ -3372,7 +3427,7 @@ class SchemaMarkerInjectionTest(ScriptTestBase):
         self.assertEqual(p["adversarial_verify"]["gate_schema"], 2)
         self.assertEqual(p["adversarial_verify"]["calibration_schema"], 3)
         self.assertEqual(p["meta_reviewer"]["gate_schema"], 3)
-        self.assertEqual(p["recall_skeptic"]["gate_schema"], 3)
+        self.assertEqual(p["recall_skeptic"]["gate_schema"], 4)
         self.assertEqual(p["findings_class"]["schema"], 1)
 
     def test_missing_layer_object_becomes_a_gap(self):
