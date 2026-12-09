@@ -86,6 +86,15 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/ui-verify-gate.sh"
             ],
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "if": "Bash(git commit *)",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/commit-route-check.sh"
+            ],
+            "timeout": 5
           }
         ]
       },

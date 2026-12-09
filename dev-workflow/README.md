@@ -129,6 +129,10 @@ ui-verify が使う chrome-devtools MCP は `.mcp.json` で同梱配布される
 
 git commit が成功すると、PostToolUse hook（`git commit *` matcher）が `commit:created` イベントを Event Bus（`.claude/events.jsonl`）に publish する。payload は `{"sha":"<short>","type":"<conventional commit type>","files":<count>}`。`--amend` / `--dry-run` 系は除外する。
 
+## コミットの経路の確認
+
+git-commit-helper（または `/commit`）を通らずに `git commit` しようとすると、PreToolUse hook（`commit-route-check.sh`）が skill を通すよう知らせる（止めない）。利用者の直近 2 つの発言より後に skill を起動していれば知らせない。判定は transcript で行い、判定できない回は知らせない。
+
 ## 使い方
 
 - コミット作成: 「コミットして」「変更をコミット」と伝える

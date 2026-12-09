@@ -2,6 +2,22 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.51.0] - 2026-12-09
+
+### Added
+
+- **git-commit-helper を通らない `git commit` を、PreToolUse の hook で知らせる**（`commit-route-check.sh` / GitHub issue #633）。デスクトップアプリのコミットボタンの依頼文を受けたモデルが、skill を起動せずに直接 `git commit` へ進んでいた。そのため、AI 署名を付けない決まりや作業単位への分割が抜けていた
+  - skill を通ったかは transcript で判定する（`detect_commit_route.py`）。利用者の直近 2 つの発言より後に、Skill tool で git-commit-helper / commit を起動した回と、利用者が `/commit` などを打った回は知らせない。`!` のシェル入出力やローカルのコマンドの出力だけの行は発言に数えない。2 つまで遡るのは、skill が確認を出してターンを終え、利用者の「y」の後にコミットする回があるため
+  - 止めずに `additionalContext` で知らせるだけにした（2026-12-09 決定）。組み込みの `/ship` のように skill を使わない正当なコミットがあり、判定を外した回まで止めてしまうため
+  - 判定できない回は知らせない: transcript が無い・読めない、利用者の発言より手前で compaction の境界に当たる、利用者の発言が 1 つも無い（別のセッションから始まった会話など）、python3 が無い。判定器が異常終了した回は stderr に Unexpected を出す
+  - m1 の直近 30 日の transcript で、実際の `git commit` 1,551 回の時点に当てると、知らせる 610 回・知らせない 941 回（うち判定できない 218 回）だった。知らせる回の多くは「コミットして」の後に直接 `git commit` した回
+  - blocker: 既存の `ui-verify-gate.sh`（同じ `git commit` の PreToolUse）は UI 確認の flag を見る hook で目的が違う。guardrail-protect の `pre-commit-guard.sh` は hook の迂回を止めるもので、dev-workflow の skill を知らない（プラグイン間の依存は禁止）
+  - fallback: hook が無い環境でも、下の description の言い換えで skill が起動する
+
+### Changed
+
+- **git-commit-helper のトリガーを、コミットの依頼全般に広げた**（GitHub issue #633）。言い回しを問わず、`git commit` を直接打つ前に skill を通すと description に書いた。別名の `/commit` の description も合わせた。evals に、コミットボタンの依頼文のケース `commit-app-button-ja` を足した
+
 ## [1.50.0] - 2026-12-08
 
 ### Changed

@@ -43,6 +43,7 @@ CMD_NO_HEREDOC=$(awk '
   }' <<< "$COMMAND")
 # 全体を 1 つのパターン空間に読んでから消す（行ごとだと複数行にまたがるクオートが残る）
 CMD_STRIPPED=$(sed -E -e ':a' -e '$!N' -e '$!ba' -e "s/'[^']*'//g; s/\"[^\"]*\"//g" <<< "$CMD_NO_HEREDOC")
+# commit-route-check.sh が awk・sed とこの正規表現を（push を commit に替えて）複製している。直すときは両方を揃える
 PUSH_RE='(^|[;&|({`]|\$\(|(then|do|else)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|time|nohup)[[:space:]]+)*git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*push([[:space:];&|)]|$)'
 if ! grep -qE "$PUSH_RE" <<< "$CMD_STRIPPED"; then
   safe_hook_error Validation "not a git push command"
