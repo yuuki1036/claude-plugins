@@ -512,6 +512,52 @@ class ExecutionFormTest(PublicLeakBase):
         # プロセスを起動しない解析スクリプトは止めない（字面に gh / git push があるだけ）
         self.assertPassed(self.bash("python3 - <<'EOF'\nprint('git push の回数を数える')\nEOF"))
 
+    def test_backticks_spawn_only_in_languages_that_run_them(self):
+        # #619: 素のバッククォートでコマンドを起動するのは ruby・perl・php だけ。js 系は `$` タグ付きの
+        # テンプレートだけが起動になる。ほかの言語の Markdown のバッククォート・テンプレート文字列を起動と読まない
+        quiet = (
+            "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('brief.md')\n"
+            "p.write_text(p.read_text().replace('`gh pr create` を使う', '`gh pr create --fill` を使う'))\nEOF",
+            # シェルのダブルクォートの中のバッククォートはシェルのコマンド置換になるので、シングルクォートで渡す
+            "python3 -c 'print(\"`gh issue create` と `git push` の説明\")'",
+            "node -e 'console.log(`gh pr create を ${n} 回`)'",
+            "deno eval 'const s = `gh issue list`; console.log(s.length)'",
+            "pwsh -c 'Write-Output \"gh pr create`n git push\"'",
+            # 書式指定子の "%x" は ruby の %x( ) と違い起動ではない
+            "ruby -e 'puts \"%x\" % 255 # gh issue の数'",
+            "perl -e 'printf(\"%x\", 1); # git push の回数'",
+            "php -r 'printf(\"%x\", 255); // gh pr create の説明'",
+        )
+        for cmd in quiet:
+            with self.subTest(cmd=cmd):
+                self.assertPassed(self.bash(cmd))
+        loud = (
+            "ruby -e '`gh issue create -t t -b x`'",
+            "ruby -e 'puts %x(gh pr create --fill)'",
+            "ruby -e 'puts %x{git push origin HEAD}'",
+            "ruby -e 'puts %x[gh issue create -t t -b x]'",
+            "bun -e 'await Bun.$`gh issue create -t t -b x`'",
+            "node -e 'const {$} = require(\"zx\"); $`git push origin HEAD`'",
+            "perl -e 'print `gh pr create --fill`'",
+            "perl -e 'my $o = qx{gh issue create -t t -b x}'",
+            "php -r 'echo `gh api repos/o/r/issues -f title=t`;'",
+            "ruby - <<'EOF'\n`git push origin main`\nEOF",
+        )
+        for cmd in loud:
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_inline_scripts_that_spawn_gh_stay_blocked(self):
+        for cmd in (
+            "python3 - <<'EOF'\nimport subprocess\n# `gh` で起票する\n"
+            "subprocess.run(['gh', 'issue', 'create', '-t', 't', '-b', 'x'])\nEOF",
+            "python3 -c \"import os; os.system('git push origin HEAD')\"",
+            "node -e 'require(\"child_process\").execSync(`gh pr create --fill`)'",
+            "osascript -e 'do shell script \"gh issue create -t t -b x\"'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
     def test_dynamic_command_names(self):
         self.assertBlocked(self.bash("G=gh; $G issue create %s -t t -b AcmeCorp" % PUB))
         self.assertBlocked(self.bash("\"$(command -v gh)\" issue create %s -t t -b clean" % PUB))
