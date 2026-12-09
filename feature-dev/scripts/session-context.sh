@@ -92,10 +92,11 @@ if fm is not None and value(fm[0], fm[1], "branch") == branch:
         raise SystemExit(0)
     out, has_mode, has_updated = [], False, False
     for i, line in enumerate(lines):
-        if 0 < i < end and re.match(r"^work_mode:", line):
+        in_fm = 0 < i < end  # mutation-ok: i が 0 の行は frontmatter_bounds が確かめた開きの `---` で、下のキーに一致しない
+        if in_fm and re.match(r"^work_mode:", line):
             out.append("work_mode: feature-dev")
             has_mode = True
-        elif 0 < i < end and re.match(r"^last_updated:", line):
+        elif in_fm and re.match(r"^last_updated:", line):
             out.append("last_updated: %s" % now)
             has_updated = True
         else:

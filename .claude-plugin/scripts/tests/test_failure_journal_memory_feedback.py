@@ -133,6 +133,18 @@ class MemoryFeedbackTestCase(unittest.TestCase):
         self.assertEqual(out["memory_dir"], str(missing))
         self.assertEqual(out["items"], [])
 
+    def test_memory_dir_without_md_files_is_empty(self) -> None:
+        empty = self.dir / "empty"
+        (empty / "dir.md").mkdir(parents=True)
+        for d in (empty, self.dir / "none"):
+            d.mkdir(exist_ok=True)
+            with self.subTest(dir=d.name):
+                r = self.run_script("list", "--memory-dir", str(d), "--reviews", str(self.reviews))
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+                out = json.loads(r.stdout)
+                self.assertTrue(out["exists"])
+                self.assertEqual((out["feedback_total"], out["items"]), (0, []))
+
     # --- 台帳 ---
 
     def test_reviewed_item_is_hidden(self) -> None:
@@ -160,7 +172,10 @@ class MemoryFeedbackTestCase(unittest.TestCase):
         self.reviews.parent.mkdir(parents=True)
         digest = sha(self.mem / "feedback_a.md")
         self.reviews.write_text(
-            "not json\n\n" + json.dumps({"file": "feedback_b.md"}) + "\n"
+            # 文字列でない file / digest と object でない行も読み飛ばす（素通しすると後段の文字列の連結で jq が落ちる）
+            "not json\n\n5\n[]\n" + json.dumps({"file": "feedback_b.md"}) + "\n"
+            + json.dumps({"file": 1, "digest": digest}) + "\n"
+            + json.dumps({"file": "feedback_b.md", "digest": 1}) + "\n"
             + json.dumps({"file": "feedback_a.md", "digest": digest}) + "\n",
             encoding="utf-8")
         out = self.list_json()

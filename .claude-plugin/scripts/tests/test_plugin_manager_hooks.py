@@ -1445,6 +1445,34 @@ class StaleSkillTest(HookTestCase):
         self.assertNotIn(PY_ERROR, res.stderr)
         self.assertFalse(self.state_file("fork-1").exists())
 
+    def test_fork_after_compact_invoked_skills_without_skill_list_is_silent(self):
+        """skills の無い invoked_skills と、skills を持つ別の種類の attachment は拾わず、例外にもしない."""
+        old = self.fork_setup()
+        skills = [{"name": "p:s", "content": f"Base directory for this skill: {old.parent}"}]
+        odd = [self.attachment({"type": "invoked_skills"}),
+               self.attachment({"type": "invoked_skills", "skills": None}),
+               self.attachment({"type": "skill_listing", "skills": skills})]
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=odd)))
+        self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_base_directory_outside_cache_ignores_cache_paths_in_content(self):
+        """Base directory がキャッシュの外（--plugin-dir で読んだ skill）なら、content に出るキャッシュのパスの版を使わない."""
+        old = self.fork_setup()
+        line = self.invoked(f"Base directory for this skill: {self.home}/dev/p/skills/s\n\n`{old.parents[2]}/scripts/x.sh`")
+        self.assertQuiet(self.fork_start(self.transcript(extra_lines=[line])))
+        self.assertFalse(self.state_file("fork-1").exists())
+
+    def test_fork_after_compact_only_non_semver_versions_notify(self):
+        """semver として読めない版しか無くても、installed に無ければ知らせる（2 つ以上なら辞書順で先頭の版で知らせる）."""
+        for vers, want in ((("abc123",), "abc123"), (("abc123", "def456"), "abc123")):
+            with self.subTest(vers=vers):
+                self.fork_setup()
+                paths = [self.version_dir("p", v) / "skills" / "s" / "SKILL.md" for v in vers]
+                res = self.fork_start(self.transcript(extra_lines=self.refs(*paths)))
+                self.assertIn(f"p: {want} → 1.1.0", res.stdout)
+                self.assertNotIn(PY_ERROR, res.stderr)
+                self.state_file("fork-1").unlink()
+
     def test_fork_after_compact_notifies_from_non_skill_file_reference(self):
         """SKILL.md 以外を指す compact_file_reference でも、プラグイン単位の版で知らせる."""
         old = self.fork_setup()

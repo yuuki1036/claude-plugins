@@ -6,7 +6,7 @@ self-review が triage-guide の構成の規則を LLM の数え上げで適用�
 構成は script が決め、確定したテーブルは check が突き合わせる。
 
 - 定数は triage-guide の表の複製なので、期待値は表を読んで作る（lib の値から作らない / testing-pitfalls）
-- 割り当てと検算は純関数を直接呼ぶ。仕様ソースの検出と終了コードは CLI 越しに見る（CLI の出力に出ない `_frontmatter` / `_pr_body` の戻り値だけは直接呼ぶ）
+- 割り当てと検算は純関数を直接呼ぶ。仕様ソースの検出と終了コードは CLI 越しに見る（CLI の出力に出ない `_frontmatter` / `_pr_body` / `_body_after_frontmatter` の戻り値だけは直接呼ぶ）
 
 実行:
   python3 .claude-plugin/scripts/run-tests.py
@@ -532,6 +532,8 @@ class PlanCliTest(ScriptTestBase):
         minimal = "---\nshared_state_type: session\nproducer: feature-dev\nbranch: feat/x\nwork_mode: feature-dev\n---\n"
         for text, expected in ((minimal, ["none"]), (minimal + "\n  \n", ["none"]),
                                (minimal + "# 設計判断\n- x\n", ["session-context"]),
+                               # 閉じの `---` が無い frontmatter は本文を持たない
+                               (minimal[:-len("---\n")], ["none"]),
                                (minimal.replace("work_mode", "issue_id: CP-1\nwork_mode"), ["session-context"])):
             with self.subTest(text=text):
                 self.write(".claude/session-context.md", text)
@@ -822,6 +824,23 @@ class FrontmatterTest(unittest.TestCase):
             for body, want in cases.items():
                 path.write_text(body, encoding="utf-8")
                 self.assertEqual(rp._frontmatter(str(path)), want, repr(body))
+
+
+class BodyAfterFrontmatterTest(unittest.TestCase):
+    """`_body_after_frontmatter` を直接呼ぶ。CLI からは branch の一致した frontmatter のあるファイルにしか届かず、
+    frontmatter の無いファイルを全体を本文とみなす分岐を通せない."""
+
+    def test_body_is_what_follows_the_closing_line_or_the_whole_text(self):
+        cases = {"": False, " \n\n": False, "本文\n": True,
+                 "---\nbranch: feat/x\n---\n": False, "---\nbranch: feat/x\n---\n \n": False,
+                 "---\nbranch: feat/x\n---\n本文\n": True,
+                 # 閉じの行が無ければ本文は無い（frontmatter の続きとみなす）
+                 "---\nbranch: feat/x\n本文\n": False}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "sc.md"
+            for body, want in cases.items():
+                path.write_text(body, encoding="utf-8")
+                self.assertIs(rp._body_after_frontmatter(str(path)), want, repr(body))
 
 
 class PrBodyTest(unittest.TestCase):
