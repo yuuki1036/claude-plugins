@@ -45,6 +45,15 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/external-id-reminder.sh"
             ],
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/unreviewed-fix-guard.sh"
+            ],
+            "timeout": 10
           }
         ]
       },

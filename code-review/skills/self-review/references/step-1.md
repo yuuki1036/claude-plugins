@@ -1,10 +1,10 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @22cde26f -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @9c827464 -->
+<!-- SSOT: code-review/references/triage-guide.md#4 @2e507504 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @d6a3bd92 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.2 @f3e171ae -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @891cef60 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @d902cabd -->
+<!-- SSOT: code-review/references/triage-guide.md#6.2 @5ec9db22 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.5 @d4c4fce6 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @8b4697ae -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 と 1.4 は 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。
@@ -50,8 +50,13 @@ if [ -n "$BASE" ]; then
   # `--prior-findings` の分も合わせて出す（#313）。triage-signals.sh が書いた diff を読むのでこの順序。
   # 該当が無ければ何も出さない
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" match ${PRIOR_ARG:+--extra} ${PRIOR_ARG:+"$PRIOR_ARG"}
+
+  # 前回の Step 7 の修正を見直す回が始まったことを記録する（GitHub issue #637）。記録が無ければ何もしない。
+  # push の前の hook（unreviewed-fix-guard.sh）が、見直していない修正の push を 1 回止めるのに使う。
+  # `--staged` 指定時は末尾に `--staged` を足す（staged だけの回は見直しに数えない）
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} >/dev/null 2>&1
 else
-  echo "FATAL: base branch を特定できない（後続 5 本はスキップした）"
+  echo "FATAL: base branch を特定できない（後続 6 本はスキップした）"
 fi
 ```
 
@@ -59,11 +64,11 @@ fi
 
 **`## prior-fixes` が出たら（前回の指摘への修正 / GitHub issue #298）** → Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 1 節。範囲を絞った回でもこの行は検証済みにせず、その観点の reviewer に割り当て、**reviewer と specialist のプロンプトにだけ** `prior_fixes:` としてインラインで渡す（共通ブロックに入れない。共通ブロックは skeptic にも届く / #313）。`--prior-findings` の分もこの節に合流している（出なければ読まない）
 
-**`set -e` を張らないこと**、そして**分岐を `[ 条件 ] && コマンド` で書かないこと**（どちらも CLAUDE.md Gotchas の ERR trap family）。base が決まらないとき `base-branch.sh` は exit 2 を返すので、`set -e` 下では `BASE_OUT=$(...)` の行でシェルごと落ち、**以降の 5 本を実行せずに終わる**。`if` なら BASE が空でも 0 で終わり、`FATAL:` の 1 行が出力に残る。
+**`set -e` を張らないこと**、そして**分岐を `[ 条件 ] && コマンド` で書かないこと**（どちらも CLAUDE.md Gotchas の ERR trap family）。base が決まらないとき `base-branch.sh` は exit 2 を返すので、`set -e` 下では `BASE_OUT=$(...)` の行でシェルごと落ち、**以降の 6 本を実行せずに終わる**。`if` なら BASE が空でも 0 で終わり、`FATAL:` の 1 行が出力に残る。
 
 `base_source=` が `reflog` なら、このブランチを作った起点（統合ブランチ等）を base にしている。`default` なら起点が分からず default branch に倒した — 統合ブランチから切ったブランチでは、統合ブランチの他の変更まで対象に混ざるので、Phase 0 の出力にこの 1 行を載せる。
 
-`FATAL:` が出たら base branch を特定できていない（後続 5 本は走っていない）。ユーザーに base branch を確認してから呼び直す。
+`FATAL:` が出たら base branch を特定できていない（後続 6 本は走っていない）。ユーザーに base branch を確認してから呼び直す。
 
 **diff 全文をメインコンテキストに載せない。** `triage-signals.sh` が diff（コミット済み + 未コミット）をファイルへ保存し、Phase 0 に必要な**事実だけ**を compact に出力する。diff は reviewer / explorer へ**パスで渡す**（本文を転記しない。orchestration-guide.md `## 3.5`）。
 
@@ -90,7 +95,7 @@ return 仕様（**dual format**: 人間可読 markdown ＋ 機械可読 JSON、m
 
 **`--rereview`（修正を確かめる再レビューの申告）:**
 
-直前のレビューの指摘を直したあと、直ったかを確かめるために回し直す回であることを申告する（feature-dev の G-V ループが渡す / GitHub issue #296）。**レビューの手順は何も変えない**。publish が transcript からこの引数を読んで payload の `invocation.rereview` に載せるので、SKILL から payload に書かない。retro は再レビューを真の空振り・報告 0 件率・歩留まりの主層から外し、反証・skeptic の `scope` スキップも初回と分けて数える — 0 件が望ましい回を初回と同じ母集団で数えると、1 回の再レビューで ⚠️ の有無が入れ替わる。
+直前のレビューの指摘を直したあと、直ったかを確かめるために回し直す回であることを申告する（feature-dev の G-V ループが渡す / GitHub issue #296）。**主に変わるのは 2 点**: Step 2.2 の plan に `--rereview` を渡して規模キャップを外す。Step 2.4 では、effort と surface を問わず skeptic を相乗りさせる（指摘に応じた直後は差分が小さく、規模と effort で強度を落とすと見落としが残る / 2026-12-09 決定・GitHub issue #638）。publish が transcript からこの引数を読んで payload の `invocation.rereview` に載せるので、SKILL から payload に書かない。retro は再レビューを真の空振り・報告 0 件率・歩留まりの主層から外し、反証・skeptic の `scope` スキップも初回と分けて数える — 0 件が望ましい回を初回と同じ母集団で数えると、1 回の再レビューで ⚠️ の有無が入れ替わる。
 
 **付けるのは利用者か呼び出し元 skill の手順だけ**。利用者が手で直したあとの回し直しは、利用者が slash の引数か発話（「再レビュー」）で指定する。**利用者が「self-review 回して」としか言っていない回に、Skill を呼ぶモデルが前回の構成から推して足さない**（実測: 素の「回して」に `--rereview` を足した 3 回のうち 2 回は修正確認ではなく、主層から外れた / GitHub issue #300）。publish も、利用者の発話を挟んだ `Skill` の `--rereview` は、その発話が再レビューを明示していなければ申告として読まない
 
@@ -99,6 +104,7 @@ return 仕様（**dual format**: 人間可読 markdown ＋ 機械可読 JSON、m
 直前の修正の前（feature-dev の G-V ループ）やレビューした時点（Phase 6.9）の作業ツリーの tree を受け、その後に変えた分（delta）を主な対象にする。delta は Step 1 の triage-signals.sh が作る。対象のファイルは、diff 全体に入るファイルと、起点の tree から変わったファイル（base の状態へ戻したファイルを含む。いま未追跡のものは除く）。`--prior-findings` は前回の対象（`[{file, line, focus, title}]`。形の正本は prior-fixes-guide.md の 4 節）で、`## prior-fixes` に合流する。**付けるのは利用者か呼び出し元 skill の手順だけ**で、利用者が「self-review 回して」としか言っていない回にモデルが推して足さない（`--rereview` と同じ / #300）。例外は Step 7 の報告の「レビューを通していない修正」が出した `--since=<fix_base>` で、利用者がその修正を確かめる回し直しを指示した回はモデルが付けてよい（報告が回し方として示した値で、前回の構成から推したものではない / GitHub issue #446）。
 
 - Step 1 の `## delta` が `scope_mode=delta` なら → Read `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` の `### 6.5`（観点・体数・空の delta の扱い）。`scope_mode=full` と `fallback=` が出た回は、理由を Step 6 の **範囲** の行に書いて diff 全体で続ける（`pr` / `staged` / `bad-tree-id` / `tree-not-found` / `prior-findings-unreadable` / `delta-diff-failed`）
+- 規模キャップを外し、skeptic を effort と surface を問わず起動する点は `--rereview` と同じ（Step 2.2・2.4 / #638）
 - `--focus` / `--exclude` と一緒に渡されたら: 読む範囲は delta、skeptic と反証は従来どおり `scope` でスキップする（`--exclude` の値が語彙外だけの回は絞り込みに数えないので、スキップしない。下の `--focus` / `--exclude` の節）。`--focus` は指定した観点と前回の対象の観点だけを規模キャップの外で起動し、`--exclude` は指定した観点を外して残りを 6.5 の規則で決める
 
 **`--focus` / `--exclude`（同一セッションでの重複レビュー回避）:**

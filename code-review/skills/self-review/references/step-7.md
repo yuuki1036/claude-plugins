@@ -70,6 +70,7 @@ JSON
 
 - 次の行は `next=` で書き分ける。`rerun` → 「直した行を確かめるなら `--since=<fix_base>` を付けて回し直す」/ `stop` → 「上限に達したので回し直さない。上の行はレビューを通していない」。呼び出し元のフローがこの回の後に回し直さない回は、`next=` によらず「このフローではここで回し直さない。上の行はレビューを通していない」と書く（回し直しの案内を出さない）
 - `untracked_files=` が 1 以上なら、その分は self-review の diff に入らない（未追跡のファイルを含まない）。どのファイルが未追跡かは `git ls-files --others --exclude-standard` で見て、上の行に印を付ける
+- `next=rerun` のまま回し直さずに push すると、code-review の hook が最初の push を 1 回止める（同じ作業ツリーでもう一度 push すれば通る / prior-fixes-guide.md の 5 節・GitHub issue #637）。止められたら、呼び出し元のフローに手順があればそれに従い、無ければ回し直すかを利用者に確かめる
 - `--since` を付けた回し直しは、記録の後の変更（直した行）を主に見る（Step 1 の `--since` の節）。直した指摘は `prior-fixes.sh record` の記録から `## prior-fixes` に戻るので、`--prior-findings` は要らない
 - **回し直すかはこの skill で決めない**。呼び出し元のフロー（issue-workflow の軽量フロー・feature-dev の Phase 7 など）があれば、その手順に従う。単独で起動した回は、利用者が回し直しを指示したときだけ回す。`next=stop` の回に回し直しを勧めない — 回すたびに新しい指摘を直して差分が出るので、上限で止めないと収まらない（11 回続いた実例 / GitHub issue #446）
 

@@ -15,6 +15,9 @@ allowed-tools:
   - Skill
 ---
 
+<!-- 正本依存（SSoT pin）。Step の締めの `--prior-findings` の JSON の形は prior-fixes-guide.md の 4 節を要約したもの。正本が変わったら締めの案内を確認して pin を打ち直す -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#4 @f5c76a67 -->
+
 # review-triage
 
 PR に**既に付いている**レビューコメントを受け取る側の skill。指摘を 1 件ずつコードで裏取りし、この PR で直すか・別件に回すか・返信だけで済ませるかを仕分け、返信の下書きを出す。
@@ -159,7 +162,7 @@ agent が「成立」を返した指摘は Step 2 の決定規則で判定し直
   本文: <背景 1 行 / 該当箇所 file:line / 元コメント URL>
 ```
 
-該当 0 件の区分は見出しを残して「該当なし」と書く。最後に「投稿・修正・起票は行っていない」と 1 行添える。
+該当 0 件の区分は見出しを残して「該当なし」と書く。最後に「投稿・修正・起票は行っていない」と 1 行添える。fix now が 1 件以上なら、続けてその指摘を `[{"file", "line", "focus", "title"}]` の JSON 配列で出し（`focus` は triage-guide.md `## 3` の観点のキー。合うものが無ければ `bug-detection`。形の正本は prior-fixes-guide.md の 4 節）、「直す前に `git add -A && git write-tree` で作業ツリーの tree を控え（index に積むだけで commit はしない）、直した後はこの JSON をファイルに書いて `/code-review:self-review --rereview --since=<tree> --prior-findings=<path>` で確かめる（体数を規模で下げず、冷や読み skeptic も起動する。reviewer は直した差分を主に見て、消した・変えたものの役割と、指摘の観点を直した行の外まで確かめる）」と添える（2026-12-09 決定 / GitHub issue #638。指摘への対応の差分は小さく、素の self-review では規模と effort で強度が落ちる。`--prior-findings` を渡さないと、外部の指摘は reviewer に前回の対象として届かない）
 
 ## Additional Resources
 

@@ -1,7 +1,7 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-guide.md#0 @d7242421 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @22cde26f -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @ad2cb12f -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @bb203619 -->
 <!-- SSOT: code-review/references/prompts/explorer-common.md#diff @6e10af97 -->
 <!-- SSOT: code-review/references/explorer-prompts.md#プロンプトの組み立て方（オーケストレーター向け） @d582ca3d -->
 ### 3. 流れの把握（`${CLAUDE_EFFORT}` 分岐 / 実行時値: `${CLAUDE_EFFORT}`）

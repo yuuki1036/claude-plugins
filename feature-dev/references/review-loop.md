@@ -2,8 +2,8 @@
 <!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @ea463dd9 -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @f5c76a67 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・`--focus` と併用したときのスキップ）と、delta が未追跡を含まないこと・観点を delta で選び直すことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」と triage-guide.md「6.5」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @a51919f7 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @891cef60 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @b152fcdd -->
+<!-- SSOT: code-review/references/triage-guide.md#6.5 @d4c4fce6 -->
 # Quality Review — Generator-Verifier Loop（Phase 6 の詳細手順）
 
 Phase 6 の手順（`skills/feature-dev/references/phase-6.md`）は「self-review へ委譲 → 致命指摘を auto-fix ループで潰す」の骨格だけを持つ。本ファイルは (1) self-review 出力の構造化 findings 消費契約（dual format）と、(2) Generator-Verifier ループの初期化・実行・集計の読み方の手順を持つ。ループの判断（対象の選別・delta・regression・予算・範囲外の変更）は `scripts/gv-loop.py` が持つ。Phase 6 Step 2 / Step 3 から参照される。
@@ -93,7 +93,7 @@ Repeat the following until `action=stop`:
    - `--prior-findings=<prior_findings>`（`review` が出した `prior_findings=` の値。self-review は範囲を絞っても前回の対象を確認対象に戻す）。`since=unavailable` の回は `--since` も `--prior-findings` も付けない（diff 全体を見る）
    - `--focus` / `--exclude` は付けない（付けると修正が持ち込んだ別の観点の欠陥を誰も見ず、反証と skeptic も `scope` でスキップされる / #313。観点と体数は self-review の triage が delta で選び直す）
    - `--embed`（loop 中も AskUserQuestion を skip させる）
-   - `--rereview`（修正を確かめる再レビューの申告。計測で初回のレビューと分けて数えさせる / GitHub issue #296）
+   - `--rereview`（修正を確かめる再レビューの申告。計測で初回のレビューと分けて数えさせる。code-review はこの回に規模キャップを外し、skeptic を effort と surface を問わず起動する / GitHub issue #296・#638）
    - `--spec=<BDD_SPEC_PATH>`（`BDD_SPEC_PATH` があるとき。初回と同じ照合元を渡す。観点は self-review の triage が delta から選び直すので、target の観点で絞らない）
 
    `--since` を渡したのにレポート冒頭に `**範囲**:` の行が無ければ、code-review が `--since` を知らない旧版で、diff 全体をフル構成で見直している。止めずに続け、Step 4 にその旨を 1 行出す
