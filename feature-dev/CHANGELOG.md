@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.1] - 2026-12-09
+
+### Changed
+
+- `scripts/session-context.sh` の frontmatter を書き換えるループで、範囲の判定（`0 < i < end`）を 1 行に分け、そこに理由つきの `# mutation-ok:` の印を置いた（GitHub issue #625）。`0 < i` を `0 <= i` にしても、`i` が 0 の行は開きの `---` で `work_mode:` にも `last_updated:` にも一致しないので、結果は変わらない。判定を分けたのは、条件の行に印を置くと `and` を `or` にする変異（テストで殺せる）まで外れるため。同じ Issue で生存した残りの変異（frontmatter の無いファイル・`last_updated` を重ねて足す・足さない）には、殺すテストを足した。挙動は変えていない
+
 ## [2.33.0] - 2026-12-07
 
 ### Added
