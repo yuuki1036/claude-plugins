@@ -113,7 +113,20 @@ MENTIONS_PUBLISH_RE = re.compile(
 NOISE_RE = re.compile(r"\bsha(?:1|256|384|512)-[A-Za-z0-9+/=]+|[A-Za-z0-9+/]{40,}={0,2}|\b[0-9a-f]{12,}\b")
 #: インラインスクリプトがプロセスを起動しているか（gh / git push の字面だけの解析スクリプトを止めない）
 SPAWN_RE = re.compile(r"subprocess|os\.system|popen|execSync|execFileSync|spawn|child_process|"
-                      r"\bsystem\s*\(|\bexec\s*\(|Open3|%x\{|`|do shell script|Deno\.Command|Bun\.spawn")
+                      r"\bsystem\s*\(|\bexec\s*\(|Open3|do shell script|Deno\.Command|Bun\.spawn")
+#: 言語ごとの起動の書き方。バッククォートは言語によって意味が違うので、起動になる言語でだけ当てる
+#: （python は構文エラー、pwsh はエスケープ文字。どこでも当てると Markdown のバッククォートを
+#: 含むだけのスクリプトを止める / #619）。node・deno・bun の素のバッククォートはテンプレート文字列で、
+#: 起動になるのは Bun.$ や zx・dax の `$` タグだけ。`%x` は ruby だけの構文で、書式指定子の "%x" に
+#: 当てないよう区切りを括弧類に絞る
+LANG_SPAWN_RE = {
+    "ruby": re.compile(r"`|%x[({\[<|!/]"),
+    "perl": re.compile(r"`|\bqx\s*[^\w\s]"),
+    "php": re.compile(r"`"),
+    "node": re.compile(r"\$\s*`"),
+    "deno": re.compile(r"\$\s*`"),
+    "bun": re.compile(r"\$\s*`"),
+}
 LINEAR_ID_RE = re.compile(r"\b([A-Z]{2,6})-(\d+)\b")
 USER_PATH_RE = re.compile(r"/Users/([^/\s'\"`<>$]+)/")
 USER_PATH_PLACEHOLDERS = {"shared", "<name>", "name", "user", "username", "you", "me", "xxx",
@@ -1113,7 +1126,9 @@ def analyze_command(cmd, words, env, ctx, depth):
         inline = [w.literal_text() for w in args]
         inline += [r.heredoc.body or "" for r in cmd.redirs if r.heredoc is not None]
         joined = "\n".join(inline)
-        if MENTIONS_PUBLISH_RE.search(joined) and SPAWN_RE.search(joined):
+        lang_re = LANG_SPAWN_RE.get(base)
+        spawns = SPAWN_RE.search(joined) or (lang_re is not None and lang_re.search(joined))
+        if MENTIONS_PUBLISH_RE.search(joined) and spawns:
             ctx.ops.append(_unresolved_op("%s のインラインスクリプト" % base,
                                           "スクリプトの中から gh / git push を呼んでいて本文を検査できない"))
         return
