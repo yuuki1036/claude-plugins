@@ -34,7 +34,8 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 PR に既に付いているレビューコメント（AI レビュー bot・人間の inline / 全体コメント）への対応を仕分ける。review / self-review が指摘を出す側なのに対し、こちらは受け取った指摘に応える側。
 
 - 指摘ごとに HEAD のコードで妥当性を確かめ（コメントの主張をそのまま採用しない）、帰属（this-diff / pre-existing / cross-cutting）と対応（fix now / follow-up / 返信のみ / 要確認）を決める
-- fix now 以外には `reply-tone-guide.md` に沿った返信の下書きを付け、follow-up には起票文面を付ける
+- fix now に決める前に、提案どおりに直すと触る範囲（呼び出し元・テストが頼っている性質・副作用・既定の挙動）を書き出し、失われる役割の代わりを決める。決まらなければ要確認に回す
+- fix now には修正後に返す `2.1` の返信へ足す 1 行（修正の影響をどう見たか）を付け、fix now 以外には `reply-tone-guide.md` に沿った返信の下書きを付け、follow-up には起票文面を付ける
 - effort が xhigh / max のときは、「直さない」判定（誤指摘・据置・pre-existing）を独立した opus agent が反証する
 - 投稿・push・コード修正・Issue 起票は行わない
 
