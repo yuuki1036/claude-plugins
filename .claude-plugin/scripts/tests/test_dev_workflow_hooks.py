@@ -8,6 +8,7 @@
 - `on-commit.sh` — Event Bus の `commit:created` publisher。誤発火すると subscriber が空振りする
 - `detect-web-project.sh` — フラグの**立て方だけでなく消し方**（Web でなくなった時）
 - `ui-verify-gate.sh` / `ui-change-reminder.sh` — 3 値フラグ（unverified / verified-local / verified-snap）
+- `commit-route-check.sh` — 知らせるだけなので、transcript から判定できない回はすべて黙る
 - `tdd-phase-gate.sh` — opt-in なので**既定で絶対に鳴らない**ことが第一の仕様
 
 実行: python3 .claude-plugin/scripts/run-tests.py
@@ -471,6 +472,176 @@ class UiVerifyGateTest(HookTestCase):
                 self.run_hook(self.bash_payload("git commit -m x"), cwd=root).returncode, 2)
 
 
+class CommitRouteCheckTest(HookTestCase):
+    """PreToolUse(commit): git-commit-helper を通らない git commit を知らせる（止めない / GitHub issue #633）.
+
+    transcript は実物と同じ形の行（`origin.kind` / Skill の tool_use / compaction の要約）を組んで渡す。
+    知らせるだけの hook なので、判定できない回はすべて黙る側に倒れることを厚く見る。
+    """
+
+    PLUGIN = "dev-workflow"
+    SCRIPT = "hooks/scripts/commit-route-check.sh"
+
+    @staticmethod
+    def human(text: str) -> dict:
+        return {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": text}}
+
+    @staticmethod
+    def skill(name: str) -> dict:
+        return {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "Skill", "input": {"skill": name}}]}}
+
+    @staticmethod
+    def bash(command: str) -> dict:
+        return {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": command}}]}}
+
+    def _transcript(self, *entries: dict) -> str:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "t.jsonl"
+        # 実物の transcript と同じく区切りに空白を入れない
+        path.write_text("".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n"
+                                for e in entries))
+        return str(path)
+
+    def _run(self, command: str, *entries: dict, **kw):
+        payload = self.bash_payload(command)
+        if entries:
+            payload["transcript_path"] = self._transcript(*entries)
+        return self.run_hook(payload, **kw)
+
+    # --- 知らせるもの ---
+    def test_fires_on_direct_commit_after_request(self):
+        """issue の再現: コミットボタンの依頼文の後に skill を通らず git commit."""
+        res = self._run("git commit -m x",
+                        self.human("作業ツリーの変更を、内容に合ったメッセージでコミットしてください"),
+                        self.bash("git status"))
+        self.assertFired(res, "git-commit-helper")
+
+    def test_fires_for_commit_forms(self):
+        for cmd in ("git add -A && git commit -m x", "git -C /tmp/x commit -m x",
+                    "git commit -F - <<'EOF'\nmsg\nEOF", "FOO=1 git commit -m x"):
+            with self.subTest(cmd=cmd):
+                self.assertFired(self._run(cmd, self.human("コミットして")))
+
+    def test_fires_when_helper_ran_before_the_window(self):
+        """直近 2 つの発言より前の起動は数えない."""
+        res = self._run("git commit -m x", self.human("コミットして"),
+                        self.skill("dev-workflow:git-commit-helper"),
+                        self.human("次の作業"), self.human("またコミットして"))
+        self.assertFired(res)
+
+    # --- 黙るもの ---
+    def test_silent_after_helper_in_this_turn(self):
+        for name in ("dev-workflow:git-commit-helper", "dev-workflow:commit", "git-commit-helper"):
+            with self.subTest(name=name):
+                res = self._run("git commit -m x", self.human("コミットして"), self.skill(name))
+                self.assertSilent(res)
+                self.assertNotIn("Unexpected", res.stderr)
+
+    def test_silent_when_user_confirmed_after_helper_asked(self):
+        """skill が確認を出してターンを終え、利用者の「y」の後にコミットする回（実測の誤検知の主因）."""
+        self.assertSilent(self._run("git commit -m x", self.human("コミットして"),
+                                    self.skill("dev-workflow:git-commit-helper"), self.human("y")))
+
+    def test_silent_after_slash_command(self):
+        for tag in ("/dev-workflow:commit", "/commit", "/dev-workflow:git-commit-helper"):
+            with self.subTest(tag=tag):
+                text = f"<command-message>commit</command-message>\n<command-name>{tag}</command-name>"
+                self.assertSilent(self._run("git commit -m x", self.human(text)))
+
+    def test_command_tag_outside_a_prompt_does_not_count(self):
+        """ツールの入出力に載った `<command-name>` は起動とみなさない."""
+        res = self._run("git commit -m x", self.human("コミットして"),
+                        self.bash("echo '<command-name>/dev-workflow:commit</command-name>'"))
+        self.assertFired(res)
+
+    def test_other_skill_does_not_count(self):
+        self.assertFired(self._run("git commit -m x", self.human("コミットして"),
+                                   self.skill("code-review:self-review")))
+
+    def test_reminder_only_prompt_is_not_a_boundary(self):
+        """アプリが `human` の名で差し込む `<system-reminder>` だけの行は利用者の発言に数えない."""
+        res = self._run("git commit -m x", self.human("コミットして"),
+                        self.skill("dev-workflow:git-commit-helper"), self.human("y"),
+                        self.human("<system-reminder>\nLinked sessions now\n</system-reminder>"))
+        self.assertSilent(res)
+
+    def test_shell_and_local_command_lines_are_not_prompts(self):
+        """`!` のシェル入出力・ローカルのコマンドの出力だけの行は利用者の発言に数えない."""
+        for text in ("<bash-input>git status</bash-input>",
+                     "<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>",
+                     "<local-command-stdout>Set model</local-command-stdout>"):
+            with self.subTest(text=text):
+                res = self._run("git commit -m x", self.human("コミットして"),
+                                self.skill("dev-workflow:git-commit-helper"), self.human("y"),
+                                self.human(text))
+                self.assertSilent(res)
+                self.assertNotIn("Unexpected", res.stderr)
+
+    def test_non_object_lines_are_skipped(self):
+        """オブジェクトでない JSON 行（配列・文字列）で判定器が落ちない."""
+        path = self._transcript(self.human("コミットして"))
+        with open(path, "a") as fh:
+            fh.write('["Skill","human"]\n"human Skill"\n')
+        res = self.run_hook({**self.bash_payload("git commit -m x"), "transcript_path": path})
+        self.assertFired(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+    def test_silent_without_human_prompt(self):
+        """別のセッションから始まった会話など、利用者の発言が無ければ判定しない."""
+        peer = {"type": "user", "origin": {"kind": "peer"}, "message": {"role": "user", "content": "コミットして"}}
+        self.assertSilent(self._run("git commit -m x", peer))
+
+    def test_silent_when_compaction_comes_first(self):
+        boundary = {"type": "system", "subtype": "compact_boundary"}
+        self.assertSilent(self._run("git commit -m x", self.human("コミットして"), boundary))
+        summary = {"type": "user", "isCompactSummary": True,
+                   "message": {"role": "user", "content": "This session is being continued"}}
+        self.assertSilent(self._run("git commit -m x", self.human("コミットして"), summary))
+
+    def test_silent_when_compaction_sits_between_prompts(self):
+        """発言 1 つの後で compaction の境界に当たったら、窓が埋まる前でも判定しない."""
+        boundary = {"type": "system", "subtype": "compact_boundary"}
+        res = self._run("git commit -m x", self.human("コミットして"), boundary, self.human("y"))
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+    def test_silent_without_transcript(self):
+        self.assertSilent(self._run("git commit -m x"))
+        res = self.run_hook({**self.bash_payload("git commit -m x"), "transcript_path": "/nonexistent/t.jsonl"})
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+    def test_broken_lines_are_skipped(self):
+        """壊れた行は読み飛ばし、ERR trap で落ちない."""
+        path = self._transcript(self.human("コミットして"))
+        with open(path, "a") as fh:
+            fh.write('{"type":"user","origin":{"kind":"human"\n')
+        res = self.run_hook({**self.bash_payload("git commit -m x"), "transcript_path": path})
+        self.assertFired(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+    def test_silent_for_non_commit_command(self):
+        for cmd in ("git push", "git status", 'echo "git commit"', "git log --grep commit",
+                    "git commit-tree HEAD^{tree}", "cat <<'EOF'\ngit commit -m x\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertSilent(self._run(cmd, self.human("コミットして")))
+
+    def test_silent_without_python3(self):
+        res = self._run("git commit -m x", self.human("コミットして"),
+                        env_extra={"PATH": self.path_with_only("awk", "jq")})
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+    def test_never_blocks(self):
+        res = self._run("git commit -m x", self.human("コミットして"))
+        self.assertEqual(res.returncode, 0)
+        self.assertNotIn('"decision"', res.stdout)
+        self.assertNotIn("permissionDecision", res.stdout)
+
+
 class UiChangeReminderTest(HookTestCase):
     PLUGIN = "dev-workflow"
     SCRIPT = "hooks/scripts/ui-change-reminder.sh"
@@ -657,6 +828,7 @@ class JqAbsentFallbackTest(HookTestCase):
         "hooks/scripts/on-commit.sh": {"tool_input": {}},
         "hooks/scripts/push-reminder.sh": {"tool_input": {}},
         "hooks/scripts/ui-verify-gate.sh": {"tool_input": {}},
+        "hooks/scripts/commit-route-check.sh": {"tool_input": {}},
         "hooks/scripts/tdd-phase-gate.sh": {"tool_input": {}},
         "hooks/scripts/ui-change-reminder.sh": {"tool_input": {}},
     }
