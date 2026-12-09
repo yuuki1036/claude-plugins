@@ -235,6 +235,13 @@ self-review（--since の回）
 - **`prior_findings` の置き場所は自分専用の dir に限る**（symlink・他人の持ち物・グループや他人が読み書きできる dir には書かない。ファイルは 0600）。TMPDIR が無い環境は共有の /tmp に落ち、先に作られた dir に書くと指摘の読み取りと reviewer への注入が成立した。ループを止めたときと、次の `init` で消す
 - **3 回目の self-review の後に足したこと**: ループの状態は作業ツリーに残り続け、init を呼ばない run（low effort など）では前の run のものになるので、`prior-findings` は `--with-loop` を付けたとき（今回の run で Step 3 が走った回）だけループの分を足す。同じ指摘の判定は「写した後の行が同じ、または行が近くて要旨も同じ」にした（近いだけだと、同じ観点で近くに出た別の指摘で deferred を捨てた）。findings の `file` は制御文字を通さない（gv-loop・prior_fixes の両方。1 行 1 項目の出力に偽の行を差し込めた）。self-review Step 1 は値をシングルクォートで埋める
 
+## 後の変更（2026-12-09 決定 / GitHub issue #638）
+
+採用案の 2.（残りの観点と explorer に `delta_size_tier` の規模キャップを掛ける）と 4.（skeptic は delta が surface に当たり effort が xhigh / max の回だけ）、設計判断ログの同じ 2 行は、次のとおり変えた。上の節は当時の決定として残す。
+
+- `--since`（delta）と `--rereview` の回は、reviewer・explorer・specialist のどれにも規模キャップを掛けない（`reviewer_plan.py` の `compute_plan`）。指摘に応じた直後は差分が小さく、帯で絞ると見落としが残りやすい回ほど体数が減る
+- 同じ回の冷や読み skeptic は effort と surface を問わず起動する。止めるのは `enable_recall_skeptic: false`・`--focus` / `--exclude`（scope）・`--emergency` だけ（triage-dynamic-gates.md `## 8.5`）
+
 ## 未解決事項 (open)
 
 1. **費用が減ったと判定する基準と、戻す条件**: (a) 「#310 と同じ規模で sub のトークンが N% 以下」の閾値を置く — Pros: 完了条件が明確 / Cons: 基準の約 835k は計測 1 件だけ (b) 閾値を置かず、retro の「delta / 全体」の並びで判断する — Pros: 実測が溜まるのを待てる / Cons: いつ完了かが曖昧になる。現時点では (b) が有力（1 件の値から閾値を決めると根拠が薄い。新しいゲートは対象を測ってから水準を決める、という `docs/rule-placement.md` と同じ理由）。戻す条件は置く: 同じ帯で delta の回の `tokens.sub_*` の中央値が、従来の再レビュー（`--focus`・diff 全体）を下回らなければ、反証のゲートか `--since` の運用を見直す。基準の約 835k は反証・skeptic を含まないので、合計で上回ったときは、まず反証・skeptic の分を分けて測る（その集計は別の作業）。反証の直列 wave が増える分、1 回あたりの壁時計は伸びうる（xhigh の反証 wave は実測 6〜15 分 / `triage-dynamic-gates.md` の 9 節）。確定タイミング: 実装後、#310 と同じ規模の再レビューを 3 回以上計測した時点
