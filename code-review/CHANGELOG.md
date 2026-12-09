@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.175.2] - 2026-12-09
+
+### Fixed
+
+- `fetch-pr-context.sh` が gh の stderr を JSON と混ぜて受けていたのを、stdout だけを受けるよう直した。最近の gh は成功しても stderr へ `hint:` の行を出す。その行が JSON の前に入って jq が `parse error` で止まり、review-triage の Step 1 がコメントを 1 件も集められなかった（GitHub issue #626）。同じスクリプトを `--save` 付きで呼ぶ review と review-guide も、PR コンテキストを取得できずにいた。stderr は取得に失敗したときのエラー文にだけ使い、どの取得が失敗したかと gh のエラー文を出す挙動は変わらない
+
 ## [2.175.1] - 2026-12-07
 
 ### Fixed

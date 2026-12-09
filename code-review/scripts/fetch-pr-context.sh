@@ -86,14 +86,20 @@ require_cmd() {
 require_cmd gh
 require_cmd jq
 
+# stderr は stdout と分けて受け、失敗時のエラー文にだけ使う。`2>&1` で混ぜると、
+# gh が成功時にも stderr へ出す `hint:` の行が JSON の前に入り、後段の jq が落ちる（GitHub issue #626）
 fetch_or_fail() {
   local label="$1"
   shift
-  local out
-  if ! out=$("$@" 2>&1); then
-    echo "ERROR: ${label} の取得に失敗しました: $out" >&2
+  local out err err_file
+  err_file=$(mktemp)
+  if ! out=$("$@" 2>"$err_file"); then
+    err=$(cat "$err_file")
+    rm -f "$err_file"
+    echo "ERROR: ${label} の取得に失敗しました: ${err:-$out}" >&2
     exit 1
   fi
+  rm -f "$err_file"
   printf '%s' "$out"
 }
 
