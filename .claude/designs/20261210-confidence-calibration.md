@@ -55,7 +55,7 @@ tags: [code-review, scoring, calibration, metrics]
 - 正解ラベルは、抜き取った回に足す独立した確かめ役を主にし、利用者の判断（review-triage・読み合わせ・design-review の採否）でそのずれを補正する（2026-12-10 決定）
 - 報告した指摘の目標の精度は severity ごとに 1 つで、3 つの種類に同じ値を当てる。BLOCKER 50% / CRITICAL 70% / MAJOR 80% / MINOR 90%。「確かめられない」のラベルは除いて数える（2026-12-10 決定）
 - 統合値は指標の組で表を引いて帯を決め、帯の中を自己申告で並べる方式（下の採用案の 4）を目指す（2026-12-10 決定）
-- #655（マージ済み）の後、反証は effort を見ずに、対象の帯の指摘が 1 件以上ある回で動く。対象の帯は BLOCKER 60〜94 / CRITICAL 80〜94 で、high-risk surface の指摘は CRITICAL 70〜79 / MAJOR 85〜94 も入る。95 以上の BLOCKER・CRITICAL だけの回には動かない。#655 の本文の決定（BLOCKER か CRITICAL が 1 件以上ある回で起動）とはここが違う。この設計は、マージされた実装を前提にする。meta-reviewer は BLOCKER か CRITICAL がある回に動く（`code-review/references/triage-dynamic-gates.md` の `## 8`・`## 9`。2026-12-10 決定）
+- #655（マージ済み）の後、反証は effort を見ずに、対象の帯の指摘が 1 件以上ある回で動く。対象の帯は BLOCKER 60〜94 / CRITICAL 80〜94 で、high-risk surface の指摘は CRITICAL 70〜79 / MAJOR 85〜94 も入る。95 以上の BLOCKER・CRITICAL だけの回には動かない。meta-reviewer は BLOCKER か CRITICAL がある回に動く（`code-review/references/triage-dynamic-gates.md` の `## 8`・`## 9`。2026-12-10 決定）
 - self-review の Step 7 は報告した指摘を自動で直すので、「直したか」は当たりの代わりにならない（`code-review/skills/self-review/references/step-7.md`）
 - design-review は severity を BLOCKER / MAJOR / MINOR の 3 段で持ち、0〜100 の確信度が 50 未満の指摘を MINOR に下げる（BLOCKER は下げずに注記で残し、Phase 4.5 で反証されても消さない）。Phase 4.5 の反証は 支持 / 反証 / 保留 を返し、Phase 5 で利用者が指摘ごとに反映するかを選ぶ（`design-doc/skills/design-review/SKILL.md`）
 - プラグインの間に依存を作らない（ルートの CLAUDE.md の「プラグイン開発ルール」）。code-review と design-doc で同じ定義を使うときは、正本と複製で持つ
