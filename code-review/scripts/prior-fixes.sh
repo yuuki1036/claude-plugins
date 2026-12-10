@@ -10,6 +10,7 @@
 #   prior-fixes.sh after-fix [--effort <effort>]  # 直した後に、レビューを通していない行と回し直しの回数を出す
 #   prior-fixes.sh review-started [--since <tree>] [--staged]  # self-review の Step 1。直した後の見直しが始まったら記録する
 #   prior-fixes.sh push-check     # push の前に、見直していない修正があるかを出す（hook の unreviewed-fix-guard.sh が呼ぶ）
+#   prior-fixes.sh rerun-state [--since <tree>] [--effort <effort>] [--mark]  # publish が payload の `rerun` に載せる値を出す
 #
 # 記録は作業ツリー単位（`review_path priorfix`）なので、次のセッションの self-review からも読める。
 # match は triage-signals.sh が書いた diff（`review_path diff`）を読む。record / match / clear の本体は
@@ -29,6 +30,12 @@
 # 回の作業ツリーの tree を `blocked=`。同じ作業ツリーで 2 回目の push は通す。どのキーも before-fix が消す。
 # push-check は判定できない回をすべて通す（fail-open）。止めるのは `next=rerun` で、見直しが始まっておらず、
 # 記録の後に作業ツリーが変わっている回だけ
+#
+# rerun-state（GitHub issue #643）: publish（self-review の Step 6.4）が、回し直しの回数を review:completed の
+# payload（`rerun`）に載せるために呼ぶ。publish はその回の Step 7 より前に走るので、出すのは「この回が何回目の
+# 回し直しか」（before-fix と同じ式）と、同じ作業ツリーの前の Step 7 の結果（`prev_` の行。after-fix が `next=` と
+# 一緒に残した値）。`--mark` は前の Step 7 の結果を載せたことを `reported=1` で記録し、次の publish に同じ結果を
+# 二重に載せない。after-fix が足す `changed_files=` / `changed_lines=` / `max_reruns=` も `reported=` も before-fix が消す
 #
 # 終了コード（before-fix / after-fix は引数の誤りだけ 2 で、ほかは失敗も 0 で返し、`fix_base=missing` /
 # `fix_base=unavailable` の行で知らせる。下の 3 つは record / match / clear のもの）:
@@ -72,9 +79,9 @@ fixbase_set() {
 }
 
 case "$CMD" in
-  before-fix|after-fix|review-started|push-check)
+  before-fix|after-fix|review-started|push-check|rerun-state)
     BASEFILE=$(review_path fixbase) || exit 2
-    SINCE=""; EFFORT=""; STAGED=0
+    SINCE=""; EFFORT=""; STAGED=0; MARK=0
     shift
     if [ "$CMD" = push-check ] && [ $# -gt 0 ]; then
       echo "usage: prior-fixes.sh push-check（引数は受けない）" >&2
@@ -88,7 +95,8 @@ case "$CMD" in
         --since) [ $# -ge 2 ] || { echo "FATAL: --since に値が必要" >&2; exit 2; }; SINCE="$2"; shift 2 ;;
         --effort) [ $# -ge 2 ] || { echo "FATAL: --effort に値が必要" >&2; exit 2; }; EFFORT="$2"; shift 2 ;;
         --staged) STAGED=1; shift ;;
-        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix [--effort <effort>] | review-started [--since <tree>] [--staged]" >&2; exit 2 ;;
+        --mark) MARK=1; shift ;;
+        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix [--effort <effort>] | review-started [--since <tree>] [--staged] | rerun-state [--since <tree>] [--effort <effort>] [--mark]" >&2; exit 2 ;;
       esac
     done
     # add -A はリポジトリ全体が対象なので、作業ツリーのルートで走らせる
@@ -96,6 +104,7 @@ case "$CMD" in
       case "$CMD" in
         review-started) echo "review_started=unavailable" ;;
         push-check) printf 'push_check=pass\nreason=unavailable\n' ;;
+        rerun-state) echo "rerun_state=unavailable" ;;
         *) echo "fix_base=unavailable" ;;
       esac
       exit 0
@@ -118,6 +127,54 @@ case "$CMD" in
         echo "review_started=marked"
       else
         echo "review_started=unavailable"
+      fi
+      exit 0
+    fi
+    if [ "$CMD" = rerun-state ]; then
+      # 前の Step 7 の結果を出すのは、after-fix が `next=` を書き、まだ publish に載せていない回だけ
+      PREV_NEXT=$(sed -n 's/^next=//p' "$BASEFILE" 2>/dev/null | head -1)
+      case "$PREV_NEXT" in none|rerun|stop) : ;; *) PREV_NEXT="" ;; esac
+      if [ -n "$PREV_NEXT" ] && [ "$(sed -n 's/^reported=//p' "$BASEFILE" 2>/dev/null | head -1)" = 1 ]; then
+        PREV_NEXT=""
+      fi
+      if [ "$MARK" = 1 ]; then
+        # 記録が無い回に fixbase_set を呼ぶと `reported=1` だけの記録ができるので、載せる結果がある回だけ書く
+        if [ -z "$PREV_NEXT" ]; then
+          echo "rerun_mark=none"
+        elif fixbase_set reported 1; then
+          echo "rerun_mark=marked"
+        else
+          echo "rerun_mark=unavailable"
+        fi
+        exit 0
+      fi
+      # before-fix と同じ式（前回の Step 7 が直す前の tree を `--since` に渡した回だけが回し直し）
+      RERUNS=0
+      if [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then  # mutation-ok: before-fix の同じ式と同じ理由で、1 個目の && を || にしても結果は変わらない
+        RERUNS=$((PREV_RERUNS + 1))
+      fi
+      MAX=$(max_reruns "$EFFORT")
+      AT_CAP=0
+      if [ "$RERUNS" -ge "$MAX" ]; then
+        AT_CAP=1
+      fi
+      echo "reruns=$RERUNS"
+      echo "max_reruns=$MAX"
+      echo "at_cap=$AT_CAP"
+      if [ -n "$PREV_NEXT" ]; then
+        echo "prev_next=$PREV_NEXT"
+        echo "prev_reruns=$PREV_RERUNS"
+        # 前の版の after-fix は行数と上限を残していないので、数字でない・無い値は行ごと出さない
+        for key in max_reruns changed_files changed_lines; do
+          val=$(sed -n "s/^${key}=//p" "$BASEFILE" 2>/dev/null | head -1)
+          case "$val" in ''|*[!0-9]*) : ;; *) echo "prev_${key}=$val" ;; esac
+        done
+        # 見直しが始まったか（review-started が書く。push-check の「見直し済み」と同じ判定）
+        if [ "$(sed -n 's/^reviewed=//p' "$BASEFILE" 2>/dev/null | head -1)" = 1 ]; then
+          echo "prev_rereviewed=1"
+        else
+          echo "prev_rereviewed=0"
+        fi
       fi
       exit 0
     fi
@@ -212,6 +269,11 @@ case "$CMD" in
     else
       NEXT=rerun
     fi
+    # rerun-state が次の publish に前の Step 7 の結果として載せる。`next=` を最後に書くのは、rerun-state が
+    # `next=` の有無で結果があるかを決めるため（ほかのキーは 1 つずつ確かめ、無ければ出さない）
+    fixbase_set changed_files "$FILES" || true
+    fixbase_set changed_lines "$LINES" || true
+    fixbase_set max_reruns "$MAX" || true
     # push-check が上限の判定を読む（hook からは effort が見えない）。書けなくても報告は続ける
     fixbase_set next "$NEXT" || true
     echo "fix_base=$PREV_TREE"
@@ -260,5 +322,5 @@ case "$CMD" in
     fi
     exec python3 "$HERE/lib/prior_fixes.py" match "$FILE" "$BRANCH" "$(review_path diff)" ;;
   clear)  exec python3 "$HERE/lib/prior_fixes.py" clear "$FILE" "$BRANCH" "$(review_path diff)" ;;
-  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix [--effort <effort>]|review-started [--since <tree>] [--staged]|push-check" >&2; exit 2 ;;
+  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix [--effort <effort>]|review-started [--since <tree>] [--staged]|push-check|rerun-state [--since <tree>] [--effort <effort>] [--mark]" >&2; exit 2 ;;
 esac
