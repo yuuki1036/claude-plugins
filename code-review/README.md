@@ -13,6 +13,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 **引数**:
 - `[PR番号]` — 省略時は現在のブランチに紐づく PR を自動取得
 - `--emergency` — 本番ホットフィックス向けの最小構成レビュー（reviewer-bugs + reviewer-security の 2 体のみ。explorer / 冗長ペア / 動的ラウンドをスキップ。レポート冒頭に「マージ後に通常の /review を実施」バナーを表示）
+- `--reviewer-model <opus|sonnet>` — reviewer の行だけを起動するモデル（既定は opus）。skeptic・反証・meta・specialist は替えない。recall fixture でモデルを比べる用（evals/fixtures/recall/README.md）
 
 ### self-review
 
@@ -29,6 +30,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 - `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。観点は delta で決め、体数は規模で下げない（feature-dev の G-V ループと Phase 6.9 が渡す）
 - `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する。体数を規模で下げず、冷や読み skeptic を surface を問わず起動する
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
+- `--reviewer-model <opus|sonnet>` — reviewer の行だけを起動するモデル（既定は opus）。skeptic・反証・meta・specialist・Markdown 推敲は替えない。recall fixture でモデルを比べる用（evals/fixtures/recall/README.md）
 
 ### review-triage
 

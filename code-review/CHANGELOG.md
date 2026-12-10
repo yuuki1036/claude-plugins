@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.181.0] - 2026-12-11
+
+### Added
+
+- **self-review と review に `--reviewer-model <opus|sonnet>` を足した**（GitHub issue #674）。reviewer の行だけをそのモデルで起動する。既定は `opus` で、指定しない回の挙動は変わらない
+  - explorer・skeptic・反証 verifier・meta-reviewer・specialist・Markdown 推敲は今のモデルのまま起動する。reviewer の effort は今と同じく spawn ごとに `high` を渡す
+  - 値が `opus` と `sonnet` 以外なら、レビューを始めずに止まる（`opus` で続けると、比べるつもりの腕が Opus のまま記録される）
+  - recall fixture で Opus と Sonnet の見逃しと費用を比べるための口で、既定は替えない。payload は reviewer のモデルを持たないので、`sonnet` で回して publish した回は retro で Opus の回と分けられない
+
 ## [2.180.0] - 2026-12-10
 
 ### Changed
