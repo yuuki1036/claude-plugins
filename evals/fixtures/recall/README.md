@@ -28,7 +28,7 @@ code-review の high-risk recall 補強（Tier3 v2.30.0 / Tier2 v2.31.0 / Tier1 
 - `code-review` plugin **>= 2.32.0** がインストール済み（Tier1 の skeptic / surface-aware 閾値を含む）。
   古い場合は `/update-all` か `claude plugin update code-review` で更新する
 - 08 は code-review **>= 2.165.2**（bug-detection に #353 の「例外・早い return の後ろの後片付け」の節が入った版）で測る
-- effort は **xhigh** で実行する（self-review skill の frontmatter 既定。skeptic の起動条件）
+- skeptic の発火は high-risk surface で決まり、実行時 effort には依存しない（2026-12-10 決定 / #655）。それより前の版は effort **xhigh** が skeptic の起動条件だったので、その版で測るときは xhigh で実行する
 
 ### 1 fixture の実行
 
