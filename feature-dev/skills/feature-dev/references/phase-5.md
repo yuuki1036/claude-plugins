@@ -40,7 +40,7 @@ Phase 5 has two modes — check the invocation context:
 
 **Constraints**:
 - **Scope is strictly limited** to the `target` rows' file:line locations
-- 対象外の指摘（MAJOR / MINOR・CRITICAL < 90・`deferred` の行）は、同じファイルの近くにあっても直さない。Step 4 で利用者に出る。実測では各回で対象外まで直し（34 件・17 件）、その修正が次のレビューの新しい指摘になってループが収束しなかった（GitHub issue #310）。範囲外の変更は次の `gv-loop.py review` が hunk 単位で数え、Step 4 に場所を並べる
+- 対象外の指摘（MAJOR / MINOR・CRITICAL < 90・`deferred` の行）は、同じファイルの近くにあっても直さない。MAJOR / MINOR・CRITICAL < 90 はループの後に Phase 6 Step 4 の 6. でまとめて直す（GitHub issue #658）。実測では各回で対象外まで直し（34 件・17 件）、その修正が次のレビューの新しい指摘になってループが収束しなかった（GitHub issue #310）。範囲外の変更は次の `gv-loop.py review` が hunk 単位で数え、Step 4 に場所を並べる
 - The architect design chosen in Phase 4 must be preserved
 - No scope expansion, no refactoring of unrelated code
 

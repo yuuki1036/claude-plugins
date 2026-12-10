@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.3] - 2026-12-10
+
+### Fixed
+
+- Phase 6 で、self-review が報告した `CRITICAL && confidence < 90`・`MAJOR`・`MINOR` の指摘が、直されないまま Phase 6.7 へ進んでいた（GitHub issue #658）。G-V ループの後の Step 4 で、self-review を直接起動した回の Step 7 と同じく、これらを聞かずにまとめて直すようにした。付録・コメント推敲提案・`[persisting]` / `[deferred]` の行は対象外。Step 3 を skip した回（`low` effort / `loop=unavailable`）は、4. で提示するものを BLOCKER と `CRITICAL && confidence ≥ 90` に絞り、`CRITICAL && confidence < 90` も聞かずに直す（`low` は Phase 6.9 で self-review を回し直さない）。直し方が 1 つに決まらない指摘だけを 1 問ずつ聞く。直した件数は `一括修正:` の行で Step 4 と Phase 7 の申し送りに出す。修正は Phase 6.9 が差分として拾い、直した指摘を前回の対象として self-review に渡す。Phase 6.9 で self-review を回し直した回も同じく直し（4. は Step 3 を skip した回の分岐に従う）、`save` は修正の前に置く。review-loop.md・triage-guide.md の表と README も合わせた
+
 ## [2.33.2] - 2026-12-09
 
 ### Changed

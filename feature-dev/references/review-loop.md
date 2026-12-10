@@ -27,10 +27,10 @@ self-review の出力（severity × confidence）を以下マッピングで aut
 |---|---|
 | `BLOCKER` (any confidence) | **auto-fix 対象**（最高優先度） |
 | `CRITICAL && confidence ≥ 90` | **auto-fix 対象** |
-| `CRITICAL && confidence < 90` | 報告のみ（Step 4 で提示） |
-| `MAJOR` / `MINOR` (any confidence) | 報告のみ |
+| `CRITICAL && confidence < 90` | ループに入れず、Step 4 の 6. でまとめて直す |
+| `MAJOR` / `MINOR` (any confidence) | ループに入れず、Step 4 の 6. でまとめて直す |
 
-**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は従来の confidence ≥ 90 閾値を維持して誤検知を防ぐ。
+**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は従来の confidence ≥ 90 閾値を維持して誤検知を防ぐ。それ以外は修正のたびに再レビューするとループが収束しないので、ループの後に Phase 6 Step 4 の 6. でまとめて直し、Phase 6.9 で確かめる（`low` effort では self-review を回し直さない / GitHub issue #658）。
 
 詳細なループ予算ルールは `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 10 を参照。
 
@@ -85,7 +85,7 @@ Repeat the following until `action=stop`:
 3. **Notify user**: `notice=` の値をそのまま 1 行で出す（`🔄 Iteration N/max: auto-fix K 件`。2 回目以降は前回の範囲外の変更と delta の外へ回した件数が付く）。省かない — 省くと、何回目か・なぜ続いているかが利用者に見えない（#310 の実測では出ていなかった）
 4. **Fix** (Phase 5 Fix Mode): `target` の行だけを直す
    - 各 target の file:line を読み、JSON findings の `suggested_fix`（無ければ markdown の影響説明から推定）を Edit で適用
-   - `deferred` の行と、対象外の指摘（MAJOR / MINOR・CRITICAL < 90）は、同じファイルの近くにあっても直さない
+   - `deferred` の行と、対象外の指摘（MAJOR / MINOR・CRITICAL < 90）は、同じファイルの近くにあっても直さない（対象外の指摘はループの後に Phase 6 Step 4 の 6. で直す）
    - 設計レベル変更が必要なら `code-architect` を `delta-proposal` focus で起動（1 iteration 消費。`effort` は phase-4.md の Effort per spawn と同じ値を spawn ごとに渡す）
    - 修正不能と判断したら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" finish --reason manual` を実行して Step 4 へ
 5. **Re-review**: `Skill code-review:self-review` を再呼び出し。引数:
