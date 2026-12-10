@@ -52,7 +52,7 @@ If `max_iterations == 0`, skip Step 3 and proceed to Step 4. Otherwise record th
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" init --max <N>
 ```
 
-`loop=unavailable`（git でない・作業ツリーを記録できない）なら Step 3 を skip して Step 4 へ進む（self-review が失敗した回と同じ扱い）。
+`loop=unavailable`（git でない・作業ツリーを記録できない）なら Step 3 を skip して Step 4 へ進む（`low` effort と同じ扱い。Step 4 の 4. の「Step 3 が skip」の分岐で、ループの対象の帯は提示してユーザー判断、それ以外は 6. でまとめて直す）。
 
 ループの状態（各回の対象・修正前の作業ツリー・範囲外の変更・終了理由）は `gv-loop.py` だけが書く。手で JSON を書かない。以前は手書きの状態に、範囲外の修正を独自の欄で自己申告していた（`also_fixed_reported: 34`）が、ループの判断には使われていなかった（GitHub issue #310）。
 

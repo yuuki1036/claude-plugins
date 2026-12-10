@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.4] - 2026-12-10
+
+### Fixed
+
+- Phase 6.9 の self-review の回し直しで、手順に無かった 3 つの場面の扱いを決めた（GitHub issue #661）。回し直しの self-review が失敗した回は `save` せず（記録し直すと、レビューを通っていない差が次の `check` から消える）、回数だけ足して問いに戻る。2 回目以降の回し直しでは、それまでの回し直しで直した指摘も前回の対象として `prior-findings` に古い回から順に渡す（`prior-findings` は呼ぶたびにファイルを書き直すので、足さないと前の回の分が消える）。回し直しで出た `## コメント推敲提案` は、Phase 6.7 と同じ手順で適用する。回し直しの指摘への修正で足したコメントは、`--embed` 単独の comment-polish が commit 済みの差しか読まないので精査できない。Phase 7 の「コメント精査」の行に未精査として残す。同じ理由で、Phase 6.7 もブロックが無い回は comment-polish を呼ばない（`--embed` 単独で呼んでも未コミットの変更が見えず、「精査対象のコメント変更なし」で終わって精査したように見えていた）。ブロックに入らないコメント（Fix Mode と Step 4 の一括修正で足したものを含む）は Phase 7 に未精査として残す。あわせて Phase 7 の申し送りの「動作確認」に Phase 6.9 の回し直しで入れた修正を、「コメント精査」に回し直しで適用した件数と未精査の注記を、「レビュー後の変更」に回し直しの self-review が失敗した回数を足した。review-loop.md は `loop=unavailable` を「self-review が失敗した回と同じ扱い」としていたが、Phase 6 Step 4 では `low` effort と同じ「Step 3 が skip」の分岐に入るので、その分岐を指すように直した。README も合わせた
+
 ## [2.33.3] - 2026-12-10
 
 ### Fixed
