@@ -1971,7 +1971,9 @@ def _rr_int(v):
 
 rr_rows = [e["p"]["rerun"] for e in events
            if isinstance(e["p"].get("rerun"), dict) and _rr_int(e["p"]["rerun"].get("reruns")) is not None]
-rr = {"zero": 0, "one": 0, "two_plus": 0, "at_cap": 0}
+# `rr` と名付けない: 相関の表のループ（`for t, n_t, rr in tier_r_rows`）がモジュールの階層で上書きし、
+# 回し直しの節の読み出しが最後の層の相関係数（None か float）を引いて止まった（#660）
+rerun_counts = {"zero": 0, "one": 0, "two_plus": 0, "at_cap": 0}
 rr_prev = {"none": 0, "rerun": 0, "stop": 0}
 # 残った = 前の Step 7 で直した行が 1 以上あり、見直しに数えられていない（push-check の「見直し済み」と同じ判定）。
 # `prev_fix` を載せるのは次の self-review で、その回の Step 1 が publish より先に見直しを記録するので、
@@ -1980,9 +1982,9 @@ rr_prev = {"none": 0, "rerun": 0, "stop": 0}
 rr_left = rr_left_denom = rr_left_unknown = 0
 for d in rr_rows:
     k = d["reruns"]
-    rr["zero" if k == 0 else "one" if k == 1 else "two_plus"] += 1
+    rerun_counts["zero" if k == 0 else "one" if k == 1 else "two_plus"] += 1
     if d.get("at_cap") is True:
-        rr["at_cap"] += 1
+        rerun_counts["at_cap"] += 1
     prev = d.get("prev_fix")
     # `next` の型を先に見る（list / dict を `in` に渡すと unhashable で集計全体が止まる）
     if not isinstance(prev, dict) or not isinstance(prev.get("next"), str) or prev["next"] not in rr_prev:
@@ -2495,7 +2497,7 @@ if as_json:
         "inflated_axes": inflated_axes, "demoted_types": demoted_types,
         "findings_class": {"n": len(fc_rows), "n_raw": len(fc_raw),
                            "dropped_schema": fc_dropped_schema, "total": fc_total, **fc},
-        "rerun": {"n": len(rr_rows), **rr, "prev_fix": {"n": rr_prev_n, **rr_prev},
+        "rerun": {"n": len(rr_rows), **rerun_counts, "prev_fix": {"n": rr_prev_n, **rr_prev},
                   "left_unreviewed": rr_left, "left_denom": rr_left_denom,
                   "left_unknown": rr_left_unknown},
         "recall_skeptic": skeptic, "meta_reviewer": meta,
@@ -3041,7 +3043,8 @@ print()
 if rr_rows:
     print("**self-review の回し直し**（`rerun` を持つ回 n=%d / #643）: 回し直し 0 回 %d・1 回 %d・2 回以上 %d / "
           "上限に達した回 %d（%.0f%%）"
-          % (len(rr_rows), rr["zero"], rr["one"], rr["two_plus"], rr["at_cap"], pct(rr["at_cap"], len(rr_rows))))
+          % (len(rr_rows), rerun_counts["zero"], rerun_counts["one"], rerun_counts["two_plus"], rerun_counts["at_cap"],
+             pct(rerun_counts["at_cap"], len(rr_rows))))
     if rr_prev_n:
         _left = ("直した行が次の回の見直しに数えられなかった回 %d/%d（%.0f%%）"
                  % (rr_left, rr_left_denom, pct(rr_left, rr_left_denom))) if rr_left_denom else \

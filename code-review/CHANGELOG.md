@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.179.1] - 2026-12-10
+
+### Fixed
+
+- `review-retro.sh` が「self-review の回し直し」の節で TypeError を出し、rc 2 で止まっていた不具合を直した（GitHub issue #660）。止まるのは「体数 vs fleet 時間の相関」の表を出した回。回し直しの集計と相関の表のループ変数が同じ名前 `rr` だったため、ループが集計を相関係数で上書きしていた。集計の名前を `rerun_counts` に変えた
+  - 2.179.0 は、相関の表を出し、かつ `rerun` を持つ回が 1 件以上ある入力で止まる。2.179.0 から `rerun` を記録するので、ほぼ毎回止まっていた。`metrics-update.sh retro` も同じスクリプトを呼ぶので、集計が途中で止まっていた
+
 ## [2.179.0] - 2026-12-10
 
 ### Added
