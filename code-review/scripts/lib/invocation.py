@@ -38,6 +38,12 @@ Phase 6 の初回 self-review が parent を失う。代償として、レビュ
 回があった（3 回中 2 回は修正確認ではなかった / #300）。start が無い回は `None`（判定できない）。SKILL を
 経由しない回は引数を持たないので `False`。
 
+`embed` は、他の skill の手順の中から `--embed` で呼ばれた回か（GitHub issue #643）。payload には載せず、
+publish が回し直しの記録（`rerun`）を載せるかを決めるのに使う — embed の回は Step 7 を通らないので、
+回し直しの回数を数える相手が無い。self-review の呼び出し（`EMBED_SKILL`）の、slash の `<command-args>` と
+`Skill` の `args` の両方を読む。
+遡る範囲は `rereview` と同じで、遡りを止めた発話の文言では絞らない。start が無い回は `None`。
+
 `schema` は判定規則の版。上の 2 つの境界（#300 / #301）を入れた規則が 2 で、鍵の無い回は 1（境界の無い
 規則）として読む。計測ストアは append-only で過去の回を書き換えないので、retro はこの値で層別する。
 
@@ -76,6 +82,11 @@ _SLASH_RE = re.compile(r"<command-name>/([^<\s]+)</command-name>")
 _ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 #: 再レビューの申告（self-review の引数。feature-dev の G-V ループが渡す）
 REREVIEW_FLAG = "--rereview"
+#: 他の skill の手順の中から呼ばれた回の申告（self-review の引数。feature-dev の Phase 6 / 6.9 が渡す）
+EMBED_FLAG = "--embed"
+#: `--embed` を申告として読む skill。同じ code-review の comment-polish も `--embed` を取り、self-review の
+#: Step 7 が呼ぶので、次の回し直しの遡りに残る（それを拾うと回し直しの回が embed と判定される）
+EMBED_SKILL = "code-review:self-review"
 #: 利用者が発話で再レビューを明示したか（`--rereview` も含む）
 _REREVIEW_ASK_RE = re.compile(r"rereview|再レビュー", re.I)
 #: レビューを頼む発話。`(?<![a-z])` は `preview` を拾わないため（`self-review` は `-` の後なので拾う）
@@ -120,6 +131,10 @@ def _declares_rereview(args: str) -> bool:
     return REREVIEW_FLAG in args.split()
 
 
+def _declares_embed(args: str) -> bool:
+    return EMBED_FLAG in args.split()
+
+
 def _is_code_review(name: str) -> bool:
     return name.startswith("code-review:")
 
@@ -130,11 +145,11 @@ def _allowlisted(name: str) -> str:
 
 
 def _unjudged() -> dict:
-    return {"via": "unknown", "parent": None, "rereview": None, "schema": SCHEMA}
+    return {"via": "unknown", "parent": None, "rereview": None, "embed": None, "schema": SCHEMA}
 
 
 def judge_entries(entries: list) -> dict:
-    """{"via", "parent", "rereview", "schema"} を返す（`entries` は transcript の行を json.loads したもの）."""
+    """{"via", "parent", "rereview", "embed", "schema"} を返す（`entries` は transcript の行を json.loads したもの）."""
     entries = drop_replayed(entries)
     starts = [i for i, e in enumerate(entries)
               if e.get("type") == "assistant"
@@ -143,7 +158,7 @@ def judge_entries(entries: list) -> dict:
         return _unjudged()
     start, floor = starts[-1], (starts[-2] if len(starts) > 1 else -1)
 
-    via, skill_seen, skill_rereview, rereview = "inline", False, False, False
+    via, skill_seen, skill_rereview, rereview, embed = "inline", False, False, False, False
     prompt = None    # 遡りを止めた人間の発話（None = 前の start かセッションの先頭まで発話が無い）
     for e in reversed(entries[floor + 1:start]):
         text = _user_text(e)
@@ -154,6 +169,7 @@ def judge_entries(entries: list) -> dict:
                 m = _ARGS_RE.search(text)
                 # slash の後にモデルが Skill で呼び直すときの args は利用者の申告ではない（#300）
                 rereview = bool(m and _declares_rereview(m.group(1)))
+                embed = bool(cmd == EMBED_SKILL and m and _declares_embed(m.group(1)))
                 break
             # 人間の発話・他の slash が境界。通知（`<task-notification>` 等）は発話ではないので越える
             if cmd is not None or not text.lstrip().startswith("<"):
@@ -163,6 +179,9 @@ def judge_entries(entries: list) -> dict:
             if _is_code_review(name):
                 skill_seen = True
                 skill_rereview = skill_rereview or _declares_rereview(args)
+                # `rereview` と違い、遡りを止めた発話の文言では絞らない（embed は Step 7 を飛ばす
+                # 呼び方そのもので、付ければその回は実際に Step 7 を通らない）
+                embed = embed or (name == EMBED_SKILL and _declares_embed(args))
     if via != "slash":
         if skill_seen:
             via = "skill-tool"
@@ -185,7 +204,7 @@ def judge_entries(entries: list) -> dict:
         if others:
             parent = _allowlisted(others[-1])
             break
-    return {"via": via, "parent": parent, "rereview": rereview, "schema": SCHEMA}
+    return {"via": via, "parent": parent, "rereview": rereview, "embed": embed, "schema": SCHEMA}
 
 
 def judge(path: str) -> dict:

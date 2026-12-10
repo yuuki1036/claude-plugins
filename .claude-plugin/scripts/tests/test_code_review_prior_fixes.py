@@ -12,6 +12,7 @@ self-review を「前回以降」に絞ると、前回の指摘を受けて入�
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import unittest
@@ -504,6 +505,17 @@ class FixBaseFixture(PriorFixesFixture):
     def kv(out: str) -> dict[str, str]:
         return dict(line.split("=", 1) for line in out.splitlines() if "=" in line and "\t" not in line)
 
+    def fixbase_path(self) -> Path:
+        return Path(subprocess.run(
+            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; review_path fixbase',
+             "_", str(PLUGIN)], cwd=self.root, capture_output=True, text=True, env=self._env()).stdout.strip())
+
+    def fixbase(self) -> dict[str, str]:
+        try:
+            return self.kv(self.fixbase_path().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+
     def fix_round(self, since: str = "", effort: str = "medium", edit: str = "fixed") -> dict[str, str]:
         """before-fix → 直す（1 ファイル書き換え）→ after-fix を 1 回分回す."""
         r = self.prior("before-fix", args=("--since", since) if since else ())
@@ -647,17 +659,6 @@ class PushCheckTest(FixBaseFixture):
         self.assertEqual(r.returncode, 0, r.stderr)
         return self.kv(r.stdout)
 
-    def fixbase_path(self) -> Path:
-        return Path(subprocess.run(
-            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; review_path fixbase',
-             "_", str(PLUGIN)], cwd=self.root, capture_output=True, text=True, env=self._env()).stdout.strip())
-
-    def fixbase(self) -> dict[str, str]:
-        try:
-            return self.kv(self.fixbase_path().read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-
     def test_an_unreviewed_fix_is_blocked_once(self):
         a = self.fix_round()
         got = self.check()
@@ -746,6 +747,256 @@ class PushCheckTest(FixBaseFixture):
 
     def test_push_check_rejects_arguments(self):
         self.assertEqual(self.prior("push-check", args=("--since", "x")).returncode, 2)
+
+
+class RerunStateTest(FixBaseFixture):
+    """publish が payload の `rerun` に載せる値（GitHub issue #643）.
+
+    #446 で回し直しに上限を入れたが、回数が review:completed に載らず効果を確かめられなかった。publish は
+    その回の Step 7 より前に走るので、この回の回数と、同じ作業ツリーの前の Step 7 の結果を出す。
+    """
+
+    def state(self, *args: str) -> dict[str, str]:
+        r = self.prior("rerun-state", args=args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.kv(r.stdout)
+
+    def test_no_record_is_a_first_run(self):
+        self.assertEqual(self.state("--effort", "medium"), {"reruns": "0", "max_reruns": "1", "at_cap": "0"})
+
+    def test_a_rerun_with_the_recorded_tree_counts_like_before_fix(self):
+        first = self.fix_round(edit="v1")
+        for args in (("--since", first["fix_base"]), ("--since=" + first["fix_base"],)):
+            with self.subTest(args=args):
+                self.assertEqual(self.state(*args, "--effort", "high")["reruns"], "1")
+        # before-fix が同じ --since で数える値と一致する
+        second = self.fix_round(since=first["fix_base"], edit="v2")
+        self.assertEqual(second["_before_reruns"], "1")
+        self.assertEqual(self.state("--since", second["fix_base"], "--effort", "high")["reruns"], "2")
+
+    def test_a_different_or_missing_since_is_zero(self):
+        self.fix_round(edit="v1")
+        for args in ((), ("--since", "0" * 40)):
+            with self.subTest(args=args):
+                got = self.state(*args)
+                self.assertEqual(got["reruns"], "0")
+                self.assertEqual(got["prev_rereviewed"], "0")
+
+    def test_at_cap_follows_effort(self):
+        first = self.fix_round(edit="v1")
+        for effort, since, want in (("low", "", "1"), ("medium", "", "0"), ("medium", first["fix_base"], "1"),
+                                    ("high", first["fix_base"], "0"), ("", first["fix_base"], "1"),
+                                    ("unknown", "", "0")):
+            with self.subTest(effort=effort, since=bool(since)):
+                args = ("--effort", effort) + (("--since", since) if since else ())
+                self.assertEqual(self.state(*args)["at_cap"], want)
+
+    def test_prev_fix_reports_the_previous_step7(self):
+        self.write("src/a.ts", "one\n")
+        a = self.fix_round(edit="one\ntwo\nthree", effort="high")
+        got = self.state()
+        self.assertEqual({k: v for k, v in got.items() if k.startswith("prev_")},
+                         {"prev_next": a["next"], "prev_reruns": a["reruns"], "prev_max_reruns": "2",
+                          "prev_changed_files": a["changed_files"], "prev_changed_lines": a["changed_lines"],
+                          "prev_rereviewed": "0"})
+        self.assertEqual(a["changed_lines"], "2")
+
+    def test_prev_rereviewed_follows_review_started(self):
+        a = self.fix_round(edit="v1")
+        self.prior("review-started", args=("--since", a["fix_base"]))
+        self.assertEqual(self.state()["prev_rereviewed"], "1")
+
+    def test_no_prev_fix_without_after_fix(self):
+        self.prior("before-fix")
+        got = self.state()
+        self.assertFalse([k for k in got if k.startswith("prev_")], got)
+
+    def test_mark_hides_prev_fix_once_and_before_fix_clears_it(self):
+        a = self.fix_round(edit="v1")
+        r = self.prior("rerun-state", args=("--mark",))
+        self.assertEqual(r.stdout.strip(), "rerun_mark=marked")
+        got = self.state("--since", a["fix_base"])
+        self.assertFalse([k for k in got if k.startswith("prev_")], got)
+        self.assertEqual(got["reruns"], "1")
+        self.assertEqual(self.prior("rerun-state", args=("--mark",)).stdout.strip(), "rerun_mark=none")
+        # 次の Step 7 の結果は、また 1 回載る
+        self.fix_round(since=a["fix_base"], edit="v2")
+        self.assertIn("prev_next", self.state())
+
+    def test_mark_without_prev_fix_creates_no_file(self):
+        self.assertEqual(self.prior("rerun-state", args=("--mark",)).stdout.strip(), "rerun_mark=none")
+        self.assertFalse(self.fixbase_path().exists())
+
+    def test_an_old_record_without_changed_lines(self):
+        """前の版の after-fix は行数と上限を残していない。無いキーは出さない."""
+        self.fix_round(edit="v1")
+        body = self.fixbase_path().read_text(encoding="utf-8")
+        old = "".join(l + "\n" for l in body.splitlines()
+                      if l.split("=", 1)[0] not in ("changed_files", "changed_lines", "max_reruns"))
+        self.fixbase_path().write_text(old, encoding="utf-8")
+        got = self.state()
+        self.assertEqual({k for k in got if k.startswith("prev_")},
+                         {"prev_next", "prev_reruns", "prev_rereviewed"})
+
+    def test_corrupt_values_are_not_passed_through(self):
+        self.fix_round(edit="v1")
+        path = self.fixbase_path()
+        tree = self.fixbase()["tree"]
+        path.write_text("tree=%s\nreruns=abc\nnext=bogus\nchanged_lines=1x\n" % tree, encoding="utf-8")
+        got = self.state("--since", tree)
+        self.assertEqual(got, {"reruns": "1", "max_reruns": "1", "at_cap": "1"})
+
+    def test_without_mark_the_record_is_unchanged(self):
+        self.fix_round(edit="v1")
+        before = self.fixbase_path().read_bytes()
+        self.state()
+        self.assertEqual(self.fixbase_path().read_bytes(), before)
+
+    def test_bad_arguments(self):
+        r = self.prior("rerun-state", args=("--bogus",))
+        self.assertEqual(r.returncode, 2)
+
+
+class RerunPublishTest(FixBaseFixture):
+    """publish が `rerun` を注入し、前の Step 7 の結果を 1 回だけ載せる（GitHub issue #643）."""
+
+    def since_triage(self, tree: str) -> None:
+        self.git("add", "-A")
+        r = subprocess.run(["bash", str(TRIAGE), "--base", "HEAD", "--since-tree", tree], cwd=self.root,
+                           capture_output=True, text=True, env=self._env(), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def touch_triage(self) -> None:
+        """diff が空だと triage が止まるので、記録と関係の無いファイルを足してから回す."""
+        self.write("src/other.ts", "%d\n" % len(self.events()))
+        self.triage()
+
+    def publish_payload(self, plugin: str = "code-review:self-review", payload=None, *extra: str) -> dict:
+        r = self.publish(payload if payload is not None else BASE_PAYLOAD, plugin, *extra)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return self.last_payload()
+
+    def test_a_rerun_carries_the_count_and_the_previous_step7_once(self):
+        self.write("src/a.ts", "one\n")
+        a = self.fix_round(edit="one\ntwo", effort="high")
+        self.since_triage(a["fix_base"])
+        got = self.publish_payload()
+        self.assertEqual(got["rerun"], {
+            "schema": 1, "reruns": 1, "max_reruns": 2, "at_cap": False,
+            "prev_fix": {"next": "rerun", "reruns": 0, "max_reruns": 2, "changed_files": 1,
+                         "changed_lines": 1, "rereviewed": False}})
+        # 同じ Step 7 の結果は 2 回目の publish には載らない。回数は載り続ける
+        self.since_triage(a["fix_base"])
+        self.assertEqual(self.publish_payload()["rerun"],
+                         {"schema": 1, "reruns": 1, "max_reruns": 2, "at_cap": False})
+
+    def test_a_first_run_without_record(self):
+        self.touch_triage()
+        self.assertEqual(self.publish_payload()["rerun"],
+                         {"schema": 1, "reruns": 0, "max_reruns": 2, "at_cap": False})
+
+    def test_effort_from_payload_drives_max(self):
+        for effort, want in (("low", (0, True)), ("medium", (1, False)), ("xhigh", (3, False)), (None, (1, False))):
+            with self.subTest(effort=effort):
+                p = dict(BASE_PAYLOAD)
+                if effort is None:
+                    p.pop("effort")
+                else:
+                    p["effort"] = effort
+                self.touch_triage()
+                r = self.publish_payload(payload=p).get("rerun") or {}
+                self.assertEqual((r.get("max_reruns"), r.get("at_cap")), want)
+
+    def test_dry_run_does_not_mark(self):
+        a = self.fix_round(edit="v1")
+        self.touch_triage()
+        r = self.publish(BASE_PAYLOAD, "code-review:self-review", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("prev_fix", json.loads(r.stdout.strip().splitlines()[-1])["rerun"])
+        self.assertNotIn("reported", self.fixbase())
+        self.touch_triage()
+        self.assertIn("prev_fix", self.publish_payload()["rerun"])
+        self.assertEqual(self.fixbase()["reported"], "1")
+        self.assertNotEqual(a["fix_base"], "")
+
+    def test_failed_publish_does_not_mark(self):
+        self.fix_round(edit="v1")
+        self.touch_triage()
+        before = len(self.events())
+        self.publish(BASE_PAYLOAD, "code-review:self-review",
+                     env={"CLAUDE_PLUGIN_ROOT": "/nonexistent"})
+        self.assertEqual(len(self.events()), before, "publish が失敗していない（テストが空振りする）")
+        self.assertNotIn("reported", self.fixbase())
+
+    def test_pr_review_carries_no_rerun_and_does_not_mark(self):
+        self.fix_round(edit="v1")
+        self.touch_triage()
+        p = dict(BASE_PAYLOAD, rerun={"schema": 1, "reruns": 9})
+        got = self.publish_payload("code-review:review", p)
+        self.assertNotIn("rerun", got)
+        self.assertNotIn("reported", self.fixbase())
+
+    def embed_transcript(self, args: str) -> dict[str, str]:
+        """呼び出しの申告（Skill の args）を持つ transcript を置き、それを引く env を返す."""
+        home = self.root / "tmp" / "home"
+        slug = "".join(c if c.isalnum() else "-" for c in str(self.root))
+        d = home / ".claude" / "projects" / slug
+        d.mkdir(parents=True, exist_ok=True)
+        entries = [
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill",
+                                                           "input": {"skill": "code-review:self-review",
+                                                                     "args": args}}]}},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {
+                "command": 'bash "$R/scripts/review-timing.sh" start'}}]}},
+        ]
+        (d / "s1.jsonl").write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
+        return self._env(HOME=str(home))
+
+    def test_embed_carries_no_rerun_and_keeps_the_previous_step7(self):
+        """`--embed` の回は Step 7 を通らないので載せず、前の Step 7 の結果は次の回へ残す."""
+        a = self.fix_round(edit="v1")
+        self.since_triage(a["fix_base"])
+        r = self.publish(BASE_PAYLOAD, "code-review:self-review", env=self.embed_transcript("--embed"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("rerun", self.last_payload())
+        self.assertNotIn("reported", self.fixbase())
+        # 申告が無い回は従来どおり載せて印を付ける（transcript を引けた回の対照）
+        self.touch_triage()
+        r = self.publish(BASE_PAYLOAD, "code-review:self-review", env=self.embed_transcript("--focus x"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("prev_fix", self.last_payload()["rerun"])
+        self.assertEqual(self.fixbase()["reported"], "1")
+
+    def test_incomplete_state_carries_no_rerun(self):
+        """rerun-state の値が 1 つでも欠けた回（旧版の prior-fixes.sh など）は `rerun` を載せない.
+
+        今の prior-fixes.sh は 3 つを必ず出すので、複製したプラグインの prior-fixes.sh を stub に差し替えて流す.
+        """
+        copy = self.root / "tmp" / "plugin"
+        shutil.copytree(PLUGIN, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        stub = copy / "scripts" / "prior-fixes.sh"
+        for state in ("max_reruns=1\nat_cap=0", "reruns=0\nat_cap=0", "reruns=0\nmax_reruns=1",
+                      "reruns=0\nmax_reruns=1\nat_cap=2"):
+            with self.subTest(state=state):
+                stub.write_text('[ "$1" = rerun-state ] && printf "%%s\\n" "%s"\nexit 0\n'
+                                % state.replace("\n", '" "'), encoding="utf-8")
+                self.touch_triage()
+                r = subprocess.run(["bash", str(copy / "scripts" / "publish-review-event.sh"),
+                                    "--plugin", "code-review:self-review",
+                                    "--payload", json.dumps(BASE_PAYLOAD, ensure_ascii=False)],
+                                   cwd=self.root, capture_output=True, text=True,
+                                   env=self._env(CLAUDE_PLUGIN_ROOT=str(copy)), timeout=120)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertNotIn("rerun", self.last_payload())
+
+    def test_caller_value_is_discarded_and_no_gap(self):
+        self.touch_triage()
+        p = dict(BASE_PAYLOAD, rerun={"schema": 1, "reruns": 9, "max_reruns": 9, "at_cap": True})
+        got = self.publish_payload(payload=p)
+        self.assertEqual(got["rerun"]["reruns"], 0)
+        self.assertFalse([g for g in got.get("measurement_gaps", []) if "rerun" in g])
 
 
 class UnreviewedFixGuardTest(FixBaseFixture):

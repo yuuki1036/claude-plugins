@@ -72,9 +72,9 @@ class DiffScriptTestBase(ScriptTestBase):
 
     @staticmethod
     def without_tree(text: str) -> str:
-        """size ファイルから `reviewed_tree=` と `reviewed_scope=` の行を除く（tree の ID は repo ごとに違うので、別のテストで見る / #429・#574）."""
+        """size ファイルから `reviewed_tree=` / `reviewed_scope=` / `since_tree=` の行を除く（tree の ID は repo ごとに違うので、別のテストで見る / #429・#574・#643）."""
         return "".join(l for l in text.splitlines(keepends=True)
-                       if not l.startswith(("reviewed_tree=", "reviewed_scope=")))
+                       if not l.startswith(("reviewed_tree=", "reviewed_scope=", "since_tree=")))
 
     def kv(self, out: str, name: str) -> dict[str, str]:
         pairs = {}
@@ -666,6 +666,25 @@ class TriageSinceTreeTest(DiffScriptTestBase):
                 self.assertNotIn("delta_file", got)
                 self.assertIn("WARN", res.stderr)
                 self.assertEqual(self.size_file().read_text(encoding="utf-8").splitlines()[-1], "scope_mode=full")
+
+    def test_size_file_carries_since_tree_even_when_it_falls_back(self):
+        """publish が回し直しの回数を before-fix と同じ式で数える起点（#643）。before-fix は `--since` の
+        引数そのもので数えるので、delta に絞れず縮退した回にも書く。ID の形でない値と `--since` の無い回は書かない."""
+        self.write("src/a.ts", "x\n")
+        tree = self.snapshot()
+        self.write("src/a.ts", "y\n")
+        broken = Path(self._cfg_tmp.name) / "broken.json"
+        broken.write_text("{broken", encoding="utf-8")
+        for args, want in (((tree,), tree), (("0" * 40,), "0" * 40), ((tree, "--staged"), tree),
+                           ((tree, "--prior-findings", str(broken)), tree), (("zz" * 20,), None), ((), None)):
+            with self.subTest(args=args[:1], extra=args[1:2]):
+                self.add()
+                res = self.run_in(TRIAGE, "--base", "HEAD", *(("--since-tree",) + args if args else ()))
+                self.assertEqual(res.returncode, 0, res.stderr)
+                lines = self.size_file().read_text(encoding="utf-8").splitlines()
+                got = [l.split("=", 1)[1] for l in lines if l.startswith("since_tree=")]
+                self.assertEqual(got, [want] if want else [])
+                self.assertTrue(lines[-1].startswith(("scope_mode=", "delta_")), lines)
 
     def test_usable_prior_findings_keep_the_delta(self):
         """対: 使える `--prior-findings` なら delta のまま."""

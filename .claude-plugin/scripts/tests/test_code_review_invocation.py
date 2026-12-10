@@ -294,6 +294,51 @@ class RereviewTest(unittest.TestCase):
         self.assertIsNone(rereview([skill("code-review:self-review", "--rereview")]))
 
 
+class EmbedTest(unittest.TestCase):
+    """他の skill の手順の中から `--embed` で呼ばれた回か（GitHub issue #643。publish が `rerun` を載せない）."""
+
+    @staticmethod
+    def embed(entries: list):
+        return judge_entries(entries)["embed"]
+
+    def test_the_flag_in_the_skill_args(self):
+        self.assertIs(self.embed([skill("feature-dev:feature-dev"),
+                                  skill("code-review:self-review", "--embed --since=abc"),
+                                  tool_result(), start()]), True)
+
+    def test_the_flag_in_the_slash_args(self):
+        self.assertIs(self.embed([slash("code-review:self-review", "--embed"), expanded(), start()]), True)
+
+    def test_no_flag_is_false(self):
+        self.assertIs(self.embed([skill("code-review:self-review", "--focus x"), start()]), False)
+        self.assertIs(self.embed([slash("code-review:self-review"), expanded(), start()]), False)
+        self.assertIs(self.embed([prompt("y"), start()]), False, "inline は引数を持たない")
+
+    def test_a_flag_on_another_skill_or_a_partial_token_is_not_a_declaration(self):
+        self.assertIs(self.embed([skill("feature-dev:feature-dev", "--embed"),
+                                  skill("code-review:self-review"), start()]), False)
+        self.assertIs(self.embed([skill("code-review:self-review", "--embedded"), start()]), False)
+
+    def test_the_comment_polish_called_by_the_previous_step7_is_not_a_declaration(self):
+        """前の回の Step 7 が `--embed` で呼ぶ comment-polish は start を打たないので、次の回の遡りに残る."""
+        self.assertIs(self.embed([skill("code-review:self-review"), start(),
+                                  skill("code-review:comment-polish", "--embed --from-findings p"), tool_result(),
+                                  skill("code-review:self-review", "--since=abc"), start()]), False)
+        self.assertIs(self.embed([slash("code-review:comment-polish", "--embed"), expanded(), start()]), False)
+
+    def test_a_prompt_that_does_not_mention_review_still_reads_the_flag(self):
+        """`rereview` と違い、遡りを止めた発話の文言では絞らない."""
+        self.assertIs(self.embed([prompt("続けて"), skill("code-review:self-review", "--embed"), start()]),
+                      True)
+
+    def test_the_previous_review_bounds_the_search(self):
+        self.assertIs(self.embed([skill("code-review:self-review", "--embed"), start(),
+                                  skill("code-review:self-review"), start()]), False)
+
+    def test_undecidable_without_a_start(self):
+        self.assertIsNone(self.embed([skill("code-review:self-review", "--embed")]))
+
+
 class RereviewSourceTest(unittest.TestCase):
     """申告として読むのは利用者か呼び出し元 skill の手順が付けたものだけ（GitHub issue #300）.
 
@@ -360,11 +405,11 @@ class CliTest(unittest.TestCase):
             p.write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in lines)
                          + "\nnot json\n", encoding="utf-8")
             self.assertEqual(self.run_cli(str(p)),
-                             {"via": "slash", "parent": None, "rereview": False, "schema": 2})
+                             {"via": "slash", "parent": None, "rereview": False, "embed": False, "schema": 2})
 
     def test_an_unreadable_transcript_is_unknown(self):
         self.assertEqual(self.run_cli("/nonexistent/s.jsonl"),
-                         {"via": "unknown", "parent": None, "rereview": None, "schema": 2})
+                         {"via": "unknown", "parent": None, "rereview": None, "embed": None, "schema": 2})
 
 
 if __name__ == "__main__":

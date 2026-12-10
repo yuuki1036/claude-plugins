@@ -372,6 +372,27 @@ fi
 # 指すのはこちら。SKILL 本文と本スクリプトは同じ版ディレクトリから読まれるので、ここで読む版が
 # 「その回がどの版の規約で走ったか」になる
 MACHINE_ID=$(python3 "$HERE/lib/machine_label.py" label) || MACHINE_ID=""
+# ---- 回し直し（payload の `rerun` / GitHub issue #643）------------------------------
+# この回が何回目の回し直しかと、同じ作業ツリーの前の Step 7 の結果を prior-fixes.sh から読む（読むだけ。
+# 載せた印は publish が成功した後に付ける）。`--since` の tree は triage-signals.sh が size ファイルに書いたもの。
+# effort は payload の値（上限の表は prior-fixes.sh の max_reruns()）。読めない回は空のまま注入しない。
+# `--embed` の回（transcript の申告。lib/invocation.py）は読まない — Step 7 を通らないので回数を数える相手が無く、
+# 載せると retro の「回し直し 0 回」と「上限に達した回」の分母に混ざる。前の Step 7 の結果もこの回には
+# 載せず、次の embed でない回へ残す（印を付けない）。申告を判定できない回（transcript を引けない）は読む
+RR_EMBED=$(python3 -c 'import json,sys
+print("1" if (json.loads(sys.argv[1]) or {}).get("embed") is True else "0")' "${INVOCATION:-null}" 2>/dev/null) || RR_EMBED=0
+RERUN_STATE=""
+if [ "$PLUGIN" = "code-review:self-review" ] && [ "$RR_EMBED" != "1" ]; then
+  RR_SINCE=$(sed -n 's/^since_tree=//p' "$(review_path size)" 2>/dev/null | head -1)
+  RR_EFFORT=$(python3 -c 'import json,sys
+e = json.loads(sys.argv[1]).get("effort")
+print(e if isinstance(e, str) else "")' "$PAYLOAD" 2>/dev/null) || RR_EFFORT=""
+  RR_ARGS=(--effort "$RR_EFFORT")
+  if [ -n "$RR_SINCE" ]; then
+    RR_ARGS+=(--since "$RR_SINCE")
+  fi
+  RERUN_STATE=$(bash "$HERE/prior-fixes.sh" rerun-state "${RR_ARGS[@]}" 2>/dev/null) || RERUN_STATE=""
+fi
 MERGED=$(
   REVIEW_MACHINE_ID="$MACHINE_ID" \
   REVIEW_PLUGIN="$PLUGIN" \
@@ -389,6 +410,7 @@ MERGED=$(
   REVIEW_INVOCATION="${INVOCATION:-}" \
   REVIEW_LIVE="${LIVE_JSON:-}" \
   REVIEW_LATE_PUBLISH="$LATE_PUBLISH" \
+  REVIEW_RERUN_STATE="$RERUN_STATE" \
   REVIEW_LIB_DIR="$HERE/lib" \
   REVIEW_SIZE_FILE="$(review_path size)" \
   REVIEW_PLAN_FILE="$(review_path plan)" \
@@ -900,6 +922,36 @@ payload.pop("reviewed_tree", None)
 _rt = _kv.get("reviewed_tree", "")
 if is_self_review and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", _rt):
     payload["reviewed_tree"] = _rt
+
+# ---- 回し直し（`rerun` / GitHub issue #643）------------------------------------------
+# 書くのは prior-fixes.sh の rerun-state だけ（上の bash が読んだ値）で、呼び出し側が書いた値は捨てる。
+# publish はその回の Step 7 より前に走るので、`reruns` / `max_reruns` / `at_cap` は**この回**、`prev_fix` は
+# **同じ作業ツリーの前の Step 7**（after-fix が残した結果。1 回の Step 7 につき 1 回だけ載る）。
+# self-review の回だけ載せ、値が揃わない回（記録を読めない・旧版）は載せず、gap も立てない
+payload.pop("rerun", None)
+def _rerun_from_state(text):
+    kv = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+    def _int(key):
+        v = kv.get(key, "")
+        return int(v) if re.fullmatch(r"[0-9]+", v) else None
+    reruns, max_reruns = _int("reruns"), _int("max_reruns")
+    if reruns is None or max_reruns is None or kv.get("at_cap") not in ("0", "1"):
+        return None
+    out = {"schema": 1, "reruns": reruns, "max_reruns": max_reruns, "at_cap": kv["at_cap"] == "1"}
+    if kv.get("prev_next") in ("none", "rerun", "stop"):
+        prev = {"next": kv["prev_next"]}
+        for key in ("reruns", "max_reruns", "changed_files", "changed_lines"):
+            v = _int("prev_" + key)
+            if v is not None:
+                prev[key] = v
+        if kv.get("prev_rereviewed") in ("0", "1"):
+            prev["rereviewed"] = kv["prev_rereviewed"] == "1"
+        out["prev_fix"] = prev
+    return out
+if is_self_review:
+    _rerun = _rerun_from_state(os.environ.get("REVIEW_RERUN_STATE", ""))
+    if _rerun is not None:
+        payload["rerun"] = _rerun
 
 # **plan を呼ぶはずの回に plan ファイルが無い**（GitHub issue #387）。plan ファイルは triage-signals.sh が
 # 毎回の冒頭で消すので、ここで無ければその回は `plan-reviewers.sh plan` を呼んでいない（check だけ呼んだ回も
@@ -1526,6 +1578,14 @@ fi
 # publish の成否には依らない
 if [ "$PLUGIN" = "code-review:self-review" ]; then
   bash "$HERE/prior-fixes.sh" clear >/dev/null 2>&1 || true
+fi
+
+# ---- 前の Step 7 の結果を載せた印（self-review のみ / GitHub issue #643）-----------------------
+# payload の `rerun.prev_fix` は 1 回の Step 7 につき 1 回だけ載せる。印を付けるのは publish が成功した回だけで、
+# dry-run（上で exit する）と失敗の回は付けない — 同じ引数で publish し直せば、もう一度載る
+if [ "$PLUGIN" = "code-review:self-review" ] && [ "$PUBLISHED" = "1" ] \
+     && printf '%s\n' "$RERUN_STATE" | grep -qE '^prev_next=(none|rerun|stop)$'; then
+  bash "$HERE/prior-fixes.sh" rerun-state --mark >/dev/null 2>&1 || true
 fi
 
 # ---- 作業中の帯の記録（self-review のみ / GitHub issue #574） -------------------------------

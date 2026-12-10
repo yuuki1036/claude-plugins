@@ -1960,6 +1960,43 @@ for e in fc_rows:
         fc[k] += num(d.get(k)) or 0
 fc_total = sum(fc.values())
 
+# ---- 9.6. self-review の回し直し（`rerun` / GitHub issue #643） -------------------
+# #446 で入れた回し直しの上限が効いているかを読む。契約は orchestration-measurement.md `## 16` の `rerun`。
+# `reruns` / `at_cap` は**その回**、`prev_fix` は**同じ作業ツリーの前の Step 7**（publish は Step 7 より前に
+# 走るので、その回の Step 7 の結果は次の self-review の payload に載る）。系列の最後の Step 7 は、同じ作業
+# ツリーで次の self-review が無いと載らない。#446 より前の版は回数を記録していないので前後比較はしない
+def _rr_int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+rr_rows = [e["p"]["rerun"] for e in events
+           if isinstance(e["p"].get("rerun"), dict) and _rr_int(e["p"]["rerun"].get("reruns")) is not None]
+rr = {"zero": 0, "one": 0, "two_plus": 0, "at_cap": 0}
+rr_prev = {"none": 0, "rerun": 0, "stop": 0}
+# 残った = 前の Step 7 で直した行が 1 以上あり、見直しに数えられていない（push-check の「見直し済み」と同じ判定）。
+# `prev_fix` を載せるのは次の self-review で、その回の Step 1 が publish より先に見直しを記録するので、
+# 数えられるのは次の回が `--staged` か別の tree を `--since` に渡した回だけ。見直さずに push した系列は
+# `prev_fix` ごと載らない（2026-12-10 決定）。`changed_lines` か `rereviewed` を持たない回は「判定できない」に分ける
+rr_left = rr_left_denom = rr_left_unknown = 0
+for d in rr_rows:
+    k = d["reruns"]
+    rr["zero" if k == 0 else "one" if k == 1 else "two_plus"] += 1
+    if d.get("at_cap") is True:
+        rr["at_cap"] += 1
+    prev = d.get("prev_fix")
+    # `next` の型を先に見る（list / dict を `in` に渡すと unhashable で集計全体が止まる）
+    if not isinstance(prev, dict) or not isinstance(prev.get("next"), str) or prev["next"] not in rr_prev:
+        continue
+    rr_prev[prev["next"]] += 1
+    lines = _rr_int(prev.get("changed_lines"))
+    if lines is None or not isinstance(prev.get("rereviewed"), bool):
+        rr_left_unknown += 1
+        continue
+    rr_left_denom += 1
+    if lines > 0 and not prev["rereviewed"]:
+        rr_left += 1
+rr_prev_n = sum(rr_prev.values())
+
 
 # ---- シグナル判定（ロールバック条件・再監視条件のトリガー） ----------------
 # **すべて「サンプル数下限 × 比率」で判定する**。1 件でも点灯する条件を混ぜると
@@ -2458,6 +2495,9 @@ if as_json:
         "inflated_axes": inflated_axes, "demoted_types": demoted_types,
         "findings_class": {"n": len(fc_rows), "n_raw": len(fc_raw),
                            "dropped_schema": fc_dropped_schema, "total": fc_total, **fc},
+        "rerun": {"n": len(rr_rows), **rr, "prev_fix": {"n": rr_prev_n, **rr_prev},
+                  "left_unreviewed": rr_left, "left_denom": rr_left_denom,
+                  "left_unknown": rr_left_unknown},
         "recall_skeptic": skeptic, "meta_reviewer": meta,
         "adversarial_verify": adversarial,
         "md_polish": md_polish,
@@ -2994,6 +3034,26 @@ elif fc_raw:
     print("**指摘の分類**: 判定対象なし（`findings_class` を持つ %d 件はすべて版マーカーで除外）" % len(fc_raw))
 else:
     print("**指摘の分類**: 判定対象なし（`findings_class` を持つサンプルが 0 件）")
+
+# 回し直しの上限（#446）の効果を読む節。⚠️ は出さない（上限で止まるのは設計どおりの挙動で、良し悪しは
+# 割合の推移で読む）
+print()
+if rr_rows:
+    print("**self-review の回し直し**（`rerun` を持つ回 n=%d / #643）: 回し直し 0 回 %d・1 回 %d・2 回以上 %d / "
+          "上限に達した回 %d（%.0f%%）"
+          % (len(rr_rows), rr["zero"], rr["one"], rr["two_plus"], rr["at_cap"], pct(rr["at_cap"], len(rr_rows))))
+    if rr_prev_n:
+        _left = ("直した行が次の回の見直しに数えられなかった回 %d/%d（%.0f%%）"
+                 % (rr_left, rr_left_denom, pct(rr_left, rr_left_denom))) if rr_left_denom else \
+            "直した行が次の回の見直しに数えられなかった回: 判定対象なし"
+        if rr_left_unknown:
+            _left += "・判定できない %d 件" % rr_left_unknown
+        print("  - 前の Step 7 の結果（`prev_fix` n=%d）: none %d・rerun %d・stop %d / %s"
+              % (rr_prev_n, rr_prev["none"], rr_prev["rerun"], rr_prev["stop"], _left))
+    else:
+        print("  - 前の Step 7 の結果: 判定対象なし（`prev_fix` を持つ回が 0 件）")
+else:
+    print("**self-review の回し直し**: 判定対象なし（`rerun` を持つ回が 0 件）")
 
 # **発行パターン**（GitHub issue #142 / 判定単位の是正が #149）: 一括発行が守られた割合。
 # **`dispatch.schema >= 2` だけを集計する** — schema 1 は起動時刻のフラットな時系列に 120 秒

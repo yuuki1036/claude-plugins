@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.179.0] - 2026-12-10
+
+### Added
+
+- **self-review の回し直しの回数を review:completed に載せ、#446 の上限で回し直しが止まっているかを計測で読めるようにした**（GitHub issue #643）。これまで回し直しの回数は payload に入っておらず、上限で止まったかを確かめられなかった。
+  - publish が self-review の回に payload の `rerun` を注入する（呼び出し側の値は捨てる）。`--embed` の回は Step 7 を通らないので載せない（transcript の申告で判定する。`lib/invocation.py` の `embed`）。publish はその回の Step 7 より前に走るので、載せる値は 2 つの回を指す。`reruns` / `max_reruns` / `at_cap` はこの回の値。順に、この回が何回目の回し直しか（Step 7 の before-fix と同じ式）、effort で決まる上限、上限に達したかを表す。`prev_fix` は同じ作業ツリーの前の Step 7 の結果で、after-fix の判定・直した行数・その後に見直しが始まったかを持つ。1 回の Step 7 につき 1 回だけ載り、系列の最後の Step 7 は同じ作業ツリーで次の self-review が無いと載らない（イベントを増やさないための割り切り。2026-12-10 決定）
+  - `prior-fixes.sh` に `rerun-state` を足した。after-fix は `changed_files` / `changed_lines` / `max_reruns` も記録に残す。publish が成功した回だけ `rerun-state --mark` で載せた印を付ける（dry-run と失敗の回は付けない）
+  - `triage-signals.sh` は `--since` の tree を size ファイルにも書く（`since_tree=`。縮退して diff 全体を見た回も含む）
+  - `review-retro.sh` に「self-review の回し直し」の節を足した。回し直し 0 回 / 1 回 / 2 回以上 / 上限に達した回の件数と、前の Step 7 の判定の内訳、直した行が次の回の見直しに数えられなかった回の割合を出す（`--json` では `rerun`）。⚠️ は出さない。後者は、次の self-review が `--staged` か別の tree を `--since` に渡した回だけを数える。見直さずに push した系列は `prev_fix` ごと載らないので数えない（2026-12-10 決定）
+  - `orchestration-measurement.md` の `## 16` に `rerun` の行と読み方を書いた。この版以降の回で、上限に達した回の割合と、直した行が次の回の見直しに数えられなかった回の割合を追う
+
 ## [2.177.1] - 2026-12-10
 
 ### Fixed
