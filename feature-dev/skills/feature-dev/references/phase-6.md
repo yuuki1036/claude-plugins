@@ -6,7 +6,7 @@
 <!-- SSOT: code-review/references/triage-guide.md#6.5 @d4c4fce6 -->
 ## Phase 6: Quality Review
 
-**Goal**: `code-review:self-review` skill に委譲して品質ゲートを通し、致命指摘を Generator-Verifier ループで自動 fix する
+**Goal**: `code-review:self-review` skill に委譲して品質ゲートを通し、致命指摘を Generator-Verifier ループで自動 fix する。ループの対象外の指摘は Step 4 でまとめて直す
 
 **モデル切り替えの停止点（Step 0 の前）**: 実行中のメインモデルが**現行世代の Opus より前の世代**（例: Opus 4.8 で実装した）なら、Phase 6 に入る前にここで止まり、次のメッセージを出してターンを終える。ユーザーの返信を待ってから Step 0 へ進む。現行世代（またはそれより上位）で動いているなら止まらず、何も出さずに Step 0 へ進む:
 
@@ -81,25 +81,32 @@ self-review の出力を severity × confidence で auto-fix トリガーに変�
 |---|---|
 | `BLOCKER` (any confidence) | **auto-fix 対象**（最高優先度） |
 | `CRITICAL && confidence ≥ 90` | **auto-fix 対象** |
-| `CRITICAL && confidence < 90` | 報告のみ（Step 4 で提示） |
-| `MAJOR` / `MINOR` (any confidence) | 報告のみ |
+| `CRITICAL && confidence < 90` | ループに入れず、Step 4 の 6. でまとめて直す |
+| `MAJOR` / `MINOR` (any confidence) | ループに入れず、Step 4 の 6. でまとめて直す |
 
-**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は confidence ≥ 90 閾値を維持して誤検知を防ぐ。
+**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は confidence ≥ 90 閾値を維持して誤検知を防ぐ。それ以外の報告された指摘はループに入れない。修正のたびに再レビューを回すと、その修正が次の回の新しい指摘になってループが収束しない（GitHub issue #310）。ただし直さずに残すと、self-review を直接起動した回（Step 7 が severity によらず全部直す / GitHub issue #589）より質が下がる。feature-dev から呼ばれた self-review 38 回で、MAJOR 7 件と MINOR 97 件が直されないまま残っていた（GitHub issue #658）。そこでループの後の Step 4 でまとめて直し、その修正は Phase 6.9 が差として拾って確かめる（回し直しの上限が 0 の `low` effort では self-review を回し直さない）。
 
 ループの初期化（`${CLAUDE_EFFORT}` → `max_iterations`）・実行・集計の読み方は `${CLAUDE_PLUGIN_ROOT}/references/review-loop.md` に従う。対象の選別・regression / budget の判定・2 回目以降に delta の外の対象を `deferred` に回すこと・範囲外の変更の集計は `scripts/gv-loop.py review` が持ち、Claude はその `action=` に従って Fix と再レビューを回す（GitHub issue #310）。再レビューには `review` が出す `since=` / `prior_findings=` を渡し、self-review は直前の修正からの delta を主に見る（GitHub issue #313）。2 回目以降で上限の回は、続けるかを利用者に聞く。`low` effort は `max_iterations=0` で Step 3 を skip し Step 4 へ直行する。
 
 ### Step 4: Consolidate and present
 
-0. **レビューした時点を記録する**（GitHub issue #276）: Step 3 のループが終わった直後（skip した回は Step 2 の直後）に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する。この後に入る変更（下の 5. のユーザー判断の修正・Phase 6.7・別の決定の反映）は self-review を通らないので、Phase 6.9 で差を取る
+0. **レビューした時点を記録する**（GitHub issue #276）: Step 3 のループが終わった直後（skip した回は Step 2 の直後）に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する。この後に入る変更（下の 5. のユーザー判断の修正・6. の一括修正・Phase 6.7・別の決定の反映）は self-review を通らないので、Phase 6.9 で差を取る
 1. **集約**: Step 2 の初回のレポートと Step 3 の**各回の**再レビューのレポート、`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" summary`（Step 3 が走った回）を読み、全ての BLOCKER / CRITICAL / MAJOR / MINOR を列挙する。同じ fingerprint（`file:line:focus`）は後の回の判定を使う。再レビューは delta を主に見るので、最後の回だけを読むと初回や途中の回で出た delta の外の指摘が落ちる（GitHub issue #313）。`--since` を渡したのに再レビューのレポート冒頭に `**範囲**:` の行が無かった回は、code-review が旧版で diff 全体を見直した旨を 1 行添える（`since=unavailable` で渡さなかった回は、新版でも行が出ない）
 2. **タグ付け**: Step 3 で解決したものは `[auto-fixed]`、ループ後も残ったもの（summary の `remaining`）は `[persisting]`、delta の外にあってループに入れなかったもの（`deferred`）は `[deferred]`。範囲外の変更（`out_of_scope`）が 1 以上なら「範囲外の変更 N か所」と場所を添える（ループの再レビューは通っているが、auto-fix の対象ではない変更）
 3. **Recommend**: 手動修正を推奨する高 severity issue を identify
 4. **Present findings and ask**（`reason=` で分岐）:
-   - `success`: 確認のみで Phase 6.7 へ
+   - `success`: 聞かずに 6. へ
    - `regression` / `budget` / `manual`: persisting critical issues を提示し、ユーザーに（手動修正 / 受け入れて続行 / abandon）を聞く
    - `deferred`: deferred の対象（BLOCKER / CRITICAL ≥ 90 で、ループの修正と関係ない箇所にあった。前の回の分は最後に報告された時点の状態で、delta を主に見る再レビューは確かめ直していない）を提示し、同じ 3 択を聞く
-   - Step 3 が skip（`low` effort / `loop=unavailable`）: 全 critical を提示してユーザー判断
+   - Step 3 が skip（`low` effort / `loop=unavailable`）: ループの対象の帯（BLOCKER と `CRITICAL && confidence ≥ 90`）を全部提示してユーザー判断。それ以外は 6. で直す
    - self-review が失敗: warning を提示し、ユーザー判断（リトライ / skip / abandon）
-5. ユーザー判断に従って対応。直すと決めた指摘は、Phase 6.9 で前回の対象として渡すので、FINDINGS_JSON の形（`{"findings": [...]}`。self-review の出力の該当行をそのまま）で控える
+5. ユーザー判断に従って対応する（abandon なら 6. へ進まずに終える）。直すと決めた指摘は、Phase 6.9 で前回の対象として渡すので、FINDINGS_JSON の形（`{"findings": [...]}`。self-review の出力の該当行をそのまま）で控える
+6. **ループの対象外の指摘をまとめて直す**（GitHub issue #658）: 1. で列挙した指摘のうち、Step 3 の表でループに入れない行（`CRITICAL && confidence < 90`・`MAJOR`・`MINOR`）を、聞かずに全部直す。self-review を直接起動した回の Step 7 と同じ扱いにする（GitHub issue #589）。self-review が失敗した回は直すものが無いので、何もせずに Phase 6.7 へ進む
+   - **直さないもの**: 付録（閾値未満の記録など、件数に入らないもの）・`## コメント推敲提案`（Phase 6.7 が適用する）・`[persisting]` / `[deferred]` の行と、4. でユーザーに提示した指摘（4. と 5. のユーザー判断に任せる）
+   - **直す前に事実を確かめる**: 修正が依拠する事実の主張（外部仕様・既定値・他のファイルの挙動など）は、一次ソースで確かめてから直す。覆った指摘は直さず、典拠（file:line か資料の節）を添えて見送る
+   - **聞くのは直し方が 1 つに決まらない指摘だけ**: 次の 3 つがそろう指摘は、ほかを直し終えた後で `AskUserQuestion` で 1 問ずつ聞く（Recommended は付けない）。直し方の候補が 2 つ以上ある / どれを選ぶかで挙動か契約（引数・出力の形・ファイルの置き場所など）が変わる / diff・spec・Issue・ADR・既存のコードのどれからも選べない。回答が無いまま自動で続行した回は直さずに見送る
+   - md ファイルへの指摘もコードと同じに直す。ファイルごとにまとめて直す
+   - 直した指摘も 5. と同じ FINDINGS_JSON に足す（Phase 6.9 で前回の対象として渡す）。ここで入れた修正は self-review を通らないので、Phase 6.9 が 0. の記録との差として拾う
+   - 直し終えたら、次の 1 行を出す（Phase 7 の申し送りでも使う）: `一括修正: N 件（CRITICAL a / MAJOR b / MINOR c）・見送り M 件`。見送った指摘は fingerprint と理由（典拠・ユーザーの回答・回答なし）を続けて並べる。対象が 0 件なら `一括修正: 対象なし`
 
 **次は Phase 6.7**（SKILL.md に戻り、その見出しの入口の条件を見る）

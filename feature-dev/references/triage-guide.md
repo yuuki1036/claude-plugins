@@ -191,7 +191,7 @@ Phase 5 (Implementation) に自動差し戻して修正を試行する点は変�
 
 | effort | max_iterations | 動作 |
 |---|---|---|
-| `low` | **0** | 自動 fix を行わない。critical 指摘もユーザに即提示し判断を仰ぐ（速度・透明性優先） |
+| `low` | **0** | 自動 fix を行わない。BLOCKER と `CRITICAL && confidence ≥ 90` はユーザに即提示し判断を仰ぎ、それ以外は Phase 6 Step 4 の 6. でまとめて直す（速度・透明性優先） |
 | `medium` | 1 | 最大 1 回まで自動 fix 試行 |
 | `high`（既定） | 2 | 最大 2 回まで自動 fix |
 | `xhigh` | 3 | 最大 3 回まで自動 fix |
@@ -203,8 +203,8 @@ Phase 5 (Implementation) に自動差し戻して修正を試行する点は変�
 |---|---|
 | `BLOCKER` (any confidence) | **auto-fix 対象**（最高優先度。security/data-loss class なので confidence を問わず即修正） |
 | `CRITICAL && confidence ≥ 90` | **auto-fix 対象**（従来の高 confidence 閾値を維持して誤検知防止） |
-| `CRITICAL && confidence < 90` | 報告のみ（Step 4 でユーザー判断） |
-| `MAJOR` / `MINOR` (any confidence) | 報告のみ |
+| `CRITICAL && confidence < 90` | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す |
+| `MAJOR` / `MINOR` (any confidence) | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す（GitHub issue #658） |
 
 self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。
 
