@@ -1905,6 +1905,45 @@ class GvLoopProcedureTest(unittest.TestCase):
                 self.assertTrue(rows)
                 self.assertTrue(all("Step 4 の 6." in r for r in rows))
 
+    def test_phase_6_9_rerun_covers_failure_later_reruns_and_comment_proposals(self):
+        """6.9 の回し直しの失敗した回・2 回目以降・コメント推敲提案の扱いを手順に持つ（#661）."""
+        skill = flow_text(self.SKILL)
+        phase69 = skill[skill.index("## Phase 6.9"):skill.index("## Phase 7")]
+        # 失敗した回に save すると, レビューを通っていない差が次の check から消える
+        self.assertIn("self-review が失敗した回（Step 6 の定型レポートが出なかった）は `save` しない", phase69)
+        self.assertIn("回数だけ 1 足し", phase69)
+        # prior-findings はファイルを書き直すので, 前の回し直しの分を足さないと消える
+        self.assertIn("それまでの回し直しで直すと決めた指摘と直した指摘も足し", phase69)
+        self.assertIn("直近の回し直しの分を最後に置く", phase69)
+        # 回し直しは --embed なので self-review の Step 7 はコメント推敲を適用しない
+        self.assertIn("Phase 6.7 の「ブロックがある」回と同じ手順で適用する", phase69)
+        # --embed 単独の comment-polish は commit 済みの差しか読まないので, 未コミットの修正のコメントは見えない
+        self.assertIn("ブロックが無い回は comment-polish を呼ばない", phase69)
+        self.assertNotIn("`--embed` 単独で呼ぶ", phase69)
+        self.assertNotIn("diff 全体の精査は Phase 6.7 で済んでいる", phase69)
+        # gv-loop は同じ fingerprint を最初の位置に残すので, 前の回の重複を除かないと直近の分が先に捨てられる
+        self.assertIn("後の回と同じ fingerprint（`file:line:focus`）の行を除いてから並べる", phase69)
+        # 6.9 が名指しする分岐が 6.7 に残っていること
+        self.assertIn("`## コメント推敲提案` ブロックがある →",
+                      skill[skill.index("## Phase 6.7"):skill.index("## Phase 6.9")])
+        phase7 = skill[skill.index("## Phase 7"):]
+        self.assertIn("Phase 6.9 の回し直しで入れた修正）に画面のファイル", phase7)
+        self.assertIn("Phase 6.9 の回し直しで適用した分も足す", phase7)
+        self.assertIn("「修正で足したコメントは未精査」", phase7)
+        # --embed 単独の comment-polish は未コミットの変更を読まないので, 6.7 もブロックが無ければ呼ばない
+        phase67 = skill[skill.index("## Phase 6.7"):skill.index("## Phase 6.9")]
+        self.assertIn("comment-polish を呼ばない", phase67)
+        self.assertNotIn("`--embed` 単独で起動", phase67)
+        self.assertIn("「この run のコメントは未精査", phase7)
+        self.assertIn("回し直しの self-review が失敗した回があれば、その回数を添える", phase7)
+        # loop=unavailable は Step 4 の「Step 3 が skip」の分岐で, self-review の失敗とは扱いが違う
+        unavailable = [l for l in self.REVIEW_LOOP.read_text().splitlines() if l.startswith("`loop=unavailable`")]
+        self.assertTrue(unavailable)
+        self.assertNotIn("self-review が失敗した回と同じ扱い", unavailable[0])
+        self.assertIn("「Step 3 が skip」の分岐", unavailable[0])
+        step4 = skill[skill.index("### Step 4: Consolidate and present"):skill.index("## Phase 6.7")]
+        self.assertIn("Step 3 が skip（`low` effort / `loop=unavailable`）", step4)
+
     def test_step4_reads_every_rereview_report(self):
         """delta 中心の再レビューの最後の回だけを読むと、初回・途中の回の delta の外の指摘が落ちる（#313）."""
         skill = flow_text(self.SKILL)
