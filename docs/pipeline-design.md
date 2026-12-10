@@ -8,7 +8,7 @@
 |---|------|------|----------------|
 | 1 | ファネル | 安価な絞り込み（diff/scope/grep/AST/トリアージ）を先頭に置き、高コスト検証は通過分にだけ適用 | `code-review/references/triage-guide.md` |
 | 2 | 2 軸スコア化 | 結論には confidence(0-100) と severity を独立フィールドで付与し、報告閾値をマトリクスで決める | `code-review/references/scoring-guide.md` |
-| 3 | 段階予算 | `${CLAUDE_EFFORT}` → (agent 数 / 反復回数 / 起票数) をマッピング。low は速度優先・high 以上で多重化 | `feature-dev/references/triage-guide.md` |
+| 3 | 段階予算 | `${CLAUDE_EFFORT}` → (agent 数 / 反復回数 / 起票数) をマッピング。low は速度優先・high 以上で多重化。effort ではなく入力の性質（規模帯・surface・指摘の重さ）で段を足す設計も可（code-review の review 系 / 2026-12-10 決定・#655） | `feature-dev/references/triage-guide.md` |
 | 4 | モデルルーティング | 探索=弱モデル / 判断・検証・独立検証=強モデル / 統合・メタレビュー=別系統モデル（下表） | 本節の下表 |
 | 5 | 暴走ガード | 予算上限・最大反復・同一 fingerprint 再試行抑制の三点セットを PoC 段階から装備。**起動した agent に再委譲させない**（Skill / Agent tool を持たせないか、プロンプトで呼ばないと明示する。入れ子の起動は体数上限を素通りする。実測: この repo の agent 8 本はどれも Agent tool を持たず、入れ子の起動は 0） | `issue-workflow/skills/discover` |
 | 6 | 証拠ラダー | 単発の指摘は蓄積し、閾値超で下流の高コスト処理や規約/hook に昇格させる | `failure-journal` |
@@ -24,7 +24,7 @@ agent / サブタスクのロールに応じて既定モデルを出し分ける
 | ロール | 既定モデル | 理由 |
 |--------|-----------|------|
 | 探索・収集・機械的サマリ（read-only fan-out。code-context / explorer 等） | `sonnet` | 事実収集は弱モデルで足り、体数を稼げる |
-| 判断・検証・レビュー（load-bearing な結論。reviewer 等） | `opus`（effort は実行時連動: 既定 `high`、明示 escalation 時 `xhigh`。連動は呼び出し側が spawn ごとに `effort` を渡して作る — 下の effort の項） | 誤判定コストが高い段は精度優先。Opus 5 はレビュー・判断系が `high` で精度を保つため、常時レイヤーの effort 引き上げは escalation 時のみに縮小（旧規約「opus + effort 引き上げ」は Opus 4.x 世代の前提） |
+| 判断・検証・レビュー（load-bearing な結論。reviewer 等） | `opus`（effort は既定 `high`。code-review の reviewer は固定 `high` で実行時 effort に連動させない（2026-12-10 決定 / #655）。実行時 effort に連動させる層は、呼び出し側が spawn ごとに `effort` を渡して作る — 下の effort の項） | 誤判定コストが高い段は精度優先。Opus 5 はレビュー・判断系が `high` で精度を保つため、常時レイヤーの effort 引き上げは escalation 時のみに縮小（旧規約「opus + effort 引き上げ」は Opus 4.x 世代の前提） |
 | 敵対的独立検証（発見者と別コンテキストで反証。code-review 反証 / discover-verifier / design-review 反証） | `opus` | 検証は精度が命なので強モデル。独立性は「発見者の推論を渡さない」+ 別コンテキストで担保する（モデルを弱める必要はない） |
 | 統合・メタレビュー・設計 blueprint（meta-reviewer / architect 等） | `opus` | load-bearing な統合・設計判断は強モデルで質を担保する |
 
@@ -38,7 +38,7 @@ agent / サブタスクのロールに応じて既定モデルを出し分ける
   5. 環境変数 `CLAUDE_CODE_SUBAGENT_EFFORT`（CC 2.1.316+）
   6. main と同じモデルなら session の effort。別のモデルなら session の effort は効かない
 
-  したがって **frontmatter には必ず既定値を書く**。実行時の `${CLAUDE_EFFORT}` に連動させたい agent（判断・設計の層）は、それに加えて**呼び出し側が spawn ごとに `effort` を渡す**（frontmatter を書いた時点で session の effort には連動しなくなるので、連動は spawn ごとの指定でしか作れない）。手本は code-review の reviewer（`orchestration-guide.md ## 5`）と feature-dev の architect（`phase-4.md`）。frontmatter を持たない agent を skill 本文で `model` を指定して起動するときは、書く場所が spawn しかないので、spawn ごとに `effort` も渡す（`agent-effort` は `agents/*.md` しか見ないので、この書き漏れは拾わない）。`CLAUDE_CODE_SUBAGENT_EFFORT` は利用者の環境の設定なので、プラグインの既定には当てにしない。`model` を書いて `effort` を書かない agent は `validate_plugin_quality.py` の `agent-effort` が warning で拾う（`model: inherit` は main と同じモデルなので対象外。`effort: ''` / `null` / `~` / コメントだけの値も書いていない扱い。`model` の側も同じ値は model を書いていない扱いで対象外。GitHub issue #483 / #510 / #516）。
+  したがって **frontmatter には必ず既定値を書く**。実行時の `${CLAUDE_EFFORT}` に連動させたい agent（判断・設計の層）は、それに加えて**呼び出し側が spawn ごとに `effort` を渡す**（frontmatter を書いた時点で session の effort には連動しなくなるので、連動は spawn ごとの指定でしか作れない）。手本は feature-dev の architect（`phase-4.md`）。frontmatter を持たない agent を skill 本文で `model` を指定して起動するときは、書く場所が spawn しかないので、spawn ごとに `effort` も渡す（`agent-effort` は `agents/*.md` しか見ないので、この書き漏れは拾わない）。`CLAUDE_CODE_SUBAGENT_EFFORT` は利用者の環境の設定なので、プラグインの既定には当てにしない。`model` を書いて `effort` を書かない agent は `validate_plugin_quality.py` の `agent-effort` が warning で拾う（`model: inherit` は main と同じモデルなので対象外。`effort: ''` / `null` / `~` / コメントだけの値も書いていない扱い。`model` の側も同じ値は model を書いていない扱いで対象外。GitHub issue #483 / #510 / #516）。
   - **組み込みの agent を名前で起動するときも同じ**。公式 docs（sub-agents の「Built-in subagents」）では、Explore・Plan・general-purpose は親のモデルで動くので、`model` を付けずに起動すれば session の effort が効く（Explore だけは親が Fable のとき接続経路によって `opus` の alias のモデルに変わるが、この repo は `fable` を使わない）。claude-code-guide は Haiku、statusline-setup は Sonnet で固定されている。組み込みの agent でも `model` を付けて main と別のモデルで起動する箇所（例: issue-workflow の discover の Explore）は、spawn に `effort` も書く。組み込みの agent の effort の既定値は docs に記載が無い（2026-11-21 時点）。
 - 1 呼び出し内は単一モデル。ステージ間での切り替えは可。
 - **エイリアスは「最新世代」ではなく「親（＝実行時に選択したメインモデル）の世代」に解決される**。`opus` を指定した sub は、メインが Opus 4.8 なら Opus 4.8 で起動する。tier ladder は `haiku` → `sonnet` → `opus` で、**親世代にその tier が存在しなければ最新へ落ちる**（親 4.8 で `sonnet` 指定 → Sonnet 5）。根拠は 2026-08-24 の 2 セッション実測（GitHub issue #170）と、Claude Code v2.1.241 のモデル解決関数（family step-down。テレメトリのイベント名が `family_alias_stepped_down` / `parent_inherit`）。
@@ -70,7 +70,7 @@ Claude 5 世代（Opus 5 / Sonnet 5）は前世代（Opus 4.8）と挙動の向�
 
 | 挙動変化 | 対応（このリポジトリでの規約） |
 |---------|------------------------------|
-| **subagent 委譲が増えた**（4.8 は委譲不足 → Opus 5 は委譲過剰側) | 「積極的に委譲せよ」系の促進文は書かない。fan-out には必ず**体数上限**を明示する（原則 5 の暴走ガード。code-review の reviewer 上限 10 体・specialist 上限 6 体が手本。下限は不変条件ではない — orchestration-guide `## 5` の注記） |
+| **subagent 委譲が増えた**（4.8 は委譲不足 → Opus 5 は委譲過剰側) | 「積極的に委譲せよ」系の促進文は書かない。fan-out には必ず**体数上限**を明示する（原則 5 の暴走ガード。code-review の reviewer 上限 4 体・specialist 上限 3 体が手本。下限は不変条件ではない — orchestration-guide `## 5` の注記） |
 | **自己検証が既定挙動になった** | 同一エージェントへの「ダブルチェックせよ」「最後に検証せよ」系の**汎用的な見直し指示**は書かない（over-verification を招く）。検証が要るなら**別コンテキストの独立エージェント層**として構造化する（原則 7）。**対象外**: 証拠接地・invariant 検算・claim grounding のような「根拠の提示を強制する」具体的手順は自己検証促進ではなく品質契約なので残してよい |
 | **severity 自己フィルタで recall が落ちる**（「重要なものだけ報告せよ」を字義通り守る） | 発見段階では「全部報告 + confidence/severity 付与」、フィルタは**下流のスコアリング/マトリクス**で行う（原則 2・10。code-review の reviewer → Step 6 フィルタが手本）。**対象外**: 対象スコープによる除外（既存問題・linter 検出重複・観点外）は自己フィルタではなくスコープ定義なので可。禁止するのは**重要度・確度による発見段階の間引き**のみ |
 | **low/medium effort が旧世代の high 級に強い** | 段階予算（原則 3）の下限側を積極活用してよい。探索・機械的段は effort を下げてもモデルを下げても質が保てる |

@@ -10,7 +10,7 @@
 #   - 対照 (expect.must_not_flag。08): k=3 実行のうち 1 回でも対照に当たる MAJOR 以上が報告されたら
 #     FAIL（precision と同じ厳格さ。recall 側の PASS とは独立）。当たる条件と「主対象の行」の定義の
 #     正本は README.md の「判定ルール」（ここに複製しない）
-#   - 実行 effort: xhigh（self-review skill frontmatter の既定。skeptic 起動条件）
+#   - skeptic は high-risk surface で起動し、実行 effort に依存しない（2026-12-10 決定 / #655。前の版は xhigh が起動条件）
 #
 # 照合は judge.py（GitHub issue #400）。severity / 指摘対象ファイル / キーワードで判定する
 # （expect.target_lines_any があれば行、expect.must_not_flag があれば対照も見る）。

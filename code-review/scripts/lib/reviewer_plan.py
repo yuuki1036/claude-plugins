@@ -1,10 +1,10 @@
 """reviewer の構成を決め（`plan`）、確定したテーブルを検算する（`check`）。GitHub issue #351。
 
-**数値と順の正本は triage-guide.md**（`## 7` の effort 表・`### 6.2` の規模キャップ・`## 4` 末尾の
+**数値と順の正本は triage-guide.md**（`## 7` の固定上限の表・`### 6.2` の規模キャップ・`## 4` 末尾の
 単独維持の順・`## 7` の単独維持の観点と設計バンドル）。ここにあるのはその複製で、
 `test_code_review_reviewer_plan.py` が表を読んで突き合わせる（#295 の `PATTERN_MIN_FILES` と同じ扱い）。
 
-なぜ script か: 構成を LLM が手順書を読んで数えると、上限の数え違い（high の 6 を 5 とした）と順の取り違え
+なぜ script か: 構成を LLM が手順書を読んで数えると、上限の数え違い（当時の high の上限 6 を 5 とした）と順の取り違え
 （spec-compliance より security を先に取った）が起き、起動前の検算も同じ LLM が回すので止まらなかった。
 観点の起動条件の判定（シグナルの閾値の読み）は LLM に残し、そこから先の数え上げをここで決める。
 
@@ -36,10 +36,9 @@ MIN_GUARANTEE = ("bug-detection", "claude-md-compliance")
 SOLO_ORDER = ("bug-detection", "claude-md-compliance", "spec-compliance", "security",
               "layer-responsibility")
 SOLO = frozenset(SOLO_ORDER)
-# `## 7` の設計バンドル（low / medium のみ。layer-responsibility の単独維持を外す）
+# `## 7` の設計バンドル（常時。layer-responsibility の単独維持を外す）
 DESIGN_ORDER = ("layer-responsibility", "cross-cutting", "type-design", "pattern-consistency")
 DESIGN = frozenset(DESIGN_ORDER)
-DESIGN_EFFORTS = frozenset(("low", "medium"))
 BUNDLE_MAX = 3
 DESIGN_BUNDLE_MAX = 4
 # 束ねる順（#351 で決めたもの。triage-guide に順の規定は無い）。隣どうしが同じ reviewer に入りやすい。
@@ -50,21 +49,15 @@ ADJACENCY = (
     "ui-quality", "doc-substance",
 )
 
-# `## 7` の effort 側上限
-EFFORT_CAP = {
-    "reviewer": {"low": 4, "medium": 4, "high": 6, "xhigh": 10, "max": 10},
-    "explorer": {"low": 2, "medium": 2, "high": 4, "xhigh": 6, "max": 6},
-    "specialist": {"low": 3, "medium": 3, "high": 3, "xhigh": 6, "max": 6},
-}
+# `## 7` の固定上限（実行時 effort では変えない / 2026-12-10 決定・GitHub issue #655）
+CAP = {"reviewer": 4, "explorer": 2, "specialist": 3}
 # `### 6.2` の規模キャップ（None = キャップなし）
 SIZE_CAP = {
     "reviewer": {"small": 3, "medium": 5, "large": None},
     "explorer": {"small": 0, "medium": 2, "large": None},
     "specialist": {"small": 1, "medium": 2, "large": None},
 }
-EFFORTS = tuple(EFFORT_CAP["reviewer"])
 SIZE_TIERS = ("small", "medium", "large", "unknown")
-REDUNDANT_EFFORTS = frozenset(("xhigh", "max"))
 SPEC_SOURCE_LABELS = ("pr-issue", "knowledge")
 # plan が diff と参照から見つける repo の仕様書（GitHub issue #352）。`--spec-source` では渡せない
 # （SPEC_SOURCE_LABELS に入れない）: touched = diff が触った、ref = session-context・Issue ファイル・PR 本文・
@@ -84,7 +77,7 @@ RULE_HINT = {
     "spec-missing": "仕様ソースがあるので spec-compliance を単独の行で起動する",
     "solo-bundled": "単独維持の観点を束ねから外して単独の行にする",
     "over-bundled": "1 体に束ねる観点を減らす",
-    "redundant-not-allowed": "冗長ペアは xhigh / max だけ。同じ観点の行を 1 つにする",
+    "redundant-not-allowed": "冗長ペアは起動しない（#655）。同じ観点の行を 1 つにする",
     "unknown-focus": "観点のキーを triage-guide `## 3` の語彙に直す",
     "not-in-plan": "8a で足す観点は plan の --activated に足して plan を引き直す",
     "unaccounted": "plan の reviewer / piggyback の観点を行に戻す",
@@ -92,7 +85,7 @@ RULE_HINT = {
     "dropped-revived": "plan が落とした観点を起こすなら、plan を引き直す（上限に空きが無いので落ちている）",
     "bad-prior": "prior の行は plan の前回の対象だけを 1 観点ずつ単独で置く",
     "bad-piggyback": "相乗りは plan の piggyback 行だけにする",
-    "not-plan-row": "reviewer の行は plan の行と同じ観点の組にする（束ね直さない。冗長ペアは xhigh / max で plan の行を重ねるだけ）",
+    "not-plan-row": "reviewer の行は plan の行と同じ観点の組にする（束ね直さない・重ねない。冗長ペアは起動しない / #655）",
 }
 
 
@@ -126,7 +119,7 @@ def _split_even(keys, slots):
     return chunks
 
 
-def _assign(cands, prior, effort, main_cap, total_cap, delta):
+def _assign(cands, prior, main_cap, total_cap, delta):
     """候補を reviewer の行に割り当てる。戻り値は (rows, piggyback, dropped_keys)。
 
     rows は [kind, [keys]]。main_cap は前回の対象の専任以外が使える体数、total_cap は全体の体数。
@@ -134,7 +127,6 @@ def _assign(cands, prior, effort, main_cap, total_cap, delta):
     """
     rows, piggyback, dropped = [], [], []
     main_used = 0
-    design_effort = effort in DESIGN_EFFORTS
     # delta の回は前回の対象を規模キャップの外の専任にする（相乗りや束ねにすると、修正の確認が他の観点の片手間に
     # なる / triage-guide `### 6.5`）。単独維持の観点は単独維持の順の位置で、それ以外は単独維持の後に取る
     held = [k for k in prior if delta and k not in SOLO]
@@ -149,7 +141,7 @@ def _assign(cands, prior, effort, main_cap, total_cap, delta):
             main_used += 1
 
     def take_prior(k):
-        # effort 上限を超える分は落ちる側に入れ、末尾で相乗りに移す
+        # 固定上限を超える分は落ちる側に入れ、末尾で相乗りに移す
         if len(rows) < total_cap:
             take("prior", [k])
         else:
@@ -159,9 +151,9 @@ def _assign(cands, prior, effort, main_cap, total_cap, delta):
     for k in SOLO_ORDER:
         if k in pool and delta and k in prior:
             take_prior(k)
-            if k != "layer-responsibility" or not design_effort:
+            if k != "layer-responsibility":
                 continue
-        if k == "layer-responsibility" and design_effort:
+        if k == "layer-responsibility":
             design = [d for d in DESIGN_ORDER if d in pool and not (delta and d in prior)]
             if design:
                 if room():
@@ -176,10 +168,9 @@ def _assign(cands, prior, effort, main_cap, total_cap, delta):
             else:
                 dropped.append(k)
     taken = {k for _, keys in rows for k in keys} | set(dropped)
-    # 2 つの条件を and で結ばず if を重ねるのは、and を or にする変異が等価になるため（pool の単独維持の
-    # 観点は上のループで必ず taken に入り、taken の非単独維持は設計バンドルの観点だけで次行が外す）
-    rest = [k for k in pool if k not in taken if k not in SOLO
-            and not (design_effort and k in DESIGN)]
+    # pool の単独維持と設計バンドルの観点は上のループで必ず taken に入るので、残りは taken の外だけで決まる
+    # （SOLO / DESIGN の条件を重ねると、外しても結果が変わらない等価変異が残る）
+    rest = [k for k in pool if k not in taken]
 
     for k in held:
         if len(rows) < total_cap:
@@ -222,12 +213,9 @@ def _piggyback_target(rows, key):
     return 0
 
 
-def compute_plan(effort, size_tier, activated=(), prior=(), delta=False, focus=(), exclude=(),
+def compute_plan(size_tier, activated=(), prior=(), delta=False, focus=(), exclude=(),
                  spec_sources=(), spec_missing=(), rereview=False):
-    """構成を決める（純関数）。引数の語彙の検査は呼び出し側（`parse_plan_args`）が済ませている前提。"""
-    effort_source = "given"
-    if not effort:
-        effort, effort_source = "high", "default"
+    """構成を決める（純関数）。引数の語彙の検査は呼び出し側（`_plan_main`）が済ませている前提。"""
     focus = [k for k in focus if k not in NON_FOCUS]
     exclude = [k for k in exclude if k not in NON_FOCUS]
     out_of_vocab = [k for k in focus + exclude if k not in FOCUS_KEYS]
@@ -251,7 +239,7 @@ def compute_plan(effort, size_tier, activated=(), prior=(), delta=False, focus=(
         cands -= set(excluded)
         min_guarantee = not any(k in excluded for k in MIN_GUARANTEE)
 
-    effort_cap = EFFORT_CAP["reviewer"][effort]
+    fixed_cap = CAP["reviewer"]
     # `--focus` の回と、語彙内の観点が残る `--exclude` の回（scope が full でない回）は
     # reviewer・explorer・specialist のどれにも規模キャップを掛けない。語彙外の値だけの `--exclude` は
     # 上で空になり scope=full のまま掛かる（GitHub issue #535）
@@ -261,29 +249,29 @@ def compute_plan(effort, size_tier, activated=(), prior=(), delta=False, focus=(
     # 帯で絞ると、外部のレビューで指摘が出た直後の見落としが残りやすい回ほど体数が減る（GitHub issue #638）
     size_tier_capped = size_tier if scope == "full" and not (delta or rereview) else None
     size_cap = SIZE_CAP["reviewer"].get(size_tier_capped)
-    reviewer_cap = effort_cap if size_cap is None else min(effort_cap, size_cap)
-    # 前回の対象の専任は規模キャップの外・effort 上限の内（triage-guide `### 6.5`）
-    total_cap = effort_cap if delta else reviewer_cap
+    reviewer_cap = fixed_cap if size_cap is None else min(fixed_cap, size_cap)
+    # 前回の対象の専任は規模キャップの外・固定上限の内（triage-guide `### 6.5`）
+    total_cap = fixed_cap if delta else reviewer_cap
 
-    rows, piggyback, dropped = _assign(cands, prior, effort, reviewer_cap, total_cap, delta)
+    rows, piggyback, dropped = _assign(cands, prior, reviewer_cap, total_cap, delta)
 
-    # 理由: 規模キャップを外して割り当て直すと入るなら size-cap。入らないなら、単独維持（low / medium では
-    # 設計バンドルも）は effort-cap、束ねであふれたものは overflow
+    # 理由: 規模キャップを外して割り当て直すと入るなら size-cap。入らないなら、単独維持と設計バンドルは
+    # fixed-cap、束ねであふれたものは overflow
     reasons = {}
     if dropped:
-        _, _, uncapped = _assign(cands, prior, effort, effort_cap, effort_cap, delta)
+        _, _, uncapped = _assign(cands, prior, fixed_cap, fixed_cap, delta)
         for k in dropped:
             if k not in uncapped:
                 reasons[k] = "size-cap"
-            elif k in SOLO or (effort in DESIGN_EFFORTS and k in DESIGN):
-                reasons[k] = "effort-cap"
+            elif k in SOLO or k in DESIGN:
+                reasons[k] = "fixed-cap"
             else:
                 reasons[k] = "overflow"
 
     size_binds = (size_cap is not None and
-                  size_cap < effort_cap)  # mutation-ok(1): < を <= にしても同じ。規模キャップ（3 / 5）と effort 上限（4 / 6 / 10）に等しくなる組が無い
+                  size_cap < fixed_cap)  # mutation-ok(1): < を <= にしても同じ。規模キャップ（3 / 5）に固定上限 4 と等しいものが無い
     cap_source = "scope" if scope != "full" else (
-        "size" if size_binds else "effort")
+        "size" if size_binds else "fixed")
     explorer_size = SIZE_CAP["explorer"].get(size_tier_capped)
     specialist_size = SIZE_CAP["specialist"].get(size_tier_capped)
 
@@ -291,20 +279,16 @@ def compute_plan(effort, size_tier, activated=(), prior=(), delta=False, focus=(
         return a if b is None else min(a, b)
 
     return {
-        "effort": effort,
-        "effort_source": effort_source,
         "size_tier": size_tier,
         "scope": scope,
         "delta": bool(delta),
         "rereview": bool(rereview),
-        "effort_cap": effort_cap,
         "size_cap": size_cap,
         "reviewer_cap": reviewer_cap,
         "reviewer_cap_total": total_cap,
         "cap_source": cap_source,
-        "explorer_cap": _min(EFFORT_CAP["explorer"][effort], explorer_size),
-        "specialist_cap": _min(EFFORT_CAP["specialist"][effort], specialist_size),
-        "redundant_pairs": "allowed" if effort in REDUNDANT_EFFORTS else "none",
+        "explorer_cap": _min(CAP["explorer"], explorer_size),
+        "specialist_cap": _min(CAP["specialist"], specialist_size),
         "min_guarantee": bool(min_guarantee),
         "candidates": _ordered(cands),
         "prior": prior,
@@ -328,9 +312,9 @@ def render_plan(plan, plan_file=""):
         return str(x)
 
     lines = ["## reviewer-plan"]
-    for key in ("effort", "effort_source", "size_tier", "scope", "delta", "rereview", "effort_cap", "size_cap",
+    for key in ("size_tier", "scope", "delta", "rereview", "size_cap",
                 "reviewer_cap", "reviewer_cap_total", "cap_source", "explorer_cap",
-                "specialist_cap", "redundant_pairs", "min_guarantee"):
+                "specialist_cap", "min_guarantee"):
         lines.append("%s=%s" % (key, v(plan[key])))
     # 前回の対象の専任でない行を足せる枠（delta の回は reviewer_cap_total の残りより小さいことがある）
     main_rows = sum(1 for r in plan["rows"] if r["kind"] != "prior")
@@ -382,8 +366,6 @@ def parse_table(lines):
 def check_table(plan, rows, piggyback, dropped):
     """確定テーブルを plan と突き合わせる。戻り値は [(rule, detail)]（空なら ok）。"""
     ng = []
-    effort = plan["effort"]
-    design_effort = effort in DESIGN_EFFORTS
     row_keys = [k for r in rows for k in r["keys"]]
     present = set(row_keys) | {p["key"] for p in piggyback}
 
@@ -413,7 +395,7 @@ def check_table(plan, rows, piggyback, dropped):
 
     for r in rows:
         keys = set(r["keys"])
-        is_design = (design_effort and keys <= DESIGN and
+        is_design = (keys <= DESIGN and
                      len(keys) > 1)  # mutation-ok(1): > を >= にしても同じ。1 観点の行は solo-bundled にも over-bundled にも当たらず、is_design の値が結果に効かない
         if len(keys) > 1 and keys & SOLO and not is_design:
             ng.append(("solo-bundled", "%s: %s" % (r["id"], ",".join(r["keys"]))))
@@ -421,9 +403,9 @@ def check_table(plan, rows, piggyback, dropped):
         if len(keys) > limit:
             ng.append(("over-bundled", "%s: %d 観点 > %d" % (r["id"], len(keys), limit)))
 
-    if effort not in REDUNDANT_EFFORTS:
-        for k in sorted({k for k in row_keys if row_keys.count(k) > 1}):
-            ng.append(("redundant-not-allowed", k))
+    # 冗長ペアは起動しない（2026-12-10 決定 / GitHub issue #655）
+    for k in sorted({k for k in row_keys if row_keys.count(k) > 1}):
+        ng.append(("redundant-not-allowed", k))
 
     # kind 列と piggyback 行は LLM が書くので、plan と同じものだけを認める。認めないと、落とした観点を
     # prior の行や相乗りで書き足して規模キャップと単独維持を越えられる（#351 が止めたい書き換えそのもの）
@@ -435,12 +417,12 @@ def check_table(plan, rows, piggyback, dropped):
         if r["kind"] == "prior" and r["keys"][0] not in solo_rows:
             ng.append(("bad-prior", "%s: 単独の行が無い" % r["keys"][0]))
     # 観点の有無だけを見ると、束ね直して体数を減らした構成（plan の 6 体を 5 体に）が通る。前回の対象の専任を除く
-    # 行は、観点の組が plan の行と 1 対 1 で一致することを求める（xhigh / max は plan の行を重ねる冗長ペアだけ許す）
+    # 行は、観点の組が plan の行と 1 対 1 で一致することを求める（plan の行を重ねた行も止める）
     plan_sets = Counter(frozenset(r["keys"]) for r in plan["rows"] if r["kind"] != "prior")
     table_sets = Counter(frozenset(r["keys"]) for r in rows if r["kind"] != "prior")
     for keyset, n in sorted(table_sets.items(), key=lambda kv: sorted(kv[0])):
         extra = n - plan_sets.get(keyset, 0)
-        if keyset not in plan_sets or (extra > 0 and effort not in REDUNDANT_EFFORTS):
+        if keyset not in plan_sets or extra > 0:
             ng.append(("not-plan-row", ",".join(sorted(keyset))))
     for keyset in sorted(set(plan_sets) - set(table_sets), key=sorted):
         ng.append(("not-plan-row", "plan の行が無い: " + ",".join(sorted(keyset))))
@@ -606,9 +588,6 @@ def _keys_arg(value, name, allow_spec=True):  # mutation-ok: 呼び出しは --a
 
 
 def _plan_main(ns):
-    effort = ns.effort or ""
-    if effort and effort not in EFFORTS:
-        raise UsageError("--effort は %s のどれか（空なら high）。受領: %r" % ("|".join(EFFORTS), effort))
     if ns.size_tier not in SIZE_TIERS:
         raise UsageError("--size-tier は %s のどれか。受領: %r" % ("|".join(SIZE_TIERS), ns.size_tier))
     if ns.focus and ns.exclude:
@@ -641,8 +620,8 @@ def _plan_main(ns):
                                          diff_text=diff_text, pr_body=_pr_body(ns.pr_context),
                                          issue_bodies=issue_bodies)
     if ns.size_tier == "unknown":
-        print("WARN: size_tier=unknown のため規模キャップを掛けずに effort 上限だけで構成した", file=sys.stderr)
-    plan = compute_plan(effort, ns.size_tier, activated=activated, prior=prior, delta=ns.delta,
+        print("WARN: size_tier=unknown のため規模キャップを掛けずに固定上限だけで構成した", file=sys.stderr)
+    plan = compute_plan(ns.size_tier, activated=activated, prior=prior, delta=ns.delta,
                         focus=_csv(ns.focus), exclude=_csv(ns.exclude),
                         spec_sources=found + extra, spec_missing=missing, rereview=ns.rereview)
     plan["prior_specialist"] = prior_specialist
@@ -689,7 +668,6 @@ def main(argv=None):
     p.add_argument("--wt", default="")
     p.add_argument("--main-root", default="")
     p.add_argument("--branch", default="")
-    p.add_argument("--effort", default="")
     p.add_argument("--size-tier", required=True)  # mutation-ok: 省いても _plan_main が SIZE_TIERS で弾き、FATAL 行と exit 2 になる（文言は違う）
     p.add_argument("--activated", default="")
     p.add_argument("--prior", default="")

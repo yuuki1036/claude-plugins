@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """reviewer の構成の決定と起動前の検算（`code-review/scripts/plan-reviewers.sh` / `lib/reviewer_plan.py`）の回帰テスト（GitHub issue #351）.
 
-self-review が triage-guide の構成の規則を LLM の数え上げで適用し、effort high の上限 6 を 5 と数え、
+self-review が triage-guide の構成の規則を LLM の数え上げで適用し、当時の effort high の上限 6 を 5 と数え、
 仕様ソースがあるのに spec-compliance より security を先に取った。起動前の検算も同じ LLM が回すので止まらなかった。
 構成は script が決め、確定したテーブルは check が突き合わせる。
 
 - 定数は triage-guide の表の複製なので、期待値は表を読んで作る（lib の値から作らない / testing-pitfalls）
+- 上限は実行時 effort によらない固定値（2026-12-10 決定 / GitHub issue #655）。`--effort` は受け付けない
 - 割り当てと検算は純関数を直接呼ぶ。仕様ソースの検出と終了コードは CLI 越しに見る（CLI の出力に出ない `_frontmatter` / `_pr_body` / `_body_after_frontmatter` の戻り値だけは直接呼ぶ）
 
 実行:
@@ -61,20 +62,20 @@ def _keys_in_order(text: str) -> list[str]:
     return seen
 
 
+SECTION_7 = "## 7. 最小保証とフェーズ上限（固定上限の正本。実効上限は `### 6.2` との min）"
+DESIGN_BUNDLE_LINE = "- **設計バンドル（常時）**"
+
+
 class GuideTableTest(unittest.TestCase):
     """lib の定数は triage-guide の表の複製。表だけ直すと plan が古い値で構成し続ける."""
 
-    def test_effort_caps_match_section_7_table(self):
+    def test_fixed_caps_match_section_7_table(self):
         rows = {}
-        for line in _section("## 7. 最小保証とフェーズ上限（effort 適応 / effort 側上限の正本。実効上限は `### 6.2` との min）"):
+        for line in _section(SECTION_7):
             cols = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cols) == 4 and cols[0] in ("explorer", "reviewer", "specialist"):
-                rows[cols[0]] = [int(re.match(r"\d+", c).group(0)) for c in cols[1:]]
-        self.assertEqual(set(rows), {"explorer", "reviewer", "specialist"})
-        for role, (lowmed, high, xmax) in rows.items():
-            caps = rp.EFFORT_CAP[role]
-            self.assertEqual((caps["low"], caps["medium"], caps["high"], caps["xhigh"], caps["max"]),
-                             (lowmed, lowmed, high, xmax, xmax), role)
+            if len(cols) == 2 and cols[0] in ("explorer", "reviewer", "specialist"):
+                rows[cols[0]] = int(re.match(r"\d+", cols[1]).group(0))
+        self.assertEqual(rows, rp.CAP)
 
     def test_size_caps_match_section_6_2_table(self):
         got = {}
@@ -101,7 +102,7 @@ class GuideTableTest(unittest.TestCase):
         self.assertIn("1 体あたり %d 観点まで" % rp.BUNDLE_MAX, line)
 
     def test_design_bundle_matches_section_7(self):
-        line = next(l for l in _guide_lines() if l.lstrip().startswith("- **設計バンドル（low / medium のみ）**"))
+        line = next(l for l in _guide_lines() if l.lstrip().startswith(DESIGN_BUNDLE_LINE))
         head = line.split("のうち起動条件")[0]
         self.assertEqual(set(_keys_in_order(head)), set(rp.DESIGN))
         self.assertIn("この束ねだけは %d 観点まで" % rp.DESIGN_BUNDLE_MAX, line)
@@ -117,8 +118,8 @@ class GuideTableTest(unittest.TestCase):
         self.assertEqual(sorted(rp.ADJACENCY + rp.SOLO_ORDER), sorted(rp.FOCUS_KEYS))
 
 
-def plan(effort="high", tier="large", activated=(), spec=False, **kw):
-    return rp.compute_plan(effort, tier, activated=list(activated),
+def plan(tier="large", activated=(), spec=False, **kw):
+    return rp.compute_plan(tier, activated=list(activated),
                            spec_sources=[("issue-file", "/x")] if spec else [], **kw)
 
 
@@ -137,19 +138,22 @@ def as_table(p):
     return out
 
 
+# 設計バンドルに入らない束ねの観点（ADJACENCY の順のまま）
+ND = tuple(k for k in rp.ADJACENCY if k not in rp.DESIGN)
+
+
 def check(p, lines):
     return [rule for rule, _ in rp.check_table(p, *rp.parse_table(lines))]
 
 
 class ComputePlanTest(unittest.TestCase):
-    def test_issue_351_high_large_with_spec_source_uses_six_and_keeps_spec(self):
+    def test_issue_351_large_with_spec_source_uses_four_and_keeps_spec(self):
         p = plan(activated=["security", "error-handling", "comment-accuracy", "test-quality"], spec=True)
-        self.assertEqual(p["reviewer_cap"], 6)
-        self.assertEqual(p["cap_source"], "effort")
-        self.assertEqual(len(p["rows"]), 6)
-        self.assertEqual(rows(p)[:4], [("bug-detection",), ("claude-md-compliance",),
-                                       ("spec-compliance",), ("security",)])
-        self.assertNotIn("size-cap", dropped(p).values())
+        self.assertEqual(p["reviewer_cap"], 4)
+        self.assertEqual(p["cap_source"], "fixed")
+        self.assertEqual(rows(p), [("bug-detection",), ("claude-md-compliance",),
+                                   ("spec-compliance",), ("security",)])
+        self.assertEqual(set(dropped(p).values()), {"overflow"})
 
     def test_no_spec_source_means_no_spec_row_and_adding_one_brings_it(self):
         without = plan(activated=["security"])
@@ -157,143 +161,158 @@ class ComputePlanTest(unittest.TestCase):
         self.assertIn(("spec-compliance",), rows(plan(activated=["security"], spec=True)))
 
     def test_small_tier_takes_spec_before_security(self):
-        for effort in rp.EFFORTS:
-            p = plan(effort, "small", activated=["security"], spec=True)
-            self.assertEqual(rows(p), [("bug-detection",), ("claude-md-compliance",), ("spec-compliance",)], effort)
-            self.assertEqual(dropped(p), {"security": "size-cap"}, effort)
-            self.assertEqual(p["cap_source"], "size")
-        self.assertEqual(rows(plan("high", "small", activated=["security"]))[2], ("security",))
+        p = plan("small", activated=["security"], spec=True)
+        self.assertEqual(rows(p), [("bug-detection",), ("claude-md-compliance",), ("spec-compliance",)])
+        self.assertEqual(dropped(p), {"security": "size-cap"})
+        self.assertEqual(p["cap_source"], "size")
+        self.assertEqual(rows(plan("small", activated=["security"]))[2], ("security",))
 
     def test_large_never_reports_size_cap(self):
         many = [k for k in rp.FOCUS_KEYS if k != "spec-compliance"]
-        for effort in rp.EFFORTS:
-            self.assertNotIn("size-cap", dropped(plan(effort, "large", activated=many, spec=True)).values())
+        self.assertNotIn("size-cap", dropped(plan("large", activated=many, spec=True)).values())
 
     def test_unknown_tier_applies_no_size_cap(self):
-        p = plan("high", "unknown", activated=["security", "error-handling"])
+        p = plan("unknown", activated=["security", "error-handling"])
         self.assertIsNone(p["size_cap"])
-        self.assertEqual(p["reviewer_cap"], 6)
+        self.assertEqual(p["reviewer_cap"], 4)
 
-    def test_design_bundle_only_on_low_and_medium(self):
+    def test_cap_source_is_size_only_where_the_tier_cap_is_below_the_fixed_cap(self):
+        """規模キャップ（small 3 / medium 5）が固定上限 4 を下回るのは small だけ."""
+        got = {tier: (plan(tier)["cap_source"], plan(tier)["reviewer_cap"]) for tier in rp.SIZE_TIERS}
+        self.assertEqual(got, {"small": ("size", 3), "medium": ("fixed", 4),
+                               "large": ("fixed", 4), "unknown": ("fixed", 4)})
+
+    def test_design_bundle_is_always_used(self):
         act = ["layer-responsibility", "cross-cutting", "type-design", "pattern-consistency"]
-        for effort in ("low", "medium"):
-            p = plan(effort, "large", activated=act)
-            self.assertIn(("layer-responsibility", "cross-cutting", "type-design", "pattern-consistency"), rows(p))
-            self.assertEqual([r["kind"] for r in p["rows"] if len(r["keys"]) == 4], ["design"])
-        p = plan("high", "large", activated=act)
-        self.assertIn(("layer-responsibility",), rows(p))
-        self.assertTrue(all(len(r) == 1 or "layer-responsibility" not in r for r in rows(p)))
+        p = plan("large", activated=act)
+        self.assertIn(("layer-responsibility", "cross-cutting", "type-design", "pattern-consistency"), rows(p))
+        self.assertEqual([r["kind"] for r in p["rows"] if len(r["keys"]) == 4], ["design"])
+        # layer-responsibility は設計バンドルに入り、単独の行にならない
+        p = plan("large", activated=["layer-responsibility", "cross-cutting"])
+        self.assertEqual(rows(p)[2:], [("layer-responsibility", "cross-cutting")])
+        self.assertNotIn(("layer-responsibility",), rows(p))
 
-    def test_single_design_focus_on_medium_is_its_own_reviewer(self):
-        self.assertIn(("cross-cutting",), rows(plan("medium", "large", activated=["cross-cutting"])))
+    def test_single_design_focus_is_its_own_reviewer(self):
+        self.assertIn(("cross-cutting",), rows(plan("large", activated=["cross-cutting"])))
+        self.assertIn(("layer-responsibility",), rows(plan("large", activated=["layer-responsibility"])))
 
     def test_bundle_absorbs_up_to_s_plus_remaining_times_three(self):
-        # high・単独 4 観点（bug / claude / spec / security）: 4 + (6 - 4) × 3 = 10 観点まで
-        rest = list(rp.ADJACENCY)
-        p = plan(activated=["security"] + rest[:6], spec=True)
+        # 単独 2 観点（最小保証）: 2 + (4 - 2) × 3 = 8 観点まで
+        p = plan(activated=ND[:6])
         self.assertEqual(dropped(p), {})
-        p = plan(activated=["security"] + rest[:7], spec=True)
+        p = plan(activated=ND[:7])
         self.assertEqual(list(dropped(p).values()), ["overflow"])
-        # 単独 5 観点（layer-responsibility も起動）なら 5 + 1 × 3 = 8 観点まで
-        p = plan(activated=["security", "layer-responsibility"] + rest[:3], spec=True)
+        # 単独 3 観点（security も起動）なら 3 + 1 × 3 = 6 観点まで
+        p = plan(activated=["security"] + list(ND[:3]))
         self.assertEqual(dropped(p), {})
-        p = plan(activated=["security", "layer-responsibility"] + rest[:4], spec=True)
+        p = plan(activated=["security"] + list(ND[:4]))
         self.assertEqual(list(dropped(p).values()), ["overflow"])
 
     def test_bundles_split_evenly_in_adjacency_order(self):
-        p = plan(activated=["security"] + list(rp.ADJACENCY[:4]), spec=True)
-        self.assertEqual(rows(p)[4:], [tuple(rp.ADJACENCY[:2]), tuple(rp.ADJACENCY[2:4])])
+        p = plan(activated=ND[:4])
+        self.assertEqual(rows(p)[2:], [tuple(ND[:2]), tuple(ND[2:4])])
 
-    def test_reason_splits_size_cap_from_effort_cap_and_overflow(self):
-        # medium の帯（5）と low（4）: 4 体目までは effort 上限内なので、規模で落ちたものは無い
-        p = plan("low", "medium", activated=["security", "layer-responsibility"] + list(rp.ADJACENCY), spec=True)
-        reasons = dropped(p)
-        self.assertNotIn("size-cap", reasons.values())
-        self.assertIn("effort-cap", reasons.values())
-        # high + medium の帯（5 < 6）: 規模キャップを外せば入る観点は size-cap
-        p = plan("high", "medium", activated=["security", "layer-responsibility", "error-handling"], spec=True)
-        self.assertEqual(dropped(p), {"error-handling": "size-cap"})
+    def test_reason_splits_size_cap_from_fixed_cap_and_overflow(self):
+        # medium の帯（5）は固定上限 4 を下回らないので、規模で落ちたものは無い。設計バンドルの観点は fixed-cap
+        p = plan("medium", activated=["security", "cross-cutting", "error-handling"], spec=True)
+        self.assertEqual(dropped(p), {"cross-cutting": "fixed-cap", "error-handling": "overflow"})
+        # small の帯（3 は 4 未満）: 規模キャップを外せば入る観点は size-cap。外しても入らない単独維持は fixed-cap
+        p = plan("small", activated=["security", "layer-responsibility", "error-handling"], spec=True)
+        self.assertEqual(dropped(p), {"security": "size-cap", "layer-responsibility": "fixed-cap",
+                                      "error-handling": "overflow"})
+
+    def test_total_cap_follows_size_cap_outside_delta(self):
+        # delta でない回は全体の体数も規模キャップに従う（固定上限 4 まで広げない）
+        p = plan("small")
+        self.assertEqual(p["reviewer_cap"], 3)
+        self.assertEqual(p["reviewer_cap_total"], 3)
 
     def test_delta_prior_is_outside_size_cap_and_never_dropped(self):
-        p = plan("high", "small", activated=["security"], spec=True, prior=["performance"], delta=True)
+        p = plan("small", activated=["security"], prior=["performance"], delta=True)
         self.assertIn(("performance",), rows(p))
         # 再レビューの回は規模キャップを掛けない（GitHub issue #638）
-        self.assertEqual(p["reviewer_cap"], 6)
-        self.assertEqual(p["reviewer_cap_total"], 6)
-        self.assertIn(("spec-compliance",), rows(p))
-        # effort 上限を超える前回の対象は相乗りになる
+        self.assertEqual(p["reviewer_cap"], 4)
+        self.assertEqual(p["reviewer_cap_total"], 4)
+        self.assertIn(("security",), rows(p))
+        # 固定上限を超える前回の対象は相乗りになる
         many = list(rp.ADJACENCY[:6])
-        p = plan("low", "small", spec=True, prior=many, delta=True)
+        p = plan("small", spec=True, prior=many, delta=True)
         self.assertEqual(len(p["rows"]), 4)
         self.assertEqual({x["key"] for x in p["piggyback"]}, set(many) - {k for r in rows(p) for k in r})
         self.assertFalse(set(many) & set(dropped(p)))
 
     def test_delta_solo_prior_gets_its_own_row_instead_of_piggyback(self):
-        """単独維持の観点が前回の対象のとき、規模キャップで入らなくても effort 上限の内側なら専任にする（triage-guide `### 6.5`）."""
-        p = plan("high", "small", spec=True, prior=["security"], delta=True)
+        """単独維持の観点が前回の対象のとき、規模キャップで入らなくても固定上限の内側なら専任にする（triage-guide `### 6.5`）."""
+        p = plan("small", spec=True, prior=["security"], delta=True)
         self.assertIn({"id": "R4", "kind": "prior", "keys": ["security"]}, p["rows"])
         self.assertEqual(p["piggyback"], [])
-        # effort 上限も埋まっていれば相乗りになる
-        p = plan("low", "small", spec=True, prior=["security"] + list(rp.ADJACENCY[:3]), delta=True)
+        # 固定上限も埋まっていれば相乗りになる
+        p = plan("small", spec=True, prior=["security"] + list(rp.ADJACENCY[:3]), delta=True)
         self.assertEqual(len(p["rows"]), 4)
         self.assertNotIn("security", dropped(p))
-        # low・small で layer-responsibility が前回の対象なら、設計バンドルごと落とさず専任にする
-        p = plan("low", "small", spec=True, activated=["cross-cutting"], prior=["layer-responsibility"], delta=True)
+        # small で layer-responsibility が前回の対象なら、設計バンドルごと落とさず専任にする
+        p = plan("small", spec=True, activated=["cross-cutting"], prior=["layer-responsibility"], delta=True)
         self.assertIn(("layer-responsibility",), rows(p))
-        # 4 体（最小保証 2・spec・前回の対象の専任）で low の effort 上限が埋まるので、規模ではなく effort で落ちる
-        self.assertEqual(dropped(p), {"cross-cutting": "effort-cap"})
+        # 4 体（最小保証 2・spec・前回の対象の専任）で固定上限が埋まるので、規模ではなく固定上限で落ちる
+        self.assertEqual(dropped(p), {"cross-cutting": "fixed-cap"})
 
     def test_delta_solo_prior_does_not_use_size_cap_slots(self):
         """単独維持の前回の対象が規模キャップの枠を使うと、delta で立った観点が押し出される（### 6.5 の「キャップの外」）."""
-        p = plan("high", "small", activated=["error-handling"], prior=["security"], delta=True)
+        p = plan("small", activated=["error-handling"], prior=["security"], delta=True)
         self.assertIn({"id": "R3", "kind": "prior", "keys": ["security"]}, p["rows"])
         self.assertIn(("error-handling",), rows(p))
         self.assertEqual(dropped(p), {})
 
     def test_delta_layer_prior_is_not_bundled_into_design(self):
-        p = plan("medium", "medium", activated=["layer-responsibility", "cross-cutting", "type-design"],
+        p = plan("medium", activated=["layer-responsibility", "cross-cutting", "type-design"],
                  prior=["layer-responsibility"], delta=True)
         self.assertIn({"id": "R3", "kind": "prior", "keys": ["layer-responsibility"]}, p["rows"])
         self.assertIn(("cross-cutting", "type-design"), rows(p))
 
+    def test_non_delta_design_prior_stays_in_the_design_bundle(self):
+        """通常の回の前回の対象は専任にしない。設計バンドルの観点はバンドルに入ったまま."""
+        p = plan("large", activated=["cross-cutting", "type-design"], prior=["type-design"])
+        self.assertEqual(rows(p)[2:], [("cross-cutting", "type-design")])
+        self.assertEqual(p["piggyback"], [])
+
     def test_spare_counts_only_rows_outside_prior(self):
-        # low の上限 4 を最小保証 2・security・前回の対象の専任で使い切る。専任でない行は 3 なので、
+        # 上限 4 を最小保証 2・security・前回の対象の専任で使い切る。専任でない行は 3 なので、
         # reviewer_cap だけで数えると spare=1 になる
-        p = plan("low", "small", activated=["security"], prior=["performance"], delta=True)
+        p = plan("small", activated=["security"], prior=["performance"], delta=True)
         self.assertEqual(rp.render_plan(p).count("\nspare=0\n"), 1)
 
     def test_prior_on_full_scope_piggybacks_instead_of_dropping(self):
-        p = plan("high", "small", activated=["security"], spec=True, prior=["security"])
+        p = plan("small", activated=["security"], spec=True, prior=["security"])
         self.assertNotIn("security", dropped(p))
         self.assertEqual([x["key"] for x in p["piggyback"]], ["security"])
 
     def test_rereview_and_delta_skip_size_cap(self):
-        """修正を確かめる再レビューの回は帯で体数を下げない。effort 上限だけを掛ける（GitHub issue #638）."""
+        """修正を確かめる再レビューの回は帯で体数を下げない。固定上限だけを掛ける（GitHub issue #638）."""
         many = ["security", "error-handling", "test-quality", "performance"]
         for kw in ({"delta": True}, {"rereview": True}):
             for tier in ("small", "medium"):
-                p = plan("high", tier, activated=many, spec=True, **kw)
+                p = plan(tier, activated=many, spec=True, **kw)
                 self.assertIsNone(p["size_cap"], (kw, tier))
-                self.assertEqual(p["reviewer_cap"], 6, (kw, tier))
-                self.assertEqual(p["cap_source"], "effort", (kw, tier))
+                self.assertEqual(p["reviewer_cap"], 4, (kw, tier))
+                self.assertEqual(p["cap_source"], "fixed", (kw, tier))
                 self.assertNotIn("size-cap", dropped(p).values(), (kw, tier))
-                self.assertEqual(p["explorer_cap"], rp.EFFORT_CAP["explorer"]["high"], (kw, tier))
+                self.assertEqual(p["explorer_cap"], rp.CAP["explorer"], (kw, tier))
         # 対: 初回（再レビューでない）の small は規模キャップが掛かる
-        p = plan("high", "small", activated=many, spec=True)
+        p = plan("small", activated=many, spec=True)
         self.assertEqual(p["size_cap"], 3)
         self.assertEqual(p["cap_source"], "size")
         self.assertIn("size-cap", dropped(p).values())
 
     def test_rereview_renders_and_keeps_focus_scope(self):
-        p = plan("high", "small", activated=["security"], rereview=True)
+        p = plan("small", activated=["security"], rereview=True)
         self.assertIn("\nrereview=1\n", rp.render_plan(p))
-        self.assertIn("\nrereview=0\n", rp.render_plan(plan("high", "small")))
-        p = plan("high", "small", focus=["security"], rereview=True)
+        self.assertIn("\nrereview=0\n", rp.render_plan(plan("small")))
+        p = plan("small", focus=["security"], rereview=True)
         self.assertEqual(p["scope"], "focus")
         self.assertEqual(p["cap_source"], "scope")
 
     def test_focus_scope_skips_size_cap_and_min_guarantee(self):
-        p = plan("high", "small", focus=["security", "performance", "error-handling", "config"])
+        p = plan("small", focus=["security", "performance", "error-handling", "config"])
         self.assertIsNone(p["size_cap"])
         self.assertFalse(p["min_guarantee"])
         self.assertEqual(p["cap_source"], "scope")
@@ -302,19 +321,16 @@ class ComputePlanTest(unittest.TestCase):
     def test_focus_and_exclude_scope_skip_size_cap_for_explorer_and_specialist(self):
         """--focus / --exclude の回は explorer / specialist にも規模キャップを掛けない（GitHub issue #509）."""
         for scope in ({"focus": ["security"]}, {"exclude": ["config"]}):
-            for effort in ("high", "xhigh"):
-                p = plan(effort, "small", **scope)
-                self.assertEqual(p["explorer_cap"], rp.EFFORT_CAP["explorer"][effort], (scope, effort))
-                self.assertEqual(p["specialist_cap"], rp.EFFORT_CAP["specialist"][effort], (scope, effort))
+            p = plan("small", **scope)
+            self.assertEqual((p["explorer_cap"], p["specialist_cap"]),
+                             (rp.CAP["explorer"], rp.CAP["specialist"]), scope)
 
     def test_full_scope_keeps_size_cap_for_explorer_and_specialist(self):
-        p = plan("xhigh", "small")
-        self.assertEqual((p["explorer_cap"], p["specialist_cap"]), (0, 1))
-        p = plan("xhigh", "medium")
-        self.assertEqual((p["explorer_cap"], p["specialist_cap"]), (2, 2))
+        got = {tier: (plan(tier)["explorer_cap"], plan(tier)["specialist_cap"]) for tier in ("small", "medium", "large")}
+        self.assertEqual(got, {"small": (0, 1), "medium": (2, 2), "large": (2, 3)})
 
     def test_exclude_scope_keeps_prior(self):
-        p = plan("high", "large", activated=["security"], exclude=["security", "error-handling"], prior=["error-handling"])
+        p = plan("large", activated=["security"], exclude=["security", "error-handling"], prior=["error-handling"])
         self.assertEqual(p["excluded"], ["security"])
         self.assertIn(("error-handling",), rows(p))
 
@@ -324,47 +340,47 @@ class ComputePlanTest(unittest.TestCase):
 
     def test_out_of_vocab_only_focus_does_not_fall_back_to_full(self):
         """語彙外の値だけの --focus は、規模で絞った全体レビューにしない（reviewer 0 体 / GitHub issue #388）."""
-        p = plan("high", "small", focus=["migration-safety"])
+        p = plan("small", focus=["migration-safety"])
         self.assertEqual((p["scope"], p["cap_source"], rows(p)), ("focus", "scope", []))
         self.assertEqual(p["out_of_vocab"], ["migration-safety"])
         self.assertFalse(p["min_guarantee"])
         # 前回の対象は絞り込みの外なので残る
-        p = plan("high", "small", focus=["migration-safety"], prior=["security"], delta=True)
+        p = plan("small", focus=["migration-safety"], prior=["security"], delta=True)
         self.assertEqual(rows(p), [("security",)])
 
     def test_out_of_vocab_only_exclude_stays_full(self):
         """語彙外の値だけの --exclude は外す観点が無いので、引数なしと同じ全体の回（規模キャップあり / GitHub issue #535）.
 
-        --focus（#388）と逆の扱い。self-review step-1.md の絞り込みの定義と triage-guide `### 6.3` の
-        「cap_source=size なら Round 2 を 1 段」がこの値を前提にしている。
+        --focus（#388）と逆の扱い。self-review step-1.md の絞り込みの定義がこの値を前提にしている。
         """
-        for effort in ("high", "xhigh"):
-            p = plan(effort, "small", exclude=["migration-safety"])
-            base = plan(effort, "small")
-            self.assertEqual((p["scope"], p["cap_source"], p["reviewer_cap"], p["explorer_cap"]),
-                             ("full", "size", 3, 0), effort)
-            self.assertEqual(rows(p), rows(base), effort)
-            self.assertEqual((p["out_of_vocab"], p["excluded"]), (["migration-safety"], []), effort)
+        p = plan("small", exclude=["migration-safety"])
+        base = plan("small")
+        self.assertEqual((p["scope"], p["cap_source"], p["reviewer_cap"], p["explorer_cap"]),
+                         ("full", "size", 3, 0))
+        self.assertEqual(rows(p), rows(base))
+        self.assertEqual((p["out_of_vocab"], p["excluded"]), (["migration-safety"], []))
         # 語彙内の観点が 1 つでも残れば絞り込み（規模キャップの外）
-        p = plan("xhigh", "small", exclude=["migration-safety", "security"])
-        self.assertEqual((p["scope"], p["cap_source"], p["reviewer_cap"]), ("exclude", "scope", 10))
+        p = plan("small", exclude=["migration-safety", "security"])
+        self.assertEqual((p["scope"], p["cap_source"], p["reviewer_cap"]), ("exclude", "scope", 4))
 
     def test_non_focus_values_alone_are_not_a_narrowing(self):
         """md-polish / design-review だけの --focus は観点の指定ではないので、引数なしと同じ全体レビュー."""
-        p = plan("high", "small", focus=["md-polish", "design-review"])
+        p = plan("small", focus=["md-polish", "design-review"])
         self.assertEqual((p["scope"], p["out_of_vocab"]), ("full", []))
         self.assertIn(("bug-detection",), rows(p))
 
-    def test_empty_effort_defaults_to_high(self):
-        p = rp.compute_plan("", "large")
-        self.assertEqual((p["effort"], p["effort_source"], p["reviewer_cap"]), ("high", "default", 6))
-
+    def test_plan_carries_no_effort_keys(self):
+        """実行時 effort は構成に効かないので、plan の出力にも載せない（GitHub issue #655）."""
+        p = plan()
+        for key in ("effort", "effort_source", "effort_cap", "redundant_pairs"):
+            self.assertNotIn(key, p)
+        self.assertNotIn("effort", rp.render_plan(p))
 
     def test_single_key_chunk_of_a_bundle_split_is_solo(self):
         """束ねを均等に割って 1 観点だけの塊ができたら、その行は solo（束ねと書かない）."""
-        p = plan(activated=["security"] + list(rp.ADJACENCY[:3]), spec=True)
-        self.assertEqual([(r["kind"], tuple(r["keys"])) for r in p["rows"][4:]],
-                         [("bundle", tuple(rp.ADJACENCY[:2])), ("solo", (rp.ADJACENCY[2],))])
+        p = plan(activated=ND[:3])
+        self.assertEqual([(r["kind"], tuple(r["keys"])) for r in p["rows"][2:]],
+                         [("bundle", tuple(ND[:2])), ("solo", (ND[2],))])
 
     def test_piggyback_goes_to_the_row_with_the_nearest_key(self):
         a = rp.ADJACENCY
@@ -383,48 +399,43 @@ class ComputePlanTest(unittest.TestCase):
             self.assertFalse(plan(exclude=[k])["min_guarantee"], k)
         self.assertTrue(plan(exclude=["security"])["min_guarantee"])
 
-    def test_redundant_pairs_only_on_xhigh_and_max(self):
-        self.assertEqual({e: plan(e)["redundant_pairs"] for e in rp.EFFORTS},
-                         {"low": "none", "medium": "none", "high": "none", "xhigh": "allowed", "max": "allowed"})
-
     def test_render_writes_none_and_booleans_as_digits(self):
-        text = rp.render_plan(plan("high", "large"))
+        text = rp.render_plan(plan("large"))
         for line in ("size_cap=none", "delta=0", "min_guarantee=1"):
             self.assertIn("\n%s\n" % line, text)
-        self.assertIn("\ndelta=1\n", rp.render_plan(plan("high", "large", delta=True)))
+        self.assertIn("\ndelta=1\n", rp.render_plan(plan("large", delta=True)))
 
 
 class CheckTableTest(unittest.TestCase):
     CASES = [
-        ("high", "large", dict(activated=["security", "error-handling", "comment-accuracy"], spec=True)),
-        ("low", "small", dict(activated=["security", "cross-cutting", "type-design"], spec=True)),
-        ("medium", "large", dict(activated=["layer-responsibility", "cross-cutting"] + list(rp.ADJACENCY))),
-        ("xhigh", "medium", dict(activated=list(rp.ADJACENCY), spec=True)),
-        ("high", "small", dict(activated=["security"], spec=True, prior=["performance"], delta=True)),
-        ("high", "small", dict(focus=["security", "performance"])),
+        ("large", dict(activated=["security", "error-handling", "comment-accuracy"], spec=True)),
+        ("small", dict(activated=["security", "cross-cutting", "type-design"], spec=True)),
+        ("large", dict(activated=["layer-responsibility", "cross-cutting"] + list(rp.ADJACENCY))),
+        ("medium", dict(activated=list(rp.ADJACENCY), spec=True)),
+        ("small", dict(activated=["security"], spec=True, prior=["performance"], delta=True)),
+        ("small", dict(focus=["security", "performance"])),
     ]
 
     def test_plan_output_always_passes(self):
-        for effort, tier, kw in self.CASES:
-            p = plan(effort, tier, **kw)
-            self.assertEqual(check(p, as_table(p)), [], (effort, tier, kw))
+        for tier, kw in self.CASES:
+            p = plan(tier, **kw)
+            self.assertEqual(check(p, as_table(p)), [], (tier, kw))
 
     def test_plan_output_passes_across_the_grid(self):
-        """新しい check の規則が plan 自身の出力を NG にしないこと。effort × 帯 × delta × 範囲 × 前回の対象を総当たりする."""
+        """新しい check の規則が plan 自身の出力を NG にしないこと。帯 × delta × 範囲 × 前回の対象を総当たりする."""
         act = ["security", "layer-responsibility", "cross-cutting", "error-handling", "config", "ui-quality"]
         priors = ([], ["security"], ["layer-responsibility"], ["cross-cutting", "performance"], ["bug-detection"])
         scopes = ({}, {"focus": ["security", "type-design"]}, {"exclude": ["error-handling"]})
-        for effort in rp.EFFORTS:
-            for tier in rp.SIZE_TIERS:
-                for delta in (False, True):
-                    for prior in priors:
-                        for scope in scopes:
-                            for spec in (False, True):
-                                p = plan(effort, tier, activated=act, spec=spec, prior=prior, delta=delta, **scope)
-                                if not p["rows"]:
-                                    continue
-                                key = (effort, tier, delta, prior, scope, spec)
-                                self.assertEqual(check(p, as_table(p)), [], key)
+        for tier in rp.SIZE_TIERS:
+            for delta in (False, True):
+                for prior in priors:
+                    for scope in scopes:
+                        for spec in (False, True):
+                            p = plan(tier, activated=act, spec=spec, prior=prior, delta=delta, **scope)
+                            if not p["rows"]:
+                                continue
+                            key = (tier, delta, prior, scope, spec)
+                            self.assertEqual(check(p, as_table(p)), [], key)
 
     def test_issue_351_table_is_stopped(self):
         p = plan(activated=["security", "error-handling", "comment-accuracy"], spec=True)
@@ -436,7 +447,7 @@ class CheckTableTest(unittest.TestCase):
         self.assertIn("unaccounted", got)
 
     def test_over_cap(self):
-        p = plan("high", "small", activated=["security"])
+        p = plan("small", activated=["security"])
         extra = as_table(p) + ["reviewer\tR4\tsolo\tsecurity"]
         self.assertIn("over-cap", check(p, [l for l in extra if not l.startswith("dropped")]))
 
@@ -450,25 +461,26 @@ class CheckTableTest(unittest.TestCase):
         table = ["reviewer\tR1\tsolo\tbug-detection", "reviewer\tR2\tsolo\tclaude-md-compliance",
                  "reviewer\tR3\tbundle\tsecurity,error-handling"]
         self.assertIn("solo-bundled", check(p, table))
-        act = ["layer-responsibility", "cross-cutting"]
-        low = plan("low", "large", activated=act)
-        self.assertEqual(check(low, as_table(low)), [])
-        high = plan("high", "large", activated=act)
+        # 設計バンドルの中の layer-responsibility は束ねてよい
+        design = plan("large", activated=["layer-responsibility", "cross-cutting"])
+        self.assertEqual(check(design, as_table(design)), [])
+        # 設計バンドルの外の観点と束ねた layer-responsibility は止める
+        p = plan("large", activated=["layer-responsibility", "error-handling"])
         bundled = ["reviewer\tR1\tsolo\tbug-detection", "reviewer\tR2\tsolo\tclaude-md-compliance",
-                   "reviewer\tR3\tdesign\tlayer-responsibility,cross-cutting"]
-        self.assertIn("solo-bundled", check(high, bundled))
+                   "reviewer\tR3\tdesign\tlayer-responsibility,error-handling"]
+        self.assertIn("solo-bundled", check(p, bundled))
 
     def test_over_bundled(self):
-        p = plan(activated=list(rp.ADJACENCY[:4]))
+        p = plan(activated=list(ND[:4]))
         table = ["reviewer\tR1\tsolo\tbug-detection", "reviewer\tR2\tsolo\tclaude-md-compliance",
-                 "reviewer\tR3\tbundle\t" + ",".join(rp.ADJACENCY[:4])]
+                 "reviewer\tR3\tbundle\t" + ",".join(ND[:4])]
         self.assertIn("over-bundled", check(p, table))
 
-    def test_redundant_pair_only_on_xhigh_and_max(self):
-        for effort, ok in (("high", False), ("xhigh", True), ("max", True)):
-            p = plan(effort, "large", activated=["security"])
-            table = as_table(p) + ["reviewer\tR9\tsolo\tbug-detection"]
-            self.assertEqual("redundant-not-allowed" in check(p, table), not ok, effort)
+    def test_redundant_pair_is_never_allowed(self):
+        """冗長ペアは起動しない（GitHub issue #655）。plan の行を重ねた行は 2 つの規則で止まる."""
+        p = plan("large", activated=["security"])
+        table = as_table(p) + ["reviewer\tR9\tsolo\tbug-detection"]
+        self.assertEqual(check(p, table), ["redundant-not-allowed", "not-plan-row"])
 
     def test_not_in_plan_and_unknown_focus(self):
         p = plan(activated=["security"])
@@ -476,23 +488,23 @@ class CheckTableTest(unittest.TestCase):
         self.assertIn("unknown-focus", check(p, as_table(p) + ["reviewer\tR9\tsolo\tperf"]))
 
     def test_wrong_reason(self):
-        p = plan("high", "small", activated=["security"], spec=True)
-        table = [l.replace("size-cap", "effort-cap") for l in as_table(p)]
+        p = plan("small", activated=["security"], spec=True)
+        table = [l.replace("size-cap", "fixed-cap") for l in as_table(p)]
         self.assertIn("wrong-reason", check(p, table))
 
     def test_rebundled_table_with_fewer_rows_is_stopped(self):
-        """#351 の「上限 6 を 5 と数えた」形: 単独維持は落とさず、束ね直して体数を減らした構成."""
-        p = plan(activated=["security", "error-handling", "test-quality"], spec=True)
-        self.assertEqual(len(p["rows"]), 6)
-        table = [l for l in as_table(p) if not l.endswith("\terror-handling") and not l.endswith("\ttest-quality")]
-        table.append("reviewer\tR5\tbundle\terror-handling,test-quality")
+        """#351 の「上限を少なく数えた」形: 単独維持は落とさず、束ね直して体数を減らした構成."""
+        p = plan(activated=ND[:2])
+        self.assertEqual(len(p["rows"]), 4)
+        table = [l for l in as_table(p) if not l.endswith("\t" + ND[0]) and not l.endswith("\t" + ND[1])]
+        table.append("reviewer\tR3\tbundle\t%s,%s" % ND[:2])
         self.assertIn("not-plan-row", check(p, table))
-        table[-1] = "reviewer\tR5\tsolo\terror-handling,test-quality"
+        table[-1] = "reviewer\tR3\tsolo\t%s,%s" % ND[:2]
         self.assertIn("not-plan-row", check(p, table))
 
     def test_dropped_focus_cannot_be_revived_as_prior_or_piggyback(self):
         """落とした観点を prior の行や相乗りで書き足すと規模キャップと単独維持を越えられる（#351 の書き換え）."""
-        p = plan("low", "small", activated=["security", "error-handling"], spec=True, prior=["performance"], delta=True)
+        p = plan("small", activated=["security", "error-handling"], spec=True, prior=["performance"], delta=True)
         self.assertEqual(dropped(p), {"error-handling": "overflow"})
         fake_prior = [l for l in as_table(p) if not l.startswith("dropped\terror")] + ["reviewer\tR9\tprior\terror-handling"]
         got = check(p, fake_prior)
@@ -504,20 +516,48 @@ class CheckTableTest(unittest.TestCase):
         self.assertIn("dropped-revived", got)
 
     def test_prior_row_must_stay_solo(self):
-        p = plan("high", "large", activated=["security"], prior=["performance", "config"], delta=True)
+        p = plan("large", activated=["security"], prior=["performance", "config"], delta=True)
         table = [l for l in as_table(p) if "\tprior\t" not in l] + ["reviewer\tR9\tbundle\tperformance,config"]
         self.assertIn("bad-prior", check(p, table))
-
-    def test_regrouped_row_is_stopped_even_where_redundant_pairs_are_allowed(self):
-        """xhigh / max で認めるのは plan の行を重ねることだけ。plan に無い観点の組の行は止める."""
-        p = plan("xhigh", "large", activated=list(rp.ADJACENCY[:3]))
-        self.assertEqual(check(p, as_table(p) + ["reviewer\tR9\tbundle\t%s,%s" % rp.ADJACENCY[:2]]),
-                         ["not-plan-row"])
-        self.assertEqual(check(p, as_table(p) + ["reviewer\tR9\tsolo\t%s" % rp.ADJACENCY[0]]), [])
 
     def test_table_without_reviewer_rows_is_a_usage_error(self):
         with self.assertRaises(rp.UsageError):
             rp.parse_table(["dropped\tsecurity\tsize-cap"])
+
+
+class CallerResidueTest(unittest.TestCase):
+    """`--effort` は plan-reviewers.sh / prior-fixes.sh から消した（GitHub issue #655）。allow_abbrev=False なので
+    呼び出し側の md に残った `--effort` は実行時に exit 2 で落ちるが、md は実行されるまで誰も気づかない.
+
+    見るのはスクリプト名から同じコード（行内コードの 1 区間・フェンスの中）に続く `--effort` だけ。
+    「`prior-fixes.sh` は `--effort` を受けない」のような散文はバッククォートで区間が切れるので拾わない。
+    """
+
+    PAT = re.compile(r"(?:plan-reviewers|prior-fixes)\.sh\b[^`\n]*?--effort\b")
+
+    def test_pattern_catches_invocations_but_not_prose(self):
+        hit = ['bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --effort "${CLAUDE_EFFORT}" --size-tier x',
+               "`prior-fixes.sh rerun-state [--since <tree>] [--effort <effort>]`"]
+        miss = ["`prior-fixes.sh` の上限は固定。`--effort` は受けない",
+                'bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --size-tier x']
+        self.assertEqual([bool(self.PAT.search(l)) for l in hit + miss], [True, True, False, False])
+
+    def test_no_caller_passes_effort_to_plan_or_prior_fixes(self):
+        hits = []
+        for top in ("skills", "references"):
+            for md in sorted((PLUGIN / top).rglob("*.md")):
+                # 行末の `\` で続けたコマンドは 1 行として読む（行番号は続けた先頭の行）
+                start, buf = 0, ""
+                for n, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+                    if not buf:
+                        start = n
+                    if line.endswith("\\"):
+                        buf += line[:-1] + " "
+                        continue
+                    if self.PAT.search(buf + line):
+                        hits.append("%s:%d" % (md.relative_to(PLUGIN), start))
+                    buf = ""
+        self.assertEqual(hits, [])
 
 
 class PlanCliTest(ScriptTestBase):
@@ -541,23 +581,23 @@ class PlanCliTest(ScriptTestBase):
 
     def test_rereview_flag_lifts_size_cap(self):
         """`--rereview` を CLI から渡せる。渡すと small の帯でも規模キャップが外れる（GitHub issue #638）."""
-        r = self.cli("plan", "--effort", "high", "--size-tier", "small", "--rereview")
+        r = self.cli("plan", "--size-tier", "small", "--rereview")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("\nrereview=1\n", r.stdout)
-        self.assertIn("\ncap_source=effort\n", r.stdout)
-        r = self.cli("plan", "--effort", "high", "--size-tier", "small")
+        self.assertIn("\ncap_source=fixed\n", r.stdout)
+        r = self.cli("plan", "--size-tier", "small")
         self.assertIn("\nrereview=0\n", r.stdout)
         self.assertIn("\ncap_source=size\n", r.stdout)
 
     def test_session_context_counts_only_when_branch_matches(self):
         self.git("checkout", "-q", "-b", "feat/x")
         self.write(".claude/session-context.md", "---\nbranch: feat/x\nissue_id: CP-1\n---\n")
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large")
+        r = self.cli("plan", "--size-tier", "large")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.sources(r.stdout), ["session-context"])
         self.assertIn("reviewer\tR3\tsolo\tspec-compliance", r.stdout)
         self.write(".claude/session-context.md", "---\nbranch: feat/other\n---\n")
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large")
+        r = self.cli("plan", "--size-tier", "large")
         self.assertEqual(self.sources(r.stdout), ["none"])
         self.assertNotIn("spec-compliance", r.stdout)
 
@@ -575,7 +615,7 @@ class PlanCliTest(ScriptTestBase):
                                (minimal.replace("work_mode", "issue_id: CP-1\nwork_mode"), ["session-context"])):
             with self.subTest(text=text):
                 self.write(".claude/session-context.md", text)
-                r = self.cli("plan", "--effort", "high", "--size-tier", "large")
+                r = self.cli("plan", "--size-tier", "large")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(self.sources(r.stdout), expected)
                 self.assertEqual("spec-compliance" in r.stdout, expected != ["none"])
@@ -585,7 +625,7 @@ class PlanCliTest(ScriptTestBase):
         self.git("checkout", "-q", "-b", "fix/351-x")
         self.write(".claude/session-context.md", "---\nbranch: fix/351-x\nissue_id: CP-9\n---\n")
         self.write(".claude/indie/cp/issues/CP-9.md", "# CP-9\n")
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large")
+        r = self.cli("plan", "--size-tier", "large")
         self.assertEqual(self.sources(r.stdout), ["session-context", "issue-file"])
 
     def test_issue_file_found_from_worktree_in_main_checkout(self):
@@ -595,42 +635,51 @@ class PlanCliTest(ScriptTestBase):
         self.write(".claude/indie/cp/issues/CP-1.md", "# CP-1\n")
         self.write(".claude/indie/cp/issues/CP-2.md", "# CP-2\n")
         self.git("worktree", "add", "-q", "-b", "feat/CP-1-x", str(self.root / "wt"))
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large", cwd=self.root / "wt")
+        r = self.cli("plan", "--size-tier", "large", cwd=self.root / "wt")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = [l for l in r.stdout.splitlines() if l.startswith("spec_source\t")]
         self.assertEqual(len(lines), 1, r.stdout)
         self.assertTrue(lines[0].endswith("/.claude/indie/cp/issues/CP-1.md"), lines)
 
     def test_missing_spec_path_is_reported(self):
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large", "--spec", "nope/spec.md")
+        r = self.cli("plan", "--size-tier", "large", "--spec", "nope/spec.md")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("spec_missing\tnope/spec.md", r.stdout)
         self.assertNotIn("spec-compliance", r.stdout)
         self.write("features/a/spec.md", "Feature: a\n")
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large", "--spec", "features/a/spec.md")
+        r = self.cli("plan", "--size-tier", "large", "--spec", "features/a/spec.md")
         self.assertEqual(self.sources(r.stdout), ["spec"])
 
     def test_spec_source_argument(self):
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large", "--spec-source", "pr-issue:#12")
+        r = self.cli("plan", "--size-tier", "large", "--spec-source", "pr-issue:#12")
         self.assertIn("spec_source\tpr-issue\t#12", r.stdout)
-        self.assertEqual(self.cli("plan", "--effort", "high", "--size-tier", "large",
+        self.assertEqual(self.cli("plan", "--size-tier", "large",
                                   "--spec-source", "wiki:x").returncode, 2)
 
     def test_usage_errors_exit_2(self):
         for args in (["--effort", "${CLAUDE_EFFORT}", "--size-tier", "large"],
-                     ["--effort", "high", "--size-tier", "huge"],
-                     ["--effort", "high", "--size-tier", "large", "--activated", "perf"],
-                     ["--effort", "high", "--size-tier", "large", "--activated", "spec-compliance"],
-                     ["--effort", "high", "--size-tier", "large", "--focus", "security", "--exclude", "config"],
-                     ["--effort", "high", "--size-tier", "large", "--plan-file", "/tmp/x.json"],
-                     ["--effort", "high", "--size-tier", "large", "--branch=feat/CP-1"],
-                     ["--effort", "high", "--size-tier", "large", "--diff-file", "/tmp/x.diff"],
-                     ["--effort", "high", "--size-tier", "large", "--pr-context=/tmp/x.md"],
-                     ["--effort", "high", "--size-tier", "large", "--spec-source", "repo-spec-touched:docs/a.md"],
-                     ["--effort", "high", "--size-tier", "large", "--plan-f", "/tmp/x.json"]):
+                     ["--size-tier", "huge"],
+                     ["--size-tier", "large", "--activated", "perf"],
+                     ["--size-tier", "large", "--activated", "spec-compliance"],
+                     ["--size-tier", "large", "--focus", "security", "--exclude", "config"],
+                     ["--size-tier", "large", "--plan-file", "/tmp/x.json"],
+                     ["--size-tier", "large", "--branch=feat/CP-1"],
+                     ["--size-tier", "large", "--diff-file", "/tmp/x.diff"],
+                     ["--size-tier", "large", "--pr-context=/tmp/x.md"],
+                     ["--size-tier", "large", "--spec-source", "repo-spec-touched:docs/a.md"],
+                     ["--size-tier", "large", "--plan-f", "/tmp/x.json"]):
             r = self.cli("plan", *args)
             self.assertEqual(r.returncode, 2, (args, r.stdout))
             self.assertIn("FATAL", r.stderr)
+
+    def test_effort_argument_is_rejected(self):
+        """`--effort` は消した引数。残った呼び出しは黙って通さず exit 2 で落とす（GitHub issue #655）."""
+        for args in (["--effort", "medium"], ["--effort=high"], ["--eff", "high"]):
+            r = self.cli("plan", "--size-tier", "large", *args)
+            self.assertEqual(r.returncode, 2, (args, r.stdout))
+            self.assertIn("FATAL", r.stderr, args)
+            self.assertNotIn("reviewer\t", r.stdout, args)
+        self.assertEqual(self.cli("plan", "--size-tier", "large").returncode, 0)
 
     # ---- repo の仕様書（GitHub issue #352） ----
 
@@ -640,7 +689,7 @@ class PlanCliTest(ScriptTestBase):
         self.assertEqual(t.returncode, 0, t.stderr)
 
     def plan(self, *extra: str) -> subprocess.CompletedProcess[str]:
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large", *extra)
+        r = self.cli("plan", "--size-tier", "large", *extra)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
@@ -769,7 +818,7 @@ class PlanCliTest(ScriptTestBase):
         self.assertIn('echo "' + rp.PR_BODY_END_HEADING, script)
 
     def test_check_passes_when_plan_has_no_reviewer(self):
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large", "--exclude", "bug-detection,claude-md-compliance")
+        r = self.cli("plan", "--size-tier", "large", "--exclude", "bug-detection,claude-md-compliance")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("reviewer\t", r.stdout)
         ok = self.cli("check", stdin="")
@@ -777,18 +826,18 @@ class PlanCliTest(ScriptTestBase):
 
     def test_pr_selects_its_own_plan_file(self):
         """--pr が引数の末尾にあっても値を受け取り、PR ごとの保存先に書く。値が無ければ exit 2."""
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large", "--pr", "7")
+        r = self.cli("plan", "--size-tier", "large", "--pr", "7")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("-pr7.json", r.stdout)
         self.assertEqual(self.cli("check", "--pr", "7", stdin=r.stdout).returncode, 0)
         self.assertEqual(self.cli("check", stdin=r.stdout).returncode, 2)
-        bad = self.cli("plan", "--effort", "high", "--size-tier", "large", "--pr")
+        bad = self.cli("plan", "--size-tier", "large", "--pr")
         self.assertEqual(bad.returncode, 2)
         self.assertIn("FATAL", bad.stderr)
 
     def test_check_round_trip_and_exit_codes(self):
         self.assertEqual(self.cli("check", stdin="reviewer\tR1\tsolo\tbug-detection\n").returncode, 2)
-        r = self.cli("plan", "--effort", "high", "--size-tier", "small", "--activated", "security")
+        r = self.cli("plan", "--size-tier", "small", "--activated", "security")
         self.assertEqual(r.returncode, 0, r.stderr)
         ok = self.cli("check", stdin=r.stdout)
         self.assertEqual((ok.returncode, ok.stdout.strip()), (0, "ok"), ok.stderr)
@@ -796,13 +845,13 @@ class PlanCliTest(ScriptTestBase):
         ng = self.cli("check", stdin=bad)
         self.assertEqual(ng.returncode, 1)
         self.assertTrue(ng.stdout.startswith("NG\tmin-guarantee\t"), ng.stdout)
-        self.assertEqual(self.cli("check", stdin="effort=high\n").returncode, 2)
-        self.assertEqual(self.cli("check", "--effort", "high", stdin=r.stdout).returncode, 2)
+        self.assertEqual(self.cli("check", stdin="size_tier=large\n").returncode, 2)
+        self.assertEqual(self.cli("check", "--size-tier", "small", stdin=r.stdout).returncode, 2)
 
     def test_plan_file_is_json_and_triage_signals_removes_it(self):
-        r = self.cli("plan", "--effort", "high", "--size-tier", "large")
+        r = self.cli("plan", "--size-tier", "large")
         path = Path(next(l.split("=", 1)[1] for l in r.stdout.splitlines() if l.startswith("plan_file=")))
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["reviewer_cap"], 6)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["reviewer_cap"], 4)
         self.write("a.txt", "x\n")
         self.git("add", "a.txt")
         t = subprocess.run(["bash", str(TRIAGE), "--base", "HEAD"], cwd=self.root, capture_output=True,
@@ -846,8 +895,8 @@ class PlanCliTest(ScriptTestBase):
         self.assertEqual(self.lib("check", "--plan-f", path, stdin=r.stdout).returncode, 2)
 
     def test_unknown_tier_warns_on_stderr(self):
-        self.assertIn("WARN: size_tier=unknown", self.cli("plan", "--effort", "high", "--size-tier", "unknown").stderr)
-        self.assertNotIn("WARN", self.cli("plan", "--effort", "high", "--size-tier", "large").stderr)
+        self.assertIn("WARN: size_tier=unknown", self.cli("plan", "--size-tier", "unknown").stderr)
+        self.assertNotIn("WARN", self.cli("plan", "--size-tier", "large").stderr)
 
 
 class FrontmatterTest(unittest.TestCase):

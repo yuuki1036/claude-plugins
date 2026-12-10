@@ -2,6 +2,19 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.180.0] - 2026-12-10
+
+### Changed
+
+- **review 系のスキルから、実行時 effort（`${CLAUDE_EFFORT}`）による分岐をやめ、medium の構成 1 本にした。止まっていた動的層は変更の内容で起動する**（GitHub issue #655）。self-review は medium で直接起動するのが標準になり、xhigh/max でしか動かない meta・skeptic・Round 2 と、high 以上でしか動かない反証は、ほとんど起動していなかった。
+  - 体数の上限は explorer 2 / reviewer 4 / specialist 3（束ねる）に固定した。冗長ペアは組まず、設計バンドルは常に使う。`plan-reviewers.sh` と `prior-fixes.sh` は `--effort` を受けなくなった（渡すと exit 2）。plan の `cap_source` は `scope` / `size` / `fixed`、上限で落とした理由は `fixed-cap` にした
+  - 回し直しの上限は 1 回に固定した（`prior-fixes.sh` の `MAX_RERUNS`）
+  - cold-read skeptic は high-risk surface を含む回に起動する（`--since` / `--rereview` は surface を問わない）。meta-reviewer は BLOCKER/CRITICAL が 1 件以上の回に起動する。反証は、対象が 1 件以上の回に起動する。対象は高 band（BLOCKER 60-94 / CRITICAL 80-94）と、high-risk surface の緩和帯（CRITICAL 70-79 / MAJOR 85-94）。判定は review Step 5.6 / self-review Step 4.6 の冒頭で 1 回だけ行う
+  - Round 2（adaptive deepening）は起動しない。手順は消して経緯を `design-notes/orchestration-rationale.md` に残し、`prompts/explorer/re-explore.md` と userConfig の `enable_adaptive_rounds` を削除した
+  - review-guide・review-triage・metrics-update の分岐も外した。どれも agent を起動しなくなったので、allowed-tools から Agent を外した。metrics-update は検証 agent を使わない。候補は絞らず、時期が来たら `## 15` を書き換える（`references/hypothesis-check.md` を削除）
+- **起動条件が変わったので、計測の版マーカーを上げた**。`gate_schema` は反証 3 / skeptic 5 / meta 4 にした。review-retro.sh は skeptic を 5 以上、meta を 4 以上の回だけで判定する。反証の gate 3 以上の回は effort を問わず `fixed` 帯と付録の主層に入れる。#264 で xhigh/max 起点に戻した skeptic のロールバック条件と監視は、gate 5 の母集団に掛け直した
+- publish は、新しい回が退役した skip_reason（`effort`・meta の `size-tier`）を出すと、gap `payload:<field>.skip_reason.retired` と WARN を出す（値は書き換えず、止めない）
+
 ## [2.179.1] - 2026-12-10
 
 ### Fixed

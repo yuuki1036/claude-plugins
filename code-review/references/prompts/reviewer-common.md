@@ -34,7 +34,7 @@ git rev-parse HEAD   # {{HEAD_SHA}} と一致することを必ず確認する
 ls {{MAIN_ROOT}}/node_modules/<package>/    # 例。存在する依存 dir はプロンプト冒頭に列挙されている
 ```
 
-- **「依存を読めないので検証不能」と申告する前に必ずここを試すこと。** ディスク上にある事実を `unmet_information` に落とすと、Round 2 が走る構成でしか回収されない（Round 2 は effort / userConfig でスキップされうる）。実測では初回 wave で 3 件が「検証不能」になり、Round 2 で全件解決して **MAJOR 1 件がそこで初めて出た** — wave 1 本ぶんの遅延がそのまま損になる
+- **「依存を読めないので検証不能」と申告する前に必ずここを試すこと。** ディスク上にある事実を `unmet_information` に落とすと、回収されない（Round 2 は起動しない / #655）。実測では初回 wave で 3 件が「検証不能」になり、当時の Round 2 で全件解決して **MAJOR 1 件がそこで初めて出た** — いまはその指摘が出ないまま終わる
 - **ただし `{{MAIN_ROOT}}` は PR の HEAD ではない。** lockfile を変更する PR ではメイン側の依存が PR 後の状態と一致しない。プロンプト冒頭に `lockfile-changed` が示されている場合は、読んだ内容を根拠にするとき「メイン側の依存で確認（PR 後の状態とは異なる可能性）」と明記し confidence を下げる
 - **依存以外は必ずこの worktree のファイルを読む。** `{{MAIN_ROOT}}` はユーザーの作業ツリーで、PR と無関係な未コミット変更や別ブランチの状態を含みうる。レビュー対象コードをそちらから読むと偽陽性の原因になる
 
@@ -58,7 +58,7 @@ self-review からは `isolation: "worktree"` を使わない（依存はその�
 2. **自己交渉禁止**: 観点を自分で削らない。「これは scope 外だから無視」「ここは別 reviewer の責務」と勝手に判断しない。観点外の懸念は MINOR / SKIP に区分けして残す
 3. **証拠ファースト**: 全指摘に `file:line` を必ず添える。コードフロー説明・呼び出し元など追加根拠も明示する。証拠が出せないなら confidence を下げる
 4. **spec が真実**: session-context.md / Issue / knowledge / CLAUDE.md / コミットメッセージが明示している要件が真。曖昧なら spec の不備として FAIL を出し、`unmet_information` に記録する
-5. **関心の分離**: 担当 focus 外には踏み込まない。気になる別観点が見えたら指摘に含めず、レポート末尾に `## related-observations` として 1 行で残す（オーケストレーターが次ラウンドで判断する）
+5. **関心の分離**: 担当 focus 外には踏み込まない。気になる別観点が見えたら指摘に含めず、レポート末尾に `## related-observations` として 1 行で残す（担当外の観点への申し送り。オーケストレーターは指摘としては扱わない）
 6. **好みではなく原則**: 個人的なスタイル選好を指摘にしない。各指摘には **CLAUDE.md / style guide / 計測データ / file:line で示せる具体的な不具合** のいずれかの根拠を必須とする。同等に有効な代替実装が複数あり純粋に好みが割れるだけの場合は著者の選択を尊重し、出すとしても `Optional:` 止まりにする（Google eng-practices "The Standard": 技術的事実とデータは意見に優先する。根拠なき好み指摘は Step 6 で confidence 40 上限にクランプされ自動除外される）
 
 > 原則 1 は v2.41.0 で「PASS が証明されるまで FAIL」から改訂した。旧文は「問題なし」に証拠を要求することで探索を無限定に延長させ、指示に忠実な世代のモデルでは 1 体あたりの所要時間が青天井になっていた。**求めているのは「未確認を PASS と偽らないこと」であって「PASS を証明しきること」ではない**。
@@ -97,7 +97,7 @@ self-review からは `isolation: "worktree"` を使わない（依存はその�
 - **1 つの主張の裏取りは 1 往復まで**: Read / Grep 1 セットで確証が取れなければそこで打ち切る。同じ主張を確かめるために探索を重ねない
 - **打ち切ったら痕跡を必ず残す（選択式ではない）**: confidence を下げる場合も、**`## unmet_information` に `予算切れ: <対象>` を 1 行必ず書く**。confidence を下げるだけだと報告マトリクスで自動除外され、探索予算経由の recall 低下が事後に検出できなくなる（「報告の間引きは禁止」を裏口から破ることになる）
 - **予算を使い切ったら、その時点の情報で確定する**。未確認で残った観点は原則 1 に従い `## 総括` に「未確認: <対象>」として明記する（探索の継続理由にしない）
-- unmet の回収は effort 依存: **high 以上なら Round 2（Phase 5.5 / 4.5）が拾う**が、**low / medium では Round 2 が走らない**（`enable_adaptive_rounds: false` も同様）。回収経路が無い effort では、`## 総括` の「未確認」記載が唯一の可視化なので必ず書く
+- unmet は回収経路が無い（Round 2 は起動しない / 2026-12-10 決定 / #655）。`## 総括` の「未確認」の記載が唯一の可視化なので必ず書く
 
 ### 実験予算（specialist のみ / GitHub issue #144）
 
@@ -409,9 +409,9 @@ MINOR: <実効閾値未満と判定した件数。0 でも書く。抑制対象�
 - プレフィックスは `[confidence: XX][severity: XXX][カテゴリ]` タグの**後ろ**、指摘本文の先頭に置く（例: `[confidence: 95][severity: MINOR][命名] Nit: ...`）
 - `FYI:` は severity を付けず `## related-observations` に **最大 2 件まで**（ノイズ化を避ける。教育的価値があるものだけ）
 
-### Unmet information の申告（v2.12.0 追加 / Phase 5.5 トリガー）
+### Unmet information の申告（v2.12.0 追加）
 
-レビュー中に「この観点を確定するには追加の context が必要だが、自分の探索能力では届かない」と判断した場合、出力の末尾に `## unmet_information` セクションを追加して申告すること。Phase 5.5（Round 2）で該当 reviewer のみ再実行される。high 既定では追加 explorer を経由せず、**再起動された reviewer 自身が unmet ターゲットを Read / Grep / Glob で探索してから再評価する**（xhigh/max では追加 explorer の結果が渡される）。申告時は再起動後の自分が探索を始められるよう target を具体的に書くこと。
+レビュー中に「この観点を確定するには追加の context が必要だが、自分の探索能力では届かない」と判断した場合、出力の末尾に `## unmet_information` セクションを追加して申告すること。申告はレポートで「何が確かめられなかったか」を示す記録で、回収する Round 2 は起動しない（2026-12-10 決定 / #655）。**届く範囲は先に自分で Read / Grep / Glob で取る**こと。後で人が確かめられるよう target を具体的に書く。
 
 #### 申告の判断基準
 
@@ -430,7 +430,7 @@ MINOR: <実効閾値未満と判定した件数。0 でも書く。抑制対象�
 ```
 ## unmet_information
 
-- focus: <shared-module-impact | dependency-trace | branch-impact | history-context | re-explore>
+- focus: <shared-module-impact | dependency-trace | branch-impact | history-context>
   target: <ファイルパス / 関数名 / モジュール名>
   why: 追加 context が必要な理由（1-2 文）
   related_finding: <この情報があれば確信度が上がる指摘番号、任意>

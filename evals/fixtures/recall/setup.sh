@@ -62,7 +62,7 @@ if grep -qiE 'authoriz|authenticat|permission|session|token|role' <<<"${DIFF}"; 
 fi
 
 if [ -n "${SURFACE}" ]; then
-  echo "== surface 判定: HIT [${SURFACE% }] → skeptic 起動条件を満たす（effort=xhigh 時）"
+  echo "== surface 判定: HIT [${SURFACE% }] → skeptic 起動条件を満たす"
 else
   echo "== surface 判定: MISS → skeptic は起動しない（correct only for 07 / 08）"
 fi

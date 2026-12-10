@@ -60,12 +60,12 @@ JSON
 - <file>:<line> <before> → <after>（[任意] / 行が変わっていた / 同じ行が複数あった）
 ```
 
-**レビューを通していない修正を示す（GitHub issue #446）**: 報告を書く前に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" after-fix --effort "${CLAUDE_EFFORT}"` を実行し、報告の末尾に次の節を足す（`next=none`（記録の後に作業ツリーが変わっていない）なら節ごと書かない。`fix_base=missing` / `unavailable` なら、節の本文を「確かめられなかった（<値>）」の 1 行にする）:
+**レビューを通していない修正を示す（GitHub issue #446）**: 報告を書く前に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" after-fix` を実行し、報告の末尾に次の節を足す（`next=none`（記録の後に作業ツリーが変わっていない）なら節ごと書かない。`fix_base=missing` / `unavailable` なら、節の本文を「確かめられなかった（<値>）」の 1 行にする）:
 
 ```
 レビューを通していない修正: <changed_files> ファイル・<changed_lines> 行（Step 7 で直した分）
 - <path>（+<追加> / -<削除>）{未追跡のファイルなら「（未追跡。回し直しても見ない）」を添える}
-回し直し: <reruns> / <max_reruns> 回（effort <effort>）— <次の行>
+回し直し: <reruns> / <max_reruns> 回 — <次の行>
 ```
 
 - 次の行は `next=` で書き分ける。`rerun` → 「直した行を確かめるなら `--since=<fix_base>` を付けて回し直す」/ `stop` → 「上限に達したので回し直さない。上の行はレビューを通していない」。呼び出し元のフローがこの回の後に回し直さない回は、`next=` によらず「このフローではここで回し直さない。上の行はレビューを通していない」と書く（回し直しの案内を出さない）

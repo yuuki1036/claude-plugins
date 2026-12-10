@@ -1,9 +1,9 @@
 <!-- 正本依存（SSoT pin）。Phase 6 Step 4 の「範囲の行が無ければ旧版」と Phase 6.9 の `--since` / `--prior-findings` の渡し方は、code-review の self-review の Step 6（`skills/self-review/references/step-6.md`）「6. レポート出力」の範囲の行と prior-fixes-guide.md「4.」の形を要約したもの。正本が変わったら Step 4 と 6.9 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @ea463dd9 -->
+<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @d6f6f21f -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @f5c76a67 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・`--focus` と併用したときのスキップ）と、delta が未追跡を含まないこと・観点を delta で選び直すことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」と triage-guide.md「6.5」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @b152fcdd -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @d4c4fce6 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @781719c1 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.5 @4f482761 -->
 ## Phase 6: Quality Review
 
 **Goal**: `code-review:self-review` skill に委譲して品質ゲートを通し、致命指摘を Generator-Verifier ループで自動 fix する。ループの対象外の指摘は Step 4 でまとめて直す
@@ -54,10 +54,10 @@ git diff --name-only HEAD 2>/dev/null > /tmp/feature-dev-final-files.txt
 
 self-review 内部の動き（詳細は `code-review:self-review` skill の Step ごとのファイル `skills/self-review/references/step-<番号>.md` 参照）:
 
-- Phase 0 triage（Step 2）で reviewer 体数を `${CLAUDE_EFFORT}` 連動で決定（feature-dev の effort をそのまま継承）
+- Phase 0 triage（Step 2）で reviewer 体数を規模帯で決定（上限は固定で reviewer 4 体。実行時 effort には連動しない / 2026-12-10 決定・#655）
 - Phase 3/4 で explorer + reviewer 並列起動
-- Phase 4.5 adaptive deepening（reviewer が unmet_information を申告した場合、追加 explorer 最大 3 体 + 再起動 reviewer 最大 3 体）
-- Phase 4.6 meta-reviewer ラウンド（BLOCKER/CRITICAL 検出時、`${CLAUDE_EFFORT}` が xhigh/max のとき動作）
+- Phase 4.5 adaptive deepening（Round 2）は起動しない（2026-12-10 決定 / #655）
+- Phase 4.6 meta-reviewer ラウンド（BLOCKER/CRITICAL が 1 件以上のとき動作）
 - Phase 5 で **2 軸スコアリング** (confidence 0-100 × severity BLOCKER/CRITICAL/MAJOR/MINOR)
 - Phase 6 でレポート出力（severity 別グループ、欠損観点、総括）
 - Phase 6.5（**code-review ≥ 2.18.0**）で `--embed` 時に **構造化 findings JSON ブロック**を markdown レポート直後に出力（`<!-- FINDINGS_JSON_START -->` / `<!-- FINDINGS_JSON_END -->` で囲む）

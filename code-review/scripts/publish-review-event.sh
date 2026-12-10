@@ -375,7 +375,7 @@ MACHINE_ID=$(python3 "$HERE/lib/machine_label.py" label) || MACHINE_ID=""
 # ---- 回し直し（payload の `rerun` / GitHub issue #643）------------------------------
 # この回が何回目の回し直しかと、同じ作業ツリーの前の Step 7 の結果を prior-fixes.sh から読む（読むだけ。
 # 載せた印は publish が成功した後に付ける）。`--since` の tree は triage-signals.sh が size ファイルに書いたもの。
-# effort は payload の値（上限の表は prior-fixes.sh の max_reruns()）。読めない回は空のまま注入しない。
+# 上限は prior-fixes.sh の MAX_RERUNS（固定 / #655）で、effort は渡さない。読めない回は空のまま注入しない。
 # `--embed` の回（transcript の申告。lib/invocation.py）は読まない — Step 7 を通らないので回数を数える相手が無く、
 # 載せると retro の「回し直し 0 回」と「上限に達した回」の分母に混ざる。前の Step 7 の結果もこの回には
 # 載せず、次の embed でない回へ残す（印を付けない）。申告を判定できない回（transcript を引けない）は読む
@@ -384,14 +384,12 @@ print("1" if (json.loads(sys.argv[1]) or {}).get("embed") is True else "0")' "${
 RERUN_STATE=""
 if [ "$PLUGIN" = "code-review:self-review" ] && [ "$RR_EMBED" != "1" ]; then
   RR_SINCE=$(sed -n 's/^since_tree=//p' "$(review_path size)" 2>/dev/null | head -1)
-  RR_EFFORT=$(python3 -c 'import json,sys
-e = json.loads(sys.argv[1]).get("effort")
-print(e if isinstance(e, str) else "")' "$PAYLOAD" 2>/dev/null) || RR_EFFORT=""
-  RR_ARGS=(--effort "$RR_EFFORT")
+  # 空の配列を "${RR_ARGS[@]}" で展開すると、bash 3.2 の set -u は unbound variable で落ちる
+  RR_ARGS=(rerun-state)
   if [ -n "$RR_SINCE" ]; then
     RR_ARGS+=(--since "$RR_SINCE")
   fi
-  RERUN_STATE=$(bash "$HERE/prior-fixes.sh" rerun-state "${RR_ARGS[@]}" 2>/dev/null) || RERUN_STATE=""
+  RERUN_STATE=$(bash "$HERE/prior-fixes.sh" "${RR_ARGS[@]}" 2>/dev/null) || RERUN_STATE=""
 fi
 MERGED=$(
   REVIEW_MACHINE_ID="$MACHINE_ID" \
@@ -696,12 +694,24 @@ if isinstance(bt, dict) and isinstance(bt.get("demoted_types"), dict):
 # 別の綴り割れを作る）。**`fired=false` なのに `skip_reason` が無い回は gap に倒す**
 # （下の `payload:<field>.fired` と同じ流儀。書き忘れは寄せ先を推測できないので、
 # 落とす側ではなく可視化する側に置く）。
+#
+# `effort`（3 層）と `size-tier`（meta）は**退役語彙**（2026-12-10 決定 / #655）。動的層の起動が実行時
+# effort と規模帯に依らなくなったので新しい回は出さないが、旧 payload の検証のために許容値には残す。
+# 新しい回が出したことは下の RETIRED_SKIP_REASONS で gap と WARN にする
 SKIP_REASONS = {
     "adversarial_verify": ("effort", "config", "scope", "emergency", "no-eligible-findings"),
     "recall_skeptic":     ("effort", "config", "no-surface", "emergency", "scope"),
     "meta_reviewer":      ("effort", "config", "no-high-severity", "size-tier",
                            "emergency", "scope"),
     "md_polish":          ("no-md-prose", "embed", "scope", "not-installed"),
+}
+#: 新しい回が出すはずのない skip_reason（#655）。publish は新しい回しか通さないので、ここで拾えば旧データを
+#: 巻き込まない。**fail-fast にしない** — 計測の 1 回分を丸ごと失うより、gap（`payload:<field>.skip_reason.retired`）
+#: と WARN で可視化する（#132「黙って正規化しない」と同じく、値は書き換えない）
+RETIRED_SKIP_REASONS = {
+    "adversarial_verify": ("effort",),
+    "recall_skeptic":     ("effort",),
+    "meta_reviewer":      ("effort", "size-tier"),
 }
 for field, allowed in SKIP_REASONS.items():
     d = payload.get(field)
@@ -800,9 +810,9 @@ SCHEMA_MARKERS = {
     "pre_adjust_counts":  {"schema": 2},
     "below_threshold_counts": {"schema": 1},
     "appendix":           {"schema": 1},
-    "adversarial_verify": {"calibration_schema": 3, "gate_schema": 2},
-    "recall_skeptic":     {"attribution_schema": 2, "gate_schema": 4},
-    "meta_reviewer":      {"gate_schema": 3},
+    "adversarial_verify": {"calibration_schema": 3, "gate_schema": 3},
+    "recall_skeptic":     {"attribution_schema": 2, "gate_schema": 5},
+    "meta_reviewer":      {"gate_schema": 4},
     "md_polish":          {"gate_schema": 1},
 }
 #: self-review だけに載るフィールド。review の publish では不在が正常なので gap を立てない
@@ -957,8 +967,7 @@ if is_self_review:
 # 毎回の冒頭で消すので、ここで無ければその回は `plan-reviewers.sh plan` を呼んでいない（check だけ呼んだ回も
 # check が古い plan で通らないので同じ）。呼ぶはずの回は self-review が「delta が空でない回」（full か、
 # delta で `delta_files` が 1 以上）、review が default-mode の回（payload の `review_mode`）。default 以外でも
-# spec-compliance を起動するモードが仕様ソースを得るために呼ぶ回と、Round 2 の圧縮を決める `cap_source` を
-# 得るために呼ぶ回（self-review の delta が空の回も / GitHub issue #535）があるが（review の Step 3.2
+# spec-compliance を起動するモードが仕様ソースを得るために呼ぶ回があるが（review の Step 3.2
 # （skills/review/references/step-3.md）の但し書き / GitHub issue #389）、構成の手順ではないので呼ぶはずの回に数えない（plan ファイルが残っていても gap は立たない）。
 # 判定の結果は `plan_expected`（True / False / 判定できない回は None）に載せる。retro は `plan` gap の率を
 # True の回だけを分母に出す（判定できない回・呼ばない回を分母に入れると率が薄まる）。呼び出し側が書いた値は捨てる。
@@ -1057,7 +1066,7 @@ for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polis
         # 評価して `no-surface` を採るので、導出結果は申告されるべき値と一致する。
         # **gap は消さない** — 書き忘れ率は引き続き観測対象で、「gap あり かつ 値あり」が
         # 導出由来の印になる（下流が「書き忘れが直った」と読まないため）。
-        # **`surface=true` の回は導出しない**（effort / config / scope / emergency を判別できない）。
+        # **`surface=true` の回は導出しない**（config / scope / emergency を判別できない。旧版は effort もありえた）。
         # `surface` の欠落・非 bool も同じ扱いで、推測で埋めると別の汚染を作る。
         # 再レビューと delta の回も導出しない — surface を問わず skeptic を起動する回なので、
         # 起動しなかった理由は `no-surface` ではなく config か scope になる（#638）。
@@ -1079,6 +1088,18 @@ for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polis
     elif field == "recall_skeptic" and d.get("fired") is True \
             and d.get("launch") not in SKEPTIC_LAUNCH:
         gaps.append("payload:recall_skeptic.launch")
+
+# **退役した skip_reason を出した新しい回**（#655）。語彙内なので上の fail-fast は通るが、起動条件が
+# 変わった後の回では出ないはずの値で、出たなら SKILL 本文が旧手順のまま読まれている
+for field, retired in RETIRED_SKIP_REASONS.items():
+    d = payload.get(field)
+    if isinstance(d, dict) and d.get("fired") is False and d.get("skip_reason") in retired:
+        gaps.append("payload:%s.skip_reason.retired" % field)
+        sys.stderr.write(
+            "WARN: %s.skip_reason が退役語彙（%s）。動的層の起動は実行時 effort と規模帯に依らない"
+            "（#655）ので、起動条件の skip 理由で書き直す（正本: orchestration-measurement.md `## 16`）\n"
+            % (field, d.get("skip_reason"))
+        )
 
 # 型別内訳の記録漏れ（issue #150）。**「その型が無かった」と「数えなかった」を潰さない**ため、
 # 内訳が要る回（降格が実際に起きた回）に限って gap を立てる。層ごとスキップした回や

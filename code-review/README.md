@@ -1,6 +1,6 @@
 # code-review
 
-Phase 0 トリアージ + 動的エージェント構成のコードレビュープラグイン。diff を分析して explorer（探索）→ reviewer（レビュー）を動的に構成し、対象コードの複雑さに応じて冗長化する。explorer: sonnet、reviewer: opus。各指摘に severity × confidence の 2 軸スコアを付与し、報告マトリクスでフィルタする。
+Phase 0 トリアージ + 動的エージェント構成のコードレビュープラグイン。diff を分析して explorer（探索）→ reviewer（レビュー）を動的に構成する。explorer: sonnet、reviewer: opus。各指摘に severity × confidence の 2 軸スコアを付与し、報告マトリクスでフィルタする。
 
 ## 含まれるスキル
 
@@ -27,7 +27,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 - `--exclude <観点1,観点2>` — 同一セッションで既に検証済みの観点をスキップする
 - `--embed` — 他 plugin からの呼び出し用。終端の Step 7（指摘の修正と報告）を skip し、レポート + 機械可読 findings JSON を return する（feature-dev Phase 6 等で使用）
 - `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。観点は delta で決め、体数は規模で下げない（feature-dev の G-V ループと Phase 6.9 が渡す）
-- `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する。体数を規模で下げず、冷や読み skeptic を effort と surface を問わず起動する
+- `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する。体数を規模で下げず、冷や読み skeptic を surface を問わず起動する
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
 
 ### review-triage
@@ -37,7 +37,7 @@ PR に既に付いているレビューコメント（AI レビュー bot・人�
 - 指摘ごとに HEAD のコードで妥当性を確かめ（コメントの主張をそのまま採用しない）、帰属（this-diff / pre-existing / cross-cutting）と対応（fix now / follow-up / 返信のみ / 要確認）を決める
 - fix now に決める前に、提案どおりに直すと触る範囲（呼び出し元・テストが頼っている性質・副作用・既定の挙動）を書き出し、失われる役割の代わりを決める。決まらなければ要確認に回す
 - fix now には修正後に返す `2.1` の返信へ足す 1 行（修正の影響をどう見たか）を付け、fix now 以外には `reply-tone-guide.md` に沿った返信の下書きを付け、follow-up には起票文面を付ける
-- effort が xhigh / max のときは、「直さない」判定（誤指摘・据置・pre-existing）を独立した opus agent が反証する
+- agent は起動せず、裏取りはメインコンテキストで行う（2026-12-10 決定 / #655。「直さない」判定を反証 agent に回す分岐はやめた）
 - 投稿・push・コード修正・Issue 起票は行わない
 
 **トリガー**: 「レビューコメントを精査」「レビュー対応を仕分けて」「review comment 精査」「/review-triage」
@@ -148,11 +148,11 @@ diff の特性を分析し、エージェント構成を動的に決定する。
 
 - **Stage 0**: PR 種別分岐（doc-only / migration / lockfile / generated code 等の特殊 PR を先に判定）
 - **Stage 1**: タイプ判定（explorer が必要か、どの reviewer 観点が必要か）
-- **Stage 2**: 体数・フォーカス・冗長度決定（体数上限は effort 適応。冗長ペアの実起動と specialist の個別起動は xhigh/max のみ、high 既定は縮小構成 + 観点バンドルで吸収し、収まらない観点は欠損観点としてレポートに明示）
+- **Stage 2**: 体数・フォーカス決定（体数上限は固定で explorer 2 / reviewer 4 / specialist 3 と規模キャップの小さい方。冗長ペアは起動せず、specialist は束ねて起動し、収まらない観点は欠損観点としてレポートに明示 / 2026-12-10 決定・#655）
 
 危険パターン（インジェクション・破壊的操作・シークレット漏洩・信頼境界・ガードレール骨抜き）を検出すると、対応する specialist reviewer を自動起動する。
 
-### 探索フェーズ: explorer（0-6 体 / high 既定は上限 4）
+### 探索フェーズ: explorer（0-2 体）
 
 事実収集に特化。問題の判定は行わず、コードフロー・依存関係・副作用を構造化サマリとして収集する。
 
@@ -164,9 +164,8 @@ diff の特性を分析し、エージェント構成を動的に決定する。
 | history-context | git blame/履歴による文脈収集 |
 | shared-module-impact | 共通モジュールの影響範囲調査 |
 | value-flow-trace | 層をまたぐ値の流れ追跡（cross-layer。triage-guide が最優先とする一級 focus） |
-| re-explore | Round 2 の追加探索（unmet_information 起点で不足箇所だけを埋める） |
 
-### レビューフェーズ: reviewer（2-10 体 / high 既定は上限 6・冗長ペアなし）
+### レビューフェーズ: reviewer（2-4 体・冗長ペアなし）
 
 問題検出 + 2 軸スコアリング。explorer 結果を入力として活用する。
 
@@ -195,17 +194,17 @@ React/Next.js プロジェクトでは ui-quality に modern-web-checklist の�
 
 ### 冗長化（同一観点の複数体起動）
 
-対象コードの複雑さが高い場合、同一観点の reviewer を異なる angle（分析の切り口）で複数体起動し、複数視点のマージで確度を向上させる。
+同一観点の reviewer を異なる angle（分析の切り口）で複数体起動する冗長ペアは、起動しない（2026-12-10 決定 / #655）。切り口は 1 体の reviewer のプロンプトに内挿する。
 
-### 動的ラウンド（effort 適応）
+### 動的ラウンド
 
-- **Phase 5.5 Adaptive deepening**: reviewer の `unmet_information` 申告をトリガーに Round 2 を 1 回実行（high 既定は該当 reviewer 再起動のみの 1 段圧縮・再起動 reviewer が自力探索 / xhigh・max は追加 explorer → reviewer 再起動の 2 段。規模キャップが effort 上限を下回った回は effort に関わらず 1 段圧縮）
-- **Phase 5.6 Meta-reviewer**: BLOCKER / CRITICAL 検出時、または報告見込みの MAJOR が 3 件以上あるときに、他 reviewer の見落とし観点を探すメタレビューを 1 ラウンド実行（effort xhigh/max のみ）。**反証レイヤー (Phase 5.9) と同一 wave で発行**し、meta が足した指摘だけを上限 5 件の追加反証バッチに回す（v2.61.0）。MAJOR 経路は v2.62.0 で追加 — 高 severity の存在だけを条件にしていた旧ゲートは実測 14 件中 1 回しか起動せず、価値率を測るサンプルすら貯まらなかった
+- **Phase 5.5 Adaptive deepening**: 廃止（Round 2 は起動しない / 2026-12-10 決定・#655）。番号は残している
+- **Phase 5.6 Meta-reviewer**: BLOCKER / CRITICAL が 1 件以上あるときに、他 reviewer の見落とし観点を探すメタレビューを 1 ラウンド実行する（2026-12-10 決定 / #655 で effort の条件と MAJOR 3 件の経路を外した）。**反証レイヤー (Phase 5.9) と同一 wave で発行**し、meta が足した指摘だけを上限 5 件の追加反証バッチに回す（v2.61.0）
 
-- **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す（effort xhigh/max。self-review の `--since` と `--rereview` の回は effort と surface を問わず起動する）。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
-- **Phase 5.9 反証レイヤー**: reviewer の指摘を独立エージェントが 5 件ずつのバッチで反証し、偽陽性を先回りで摘出する（effort high 以上）。**高 severity は消さず係争注記**にとどめ、MAJOR 以下のみ取り下げる
+- **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す（self-review の `--since` と `--rereview` の回は surface を問わず起動する）。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
+- **Phase 5.9 反証レイヤー**: reviewer の指摘を独立エージェントが 5 件ずつのバッチで反証し、偽陽性を先回りで摘出する（反証の対象（高 band と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）が 1 件以上あるとき / 2026-12-10 決定・#655）。**高 severity は消さず係争注記**にとどめ、MAJOR 以下のみ取り下げる
 
-いずれも `plugin.json` の userConfig（`enable_adaptive_rounds` / `enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic`）で無効化できる。
+いずれも `plugin.json` の userConfig（`enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic`）で無効化できる。
 
 ## severity × confidence の 2 軸スコアリング
 
@@ -240,10 +239,9 @@ confidence は explorer の裏付け（+10）・冗長ペア合意（+10）・CL
 |------|-----------|------|
 | `review_severity_threshold` | `MAJOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR） |
 | `review_confidence_threshold` | `80` | CRITICAL 以下の最低 confidence（後方互換のため残置） |
-| `enable_adaptive_rounds` | `true` | Phase 5.5 Round 2（adaptive deepening）の有効化 |
 | `enable_meta_reviewer` | `true` | Phase 5.6 meta-reviewer ラウンドの有効化 |
-| `enable_adversarial_verify` | `true` | Phase 5.9/4.9 反証レイヤーの有効化（effort high 以上で動作） |
-| `enable_recall_skeptic` | `true` | Phase 5.8/4.8 冷や読み skeptic の有効化（effort xhigh/max で動作） |
+| `enable_adversarial_verify` | `true` | Phase 5.9/4.9 反証レイヤーの有効化（反証の対象が 1 件以上あるときに動作） |
+| `enable_recall_skeptic` | `true` | Phase 5.8/4.8 冷や読み skeptic の有効化（high-risk surface を含む回で動作） |
 
 ## Event Bus 連携
 

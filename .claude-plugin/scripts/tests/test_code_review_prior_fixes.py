@@ -516,13 +516,13 @@ class FixBaseFixture(PriorFixesFixture):
         except FileNotFoundError:
             return {}
 
-    def fix_round(self, since: str = "", effort: str = "medium", edit: str = "fixed") -> dict[str, str]:
+    def fix_round(self, since: str = "", edit: str = "fixed") -> dict[str, str]:
         """before-fix → 直す（1 ファイル書き換え）→ after-fix を 1 回分回す."""
         r = self.prior("before-fix", args=("--since", since) if since else ())
         self.assertEqual(r.returncode, 0, r.stderr)
         before = self.kv(r.stdout)
         self.write("src/a.ts", edit + "\n")
-        r = self.prior("after-fix", args=("--effort", effort))
+        r = self.prior("after-fix")
         self.assertEqual(r.returncode, 0, r.stderr)
         after = self.kv(r.stdout)
         after["_before"] = before["fix_base"]
@@ -530,12 +530,17 @@ class FixBaseFixture(PriorFixesFixture):
         after["_raw"] = r.stdout
         return after
 
+    def stopped_round(self) -> dict[str, str]:
+        """上限（1 回）まで回し直した 2 巡目。after-fix は `next=stop` を出す."""
+        first = self.fix_round(edit="v1")
+        return self.fix_round(since=first["fix_base"], edit="v2")
+
 
 class FixBaseTest(FixBaseFixture):
     """Step 7 が直した行（レビューを通していない行）と、回し直しの上限（GitHub issue #446）.
 
     指摘を直すたびに回し直し、回すたびに新しい指摘を直して 11 回続いた。直す前の作業ツリーを記録し、
-    `--since` でその修正を確かめる回し直しだけを数え、effort の上限で `next=stop` を出す。
+    `--since` でその修正を確かめる回し直しだけを数え、上限（1 回固定 / #655）で `next=stop` を出す。
     """
 
     def test_after_fix_lists_the_lines_changed_since_before_fix(self):
@@ -545,7 +550,7 @@ class FixBaseTest(FixBaseFixture):
         self.assertIn("1\t0\tsrc/a.ts", a["_raw"].splitlines())
         self.assertEqual(a["fix_base"], a["_before"])
 
-    def test_a_first_review_may_be_rerun_once_at_medium(self):
+    def test_a_first_review_may_be_rerun_once(self):
         a = self.fix_round()
         self.assertEqual((a["reruns"], a["max_reruns"], a["next"]), ("0", "1", "rerun"))
 
@@ -562,17 +567,24 @@ class FixBaseTest(FixBaseFixture):
         self.assertEqual(self.fix_round(edit="v3")["reruns"], "0")
         self.assertNotEqual(first["fix_base"], "")
 
-    def test_the_limit_follows_effort(self):
-        for effort, limit in (("low", "0"), ("medium", "1"), ("high", "2"), ("xhigh", "3"), ("max", "3"),
-                              ("", "1"), ("unknown", "1")):
-            with self.subTest(effort=effort):
-                self.prior("before-fix")
-                self.write("src/a.ts", effort + "-x\n")
-                r = self.prior("after-fix", args=("--effort", effort) if effort else ())
-                self.assertEqual(self.kv(r.stdout)["max_reruns"], limit)
+    def test_the_limit_is_one(self):
+        """上限は実行時 effort に依らず 1 回（#655）. after-fix は `--effort` を受けない."""
+        self.prior("before-fix")
+        self.write("src/a.ts", "x\n")
+        self.assertEqual(self.kv(self.prior("after-fix").stdout)["max_reruns"], "1")
 
-    def test_low_effort_stops_after_the_first_review(self):
-        self.assertEqual(self.fix_round(effort="low")["next"], "stop")
+    def test_effort_is_an_unknown_argument(self):
+        """`--effort` の消し忘れ（呼び出し側の残骸）は黙って通さず exit 2 で落とす."""
+        for cmd in ("before-fix", "after-fix", "review-started", "rerun-state"):
+            for args in (("--effort", "high"), ("--effort=medium",)):
+                with self.subTest(cmd=cmd, args=args):
+                    self.assertEqual(self.prior(cmd, args=args).returncode, 2)
+
+    def test_reruns_beyond_the_limit_stay_stopped(self):
+        """上限を超えて回し直した回（上限の後も `--since` で回した）も stop のまま."""
+        second = self.stopped_round()
+        third = self.fix_round(since=second["fix_base"], edit="v3")
+        self.assertEqual((third["reruns"], third["next"]), ("2", "stop"))
 
     def test_nothing_changed_is_none(self):
         self.write("src/a.ts", "same\n")
@@ -602,7 +614,7 @@ class FixBaseTest(FixBaseFixture):
         r = self.prior("before-fix", args=("--since=" + first["fix_base"],))
         self.assertEqual((r.returncode, self.kv(r.stdout)["reruns"]), (0, "1"))
         self.write("src/a.ts", "v2\n")
-        r = self.prior("after-fix", args=("--effort=medium",))
+        r = self.prior("after-fix")
         self.assertEqual(self.kv(r.stdout)["next"], "stop")
 
     def test_a_failed_before_fix_does_not_leave_the_previous_record(self):
@@ -614,13 +626,6 @@ class FixBaseTest(FixBaseFixture):
         self.assertEqual(r.stdout.strip(), "fix_base=unavailable")
         r = self.prior("after-fix")
         self.assertEqual(r.stdout.strip(), "fix_base=missing")
-
-    def test_high_effort_stops_at_its_limit(self):
-        first = self.fix_round(effort="high", edit="v1")
-        second = self.fix_round(since=first["fix_base"], effort="high", edit="v2")
-        self.assertEqual(second["next"], "rerun")
-        third = self.fix_round(since=second["fix_base"], effort="high", edit="v3")
-        self.assertEqual((third["reruns"], third["next"]), ("2", "stop"))
 
     def test_before_fix_leaves_the_index_alone(self):
         self.write("src/a.ts", "staged\n")
@@ -641,7 +646,7 @@ class FixBaseTest(FixBaseFixture):
         self.assertEqual(self.kv(r.stdout)["reruns"], "1")
 
     def test_bad_arguments_are_rejected(self):
-        for args in (("--since",), ("--effort",), ("--bogus",)):
+        for args in (("--since",), ("--effort",), ("--effort", "high"), ("--bogus",)):
             with self.subTest(args=args):
                 self.assertEqual(self.prior("before-fix", args=args).returncode, 2)
 
@@ -672,10 +677,10 @@ class PushCheckTest(FixBaseFixture):
         self.assertEqual(self.check()["push_check"], "block")
 
     def test_after_fix_records_next(self):
-        for effort, edit, want in (("medium", "v1", "rerun"), ("low", "v2", "stop")):
-            with self.subTest(effort=effort):
-                self.fix_round(effort=effort, edit=edit)
-                self.assertEqual(self.fixbase()["next"], want)
+        first = self.fix_round(edit="v1")
+        self.assertEqual(self.fixbase()["next"], "rerun")
+        self.fix_round(since=first["fix_base"], edit="v2")
+        self.assertEqual(self.fixbase()["next"], "stop")
         self.write("src/a.ts", "same\n")
         self.fix_round(edit="same")
         self.assertEqual(self.fixbase()["next"], "none")
@@ -699,7 +704,7 @@ class PushCheckTest(FixBaseFixture):
         self.assertEqual(self.check(), {"push_check": "pass", "reason": "no-record"})
 
     def test_silent_at_the_rerun_limit(self):
-        self.fix_round(effort="low")
+        self.stopped_round()
         self.assertEqual(self.check(), {"push_check": "pass", "reason": "next-stop"})
 
     def test_silent_when_nothing_changed(self):
@@ -762,17 +767,17 @@ class RerunStateTest(FixBaseFixture):
         return self.kv(r.stdout)
 
     def test_no_record_is_a_first_run(self):
-        self.assertEqual(self.state("--effort", "medium"), {"reruns": "0", "max_reruns": "1", "at_cap": "0"})
+        self.assertEqual(self.state(), {"reruns": "0", "max_reruns": "1", "at_cap": "0"})
 
     def test_a_rerun_with_the_recorded_tree_counts_like_before_fix(self):
         first = self.fix_round(edit="v1")
         for args in (("--since", first["fix_base"]), ("--since=" + first["fix_base"],)):
             with self.subTest(args=args):
-                self.assertEqual(self.state(*args, "--effort", "high")["reruns"], "1")
+                self.assertEqual(self.state(*args)["reruns"], "1")
         # before-fix が同じ --since で数える値と一致する
         second = self.fix_round(since=first["fix_base"], edit="v2")
         self.assertEqual(second["_before_reruns"], "1")
-        self.assertEqual(self.state("--since", second["fix_base"], "--effort", "high")["reruns"], "2")
+        self.assertEqual(self.state("--since", second["fix_base"])["reruns"], "2")
 
     def test_a_different_or_missing_since_is_zero(self):
         self.fix_round(edit="v1")
@@ -782,21 +787,19 @@ class RerunStateTest(FixBaseFixture):
                 self.assertEqual(got["reruns"], "0")
                 self.assertEqual(got["prev_rereviewed"], "0")
 
-    def test_at_cap_follows_effort(self):
+    def test_at_cap_is_reached_by_one_rerun(self):
         first = self.fix_round(edit="v1")
-        for effort, since, want in (("low", "", "1"), ("medium", "", "0"), ("medium", first["fix_base"], "1"),
-                                    ("high", first["fix_base"], "0"), ("", first["fix_base"], "1"),
-                                    ("unknown", "", "0")):
-            with self.subTest(effort=effort, since=bool(since)):
-                args = ("--effort", effort) + (("--since", since) if since else ())
+        for since, want in (("", "0"), ("0" * 40, "0"), (first["fix_base"], "1")):
+            with self.subTest(since=since):
+                args = ("--since", since) if since else ()
                 self.assertEqual(self.state(*args)["at_cap"], want)
 
     def test_prev_fix_reports_the_previous_step7(self):
         self.write("src/a.ts", "one\n")
-        a = self.fix_round(edit="one\ntwo\nthree", effort="high")
+        a = self.fix_round(edit="one\ntwo\nthree")
         got = self.state()
         self.assertEqual({k: v for k, v in got.items() if k.startswith("prev_")},
-                         {"prev_next": a["next"], "prev_reruns": a["reruns"], "prev_max_reruns": "2",
+                         {"prev_next": a["next"], "prev_reruns": a["reruns"], "prev_max_reruns": "1",
                           "prev_changed_files": a["changed_files"], "prev_changed_lines": a["changed_lines"],
                           "prev_rereviewed": "0"})
         self.assertEqual(a["changed_lines"], "2")
@@ -879,25 +882,26 @@ class RerunPublishTest(FixBaseFixture):
 
     def test_a_rerun_carries_the_count_and_the_previous_step7_once(self):
         self.write("src/a.ts", "one\n")
-        a = self.fix_round(edit="one\ntwo", effort="high")
+        a = self.fix_round(edit="one\ntwo")
         self.since_triage(a["fix_base"])
         got = self.publish_payload()
         self.assertEqual(got["rerun"], {
-            "schema": 1, "reruns": 1, "max_reruns": 2, "at_cap": False,
-            "prev_fix": {"next": "rerun", "reruns": 0, "max_reruns": 2, "changed_files": 1,
+            "schema": 1, "reruns": 1, "max_reruns": 1, "at_cap": True,
+            "prev_fix": {"next": "rerun", "reruns": 0, "max_reruns": 1, "changed_files": 1,
                          "changed_lines": 1, "rereviewed": False}})
         # 同じ Step 7 の結果は 2 回目の publish には載らない。回数は載り続ける
         self.since_triage(a["fix_base"])
         self.assertEqual(self.publish_payload()["rerun"],
-                         {"schema": 1, "reruns": 1, "max_reruns": 2, "at_cap": False})
+                         {"schema": 1, "reruns": 1, "max_reruns": 1, "at_cap": True})
 
     def test_a_first_run_without_record(self):
         self.touch_triage()
         self.assertEqual(self.publish_payload()["rerun"],
-                         {"schema": 1, "reruns": 0, "max_reruns": 2, "at_cap": False})
+                         {"schema": 1, "reruns": 0, "max_reruns": 1, "at_cap": False})
 
-    def test_effort_from_payload_drives_max(self):
-        for effort, want in (("low", (0, True)), ("medium", (1, False)), ("xhigh", (3, False)), (None, (1, False))):
+    def test_effort_in_payload_does_not_change_max(self):
+        """publish は rerun-state に effort を渡さない（#655。渡すと rerun-state が exit 2 で rerun が欠測する）."""
+        for effort in ("low", "medium", "xhigh", None):
             with self.subTest(effort=effort):
                 p = dict(BASE_PAYLOAD)
                 if effort is None:
@@ -906,7 +910,7 @@ class RerunPublishTest(FixBaseFixture):
                     p["effort"] = effort
                 self.touch_triage()
                 r = self.publish_payload(payload=p).get("rerun") or {}
-                self.assertEqual((r.get("max_reruns"), r.get("at_cap")), want)
+                self.assertEqual((r.get("max_reruns"), r.get("at_cap")), (1, False))
 
     def test_dry_run_does_not_mark(self):
         a = self.fix_round(edit="v1")
@@ -1084,7 +1088,7 @@ class UnreviewedFixGuardTest(FixBaseFixture):
         self.assertEqual(self.hook().stdout.strip(), "")
 
     def test_silent_when_next_is_stop(self):
-        self.fix_round(effort="low")
+        self.stopped_round()
         self.assertEqual(self.hook().stdout.strip(), "")
 
     def test_reads_the_record_of_the_tree_being_pushed(self):

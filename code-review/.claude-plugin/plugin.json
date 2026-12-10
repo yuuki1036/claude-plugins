@@ -1,7 +1,7 @@
 {
   "name": "code-review",
-  "version": "2.179.1",
-  "description": "Phase 0 トリアージ + 動的エージェント構成のコードレビュー。confidence × severity の 2 軸で報告閾値を制御し、diff の性質と effort に応じて explorer → reviewer → 反証レイヤーを構成する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）に対応。",
+  "version": "2.180.0",
+  "description": "Phase 0 トリアージ + 動的エージェント構成のコードレビュー。confidence × severity の 2 軸で報告閾値を制御し、diff の性質と規模に応じて explorer → reviewer → 反証レイヤーを構成する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）に対応。",
   "author": {
     "name": "yuki"
   },
@@ -62,27 +62,21 @@
       "type": "string",
       "sensitive": false
     },
-    "enable_adaptive_rounds": {
-      "title": "Enable Adaptive Deepening Round",
-      "description": "reviewer の unmet_information をトリガーに Round 2（high: reviewer 再起動の 1 段圧縮 / xhigh・max: 追加 explorer 2 段。規模キャップが effort 上限を下回った回は effort に関わらず 1 段圧縮）を実行するか (デフォルト: true)。false にするとトークンコストとレイテンシを抑制",
-      "type": "boolean",
-      "sensitive": false
-    },
     "enable_meta_reviewer": {
       "title": "Enable Meta-reviewer Round",
-      "description": "BLOCKER / CRITICAL 検出時、または報告見込みの MAJOR が 3 件以上のときに meta-reviewer ラウンドを実行するか (デフォルト: true、effort xhigh/max のみ動作)",
+      "description": "BLOCKER / CRITICAL が 1 件以上あるときに meta-reviewer ラウンドを実行するか (デフォルト: true)",
       "type": "boolean",
       "sensitive": false
     },
     "enable_adversarial_verify": {
       "title": "Enable Adversarial Verification Layer",
-      "description": "reviewer の指摘を独立エージェントが反証する反証レイヤー (Phase 5.9/4.9) を実行するか (デフォルト: true、effort high 以上で動作)。高 severity は消さず係争注記、MAJOR以下のみ取り下げ。false にするとトークンコストを抑制",
+      "description": "reviewer の指摘を独立エージェントが反証する反証レイヤー (Phase 5.9/4.9) を実行するか (デフォルト: true、反証の対象 (高 band と high-risk surface の緩和帯) が 1 件以上あるときに動作)。高 severity は消さず係争注記、MAJOR以下のみ取り下げ。false にするとトークンコストを抑制",
       "type": "boolean",
       "sensitive": false
     },
     "enable_recall_skeptic": {
       "title": "Enable Cold-read Skeptic Round",
-      "description": "high-risk surface (DB 書込 / 金銭・数量 / 認可) を含む変更で findings 非注入の独立 skeptic を 1 体起動し fleet 共通盲点を破る recall 補強レイヤー (Phase 5.8/4.8) を実行するか (デフォルト: true、effort xhigh/max で動作)。false にすると high-risk surface でも起動せずトークンコストを抑制 (surface-aware 報告閾値は別機構で無効化されない)",
+      "description": "high-risk surface (DB 書込 / 金銭・数量 / 認可) を含む変更で findings 非注入の独立 skeptic を 1 体起動し fleet 共通盲点を破る recall 補強レイヤー (Phase 5.8/4.8) を実行するか (デフォルト: true)。false にすると high-risk surface でも起動せずトークンコストを抑制 (surface-aware 報告閾値は別機構で無効化されない)",
       "type": "boolean",
       "sensitive": false
     }

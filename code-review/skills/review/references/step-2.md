@@ -1,9 +1,9 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @22cde26f -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @8b4697ae -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @ca2a59da -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @50b65482 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @d6a3bd92 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.2 @5ec9db22 -->
-<!-- SSOT: code-review/references/triage-guide.md#5 @80247591 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
+<!-- SSOT: code-review/references/triage-guide.md#5 @d5b88e31 -->
 ### 2. diff の保存とシグナルダイジェストの取得
 
 **diff 全文をメインコンテキストに載せない。** `triage-signals.sh` が diff をファイルへ保存し、Phase 0 に必要な**事実だけ**を compact に出力する。diff は reviewer / explorer へ**パスで渡す**（本文を転記しない。orchestration-guide.md `## 3.5`）。

@@ -1,10 +1,10 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @d7a82e6d -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @b298b210 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f2507d79 -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @5ed10955 -->
 <!-- SSOT: code-review/references/triage-guide.md#2.5 @b0730968 -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @2e507504 -->
-<!-- SSOT: code-review/references/triage-guide.md#5 @80247591 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.2 @5ec9db22 -->
+<!-- SSOT: code-review/references/triage-guide.md#4 @af3b4421 -->
+<!-- SSOT: code-review/references/triage-guide.md#5 @d5b88e31 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
 ### 7. レポート出力
 
 **決定系 doc の design-review の行を点検する（レポートを出す前 / 必須 / GitHub issue #607）**: ダイジェストの `## decision-docs` に doc の行（`<数>\t<path>`）があるのに、Step 3.3 の構成テーブルに `design-review` の行が無ければ、レポートを出さずにここで止まる。`design-review-guide.md` の 1 節で起動するかを決め、構成テーブルを出し直してからレポートへ進む。行は起動しない回にも要る（起動しない理由を書く）。行が無いと、design-review を呼ぶ予定があるかをレポートから読めない。
@@ -30,11 +30,10 @@
 **総合判定**: {Approve | Approve with nits | Needs work}（scoring-guide.md「レビュー結論（総合判定）」の表に従って決定）
 **総合評価**: X/10 点
 **レビュー構成**: Phase 0 (triage) → 探索 (N 起動 / M 成功) → レビュー (N 起動 / M 成功)
-**実効上限**: explorer N / reviewer N / specialist N（default-mode は Step 3.2 の plan の `explorer_cap` / `reviewer_cap` / `specialist_cap` を写し、効いた側を `cap_source` で書く（`effort` = **実行時** effort `{値}` の上限 / `size` = 規模キャップ `{帯}`）。他のモードはモードの推奨構成）
-  ※ reviewer の effort と動的ラウンド（meta / skeptic / 反証ゲート）は**実行時 effort に連動**する。skill frontmatter の effort はオーケストレーター用で別枠
-**動的ラウンド**: Round 2 {未実行 | スキップ（unmet 全件が到達不能）| スキップ（unmet をメインで直接照会して解決）| 実行（reviewer N 体 / explorer M 体）} / Meta-reviewer {実行（N 件追加）| skip 理由（`effort` / `config` / `no-high-severity` / `size-tier` / `emergency`）} / 冷や読み skeptic {実行（N 件追加）| skip（理由: config/emergency）| 非該当（surface なし）**← payload の `recall_skeptic.skip_reason` は `"no-surface"`。`fired=false` なので `null` にしない**} / 反証 {対象 N 件（うち meta 由来の追加バッチ M 件）| skip 理由}
+**実効上限**: explorer N / reviewer N / specialist N（default-mode は Step 3.2 の plan の `explorer_cap` / `reviewer_cap` / `specialist_cap` を写し、効いた側を `cap_source` で書く（`fixed` = 固定上限（triage-guide.md `## 7`）/ `size` = 規模キャップ `{帯}`）。他のモードはモードの推奨構成）
+**動的ラウンド**: Meta-reviewer {実行（N 件追加）| skip 理由（`no-high-severity` / `config` / `emergency`）} / 冷や読み skeptic {実行（N 件追加）| skip（理由: config/emergency）| 非該当（surface なし）**← payload の `recall_skeptic.skip_reason` は `"no-surface"`。`fired=false` なので `null` にしない**} / 反証 {対象 N 件（うち meta 由来の追加バッチ M 件）| skip 理由}
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
-**仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / `--spec` / PR に紐づく Issue / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: Step 3.2 の plan から写す — `spec_source	none` なら `仕様ソースなし`、`dropped	spec-compliance	size-cap` なら `規模キャップで未起動`、`effort-cap` なら `effort 上限で未起動`。default-mode 以外は `モード <名前> の構成で未起動`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
+**仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / `--spec` / PR に紐づく Issue / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: Step 3.2 の plan から写す — `spec_source	none` なら `仕様ソースなし`、`dropped	spec-compliance	size-cap` なら `規模キャップで未起動`、`fixed-cap` なら `固定上限で未起動`。default-mode 以外は `モード <名前> の構成で未起動`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
 **反証**: 対象 N 件 / 係争 M 件（BLOCKER/CRITICAL、本文に反証メモ）/ 取り下げ K 件（MAJOR以下、付録に理由）{**スキップ時もこの行を出す**（書式の正本は orchestration-dynamic-rounds.md `## 10` 手順 4）。`no-eligible-findings` は `未実施（対象帯に該当なし。MAJOR 以下の severity は較正されていない）` と書く — 「対象 0 件」は「検証したが問題なし」と読まれる}
 
 ### 🚨 BLOCKER 指摘
@@ -133,7 +132,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
    **payload 契約の正本は orchestration-measurement.md `## 16`**（フィールドの意味・版マーカー・後方互換をここに複写しない）。review 固有の点のみ:
    - `review_mode` は Stage 0（Step 3.0）で確定したモードから `-mode` を外した名前（`default` / `emergency` / `doc-review` / `dba` / `supply-chain` / `skip`）。**省かない** — publish はこの値が `default` の回だけ、plan ファイルが無ければ `measurement_gaps` に `plan` として立てる（GitHub issue #387）。欠けた回は `payload:review_mode` が立ち、語彙外は publish が `FATAL` で止める
    - `pr` は Step 1 で取得した PR 番号の文字列（失敗時は `"local"`）。`head_verified` は review のみ（Step 4 / Step 5 の `HEAD 検証:` 行の集計）。`duration_closing_min` は締めフロー（人間の応答待ち）を捉えるが**改善の効果測定には使わない**（人間の都合で 10 倍振れる）
-   - `agents.round2` / `recall_skeptic.findings_added` はレポートの「動的ラウンド」行の数値と一致させる。**`meta_reviewer.findings_added` も同様**（`[meta]` タグ付き指摘を数える。#121）
+   - `agents.round2` は 0（Round 2 は起動しない / #655）。`recall_skeptic.findings_added` はレポートの「動的ラウンド」行の数値と一致させる。**`meta_reviewer.findings_added` も同様**（`[meta]` タグ付き指摘を数える。#121）
 
    **publish の直後に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-retro.sh"` を実行する**（→ 同 `## 18`）。出力は**そのままレポートの後ろに出す**（要約・再解釈をしない）。**⚠️ シグナル行が出たときだけ**戻り先ドキュメントを示して 1〜2 行の所見を添え、無い回は集計表だけ出す。失敗しても続行（best-effort）。
 

@@ -424,6 +424,36 @@ class SkipReasonValidationTest(ScriptTestBase):
                 self.assertIn("語彙外", r.stderr)
                 self.assertEqual(self.events(), [], "FATAL なのに publish されている")
 
+    def test_retired_reason_is_a_gap_and_a_warn_not_a_failure(self):
+        """退役語彙（`effort` / meta の `size-tier`。#655）は語彙内なので通すが、gap と WARN で知らせる.
+
+        publish は新しい回しか通さないので、出たなら SKILL 本文が旧手順のまま読まれている。
+        fail-fast にすると計測の 1 回分を丸ごと失う。
+        """
+        for field, reason in (("adversarial_verify", "effort"), ("recall_skeptic", "effort"),
+                              ("meta_reviewer", "effort"), ("meta_reviewer", "size-tier")):
+            with self.subTest(field=field, reason=reason):
+                r = self.publish(self._payload(field, reason))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("payload:%s.skip_reason.retired" % field,
+                              self.last_payload()["measurement_gaps"])
+                self.assertIn("退役語彙", r.stderr)
+
+    def test_current_reasons_and_fired_runs_are_not_retired(self):
+        """起動条件の skip 理由と、起動した回（`fired=true`）には `.retired` を立てない."""
+        for field, reason, fired in (("adversarial_verify", "no-eligible-findings", False),
+                                     ("recall_skeptic", "no-surface", False),
+                                     ("meta_reviewer", "no-high-severity", False),
+                                     ("meta_reviewer", "effort", True),
+                                     ("recall_skeptic", "effort", True)):
+            with self.subTest(field=field, reason=reason, fired=fired):
+                r = self.publish(self._payload(field, reason, fired=fired))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                # BASE_PAYLOAD の meta は旧 payload の `effort` なので、対象の層の gap だけを見る
+                self.assertNotIn("payload:%s.skip_reason.retired" % field,
+                                 self.last_payload()["measurement_gaps"])
+                self.assertNotIn("%s.skip_reason が退役語彙" % field, r.stderr)
+
     def test_vocabulary_is_per_layer(self):
         """**層をまたいだ流用も落とす** — 層ごとにゲートの意味が違う."""
         r = self.publish(self._payload("recall_skeptic", "no-high-severity"))
@@ -2611,7 +2641,7 @@ class PlanGapPublishTest(ScriptTestBase):
         self.assertNotIn("plan", self._gaps("doc_only=0\nscope_mode=full\n", plan=True))
 
     def test_self_review_runs_that_skip_the_plan_or_cannot_be_judged_stay_silent(self):
-        """delta が空の回は構成を plan で決めないので、呼ぶはずの回に数えない（`cap_source` のためだけに呼ぶことはある / #535）。旧版の size ファイル（行が無い）は判定しない."""
+        """delta が空の回は構成を plan で決めないので、呼ぶはずの回に数えない（#535）。旧版の size ファイル（行が無い）は判定しない."""
         for size in ("doc_only=0\nscope_mode=delta\ndelta_files=0\ndelta_lines=0\ndelta_size_tier=small\n",
                      "doc_only=0\nscope_mode=delta\ndelta_lines=3\ndelta_size_tier=small\n",
                      "doc_only=0\nscope_mode=delta\ndelta_files=x\n",
@@ -3424,10 +3454,10 @@ class SchemaMarkerInjectionTest(ScriptTestBase):
     def test_markers_are_injected(self):
         self.publish()
         p = self.last_payload()
-        self.assertEqual(p["adversarial_verify"]["gate_schema"], 2)
+        self.assertEqual(p["adversarial_verify"]["gate_schema"], 3)
         self.assertEqual(p["adversarial_verify"]["calibration_schema"], 3)
-        self.assertEqual(p["meta_reviewer"]["gate_schema"], 3)
-        self.assertEqual(p["recall_skeptic"]["gate_schema"], 4)
+        self.assertEqual(p["meta_reviewer"]["gate_schema"], 4)
+        self.assertEqual(p["recall_skeptic"]["gate_schema"], 5)
         self.assertEqual(p["findings_class"]["schema"], 1)
 
     def test_missing_layer_object_becomes_a_gap(self):
@@ -7657,10 +7687,10 @@ class RetroLayeredSignalTest(RetroFixture):
         self.assertIn("あと 4 件で判定可能** / 絞り込んだ集計全体でも閾値に届かず", out)
         self.assertNotIn("/ 累計では閾値に届かず", out)
 
-    def _meta(self, gen: str, fired: bool) -> dict:
+    def _meta(self, gen: str, fired: bool, gate: int = 4) -> dict:
         return {"effort": "high", "size_tier": "medium", "measurement_gaps": [],
                 "models": self._models("claude-%s" % gen),
-                "meta_reviewer": {"gate_schema": 3, "fired": fired,
+                "meta_reviewer": {"gate_schema": gate, "fired": fired,
                                   "skip_reason": None if fired else "effort-band",
                                   "findings_added": 1 if fired else 0}}
 
@@ -7670,6 +7700,11 @@ class RetroLayeredSignalTest(RetroFixture):
                      + [self._meta("opus-5", True) for _ in range(8)])
         out = self._out()
         self.assertIn("起動対象 8 件（`opus-4-8` 層", out, "起動ゼロの層が鳴っていない")
+
+    def test_meta_samples_before_the_new_gate_are_not_judged(self):
+        """`gate_schema` 3 の回（effort と MAJOR 3 件で起動した時期）は判定に入れない（#655）."""
+        self._events([self._meta("opus-4-8", False, gate=3) for _ in range(8)])
+        self.assertNotIn("1 度も起動していない", self._out())
 
     def test_a_layer_that_did_fire_meta_is_not_reported_as_dead(self):
         """起動している層を「1 度も起動していない」と言わない（判定の反転を殺す）."""
@@ -8033,9 +8068,10 @@ class RetroMissingCountAttributionTest(RetroFixture):
 
 
 class RetroSkepticRemovalSignalTest(RetroFixture):
-    """skeptic の価値率の ⚠️ は xhigh/max 起点の層（`gate_schema` 3）だけで判定する（#264）.
+    """skeptic の価値率の ⚠️ は surface 起点の層（`gate_schema` 5 / #655）だけで判定する.
 
-    high 起点の時期（`gate_schema` 2）はロールバックで判断を終えている。そのサンプルで鳴らし続けると
+    xhigh/max 起点の時期（`gate_schema` 3〜4 / #264）は起動条件が違う別の母集団で、high 起点の時期
+    （`gate_schema` 2）はロールバックで判断を終えている。混ぜて鳴らし続けると
     「⚠️ が出たときだけ行動する」契約が壊れる。
     """
 
@@ -8056,24 +8092,26 @@ class RetroSkepticRemovalSignalTest(RetroFixture):
 
     def test_rings_on_the_gated_layer(self):
         """15 件中 3 件（20%）は閾値 25% を割るので鳴る."""
-        self._events([self._row(3, 1 if i < 3 else 0) for i in range(15)])
+        self._events([self._row(5, 1 if i < 3 else 0) for i in range(15)])
         out = self._out()
         self.assertIn(self.SIGNAL, out)
         self.assertIn("層の撤去を検討する", out)
 
-    def test_silent_on_high_start_samples(self):
-        """同じ価値率でも `gate_schema` 2 のサンプルだけなら鳴らさない."""
-        self._events([self._row(2, 1 if i < 3 else 0) for i in range(15)])
-        self.assertNotIn(self.SIGNAL, self._out())
+    def test_silent_on_earlier_gate_samples(self):
+        """同じ価値率でも `gate_schema` 4（xhigh/max 起点）や 2（high 起点）のサンプルだけなら鳴らさない."""
+        for gate in (4, 2):
+            with self.subTest(gate=gate):
+                self._events([self._row(gate, 1 if i < 3 else 0) for i in range(15)])
+                self.assertNotIn(self.SIGNAL, self._out())
 
     def test_silent_below_the_floor(self):
         """下限 15 件に届かなければ鳴らさない（14 件・価値 0）."""
-        self._events([self._row(3, 0) for _ in range(14)])
+        self._events([self._row(5, 0) for _ in range(14)])
         self.assertNotIn(self.SIGNAL, self._out())
 
     def test_silent_at_the_threshold(self):
         """価値率がちょうど 25%（16 件中 4 件）は鳴らさない."""
-        self._events([self._row(3, 1 if i < 4 else 0) for i in range(16)])
+        self._events([self._row(5, 1 if i < 4 else 0) for i in range(16)])
         self.assertNotIn(self.SIGNAL, self._out())
 
 
@@ -8761,7 +8799,7 @@ class RetroAppendixLayerTest(RetroFixture):
         self.assertNotIn("真の空振り率", self.signals(out))
         self.assertIn("| opus-5-5 | 11 | 1 | 0 | 1（9%） |", out)
         self.assertIn("| opus-5-5（effort low/medium） | 12 | 5 | 0 | 5（42%） |", out)
-        self.assertIn("`（effort X）` の行は effort が high 未満の回", out)
+        self.assertIn("`（effort X）` の行は effort が high 未満で", out)
         j = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)
         self.assertEqual(j["appendix_by_gen"]["opus-5-5"]["true_silent"], 1)
         self.assertEqual(j["appendix_by_gen"]["opus-5-5（effort low/medium）"]["true_silent"], 5)
@@ -8775,6 +8813,24 @@ class RetroAppendixLayerTest(RetroFixture):
                 out = self._out()
                 self.assertNotIn("真の空振り率", self.signals(out))
                 self.assertIn("| opus-4-8（effort low/medium） | 10 |", out)
+
+    def test_a_fixed_config_run_joins_the_main_layer_whatever_its_effort(self):
+        """#655 以降の回（反証の `gate_schema` 3 以上）は effort が構成を変えないので主層に入る.
+
+        `gate_schema` 2 の medium の回は従来どおり別の行（帯の境界。下限を 2 に下げる変異を殺す）。
+        """
+        def fixed(row, gate):
+            return dict(row, effort="medium", adversarial_verify={"gate_schema": gate, "fired": False,
+                                                                  "skip_reason": "no-eligible-findings"})
+        rows = [fixed(self._row("opus-4-8", 0, 0), 3) for _ in range(5)] \
+             + [self._row("opus-4-8", 1, 0) for _ in range(5)]
+        self._events(rows)
+        out = self._out()
+        self.assertIn("真の空振り率（報告 0 件かつ付録推奨 0）が 50%（`opus-4-8` 層 / 5/10）", out)
+        self.assertNotIn("（effort ", out)
+        self._events([fixed(self._row("opus-4-8", 0, 0), 2) for _ in range(5)]
+                     + [self._row("opus-4-8", 1, 0) for _ in range(5)])
+        self.assertIn("| opus-4-8（effort low/medium） | 5 |", self._out())
 
     def test_xhigh_max_and_a_missing_effort_share_the_main_layer(self):
         """high 以上と、effort の値が無い回（既定の high で走っていた）は同じ主層で判定する."""
@@ -9403,8 +9459,8 @@ class RetroAdversarialEffortTest(RetroFixture):
 
     def _adv(self, effort, gen: str | None, dry: bool, reported: int = 0,
              pre: dict | None = None, threshold: str | None = None,
-             verdicts: dict | None = None) -> dict:
-        av = {"gate_schema": 2, "calibration_schema": 3, "fired": not dry,
+             verdicts: dict | None = None, gate: int = 2) -> dict:
+        av = {"gate_schema": gate, "calibration_schema": 3, "fired": not dry,
               "skip_reason": "no-eligible-findings" if dry else None}
         if not dry:
             av.update(verdicts or self.VERDICTS)
@@ -9467,6 +9523,21 @@ class RetroAdversarialEffortTest(RetroFixture):
         self.assertIn("effort 帯別", self._out())
         self._events([r])
         self.assertNotIn("effort 帯別", self._out())
+
+    def test_fixed_config_runs_get_their_own_band(self):
+        """#655 以降の回（`gate_schema` 3）は effort を問わず `fixed` 帯に入れ、high / xhigh+ と混ぜない."""
+        self._events([self._adv("medium", "opus-5-5", True, gate=3),
+                      self._adv("high", "opus-5-5", True, gate=3),
+                      self._adv("xhigh", "opus-5-5", False, gate=3),
+                      self._adv("high", "opus-5-5", True)])
+        out = self._out()
+        self.assertIn("- fixed: 不発 2/3（67%）。#655 以降の回", out)
+        self.assertIn("- high: 不発 1/1（100%）", out)
+        self.assertNotIn("- xhigh+:", out)
+        self.assertNotIn("- other:", out, "gate 3 の medium を other 帯に入れている")
+        adv = self._adv_json()
+        self.assertEqual((adv["by_effort"]["fixed"]["n"], adv["by_effort"]["fixed"]["fired"]), (3, 1))
+        self.assertEqual(adv["n"], 4, "medium の gate 3 の回を設計上非該当として落としている")
 
     def test_the_band_breakdown_sums_to_the_aggregate(self):
         self._events([self._adv("high", "opus-5", True), self._adv("xhigh", "opus-5", False),

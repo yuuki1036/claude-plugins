@@ -860,6 +860,15 @@ THRESHOLD_SPLIT_NOTE = ("> `（閾値 X）` の行は報告閾値が既定でな
 MAIN_EFFORTS = ("high", "xhigh", "max")
 
 
+def effort_fixed(p):
+    """実行時 effort が体数と動的層の起動に効かなくなった後の回か（2026-12-10 決定 / #655）。
+
+    publish が 3 層の版マーカーを常に注入するので、反証の `gate_schema` 3 以上の 1 つで判定する。
+    """
+    d = p.get("adversarial_verify")
+    return isinstance(d, dict) and schema_of(d, "gate_schema") >= 3
+
+
 def apx_layer_of(p):
     """🔁 付録の層キー。世代・報告閾値に加え、主層の閾値の回は effort でも割る（GitHub issue #284）。
 
@@ -869,11 +878,12 @@ def apx_layer_of(p):
 
     **値が無い回は主層に置く**（`gen_threshold_of` と同じ扱い。既定の effort は high）。
     主層でない閾値の回はもともと判定から外れているので、effort ではそれ以上割らない。
+    `effort_fixed` の回（#655 以降）は effort が構成を変えないので、effort を問わず主層に置く。
     """
     key = gen_threshold_of(p)
     e = p.get("effort")
     if not (is_main_threshold_key(key) and is_main_rereview_key(key) and is_main_delta_key(key)) \
-            or e is None or e in MAIN_EFFORTS:
+            or effort_fixed(p) or e is None or e in MAIN_EFFORTS:
         return key
     return "%s（effort %s）" % (key, "low/medium" if e in ("low", "medium") else e)
 
@@ -882,8 +892,9 @@ def is_main_effort_key(key):
     return "（effort " not in key
 
 
-EFFORT_SPLIT_NOTE = ("> `（effort X）` の行は effort が high 未満の回。反証・skeptic・meta・Round 2 が effort で"
-                     "起動しないので世代の行に混ぜず、⚠️ の判定からも外す（#284）")
+EFFORT_SPLIT_NOTE = ("> `（effort X）` の行は effort が high 未満で、反証の `gate_schema` が 3 未満の回（#655 より前）。"
+                     "反証・skeptic・meta・Round 2 が effort で起動しなかったので世代の行に混ぜず、⚠️ の判定からも"
+                     "外す（#284）。#655 以降の回は effort を問わず世代の行に入る")
 
 
 def with_gen(p, key):
@@ -1400,11 +1411,14 @@ def major_only_verdicts(p, d):
 
 
 #: effort 帯の並び（表示順）。`other` は low / medium / 未記録（反証は low / medium を
-#: `effort` の設計上非該当で外すので、ここに残るのは主に未記録の回）
-EFFORT_BANDS = ("high", "xhigh+", "other")
+#: `effort` の設計上非該当で外すので、ここに残るのは主に未記録の回）。`fixed` は #655 以降の回
+#: （`effort_fixed`）で、ゲートが effort に依らないので high / xhigh+ の帯と混ぜない
+EFFORT_BANDS = ("fixed", "high", "xhigh+", "other")
 
 
 def effort_band(p):
+    if effort_fixed(p):
+        return "fixed"
     e = p.get("effort")
     if e == "high":
         return "high"
@@ -1590,11 +1604,12 @@ def layered_signal(st, numer_of, denom_of, min_n, is_hot, render, pending=None, 
 # ロールバック条件の層別要件の正本: triage-dynamic-gates.md `## 8`（meta） / `## 8.5`（skeptic）
 # / `## 9`（反証）
 skeptic = layer_stats("recall_skeptic", "attribution_schema", 2)
-# 撤去条件は xhigh/max 起点に戻した後（`gate_schema` 3 / #264）の層だけで判定する。high 起点の時期の
-# サンプルはロールバックで判断を終えており、混ぜると ⚠️ が鳴り止まない。3 を注入する publish は
-# `attribution_schema` 2 も注入するので、こちらの版で絞れば由来タグの層も揃う
-skeptic_gated = layer_stats("recall_skeptic", "gate_schema", 3)
-meta = layer_stats("meta_reviewer", "gate_schema", 3)
+# 撤去条件は surface 起点に変えた後（`gate_schema` 5 / #655）の層だけで判定する。xhigh/max 起点の時期
+# （3〜4 / #264）は起動条件が違う別の母集団で、high 起点の時期のサンプルはロールバックで判断を終えている。
+# 5 を注入する publish は `attribution_schema` 2 も注入するので、こちらの版で絞れば由来タグの層も揃う
+skeptic_gated = layer_stats("recall_skeptic", "gate_schema", 5)
+# meta も起動条件が「BLOCKER/CRITICAL が 1 件以上」だけになった後（`gate_schema` 4 / #655）で判定する
+meta = layer_stats("meta_reviewer", "gate_schema", 4)
 # Markdown 推敲（self-review のみ / #243）。価値は「提案が 1 件以上あった」（`suggested` の -1 は
 # 測定不能なので価値に数えない）
 md_polish = layer_stats("md_polish", "gate_schema", 1,
@@ -2139,6 +2154,13 @@ def gap_hint(g):
                 "値は集計されない — 親オブジェクトの中へ 1 段戻す（正本の payload "
                 "テンプレート: orchestration-measurement.md `## 16`）"
                 % g[len("payload:"):-len(".misplaced")])
+    # **記述漏れではなく旧手順の残骸**（#655）。値は語彙内なので集計には載るが、起動条件が変わった後の
+    # 回では出ないはずの値。是正先は skip 理由を足すことではなく、SKILL 本文の起動条件で書き直すこと
+    if g.endswith(".skip_reason.retired"):
+        return ("`%s.skip_reason` が退役語彙（`effort` / `size-tier`）。動的層の起動は実行時 effort と"
+                "規模帯に依らない（#655）ので、旧手順のまま読まれていないかを見る — 起動条件の skip 理由で"
+                "書く（正本: orchestration-measurement.md `## 16`）"
+                % g[len("payload:"):-len(".skip_reason.retired")])
     if g == "payload:agents.vocab":
         return ("`agents` のキーが契約外。**記述漏れではなく語彙違反**なので名前を直す — "
                 "契約は `explorer` / `reviewer` / `specialist` / `round2` / `verify` / "
@@ -2286,7 +2308,7 @@ signals.extend(layered_signal(
     skeptic_gated, lambda d: d.get("valuable", 0), lambda d: d.get("fired", 0), 15,
     lambda v, f: pct(v, f) < 25,
     lambda label, v, f, note:
-        "冷や読み skeptic の価値率が %.0f%%（%s / fired %d 件 / gate_schema 3 以上 = xhigh/max 起点）。"
+        "冷や読み skeptic の価値率が %.0f%%（%s / fired %d 件 / gate_schema 5 以上 = surface 起点（effort 非依存 / #655））。"
         "層の撤去を検討する撤去条件"
         "（triage-dynamic-gates.md `## 8.5`）に該当%s" % (pct(v, f), label, f, note),
     pending=layer_pending.setdefault("skeptic 価値率", []),
@@ -2305,7 +2327,7 @@ _meta_dead = layered_signal(
     meta, lambda d: d.get("fired", 0), lambda d: d.get("n", 0), 8,
     lambda fired, n: fired == 0,
     lambda label, fired, n, note:
-        "meta-reviewer が起動対象 %d 件（%s / gate_schema>=3・effort 帯内）で 1 度も"
+        "meta-reviewer が起動対象 %d 件（%s / gate_schema 4 以上 = BLOCKER/CRITICAL 起点（effort 非依存 / #655））で 1 度も"
         "起動していない。起動ゲートの再検討が要る%s" % (n, label, note),
     pending=layer_pending.setdefault("meta の起動ゼロ", []),
     past=layer_past.setdefault("meta の起動ゼロ", []))
@@ -2316,7 +2338,7 @@ else:
         meta, lambda d: d.get("valuable", 0), lambda d: d.get("fired", 0), 10,
         lambda v, f: pct(v, f) < 20,
         lambda label, v, f, note:
-            "meta-reviewer の価値率が %.0f%%（%s / fired %d 件 / gate_schema>=3）。"
+            "meta-reviewer の価値率が %.0f%%（%s / fired %d 件 / gate_schema 4 以上）。"
             "層を畳むロールバック条件（triage-dynamic-gates.md `## 8`）に該当%s"
             % (pct(v, f), label, f, note),
         pending=layer_pending.setdefault("meta 価値率", []),
@@ -2993,7 +3015,10 @@ for name, st in (("skeptic", skeptic), ("meta", meta), ("反証", adversarial),
 # 注記）。帯ごとに意味が違うので、帯の後に読み方を 1 句添える
 _adv_bands = adversarial["by_effort"]
 if _adv_bands:   # 判定対象の回が 1 件でもあれば帯の内訳も埋まる（`layer_stats`）
-    _band_note = {"high": "ゲートが BLOCKER 60-94 / CRITICAL 80-94 だけなので、MAJOR しか出ない回は"
+    _band_note = {"fixed": "#655 以降の回（実行時 effort を問わない）。ゲートは対象（高 band の BLOCKER 60-94 / "
+                           "CRITICAL 80-94 と、high-risk surface の緩和帯の CRITICAL 70-79 / MAJOR 85-94）が "
+                           "1 件以上。MAJOR しか出ない回は緩和帯を除いて構造的に不発",
+                  "high": "ゲートが BLOCKER 60-94 / CRITICAL 80-94 だけなので、MAJOR しか出ない回は"
                           "構造的に不発（high-risk surface の MAJOR 85-94 / CRITICAL 70-79 を除く）",
                   "xhigh+": "ゲートは報告見込みの全 severity。不発は報告見込みの指摘 0 件に近く、"
                             "報告 0 件率の表で見る",

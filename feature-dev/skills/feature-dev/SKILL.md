@@ -82,7 +82,7 @@ Summary:
 - `xhigh`: Multi-explorer (≤5), multi-architect (≤3).
 - `max`: Full upper bounds — explorer ≤6, architect ≤3.
 
-Phase 6 reviewer counts are not decided here: self-review's own triage sizes the fleet from the diff under the same `${CLAUDE_EFFORT}`.
+Phase 6 reviewer counts are not decided here: self-review's own triage sizes the fleet from the diff, with fixed caps that do not follow `${CLAUDE_EFFORT}` (2026-12-10 decision / #655).
 
 ## Cost×Precision Pipeline Principles (adopted / dropped)
 

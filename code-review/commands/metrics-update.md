@@ -8,7 +8,6 @@ allowed-tools:
   - Grep
   - Glob
   - AskUserQuestion
-  - Agent
 argument-hint: "[--split-version <版>]"
 ---
 

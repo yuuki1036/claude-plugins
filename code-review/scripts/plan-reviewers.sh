@@ -2,7 +2,7 @@
 # plan-reviewers.sh — reviewer の構成を決め（plan）、確定したテーブルを起動前に検算する（check）。GitHub issue #351
 #
 # Usage:
-#   plan-reviewers.sh plan --effort <low|medium|high|xhigh|max> --size-tier <small|medium|large|unknown> \
+#   plan-reviewers.sh plan --size-tier <small|medium|large|unknown> \
 #     [--activated <観点,...>] [--prior <観点,...>] [--delta] [--rereview] [--focus <観点,...> | --exclude <観点,...>] \
 #     [--spec <path>]... [--spec-source pr-issue:#N | knowledge:<path>]... [--issue-id <ID>]... \
 #     [--pr-issue-body <file>]... [--pr <N>]

@@ -5,7 +5,6 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Agent
   - Skill
 argument-hint: "[PR番号]"
 ---
