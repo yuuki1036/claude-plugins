@@ -408,6 +408,29 @@ class ReceiptLogTest(HookTestCase):
             self._run(root)
             self.assertEqual(self._flags(self._receipts(root)[0]), (True, False, True))
 
+    def test_worktree_commit_recorded_when_hook_runs_in_main_checkout(self):
+        """Desktop の worktree のセッション: hook はメインのチェックアウトで走り、commit した作業ツリーは入力の cwd にある.
+
+        cwd を見ずに hook の作業ディレクトリで reflog を読むと、メインの HEAD を見て 1 件も記録しない（GitHub issue #429）
+        """
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            wt = root.parent / (root.name + "-wt")
+            self.addCleanup(shutil.rmtree, wt, True)
+            repo.git("worktree", "add", "-q", "-b", "wt", str(wt))
+            wt_repo = TempGitRepo.at(wt)
+            (wt / "a.txt").write_text("2")
+            self._review(root, wt_repo.write_tree())
+            wt_repo.commit("feat: x", filename="a.txt", body="2")
+            res = self.run_hook(self.bash_payload(self.CMD, cwd=str(wt)), cwd=root)
+            self.assertNotIn("Unexpected", res.stderr)
+            got = self._receipts(root)
+            self.assertEqual(len(got), 1, res.stderr)
+            self.assertEqual(got[0]["sha"], wt_repo.head_sha())
+            self.assertEqual(self._flags(got[0]), (True, True, False))
+            self.assertFalse((wt / ".claude" / "events.jsonl").exists(), "worktree の側へ書いている")
+
     def test_skipped_review_counts_as_no_receipt(self):
         """別のファイルのレビューの tree しか無い commit（レビューを飛ばした）は「記録が無い」."""
         for files in (("a.txt",), ("a.txt", "c.txt")):

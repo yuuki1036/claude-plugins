@@ -235,6 +235,34 @@ class OnCommitTest(HookTestCase):
                     self.assertSilent(self.run_hook(self.bash_payload(cmd), cwd=repo_path), cmd)
             self.assertEqual(self._events(repo_path), [])
 
+    def test_worktree_commit_published_when_hook_runs_in_main_checkout(self):
+        """Desktop の worktree のセッション: hook はメインのチェックアウトで走り、commit した作業ツリーは入力の cwd にある.
+
+        cwd を見ずに hook の作業ディレクトリで reflog を読むと、メインの HEAD を見て発行しない（GitHub issue #429）
+        """
+        with TempGitRepo() as main:
+            repo = TempGitRepo.at(main)
+            repo.commit("init", committed_at="2020-01-01T00:00:00")
+            wt = main.parent / (main.name + "-wt")
+            self.addCleanup(shutil.rmtree, wt, True)
+            repo.git("worktree", "add", "-q", "-b", "wt", str(wt))
+            sha = TempGitRepo.at(wt).commit("feat: worktree で追加", filename="w.txt")
+            res = self.run_hook(self.bash_payload('git commit -m "feat: x"', cwd=str(wt)), cwd=main)
+            self.assertNotIn("Unexpected", res.stderr)
+            events = self._events(main)
+            self.assertEqual([e["payload"]["sha"] for e in events], [sha], res.stderr)
+            self.assertEqual(events[0]["payload"]["type"], "feat")
+            self.assertFalse((wt / ".claude" / "events.jsonl").exists(), "worktree の側へ書いている")
+
+    def test_commit_in_another_repository_is_not_published(self):
+        """cwd が Claude の `cd` で別の repo に動いた回: その repo の commit をこの project の commit として出さない."""
+        with TempGitRepo() as main, TempGitRepo() as other:
+            TempGitRepo.at(main).commit("init", committed_at="2020-01-01T00:00:00")
+            TempGitRepo.at(other).commit("feat: 別の repo")
+            res = self.run_hook(self.bash_payload("cd x && git commit -m y", cwd=str(other)), cwd=main)
+            self.assertIn("commit in another repository", res.stderr)
+            self.assertEqual(self._events(main), [])
+
     def test_latest_reflog_entry_must_be_a_commit(self):
         """commit の直後でも、最新の reflog がブランチ切り替えなら新しい commit とは扱わない."""
         with TempGitRepo() as repo_path:

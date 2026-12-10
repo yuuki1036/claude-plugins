@@ -11,9 +11,11 @@ INPUT=$(safe_hook_input)
 if command -v jq &>/dev/null; then
   COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
   TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || true)
+  HOOK_CWD=$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)
 else
   COMMAND=$(echo "$INPUT" | grep -oE '"command"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"command"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
   TOOL_NAME=$(echo "$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
+  HOOK_CWD=$(echo "$INPUT" | grep -oE '"cwd"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"cwd"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
 fi
 
 # Bash 以外は無視
@@ -33,8 +35,26 @@ if printf '%s\n' "$CMD_STRIPPED" | grep -qE -- '--dry-run|--help|--amend'; then
   safe_hook_error Validation "skipped commit flavor"
 fi
 
+# 入力の cwd（Claude が commit した作業ツリー）へ移ってから判定する。Desktop の worktree のセッションでは、hook は
+# メインのチェックアウトの root で走る（CC の docs の worktrees の頁）。そこで reflog を読むとメインの HEAD を見て、
+# worktree の commit を毎回「HEAD が更新されていない」で落としていた（GitHub issue #429。2026-11-08 を最後に commit:created が出ていなかった）
+if [ -n "$HOOK_CWD" ] && [ -d "$HOOK_CWD" ]; then
+  cd "$HOOK_CWD" 2>/dev/null || safe_hook_error NotFound "cannot cd to hook cwd"
+fi
+
 # git リポジトリ外なら無視
 git rev-parse --git-dir >/dev/null 2>&1 || safe_hook_error NotFound "not a git repository"
+
+# 発行先は CLAUDE_PROJECT_DIR の events.jsonl なので、別の repo の commit は発行しない。cwd は Claude の `cd` に付いて
+# 動くので、`cd <別 repo> && git commit` の後は別の repo の reflog を読む（同じ repo の worktree は common dir が同じ）
+# `pwd -P` で揃える（macOS の /tmp と /private/tmp のように、同じ dir が symlink 越しに別の文字列になる）
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+  PROJECT_GCD=$(cd "$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P || true)
+  CWD_GCD=$(cd "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P || true)
+  if [ -n "$PROJECT_GCD" ] && [ "$PROJECT_GCD" != "$CWD_GCD" ]; then
+    safe_hook_error Validation "commit in another repository"
+  fi
+fi
 
 # このコマンドが「この」リポジトリに commit を作ったかを、HEAD の reflog の最新エントリで確かめる。
 # コマンド文字列だけでは決まらない: `cd <別 repo> && git commit` / `git -C <別 repo> commit` /
