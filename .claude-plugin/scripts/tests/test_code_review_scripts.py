@@ -5313,6 +5313,29 @@ class RetroRerunTest(RetroFixture):
         got = self.retro_json()
         self.assertEqual((got["left_unreviewed"], got["left_denom"], got["left_unknown"]), (2, 4, 1))
 
+    def test_the_correlation_table_does_not_clobber_the_rerun_counts(self):
+        """相関の表と `rerun` の両方を持つ入力で、retro が最後まで出る（GitHub issue #660）.
+
+        相関の表のループ変数が回し直しの集計と同じ名前だと、モジュールの階層で上書きされ、
+        回し直しの節が層の相関係数を dict として読んで TypeError で止まる（rc 2）。
+        """
+        rows = []
+        for i in range(12):
+            r = self._r(i % 3, at_cap=(i % 3 == 2))
+            r.update({"size_tier": "small", "models": self._models("claude-opus-5"),
+                      "agents": {"explorer": 0, "reviewer": 3 + i % 6, "specialist": 0,
+                                 "round2": 0, "verify": 0},
+                      "duration_fleet_min": 10 + (i % 6) * 8})
+            rows.append(r)
+        self._events(rows)
+        res = self.run_script(RETRO, env=self._env())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("**体数 vs fleet 時間の相関**", res.stdout, "前提の相関の表が出ていない")
+        self.assertIn("（`rerun` を持つ回 n=12 / #643）: 回し直し 0 回 4・1 回 4・2 回以上 4 / "
+                      "上限に達した回 4（33%）", res.stdout)
+        got = self.retro_json()
+        self.assertEqual((got["n"], got["zero"], got["one"], got["two_plus"], got["at_cap"]), (12, 4, 4, 4, 4))
+
     def test_malformed_rerun_is_not_counted(self):
         bad = [{"rerun": "x"}, {"rerun": {"reruns": True}}, {"rerun": {"reruns": "1"}},
                {"rerun": {"reruns": 1.5}}]
