@@ -5265,6 +5265,75 @@ class RetroUnreachableWaitTest(RetroFixture):
         self.assertNotIn("達成不能", out)
 
 
+class RetroRerunTest(RetroFixture):
+    """self-review の回し直しの節（GitHub issue #643）.
+
+    #446 で入れた回し直しの上限が効いているかを、回数ごとの件数・上限に達した回・前の Step 7 で直した行が
+    次の回の見直しに数えられなかった回の割合で読む。値の意味は orchestration-measurement.md `## 16` の `rerun`。
+    """
+
+    @staticmethod
+    def _r(reruns, at_cap=False, prev=None) -> dict:
+        r = {"effort": "high", "measurement_gaps": [],
+             "rerun": {"schema": 1, "reruns": reruns, "max_reruns": 2, "at_cap": at_cap}}
+        if prev is not None:
+            r["rerun"]["prev_fix"] = prev
+        return r
+
+    def retro_json(self) -> dict:
+        r = self.run_script(RETRO, "--json", env=self._env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["rerun"]
+
+    def test_no_rerun_rows_prints_no_target(self):
+        self._events([{"effort": "high", "measurement_gaps": []}])
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("**self-review の回し直し**: 判定対象なし（`rerun` を持つ回が 0 件）", out)
+
+    def test_rerun_buckets_and_at_cap(self):
+        self._events([self._r(0), self._r(0), self._r(1), self._r(2, True), self._r(3, True)])
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("（`rerun` を持つ回 n=5 / #643）: 回し直し 0 回 2・1 回 1・2 回以上 2 / 上限に達した回 2（40%）",
+                      out)
+        self.assertIn("前の Step 7 の結果: 判定対象なし", out)
+        got = self.retro_json()
+        self.assertEqual((got["n"], got["zero"], got["one"], got["two_plus"], got["at_cap"]), (5, 2, 1, 2, 2))
+
+    def test_prev_fix_next_breakdown_and_unreviewed_ratio(self):
+        left = {"next": "stop", "changed_lines": 12, "rereviewed": False}
+        checked = {"next": "rerun", "changed_lines": 5, "rereviewed": True}
+        skipped = {"next": "rerun", "changed_lines": 3, "rereviewed": False}
+        nothing = {"next": "none", "changed_lines": 0, "rereviewed": False}
+        old = {"next": "stop"}
+        self._events([self._r(0, prev=left), self._r(1, prev=checked), self._r(0, prev=skipped),
+                      self._r(0, prev=nothing), self._r(0, prev=old)])
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("前の Step 7 の結果（`prev_fix` n=5）: none 1・rerun 2・stop 2 / "
+                      "直した行が次の回の見直しに数えられなかった回 2/4（50%）・判定できない 1 件", out)
+        got = self.retro_json()
+        self.assertEqual((got["left_unreviewed"], got["left_denom"], got["left_unknown"]), (2, 4, 1))
+
+    def test_malformed_rerun_is_not_counted(self):
+        bad = [{"rerun": "x"}, {"rerun": {"reruns": True}}, {"rerun": {"reruns": "1"}},
+               {"rerun": {"reruns": 1.5}}]
+        rows = [dict({"effort": "high", "measurement_gaps": []}, **b) for b in bad]
+        rows.append(self._r(0, prev={"next": "bogus", "changed_lines": 1, "rereviewed": False}))
+        # list / dict の `next` は `in` に渡すと unhashable で集計全体が止まる（他のマシンのログ・壊れた行）
+        rows.append(self._r(0, prev={"next": [], "changed_lines": 1, "rereviewed": False}))
+        rows.append(self._r(0, prev={"next": {}, "changed_lines": 1, "rereviewed": False}))
+        rows.append(self._r(1, at_cap="yes"))
+        self._events(rows)
+        got = self.retro_json()
+        self.assertEqual((got["n"], got["zero"], got["one"], got["at_cap"], got["prev_fix"]["n"]),
+                         (4, 3, 1, 0, 0))
+
+    def test_the_section_raises_no_signal(self):
+        self._events([self._r(2, True, prev={"next": "stop", "changed_lines": 9, "rereviewed": False})] * 10)
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("**self-review の回し直し**（", out)
+        self.assertNotIn("回し直し", self.signals(out))
+
+
 class RetroCalibrationRepresentativeTest(RetroFixture):
     """上流較正の代表層と世代の数え上げから `unrecorded` / `mixed` を外す（GitHub issue #251）.
 
