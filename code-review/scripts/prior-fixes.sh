@@ -7,10 +7,10 @@
 #   prior-fixes.sh match --extra <path>   # self-review の `--prior-findings` の分も合わせて出す（GitHub issue #313）
 #   prior-fixes.sh clear    # 今回の diff に入った分を記録から消す（publish-review-event.sh が呼ぶ）
 #   prior-fixes.sh before-fix [--since <tree>]   # Step 7 が直す前の作業ツリーを記録する（GitHub issue #446）
-#   prior-fixes.sh after-fix [--effort <effort>]  # 直した後に、レビューを通していない行と回し直しの回数を出す
+#   prior-fixes.sh after-fix  # 直した後に、レビューを通していない行と回し直しの回数を出す
 #   prior-fixes.sh review-started [--since <tree>] [--staged]  # self-review の Step 1。直した後の見直しが始まったら記録する
 #   prior-fixes.sh push-check     # push の前に、見直していない修正があるかを出す（hook の unreviewed-fix-guard.sh が呼ぶ）
-#   prior-fixes.sh rerun-state [--since <tree>] [--effort <effort>] [--mark]  # publish が payload の `rerun` に載せる値を出す
+#   prior-fixes.sh rerun-state [--since <tree>] [--mark]  # publish が payload の `rerun` に載せる値を出す
 #
 # 記録は作業ツリー単位（`review_path priorfix`）なので、次のセッションの self-review からも読める。
 # match は triage-signals.sh が書いた diff（`review_path diff`）を読む。record / match / clear の本体は
@@ -20,11 +20,11 @@
 # before-fix / after-fix（GitHub issue #446）: Step 7 の修正は再レビューを通らない。回し直すたびに新しい指摘を
 # 直すので、回し直しが収まらなかった（11 回続いた実例）。before-fix が直す前の作業ツリーの tree を記録し、
 # after-fix がその後に変わったファイルと行数（= レビューを通していない行）を出す。次の self-review が
-# `--since=<その tree>` で回し直した回だけ回数を 1 足し、effort で決めた上限に来たら `next=stop` を出す。
+# `--since=<その tree>` で回し直した回だけ回数を 1 足し、上限（MAX_RERUNS）に来たら `next=stop` を出す。
 # 記録は作業ツリーごと（`review_path fixbase`）で、ブランチを見ない（detached HEAD でも出す）。
 #
 # review-started / push-check（GitHub issue #637）: 直した修正を見直さないまま push しても止まらなかった。
-# 記録に 3 つのキーを足す。after-fix が `next=`（hook からは Step 7 の effort が見えないので、上限の判定を残す）、
+# 記録に 3 つのキーを足す。after-fix が `next=`（hook は上限を再計算しないので、上限の判定を残す）、
 # 次の self-review の Step 1 が `reviewed=1`（`--since=<記録の tree>` か、`--since` も `--staged` も無い回。
 # 後者は diff 全体を見直すので、prior-fixes-guide.md の 5 節と同じく見直しに数える）、push-check が止めた
 # 回の作業ツリーの tree を `blocked=`。同じ作業ツリーで 2 回目の push は通す。どのキーも before-fix が消す。
@@ -56,15 +56,8 @@ current_tree() {
   review_snapshot_tree all
 }
 
-# 回し直しの上限。feature-dev の G-V ループ（review-loop.md の Step 3.1）と同じ表で、知らない値は medium に倒す
-max_reruns() {
-  case "$1" in
-    low) echo 0 ;;
-    high) echo 2 ;;
-    xhigh|max) echo 3 ;;
-    *) echo 1 ;;
-  esac
-}
+# 回し直しの上限。実行時 effort では変えない。feature-dev の G-V ループの表とは別の値（#655）
+readonly MAX_RERUNS=1
 
 # 記録の 1 キーを書き換える（同じキーの行を除いて足す）。同じ dir の一時ファイルから mv するので、途中で
 # 失敗しても記録は前の中身のまま残る
@@ -81,7 +74,7 @@ fixbase_set() {
 case "$CMD" in
   before-fix|after-fix|review-started|push-check|rerun-state)
     BASEFILE=$(review_path fixbase) || exit 2
-    SINCE=""; EFFORT=""; STAGED=0; MARK=0
+    SINCE=""; STAGED=0; MARK=0
     shift
     if [ "$CMD" = push-check ] && [ $# -gt 0 ]; then
       echo "usage: prior-fixes.sh push-check（引数は受けない）" >&2
@@ -91,12 +84,10 @@ case "$CMD" in
       # self-review は `--since=<tree>` の形で受けるので、`=` の形も空白区切りと同じに読む
       case "$1" in
         --since=*) SINCE="${1#--since=}"; shift ;;
-        --effort=*) EFFORT="${1#--effort=}"; shift ;;
         --since) [ $# -ge 2 ] || { echo "FATAL: --since に値が必要" >&2; exit 2; }; SINCE="$2"; shift 2 ;;
-        --effort) [ $# -ge 2 ] || { echo "FATAL: --effort に値が必要" >&2; exit 2; }; EFFORT="$2"; shift 2 ;;
         --staged) STAGED=1; shift ;;
         --mark) MARK=1; shift ;;
-        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix [--effort <effort>] | review-started [--since <tree>] [--staged] | rerun-state [--since <tree>] [--effort <effort>] [--mark]" >&2; exit 2 ;;
+        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix | review-started [--since <tree>] [--staged] | rerun-state [--since <tree>] [--mark]" >&2; exit 2 ;;
       esac
     done
     # add -A はリポジトリ全体が対象なので、作業ツリーのルートで走らせる
@@ -153,7 +144,7 @@ case "$CMD" in
       if [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then  # mutation-ok: before-fix の同じ式と同じ理由で、1 個目の && を || にしても結果は変わらない
         RERUNS=$((PREV_RERUNS + 1))
       fi
-      MAX=$(max_reruns "$EFFORT")
+      MAX=$MAX_RERUNS
       AT_CAP=0
       if [ "$RERUNS" -ge "$MAX" ]; then
         AT_CAP=1
@@ -261,7 +252,7 @@ case "$CMD" in
         <(git diff --no-renames --name-only -z "$PREV_TREE" "$NEW" 2>/dev/null | tr '\0' '\n' | sort -u) \
         <(git ls-files --others --exclude-standard -z 2>/dev/null | tr '\0' '\n' | sort -u) | grep -c . || true)
     fi
-    MAX=$(max_reruns "$EFFORT")
+    MAX=$MAX_RERUNS
     if [ "$FILES" -eq 0 ]; then
       NEXT=none
     elif [ "$PREV_RERUNS" -ge "$MAX" ]; then
@@ -274,7 +265,7 @@ case "$CMD" in
     fixbase_set changed_files "$FILES" || true
     fixbase_set changed_lines "$LINES" || true
     fixbase_set max_reruns "$MAX" || true
-    # push-check が上限の判定を読む（hook からは effort が見えない）。書けなくても報告は続ける
+    # push-check が上限の判定を読む（hook は上限を再計算しない）。書けなくても報告は続ける
     fixbase_set next "$NEXT" || true
     echo "fix_base=$PREV_TREE"
     echo "changed_files=$FILES"
@@ -322,5 +313,5 @@ case "$CMD" in
     fi
     exec python3 "$HERE/lib/prior_fixes.py" match "$FILE" "$BRANCH" "$(review_path diff)" ;;
   clear)  exec python3 "$HERE/lib/prior_fixes.py" clear "$FILE" "$BRANCH" "$(review_path diff)" ;;
-  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix [--effort <effort>]|review-started [--since <tree>] [--staged]|push-check|rerun-state [--since <tree>] [--effort <effort>] [--mark]" >&2; exit 2 ;;
+  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix|review-started [--since <tree>] [--staged]|push-check|rerun-state [--since <tree>] [--mark]" >&2; exit 2 ;;
 esac

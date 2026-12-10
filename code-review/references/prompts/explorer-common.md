@@ -30,7 +30,7 @@ git rev-parse HEAD   # {{HEAD_SHA}} と一致することを必ず確認する
 
 **この worktree には `node_modules` などの gitignore 対象の依存が存在しない。** 依存の実装を辿る必要があるときは、メインリポジトリ側の絶対パス `{{MAIN_ROOT}}` の配下を読む（存在する依存 dir はプロンプト冒頭に列挙されている）。
 
-- **「依存を読めない」で探索を打ち切らないこと。** そこで落とした事実は下流 reviewer が `unmet_information` に載せることになり、Round 2 が走る構成でしか回収されない
+- **「依存を読めない」で探索を打ち切らないこと。** そこで落とした事実は下流 reviewer が `unmet_information` に載せることになり、回収されない（Round 2 は起動しない / #655）
 - **`{{MAIN_ROOT}}` は PR の HEAD ではない**。依存以外（探索対象のコード）は必ずこの worktree のファイルを読む。メイン側はユーザーの作業ツリーで PR と無関係な状態を含みうる
 
 self-review からは `isolation: "worktree"` を使わないためこの節はスキップ可。

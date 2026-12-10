@@ -16,8 +16,8 @@ allowed-tools:
   - Skill
 ---
 
-<!-- 正本依存（SSoT pin）。「前提」の節の effort の 2 つのつまみ（frontmatter の effort と実行時の `${CLAUDE_EFFORT}`）の説明は orchestration-guide.md `## 5` の effort 設計意図を要約したもの。正本が変わったら「前提」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @bb203619 -->
+<!-- 正本依存（SSoT pin）。「前提」の節の effort の説明（実行時の `${CLAUDE_EFFORT}` が体数と動的層に効かないこと）は orchestration-guide.md `## 5` の effort 設計意図を要約したもの。正本が変わったら「前提」を確認して pin を打ち直す -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
 
 # Self Review
 
@@ -32,7 +32,7 @@ allowed-tools:
 
 ## コスト×精度パイプライン設計（採用/不採用）
 
-ルート CLAUDE.md「コスト×精度パイプライン設計指針」の 10 原則のうち **採用: 1（ファネル = Phase 0 triage で高コスト reviewer を通過分に絞る）/ 2（2 軸スコア化 = confidence × severity マトリクス。**ただしコメント推敲（B 系統）と Markdown 推敲は 2 軸を持たずマトリクスを通さない別枠経路** / v2.45.0・v2.131.0）/ 3（段階予算 = `${CLAUDE_EFFORT}` → explorer/reviewer 体数）/ 4（モデルルーティング = explorer:sonnet / reviewer:opus / meta:opus / 反証:opus / Markdown 推敲:opus）/ 7（敵対的独立検証 = Phase 4.9 反証レイヤー、recall 側は Phase 4.8 冷や読み skeptic）/ 8（外部オラクル = Step 1.7 の機械層先行実行。**プロジェクトが `.claude/review-oracles.sh` で宣言したときのみ**。宣言が無ければ no-op で、コマンドはプラグイン側で推測しない / v2.69.0・ADR-20260817170000）**。**捨てた**: 5（暴走ガード）は反復・起票を持たない単発レビューのため不要、6（証拠ラダー）は指摘蓄積・昇格の責務を failure-journal に委ねた。
+ルート CLAUDE.md「コスト×精度パイプライン設計指針」の 10 原則のうち **採用: 1（ファネル = Phase 0 triage で高コスト reviewer を通過分に絞る）/ 2（2 軸スコア化 = confidence × severity マトリクス。**ただしコメント推敲（B 系統）と Markdown 推敲は 2 軸を持たずマトリクスを通さない別枠経路** / v2.45.0・v2.131.0）/ 3（段階予算 = 規模帯・high-risk surface・BLOCKER/CRITICAL の有無で層を足す。実行時 effort では変えない / #655）/ 4（モデルルーティング = explorer:sonnet / reviewer:opus / meta:opus / 反証:opus / Markdown 推敲:opus）/ 7（敵対的独立検証 = Phase 4.9 反証レイヤー、recall 側は Phase 4.8 冷や読み skeptic）/ 8（外部オラクル = Step 1.7 の機械層先行実行。**プロジェクトが `.claude/review-oracles.sh` で宣言したときのみ**。宣言が無ければ no-op で、コマンドはプラグイン側で推測しない / v2.69.0・ADR-20260817170000）**。**捨てた**: 5（暴走ガード）は反復・起票を持たない単発レビューのため不要、6（証拠ラダー）は指摘蓄積・昇格の責務を failure-journal に委ねた。
 
 ## 設計原則: Generator と分離された Evaluator
 
@@ -46,9 +46,9 @@ Phase 0 の explorer/reviewer 並列起動も同じ思想で、reviewer は expl
 
 ## 前提
 
-- **effort のつまみは 2 つあり、別物**（GitHub issue #106）:
-  - **skill frontmatter の `effort`** — オーケストレーター（メインループ）専用。**reviewer にも動的ラウンドにも効かない**
-  - **実行時 `${CLAUDE_EFFORT}`** — reviewer / specialist の effort と、動的ラウンド（meta-reviewer / 冷や読み skeptic / 反証ゲート / Round 2 の段数）の**起動条件を支配する**（正本: orchestration-guide.md `## 5`）
+- **実行時 `${CLAUDE_EFFORT}` は体数にも動的層の起動にも効かない**（2026-12-10 決定 / #655）。オーケストレーター本人の思考量にだけ効き、payload の `effort` に記録するだけ:
+  - **skill frontmatter の `effort`** — オーケストレーター（メインループ）の既定値。reviewer にも動的ラウンドにも効かない
+  - reviewer / specialist の effort は `high` に固定する。動的層（meta-reviewer / 冷や読み skeptic / 反証）は変更の中身（high-risk surface・BLOCKER / CRITICAL の有無・反証の対象帯）で起動する（正本: orchestration-guide.md `## 5`）
 
 ## 実行手順
 
@@ -59,7 +59,7 @@ Phase 0 の explorer/reviewer 並列起動も同じ思想で、reviewer は expl
 
 | 分冊 | Read するタイミング |
 |---|---|
-| `orchestration-dynamic-rounds.md` | 動的ラウンド（Round 2 / meta-reviewer / skeptic / 反証）の**いずれかを実行すると決まったとき** |
+| `orchestration-dynamic-rounds.md` | 動的ラウンド（meta-reviewer / skeptic / 反証）の**いずれかを実行すると決まったとき** |
 | `orchestration-measurement.md` | **publish の直前**（Step 6.4） |
 | `orchestration-optional-flows.md` | Issue 必読 / Vault 照合 / 訂正の伝播前ガード / embed mode の**適用条件を満たしたとき** |
 | `md-polish-guide.md` | Markdown 推敲を**起動すると決まったとき**（Step 2。self-review 限定） |
@@ -101,7 +101,7 @@ self-review では `isolation: "worktree"` を使わない等の差分は orches
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-4.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
-### 4.5 Adaptive deepening: Round 2（unmet_information 起点 / 動的）
+### 4.5 Adaptive deepening: Round 2（起動しない / #655）
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-4.5.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
@@ -111,7 +111,7 @@ Step 4.5 の後は実行順に 4.8 → 4.6 + 4.9（同じメッセージで発�
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-4.8.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
-### 4.6 Meta-reviewer ラウンド（v2.12.0 / 動的・**4.9 反証と同一 wave**。実行順は `4.5 → 4.8 の skeptic 統合 → 4.6 meta + 4.9 反証を同一メッセージで一括発行 → mark wave → [meta 由来の追加反証バッチ] → 4.7 → Step 5`。両者は互いの出力に依存しないので直列に置かない / **片方がスキップでも他方はそのまま発行する** / #122）
+### 4.6 Meta-reviewer ラウンド（v2.12.0 / 動的・**4.9 反証と同一 wave**。実行順は `4.8 の skeptic 統合 → 4.6 の冒頭で起動を判定 → 4.6 meta + 4.9 反証を同一メッセージで一括発行 → mark wave → [meta 由来の追加反証バッチ] → 4.7 → Step 5`。両者は互いの出力に依存しないので直列に置かない / **片方がスキップでも他方はそのまま発行する** / #122）
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-4.6.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 

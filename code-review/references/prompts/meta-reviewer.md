@@ -1,6 +1,6 @@
 ## 6. Meta-reviewer テンプレート（v2.12.0 追加 / Phase 5.6）
 
-BLOCKER または CRITICAL 指摘が出た場合のみ起動される、「ここまでの結果を踏まえて見落とし観点を探す」役割の reviewer。effort = xhigh / max でのみ実行。
+BLOCKER または CRITICAL 指摘が出た場合のみ起動される、「ここまでの結果を踏まえて見落とし観点を探す」役割の reviewer（起動条件の正本は triage-dynamic-gates.md `## 8`）。
 
 ```
 あなたはコードレビューのメタレビュアーです。複数の reviewer が並列実行した結果と diff を受け取り、**他の reviewer が見落としている観点や指摘** を探してください。

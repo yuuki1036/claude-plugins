@@ -1,11 +1,12 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @d7a82e6d -->
-<!-- SSOT: code-review/references/orchestration-guide.md#8a @4886881f -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f2507d79 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#8a @8b3352a3 -->
 <!-- SSOT: code-review/references/triage-guide.md#2.5 @b0730968 -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @2e507504 -->
-<!-- SSOT: code-review/references/triage-guide.md#5 @80247591 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @7bac5e24 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @8b4697ae -->
+<!-- SSOT: code-review/references/triage-guide.md#4 @af3b4421 -->
+<!-- SSOT: code-review/references/triage-guide.md#5 @d5b88e31 -->
+<!-- SSOT: code-review/references/triage-guide.md#6.3 @d4950ada -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @50b65482 -->
+<!-- SSOT: code-review/references/triage-guide.md#7 @cd61357c -->
 ### 3. Phase 0: トリアージ
 
 `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` を Read で読み込み、そのロジックに従ってエージェント構成を決定する。
@@ -29,12 +30,12 @@ diff の特性を分析し、必要なエージェントタイプを判定する
 
 Step 1 で Read した PR コンテキスト（説明・issue コメント・レビューサマリ・行単位コメント）もタイプ判定の参考にする（例: 説明に「セキュリティ修正」、行単位コメントで認可周りが議論されている → security reviewer を追加）。
 
-#### 3.2 Stage 2: 体数・フォーカス・冗長度決定
+#### 3.2 Stage 2: 体数・フォーカス決定
 
-**default-mode の回だけ**、reviewer の体数・単独か束ねか・落とす観点を**自分で数えず** `plan-reviewers.sh plan` に決めさせる（GitHub issue #351。triage-guide の表を読んで数えた回に、high の上限 6 を 5 と数え、仕様ソースがあるのに spec-compliance より security を先に取った）。それ以外のモードはモードの推奨構成に従い、構成を決めるためには plan も check も呼ばない。ただし Round 2（Step 5.5）を通るモードは、圧縮するかを決める `cap_source` を得るために plan を呼ぶ（`--pr` / `--effort "${CLAUDE_EFFORT}"` / `--size-tier`。`--activated` は空でよい。`cap_source` の行だけを使い、構成の行は読まず、check も呼ばない。帯を手で当てて決めない / 2026-11-28 決定・GitHub issue #535）。spec-compliance を起動するモード（skip-mode など）は、同じ呼び出しに仕様ソースの引数 `--issue-id` / `--spec-source` / `--pr-issue-body` を足し、仕様ソース（Issue ファイル・紐づく Issue の本文が言及した仕様書）の `spec_source` の行も使う（orchestration-optional-flows.md `## 2`）。`--effort` を省くと plan は high として数えるので、どちらの用途でも渡す:
+**default-mode の回だけ**、reviewer の体数・単独か束ねか・落とす観点を**自分で数えず** `plan-reviewers.sh plan` に決めさせる（GitHub issue #351。triage-guide の表を読んで数えた回に、当時の high の上限 6 を 5 と数え、仕様ソースがあるのに spec-compliance より security を先に取った）。上限は実行時 effort によらない固定値なので（triage-guide.md `## 7` / 2026-12-10 決定・#655）、effort は渡さない。それ以外のモードはモードの推奨構成に従い、構成を決めるためには plan も check も呼ばない。ただし spec-compliance を起動するモード（skip-mode など）は、仕様ソースを得るために plan を呼ぶ（`--pr` / `--size-tier` と仕様ソースの引数 `--issue-id` / `--spec-source` / `--pr-issue-body`。`--activated` は空でよい。仕様ソース（Issue ファイル・紐づく Issue の本文が言及した仕様書）の `spec_source` の行だけを使い、構成の行は読まず、check も呼ばない / orchestration-optional-flows.md `## 2`）:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --pr <PR番号> --effort "${CLAUDE_EFFORT}" --size-tier <Step 2 の size_tier> \
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --pr <PR番号> --size-tier <Step 2 の size_tier> \
   --activated <Stage 1 で起動条件を満たした観点をカンマ区切り> --issue-id <## issue-ids の ID>... \
   [--spec-source pr-issue:#N --pr-issue-body <本文を保存したファイル>]... [--spec-source knowledge:<path>]
 ```
@@ -45,12 +46,12 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --pr <PR番号> --ef
 - exit 2 は引数の誤り（理由は stderr）。直して呼び直す
 
 数値を含まない規則は従来どおり:
-- explorer は独立した探索対象の数に比例させる。冗長ペア（x2）を組むのは `redundant_pairs=allowed`（xhigh / max）の回だけで、high 以下でペア条件が成立したら Angle A/B を 1 体に内挿する
-- `cap_source=size`（規模キャップが effort 上限を下回った）の回は、Round 2（Step 5.5）を effort に関わらず 1 段圧縮経路にする（default-mode 以外のモードも、上で呼んだ plan の `cap_source` で決める。条件の正本は triage-guide.md `### 6.3`）。reviewer 個々の effort・meta-reviewer・skeptic・反証レイヤーは削らない（規模キャップが削るのは breadth のみ。triage-guide.md `### 6.3`）
+- explorer は独立した探索対象の数に比例させる。冗長ペア（x2）は組まない。ペア条件が成立したら Angle A/B を 1 体に内挿する（triage-guide.md `## 7`）
+- reviewer 個々の effort・meta-reviewer・skeptic・反証レイヤーは規模キャップで削らない（規模キャップが削るのは breadth のみ。triage-guide.md `### 6.3`）
 
 #### 3.3 観点カバレッジ検算と構成テーブル出力
 
-**構成テーブルを確定する前に、起動前検算をする（orchestration-guide `### 8a`・default-mode のみ構成追加）**: 観点判定表の各条件を diff シグナルに対して再評価し、条件を満たすのに構成に入っていない focus があれば、`--activated` に足して plan を引き直してから確定する（テーブルに直接書き足さない。spec-compliance は足さない — plan が仕様ソースから決める）。v2.39.0 で旧 Phase 5.7 の補完起動から前倒し（起動後の直列 wave を無くすため。検算内容は同一）。確定したテーブル（plan の `reviewer` / `piggyback` / `dropped` の行。xhigh / max で冗長ペアを組んだらその行も足す）を `check` に流してから起動する:
+**構成テーブルを確定する前に、起動前検算をする（orchestration-guide `### 8a`・default-mode のみ構成追加）**: 観点判定表の各条件を diff シグナルに対して再評価し、条件を満たすのに構成に入っていない focus があれば、`--activated` に足して plan を引き直してから確定する（テーブルに直接書き足さない。spec-compliance は足さない — plan が仕様ソースから決める）。v2.39.0 で旧 Phase 5.7 の補完起動から前倒し（起動後の直列 wave を無くすため。検算内容は同一）。確定したテーブル（plan の `reviewer` / `piggyback` / `dropped` の行）を `check` に流してから起動する:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" check --pr <PR番号> <<'TABLE'
@@ -60,7 +61,7 @@ TABLE
 
 `ok`（exit 0）なら確定。exit 1 なら `NG	<規則>	<詳細>	<直し方>` の行に従って直し、もう一度 check する。上限を超えたか・spec-compliance が欠けたかを自分で判定して check を飛ばさない。exit 2 は plan が無い（Step 2 の triage-signals.sh が前の回の plan を消す）か、テーブルの形が違う。
 
-**非 default-mode の回**: Stage 0 で `default-mode` 以外（`--emergency` / `doc-review-mode` / `dba-mode` / `supply-chain-mode` / `skip-mode`）に確定した回は、モードの推奨構成が観点判定表より優先するため、**構成を決めるためには plan も check も呼ばず、検算で構成も足さない**（Round 2 の圧縮を決める `cap_source` を得るために plan を呼ぶのと、spec-compliance を起動するモードが仕様ソースを得るために plan を呼ぶのは別。Step 3.2 の但し書き / GitHub issue #389・#535）。検出した focus は `missing_coverage` に識別子 `<focus>` だけを記録する（**mode による意図的な縮退である旨はレポート本文へ**）。
+**非 default-mode の回**: Stage 0 で `default-mode` 以外（`--emergency` / `doc-review-mode` / `dba-mode` / `supply-chain-mode` / `skip-mode`）に確定した回は、モードの推奨構成が観点判定表より優先するため、**構成を決めるためには plan も check も呼ばず、検算で構成も足さない**（spec-compliance を起動するモードが仕様ソースを得るために plan を呼ぶのは別。Step 3.2 の但し書き / GitHub issue #389）。検出した focus は `missing_coverage` に識別子 `<focus>` だけを記録する（**mode による意図的な縮退である旨はレポート本文へ**）。
 
 **決定系 doc の design-review 委譲**: `## decision-docs` に doc の行（`<数>\t<path>`）があれば `design-review-guide.md` を Read し、1 節で起動するかを決めて構成テーブルに `design-review` の行を足す（**体数の上限の外**。呼ぶのは Step 7 の締めフロー 0 の後・1 の前）。行は起動しない回にも必須で、無ければ Step 7 がレポートの前に止まる。起動するなら、委譲する doc を doc-substance のプロンプトの可変部に「design-review に渡す doc: <path>」と書く。
 
@@ -70,7 +71,7 @@ TABLE
 
 Phase 0 の最後に high-risk surface 判定を **必ず実施** する（安価なので構成に関わらず常に行う。silent skip 防止・issue #85）。**判定は Step 2 のダイジェスト `## surface` をそのまま読み、この判定のために triage-dynamic-gates.md を Read しない**（v2.60.0。分冊の Read は diff サイズと無関係な固定費で、小 PR では支配的になる）。ダイジェストに当該セクションが無い場合のみ定義の正本として `triage-dynamic-gates.md ## 8.5` を読む。**PR 自己申告 D1-High はダイジェストに含まれない**ので、Step 1 で Read 済みの PR コンテキスト（本文・ラベルの高リスク申告）から判定し、正規表現ヒットと **OR** で結合する。
 
-- surface=true **かつ Phase 5.8 のスキップ条件（userConfig / effort / `--emergency`・`skip-mode`）のいずれにも該当しない**場合、skeptic を **Step 5 の reviewer 一括発行に相乗りさせる**（同一メッセージ内で発火。1 wave 削減）。**条件は個別に列挙せず Phase 5.8 の定義を参照すること** — 相乗りで起動が前倒しされる以上、5.8 に到達してからスキップ判定しても手遅れ（agent は既に走っている）。列挙の取りこぼしは `--emergency` で `effort: max` の skeptic が余計に走る事故に直結する
+- surface=true **かつ Phase 5.8 のスキップ条件（userConfig / `--emergency`・`skip-mode`）のいずれにも該当しない**場合、skeptic を **Step 5 の reviewer 一括発行に相乗りさせる**（同一メッセージ内で発火。1 wave 削減）。**条件は個別に列挙せず Phase 5.8 の定義を参照すること** — 相乗りで起動が前倒しされる以上、5.8 に到達してからスキップ判定しても手遅れ（agent は既に走っている）。列挙の取りこぼしは `--emergency` で `effort: max` の skeptic が余計に走る事故に直結する
 - surface=true だがスキップ条件に該当する場合は、`skip_reason` を記録して Step 7 レポートと payload に出す（従来どおり）
 - reviewer の `[surface:high-risk]` フラグ由来で事後に surface=true になる経路は Phase 5.8 の fallback で拾う
 

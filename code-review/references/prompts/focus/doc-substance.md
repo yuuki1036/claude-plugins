@@ -5,7 +5,7 @@ doc を「テキスト」ではなく「**現実への主張の束 ＋ 読み手
 - **A 軸: 主張の真偽** — 書かれている内容が正しいか（`comment-accuracy` の「主張⇔コード一致」を doc 本文へ一般化したもの）
 - **B 軸: 文書としての成立性** — **書かれるべきことが書かれ、読み手が目的を達成できる構造か**。語句・トーンを完璧に磨いても残る構造的欠陥を見る（Diátaxis の functional quality 系。prose polish では捕まらない）
 
-起動条件・effort 制御・grounding 制限は triage-guide.md `### doc-substance の起動（重要度ゲート）` を参照。
+起動条件・grounding 制限は triage-guide.md `### doc-substance の起動（重要度ゲート）` を参照。
 
 ```
 ## 観点: ドキュメント内容妥当性分析

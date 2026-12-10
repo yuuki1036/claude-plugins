@@ -117,11 +117,11 @@ architect に公式 skill `context7` を経由した最新仕様確認を許可�
 | `xhigh` | 5 | 3 | 多角的検証 |
 | `max` | 6 | 3 | 上限まで使い、深掘り優先 |
 
-Phase 6 の reviewer 体数は、self-review が同じ `${CLAUDE_EFFORT}` で code-review の上限を当てて決める。
+Phase 6 の reviewer 体数は、self-review が diff の規模帯と code-review の固定の上限で決める。実行時 effort には連動しない（2026-12-10 決定 / #655）。
 
 ## 6. Phase 6 の reviewer 構成は code-review の triage に任せる
 
-Phase 1.7 は reviewer の構成を決めない。Phase 6 の初回 self-review は `--focus` を付けずに呼び、観点の選定・体数・束ね方は self-review の Phase 0 triage（diff シグナル・規模・effort）が決める（GitHub issue #283）。
+Phase 1.7 は reviewer の構成を決めない。Phase 6 の初回 self-review は `--focus` を付けずに呼び、観点の選定・体数・束ね方は self-review の Phase 0 triage（diff シグナル・規模）が決める（GitHub issue #283）。
 
 - **`--focus` を付けない理由**: self-review の `--focus` は「既に検証した観点の再評価を避ける」ための引数で、指定すると反証レイヤーと skeptic が `scope` でスキップされ、triage の `## focus-signals`（`layer-responsibility` など）も範囲外になる。Phase 6 の初回はその変更の最初のレビューなので、この前提が成り立たない。実測では feature-dev 経由の high 以上 5 回すべてで反証が `scope` でスキップされ、auto-fix 対象になる CRITICAL が反証を通らずに残った
 - **feature-dev が持つ情報の渡し方**: BDD spec は `--spec=<path>` で渡す（self-review の triage が spec-compliance を起動する）。Issue ファイル・`.claude/session-context.md` は self-review 側が自分で読んで spec-compliance の起動条件に使う

@@ -21,12 +21,11 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 | self-review の `--embed`（feature-dev 等の呼び出し元に受け手が無い。G-V ループの度に回すと重い） | しない |
 | `--focus` を指定した / `--exclude` に `design-review` を含む | しない |
 | `--emergency`（review） | しない |
-| 実行時 effort = `${CLAUDE_EFFORT}` が `low` | しない |
 | `design_doc=0`（design-doc が有効でない） | しない。doc-substance が決定の質の問いを持つ（doc-substance の B 軸「決定の質」。パスは `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/doc-substance.md`）ので、それで補う |
 | 上のどれでもない | **する** |
 
 - 対象は `## decision-docs` の上から **2 件まで**（追加した語を持つ行が多い順に並んでいる）。3 件目以降はレポートの節に「対象外: <path> ほか N 件（`/design-doc:design-review --path <path>` で個別に回せる）」と 1 行書く。N は `decision_docs_total=` から 3 を引いた数（一覧は 10 件で切れているので、行を数えない）
-- **体数の上限（effort 上限・規模キャップ）の外**。reviewer 枠にも specialist 枠にも数えない
+- **体数の上限（固定上限・規模キャップ）の外**。reviewer 枠にも specialist 枠にも数えない
 - Phase 0 の構成テーブルに `design-review` の行を 1 行足す（起動するなら「<呼ぶ位置> に <件数> 件」、しないなら理由）。`## decision-docs` に doc の行がある回は、起動しない回も含めて**必須**。review では、行が無ければ Step 7 がレポートの前に止まる（#607）
 - `--exclude design-review` は観点ではなく、この委譲を止める（`md-polish` と同じ扱い。スコープの絞り込みには数えない）
 

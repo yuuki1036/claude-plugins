@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.4] - 2026-12-10
+
+### Changed
+
+- self-review の reviewer 体数と動的層が実行時 effort に連動するという記述を、code-review の変更（GitHub issue #655）に合わせて直した。体数は規模帯と固定の上限で決まり、meta-reviewer は BLOCKER/CRITICAL が 1 件以上の回に起動し、Round 2 は起動しない（SKILL.md・references/triage-guide.md・phase-6.md）。code-review の pin 先が変わったので、pin も打ち直した
+
 ## [2.33.3] - 2026-12-10
 
 ### Fixed

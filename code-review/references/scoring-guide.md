@@ -86,7 +86,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 - **目的**: high-risk surface では CRITICAL 見落としのコストが nit 偽陽性のコストを大きく上回るため、その層に限って recall を優先する（見落としコストが偽陽性コストを上回る層の非対称扱い）。低リスク surface の noise は据え置く
 - **効かせる箇所は適用順序の手順 7 の一点のみ**（下記「適用順序」参照）。precision の本丸（手順 2〜6 = 反証 verdict 反映 / 加減算 / `[unverified] min75` / `≤40 好みクランプ`）と Phase 5.9 の specialist 反証除外は**不変**。緩和は報告マトリクスのフィルタ段でのみ適用する
-- **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、effort=high でも反証レイヤー（Phase 5.9）の対象に含める（triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ
+- **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、反証レイヤー（Phase 5.9）の対象に含める（この帯の指摘だけでも反証は起動する）（triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ
 
 ### severity が付与されていない指摘の扱い（後方互換）
 
@@ -116,7 +116,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 - git blame で過去に同様の修正あり: **+15**
 - **指摘冒頭に `[re-flag: @<既指摘者>]` タグあり**（review skill のみ、PR 行単位 review comment で既指摘 かつ diff で未修正）: **+15**
 - セキュリティ関連: **+10**
-- 同一観点の冗長ペアが合意（独立した視点からの裏付け）: **+10**（冗長ペアの実起動は xhigh/max のみ。high 以下の angle 内挿 1 体には適用しない — triage-guide.md `## 7`）
+- 同一観点の冗長ペアが合意（独立した視点からの裏付け）: **+10**（冗長ペアは起動しない（#655）ので現行では発火しない。angle 内挿 1 体には適用しない — triage-guide.md `## 7`）
 - explorer の発見と一致する指摘（探索結果で裏付けあり）: **+10**（doc-substance の「主張がコードと食い違う」指摘を grounding explorer / reviewer が code:line で裏取りした場合もこの発火源。doc-substance 専用の新規加点は作らない）
 - reviewer-security の CRITICAL/BLOCKER 判定: **+10**
 - reviewer-migration のデータ損失判定: **+10**
@@ -128,7 +128,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 - 自動生成コード: **-30**
 - セッションコンテキストの設計判断と一致する指摘: **-30**
 - セッションコンテキストの「スコープ外」に該当する指摘: **-50**
-- 同一観点の冗長ペアで片方のみ検出（確信度が下がる）: **-5**（同上: xhigh/max の実ペアのみ。high 以下の angle 内挿 1 体には適用しない）
+- 同一観点の冗長ペアで片方のみ検出（確信度が下がる）: **-5**（同上: 実ペアのみ。angle 内挿 1 体には適用しない）
 - reviewer-pattern-consistency のスタイル的指摘: **-15**
 - **指摘冒頭に `[intent-conflict]` タグあり**（PR 説明の意図と矛盾、spec-compliance の仕様違反判定は対象外、review skill のみ）: **-20**
 - **指摘冒頭に `[resolved: @<同意者>]` タグあり**（PR 会話で LGTM/resolved 等の同意あり、review skill のみ）: **-30**
@@ -144,7 +144,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 - **doc-substance の主観抑制もこのクランプで行う（2 軸で扱いを分ける）**:
   - **A 軸（主張の真偽）**: doc の論理 / 有用性 / 内容誤り指摘で根拠（code:line または内部矛盾の doc:line ×2）を示せないものは「表現の好み」とみなしてクランプする
   - **B 軸（文書としての成立性 — 完全性 / doc 種別適合 / 読み手前提 / WHY 根拠 / ナビ）**: **doc:line（欠落・誤配置・孤立の発生箇所）＋ 破られた期待（doc 種別の契約 / その doc が宣言する対象読者・スコープ / 手順が参照する未記載の前提）を示せていればクランプしない**。裏取りの相手がコードではなく doc 種別の期待構造であるため、code:line が無いことだけを理由に「好み」とみなさない（`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/doc-substance.md` の grounding 規則を参照）。逆に「**語句を最小差分で言い換えれば済む**」だけの指摘（writing-polish の領分）は B 軸を騙っていてもクランプする（self-review では diff の md の散文を Markdown 推敲 agent が別枠で拾う / `md-polish-guide.md`）
-  - doc-substance の MAJOR は既定 effort（high）では反証レイヤー対象外（triage-dynamic-gates.md `## 9` のゲートは BLOCKER 60-94 / CRITICAL 80-94 限定）。この場合は「最小差分 reword か否か」のクランプが B 軸ノイズの唯一の抑制機構になる。`xhigh`/`max` に escalation した場合のみ B 軸 MAJOR も反証レイヤー（Phase 5.9、xhigh/max で MAJOR まで拡大）で独立検証され、クランプ（一次抑制）＋ 反証（偽陽性摘出）の二段構えになる
+  - doc-substance の MAJOR は反証レイヤーの対象外（triage-dynamic-gates.md `## 9` のゲートは高 band BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯に限る）。そのため「最小差分 reword か否か」のクランプが B 軸ノイズの唯一の抑制機構になる
 
 ### 上限クランプ: 未検証の外部状態主張（claim grounding / GitHub issue #71）
 
@@ -218,7 +218,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 - 係争メモは `[...]` タグ語彙を増やさず本文の `⚠️ 反証メモ:` で表す（reviewer 自己申告タグ `[scope:out]` 等はオーケストレーターでなく reviewer が付与する系統。producer を記法で区別する）
 - verdict が付いていない指摘（反証レイヤー未起動・対象外・反証失敗）は本ステップを no-op として素通りする（後方互換）。**no-op なのは confidence 計算だけで、「検証済み」を意味しない** — 層が動いた回で対象帯の外だった指摘には指摘単位のマーカーが付く（`orchestration-dynamic-rounds.md ## 10` 手順 4 / GitHub issue #196）
 
-> **バッチはパネルではない**: 現行は全 effort で **1 指摘 1 verdict**（反証エージェント 1 体が最大 5 件を担当するバッチ運用）。同じ指摘に複数 verdict が付くことは無いので、**バッチ内の verdict 同士を合算・相殺してはならない**（triage-dynamic-gates.md `## 9`）。パネル運用（1 指摘を複数体で反証）は将来拡張で、集計規則は `design-notes/scoring-rationale.md`。
+> **バッチはパネルではない**: 現行は常に **1 指摘 1 verdict**（反証エージェント 1 体が最大 5 件を担当するバッチ運用）。同じ指摘に複数 verdict が付くことは無いので、**バッチ内の verdict 同士を合算・相殺してはならない**（triage-dynamic-gates.md `## 9`）。パネル運用（1 指摘を複数体で反証）は将来拡張で、集計規則は `design-notes/scoring-rationale.md`。
 
 ---
 
@@ -236,11 +236,11 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 | ② | **スコアリングの加減算** — 上記「confidence スコア加減算ルール」の減算、および手順 4（未検証 75）／手順 5（好み・拡張提案 40）の上限クランプ | 手順 3〜5 | **本節で追加** |
 | ③ | **最初から閾値未満** — 反証も加減算も受けず、reviewer の付けた (severity, confidence) のままマトリクスを通らない（例: spec-compliance が 70〜80 で出した MAJOR） | 手順 1（reviewer の自己較正） | **本節で追加**。reviewer は severity の閾値でしか列挙を絞らないので、MAJOR の 60〜94 はこの経路で落ちる |
 
-- **② は反証が効かない回にしか起きないわけではないが、効かない回では脱落の全量になる**。反証レイヤーの対象は **既定の high では非対称ゾーン（BLOCKER 60-94 / CRITICAL 80-94）限定で、xhigh / max では 95+ と MAJOR まで拡大する**（triage-dynamic-gates.md `## 9`）。したがって **既定 high で MAJOR しか出ない回では ① が一度も発火せず、記録経路が丸ごと存在しなかった**
+- **② は反証が効かない回にしか起きないわけではないが、効かない回では脱落の全量になる**。反証レイヤーの対象は **高 band（BLOCKER 60-94 / CRITICAL 80-94）と high-risk surface の緩和帯に限る**（triage-dynamic-gates.md `## 9`）。したがって **MAJOR しか出ない回（surface の緩和帯を除く）では ① が一度も発火せず、記録経路が丸ごと存在しなかった**
 - **severity は問わない**。①は「高 severity を反証で消さない」不変条件があるので 🔁 に出ないが（本文に係争注記で残す）、②にその保護は無く、`[unverified]` の 75 クランプで CRITICAL が、好みクランプの 40 で任意の severity が落ちうる
 - **記録するのは「reviewer が列挙した指摘」だけ**。`## below-threshold` に件数だけ返った閾値未満は指摘として存在しないので対象外（`pre_adjust_counts` 側で数える。報告 0 件の回に限り件数だけ通知する → 「閾値未満の件数通知」）
 - **件数行の後や独自の節に本文が書かれていても、閾値未満の指摘は対象外**（**契約 (a)** / v2.130.9 / GitHub issue #248）。reviewer 規約（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`）で本文を書かせない側に倒し、書かれていても below に数えるだけで付録に載せない。「本文を認めて `with_body` で数える」案 (b) は採らなかった — 付録の行が契約外の本文に支えられると、真の空振り率（#210 の回復サイン）がこの混入の増減だけで動く（opus-4-8 で 33% から最大 60%）。付録と報告件数が本文を書いた数を超えた回は publish が `payload:appendix.exceeds-body` / `payload:report_counts.exceeds-body` を立てる（上限の式は `scripts/lib/body_bound.py`）
-- **付録の出典は reviewer の `#### 指摘事項` に列挙された指摘だけ**（GitHub issue #248 の続き）。`#### 総括`・`## related-observations`・`## unmet_information` の記述から付録の行を起こさない。契約 (a) を入れた後も、reviewer が閾値未満の指摘を総括や related-observations に要旨として書き、それがここに載る回が残った（v2.130.9 以降の 13 回中 4 回）。related-observations は担当外の観点に渡す気づきなので、オーケストレーターが扱うのは Round 2 の判断材料としてだけ
+- **付録の出典は reviewer の `#### 指摘事項` に列挙された指摘だけ**（GitHub issue #248 の続き）。`#### 総括`・`## related-observations`・`## unmet_information` の記述から付録の行を起こさない。契約 (a) を入れた後も、reviewer が閾値未満の指摘を総括や related-observations に要旨として書き、それがここに載る回が残った（v2.130.9 以降の 13 回中 4 回）。related-observations は担当外の観点に渡す気づきなので、付録にも使わない
 - 実測（2026-08-13 / self-review・effort=high）: 「テストコードでの指摘 −10」で MAJOR 2 件（confidence 100→90 / 95→85）が閾値 95 を割った。どちらも内容は正しく実際に修正されたが、**規則どおりに機械適用するとレポートのどこにも出なかった**
 
 記録形式はレポートテンプレート（review は `skills/review/references/step-7.md`、self-review は `skills/self-review/references/step-6.md`。`### 🔁 報告閾値を割った指摘`）に従う。**脱落理由には経路が①〜③のどれか分かる情報を必ず入れる**（①は verdict 名と反証根拠 file:line、②は適用した規則名と confidence の遷移、③は「調整なし」と reviewer の付けた値）。③が続く観点は、その観点のプロンプトの較正がマトリクスと噛み合っていない兆候として読む（spec-compliance の較正を直した実例がある）。

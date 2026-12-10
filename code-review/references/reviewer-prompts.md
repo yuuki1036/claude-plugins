@@ -1,7 +1,7 @@
 # Reviewer プロンプト索引
 
 <!-- 正本依存（SSoT pin）。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @22cde26f -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @ca2a59da -->
 
 reviewer / specialist / meta-reviewer / 反証 / skeptic / Markdown 推敲の各プロンプト本体は `references/prompts/` 配下に **1 観点 1 ファイル**で置く。
 
@@ -16,7 +16,7 @@ reviewer / specialist / meta-reviewer / 反証 / skeptic / Markdown 推敲の各
 | `## 2.5` PR コンテキスト | `${CLAUDE_PLUGIN_ROOT}/references/prompts/pr-context-rules.md` | review のみ。`$PR_CTX_FILE` の検出ルール（re-flag / resolved / scope:out / D1-High） |
 | `## 3` Focus テンプレート | `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/<focus>.md` | 観点ごと。`bug-detection` / `security` / `spec-compliance` ほか 18 種 |
 | `## 3` バンドル起動 | `${CLAUDE_PLUGIN_ROOT}/references/prompts/bundle-rules.md` | 1 体に複数観点を束ねるときの追加指示（reviewer / specialist 共通） |
-| `## 4` Angle | `${CLAUDE_PLUGIN_ROOT}/references/prompts/angles.md` | 冗長ペア（xhigh / max のみ）の切り口 |
+| `## 4` Angle | `${CLAUDE_PLUGIN_ROOT}/references/prompts/angles.md` | 冗長ペアの切り口（ペアは起動しないので 1 体に両 angle を内挿する / #655） |
 | `## 5` Specialist | `${CLAUDE_PLUGIN_ROOT}/references/prompts/specialist/<key>.md` | `injection` / `destructive-op` / `secret-handling` / `input-validation` / `guardrail-bypass` |
 | `## 6` Meta-reviewer | `${CLAUDE_PLUGIN_ROOT}/references/prompts/meta-reviewer.md` | Phase 5.6 / 4.6 |
 | `## 7` Adversarial-verify | `${CLAUDE_PLUGIN_ROOT}/references/prompts/adversarial-verify.md` | Phase 5.9 / 4.9（反証レイヤー） |

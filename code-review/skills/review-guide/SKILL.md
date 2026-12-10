@@ -10,7 +10,6 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Agent
   - Edit
   - AskUserQuestion
 ---
@@ -38,7 +37,7 @@ PR を**読む人間**を支援する skill。指摘を出す（review / self-re
 
 ## コスト×精度パイプライン設計（採用/不採用）
 
-ルート CLAUDE.md の 10 原則のうち **採用: 1（ファネル = triage-signals の分類で精読を 1〜5 件に絞ってから agent を当てる）/ 3（段階予算 = `${CLAUDE_EFFORT}` で explorer 0/2/3 体）/ 4（モデルルーティング = explorer は `sonnet`・統合は `opus`＝メインコンテキスト）/ 5（暴走ガード = explorer 体数上限・精読の上限 5）/ 9（構造化受け渡し = diff はパス渡し、explorer は事実のみ返す）**。**捨てた**: 2・10（severity / confidence を付けない。判定ではなく説明）/ 6（蓄積しない。永続化なし）/ 7（反証レイヤーなし。説明文の根拠を `file:line` で強制し、無い主張は書かない。読み合わせで入れた修正は利用者が解説と並べて確かめ（`--hide-guide` の回は締めの前置きに変更前後と確かめ方を並べ）、Step 7 の判断で 2 回目の self-review か決定的な検証に回す）/ 8（静的な読解に機械判定オラクルが無い。読み合わせの締めで変異テストを提案するが、提案だけで回すのは呼び出し元なので捨てたまま）。
+ルート CLAUDE.md の 10 原則のうち **採用: 1（ファネル = triage-signals の分類で精読を 1〜5 件に絞ってから読む）/ 5（暴走ガード = 精読の上限 5）**。**捨てた**: 3・4・9（agent を起動しない。流れの把握もメインコンテキストで diff-slice の hunk から組む / 2026-12-10 決定・#655）/ 2・10（severity / confidence を付けない。判定ではなく説明）/ 6（蓄積しない。永続化なし）/ 7（反証レイヤーなし。説明文の根拠を `file:line` で強制し、無い主張は書かない。読み合わせで入れた修正は利用者が解説と並べて確かめ（`--hide-guide` の回は締めの前置きに変更前後と確かめ方を並べ）、Step 7 の判断で 2 回目の self-review か決定的な検証に回す）/ 8（静的な読解に機械判定オラクルが無い。読み合わせの締めで変異テストを提案するが、提案だけで回すのは呼び出し元なので捨てたまま）。
 
 ## 実行手順
 
@@ -58,7 +57,7 @@ PR を**読む人間**を支援する skill。指摘を出す（review / self-re
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/review-guide/references/step-2.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
-### 3. 流れの把握（`${CLAUDE_EFFORT}` 分岐 / 実行時値: `${CLAUDE_EFFORT}`）
+### 3. 流れの把握（メインコンテキスト・agent なし）
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/review-guide/references/step-3.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
@@ -88,6 +87,5 @@ PR を**読む人間**を支援する skill。指摘を出す（review / self-re
 - `${CLAUDE_PLUGIN_ROOT}/scripts/guide-order.sh` — base モードの読み順の記録（Step 5。`/guide-diff` の入力）
 - `${CLAUDE_PLUGIN_ROOT}/scripts/detect-recent-review.sh` — 直近のレビューとの突き合わせ（Step 7 の self-review 以降の変更）
 - `${CLAUDE_PLUGIN_ROOT}/scripts/detect-mutation-tool.sh` — 変異テストの道具の検出（Step 7 の 4.。宣言 `.claude/mutation-test.sh` か、ルートの設定ファイルからの推測）
-- `${CLAUDE_PLUGIN_ROOT}/references/explorer-prompts.md` — explorer 起動の共通詳細（Step 3 の high 以上で Read）
 - `${CLAUDE_PLUGIN_ROOT}/references/review-guide-format.md` — レポート形式と 4 項目の書き方（Step 4 で Read）・精読の解説と締めの形式（Step 6・7）
 - `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` `## 3` — レビュー観点判定表（正本・複製しない）

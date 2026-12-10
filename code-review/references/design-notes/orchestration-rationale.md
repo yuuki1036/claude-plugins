@@ -167,16 +167,18 @@ v2.46.0 で同じ処方箋をプロンプトテンプレートと diff にも広
 
 **パス渡しの副次効果**: 忠実性がむしろ上がる。agent が読むのはバイト同一の原本なので、転記・要約のリスクがゼロになる（「再構築禁止」を機械的に保証する）。子 worktree でも `$TMPDIR` は同一ホストなので読める。
 
-## `## 5` reviewer の既定 effort を `xhigh` → `high` に下げた根拠（v2.41.0）
+## `## 5` reviewer の effort を `high` に固定した根拠（v2.41.0 で既定を下げ、2026-12-10 に連動をやめた / #655）
 
-reviewer は**全レビューで必ず走り、体数も最大**（最小保証 2 体 〜 high 6 体 / xhigh・max 10 体）のため、レビュー総コストの最大項。ここが最大のコストレバーだった。
+reviewer は**全レビューで必ず走り、体数も最大**（最小保証 2 体 〜 固定上限 4 体。旧版は high 6 体 / xhigh・max 10 体）のため、レビュー総コストの最大項。ここが最大のコストレバーだった。
 
-引き下げの根拠は 2 つ:
+v2.41.0 で既定を `xhigh` から `high` に下げた。根拠は 2 つ:
 
 1. Opus 5 はコードレビュー・バグ発見が低 effort でも精度が落ちにくい（公式モデルガイダンス）
 2. reviewer 単発の深さには依存しない補償層がある（skeptic / meta-reviewer / 反証）
 
-効果は `review:completed` メトリクス（blocker/critical 件数・findings 推移）で監視し、**悪化が観測されたら既定を `xhigh` に戻す**。
+その後も xhigh / max の明示 escalation では reviewer を `xhigh` に上げていたが、#655 で実行時 effort への連動をやめ `high` に固定した。opus-5-5 以降は self-review を medium で直接起動するのが標準になり、escalation の経路がほぼ使われなかった。effort ごとの分岐は手順と計測の母集団を割るだけで、変更の中身に応じた深さの調整になっていなかった。補償層の起動も effort から変更の中身（surface・BLOCKER / CRITICAL・反証の対象帯）に移した。
+
+効果は `review:completed` メトリクス（blocker/critical 件数・findings 推移）で監視する。reviewer の effort を `medium` に下げるかは recall fixture の計測で決める（#655 の後に測る）。1 体固定の層（meta / skeptic の `max`）は据え置く。
 
 ### 反証エージェントだけ effort を下げた理由
 
@@ -261,3 +263,45 @@ git checkout --detach FETCH_HEAD
 | `ExitWorktree` に force 相当を渡す | そのオプションは無い。あっても state 検証を潰すのは危険 |
 
 **`agent-*` ブランチを消してよい理由**: agent はコミットしないので、ブランチが指すのは PR head そのもの。削除で失われるコミットは無い。並行レビューの生きた worktree は「どの worktree にも checkout されていないものだけ消す」条件で保護される（ただし agent が detach 済みだとブランチは free に見えるため、並行実行時に他レビューの未使用ブランチを消しうる。agent の作業には影響しない）。
+
+## Round 2（廃止 / 2026-12-10 / #655）
+
+Phase 5.5 / 4.5 の Adaptive deepening（Round 2）は起動しない。payload の `agents.round2` は 0 を書き続ける（キーは版の目印として残す）。Step ファイル（review `step-5.5.md` / self-review `step-4.5.md`）と `orchestration-dynamic-rounds.md ## 6` は見出しだけを残している。
+
+### 旧手順の要約
+
+- **起動条件**: 全 reviewer の完了後、出力に `unmet_information` が 1 件以上あり、target の少なくとも 1 件が届く場合。実行時 effort が high 以上のときだけ（low / medium と `enable_adaptive_rounds: false` はスキップ）
+- **target の 3 分類**（v2.60.0 / v2.63.0）: repo 内（起動する）/ セッション到達可能（MCP・CLI で取れる外部状態、ディスク上に実体のある他リポジトリ。Round 2 の前にメインで read-only の照会をして解決する）/ 到達不能（本番の実データ、ツールの無い外部サービス、ディスクに無いコード、意図的に省いた実行結果）。全件が到達不能なら wave ごと省き `missing_coverage` に `round2` を記録した。「repo 外」を「到達不能」と同一視しない区別は、実測で MAJOR 1 件の CRITICAL 昇格と偽陽性 1 件の除去を生んだ（Linear MCP の 7 コールで確定）
+- **経路**: high は 1 段圧縮（追加 explorer なしで、unmet を申告した reviewer 最大 3 体を再起動し、自分で探索させて confidence を再評価させる）。xhigh / max は 2 段（`re-explore` フォーカスの追加 explorer 最大 3 体 → 該当 reviewer の再起動）。plan が `cap_source=size`（規模キャップが effort 上限を下回った）を出した回は effort に関わらず 1 段に圧縮した
+- 再起動 reviewer の出力は初回出力を置換した。失敗時は初回結果のまま続行する best-effort。上限は 1 round
+
+### 廃止の理由
+
+- 起動は実行時 effort に依存していた。opus-5-5 以降は self-review を medium で直接起動するのが標準になり、ほぼ起動しなくなった（#655）
+- effort をやめて unmet だけで起動すると、unmet の申告は「確信度を上げたい 60-79 の指摘」が主なので、直列 wave が 1 本増える回が常態になる。#655 は動的層を変更の中身で起動する方針を採ったが、unmet は変更の中身ではなく reviewer の探索の不足を表すので、その基準に乗らない
+- 回収の代わりに、reviewer は依存を `{{MAIN_ROOT}}` から読み（#113）、読めなかった観点を `## 総括` の「未確認」に書く（`prompts/reviewer-common.md`）。unmet の申告は残すが、回収する経路は無い
+
+### meta-reviewer の旧ゲート（`gate_schema` 3 以前）
+
+`triage-dynamic-gates.md ## 8` の Phase 5.6 は、#655 の前は次の形だった。
+
+- 実行時 effort が xhigh / max のときだけ起動する
+- そのうえで「BLOCKER が 1 件以上」か、「`size_tier` が `small` でなく、CRITICAL が 1 件以上か報告見込みの MAJOR が 3 件以上」（v2.62.0 / `gate_schema: 3`）。`small` 帯で BLOCKER が無い回は `size-tier` でスキップした（v2.60.0 / 根拠 n=1 の暫定ゲート。`design-notes/triage-rationale.md`）
+
+**MAJOR 経路を足した理由（GitHub issue #123 C）**: 旧ゲート（`gate_schema: 2`）は高 severity の存在だけを条件にしていたが、**実運用では高 severity がほとんど残らない**（実測: xhigh 実行 14 件で `fired=1` / `skipped=3`、skip 理由は全件 `no-high-severity`）。反証レイヤーの `severity_inflated` が過半という分布とも整合しており、この層は条件がほぼ成立しないまま維持コストだけを払っていた。
+
+- 緩めてよくなったのは wave コストが消えたから（v2.61.0）。meta は反証レイヤーと同一 wave で発行されるので、反証が走る回では起動しても直列 wave は増えない
+- effort ゲート（xhigh / max 起点）は「まず起動サンプルを貯めるのが先」として据え置いていた
+- 閾値を「報告マトリクス通過見込み」で取ったのは反証ゲートと同じ基準。フィルタ前の生の MAJOR 件数で取ると、規模の大きい PR でほぼ常時成立する
+
+**#655 で外した理由**: effort ゲートを外すと、MAJOR 3 件の経路は大きい diff の回でほぼ常時成立し、meta が既定で走る層になる。meta は `findings_added` の価値率がまだ測れていない層なので、まず「BLOCKER / CRITICAL がある回」に絞って起動サンプルを貯める（`gate_schema: 4`）。`small` 帯の除外も、effort ゲートのある時期に入れた暫定ゲートなので一緒に外した。
+
+### effort 適応表（#655 で削除）
+
+| effort | Round 2 | meta-reviewer | 冷や読み skeptic | 反証 |
+|---|---|---|---|---|
+| low / medium | スキップ | スキップ | スキップ | スキップ |
+| high | unmet があれば 1 段 | スキップ | スキップ（v2.52.0〜v2.136.0 は起動） | 非対称ゾーン（BLOCKER 60-94 / CRITICAL 80-94）+ surface の緩和帯 |
+| xhigh / max | 2 段（`cap_source=size` なら 1 段） | 上の旧ゲート | surface で起動 | 報告ゾーン全体 + MAJOR |
+
+xhigh / max の反証は confidence 95+ の指摘まで対象にしたので、最も取り下がりにくい層に直列 wave 1 本を使っていた（実測例: 52 分のレビューで残った対象が MAJOR 3 件・conf 95 / 99 / 100 だけ）。明示 escalation の帯なので据え置いていたが、#655 で帯ごと無くなった。
