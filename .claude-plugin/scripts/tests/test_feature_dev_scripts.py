@@ -1863,6 +1863,48 @@ class GvLoopProcedureTest(unittest.TestCase):
         for reason in ("`success`", "`regression`", "`budget`", "`deferred`", "`manual`"):
             self.assertIn(reason, step4)
 
+    def test_step4_fixes_the_findings_the_loop_does_not_take(self):
+        """ループに入れない指摘（CRITICAL < 90・MAJOR・MINOR）を Step 4 で直し、Phase 6.9 に渡す（#658）."""
+        skill = flow_text(self.SKILL)
+        step3 = skill[skill.index("### Step 3: Generator-Verifier Loop"):skill.index("### Step 4: Consolidate and present")]
+        table = [l for l in step3.splitlines() if l.startswith("| `")]
+        self.assertTrue(table)
+        for row in table:
+            with self.subTest(row=row):
+                # 「報告のみ」の行を戻すと、feature-dev 経由の指摘が直されないまま残る
+                self.assertNotIn("報告のみ", row)
+        step4 = skill[skill.index("### Step 4: Consolidate and present"):skill.index("## Phase 6.7")]
+        # success でも確認だけで Phase 6.7 へ抜けず、一括修正を通す
+        self.assertIn("`success`: 聞かずに 6. へ", step4)
+        self.assertNotIn("確認のみで Phase 6.7 へ", step4)
+        bulk = step4[step4.index("6. **ループの対象外の指摘をまとめて直す**"):]
+        for needle in ("`CRITICAL && confidence < 90`・`MAJOR`・`MINOR`", "聞かずに全部直す",
+                       "付録", "`[persisting]` / `[deferred]` の行", "FINDINGS_JSON に足す",
+                       "`一括修正: N 件（CRITICAL a / MAJOR b / MINOR c）・見送り M 件`"):
+            self.assertIn(needle, bulk)
+        # 一括修正は 0. の記録の後に入るので、Phase 6.9 が差として拾う
+        self.assertIn("6. の一括修正", step4[:step4.index("1. **集約**")])
+        # Step 3 を skip した回に 4. で見せた指摘を、6. がユーザーの判断と関係なく直さない
+        self.assertNotIn("全 critical を提示してユーザー判断", step4)
+        self.assertIn("4. でユーザーに提示した指摘", bulk)
+        phase69 = skill[skill.index("## Phase 6.9"):]
+        self.assertIn("6. で直した指摘の FINDINGS_JSON", phase69)
+        # 回し直しの一括修正も次の check が差として拾うよう, save は修正の前に置く
+        self.assertIn("self-review が終わったらすぐ `save` で記録し直し", phase69)
+        self.assertIn("それ以外は 6. の一括修正で直す", phase69)
+        # 回し直しには reason= が無いので, 4. のどの分岐に従うかを明記する
+        self.assertIn("4. は「Step 3 が skip」の分岐に従い", phase69)
+        # save が修正の前に移ったので, 回し直しで作った未追跡ファイルを足していく
+        self.assertNotIn("記録し直すので 0 になる", phase69)
+        phase7 = skill[skill.index("## Phase 7"):]
+        self.assertIn("**一括修正** (Phase 6 Step 4 の 6.)", phase7)
+        # 同じ表を持つ参照資料も揃える（片方だけ「報告のみ」が残ると Fix Mode が読み違える）
+        for path in (self.REVIEW_LOOP, REPO / "feature-dev" / "references" / "triage-guide.md"):
+            rows = [l for l in path.read_text().splitlines() if l.startswith("| `MAJOR` / `MINOR`")]
+            with self.subTest(path=path.name):
+                self.assertTrue(rows)
+                self.assertTrue(all("Step 4 の 6." in r for r in rows))
+
     def test_step4_reads_every_rereview_report(self):
         """delta 中心の再レビューの最後の回だけを読むと、初回・途中の回の delta の外の指摘が落ちる（#313）."""
         skill = flow_text(self.SKILL)
