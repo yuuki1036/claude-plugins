@@ -27,9 +27,11 @@ INPUT=$(safe_hook_input)
 if command -v jq &>/dev/null; then
   TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || true)
   COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
+  HOOK_CWD=$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)
 else
   TOOL_NAME=$(echo "$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   COMMAND=$(echo "$INPUT" | grep -oE '"command"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"command"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
+  HOOK_CWD=$(echo "$INPUT" | grep -oE '"cwd"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"cwd"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
 fi
 
 [ "$TOOL_NAME" != "Bash" ] && safe_hook_error Validation "not a Bash tool"
@@ -44,6 +46,12 @@ if ! printf '%s\n' "$CMD_STRIPPED" | grep -qE '(^|[^[:alnum:]_])git[[:space:]]+(
   safe_hook_error Validation "not a git commit command"
 fi
 
+# 入力の cwd（Claude が commit した作業ツリー）へ移ってから判定する。Desktop の worktree のセッションでは、hook は
+# メインのチェックアウトの root で走る（CC の docs の worktrees の頁）。そこで reflog を読むとメインの HEAD を見て、
+# worktree の commit を毎回「HEAD が更新されていない」で落としていた（GitHub issue #429。この hook を入れてから 5 日、m1 の記録が 0 件だった）
+if [ -n "$HOOK_CWD" ] && [ -d "$HOOK_CWD" ]; then
+  cd "$HOOK_CWD" 2>/dev/null || safe_hook_error NotFound "cannot cd to hook cwd"
+fi
 git rev-parse --git-dir >/dev/null 2>&1 || safe_hook_error NotFound "not a git repository"
 # index を refresh する porcelain を使わないが、念のため任意のロックも取らせない
 export GIT_OPTIONAL_LOCKS=0

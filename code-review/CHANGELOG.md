@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.177.1] - 2026-12-10
+
+### Fixed
+
+- commit の照合の記録（`receipt-log.sh` / GitHub issue #429）が、デスクトップアプリの worktree のセッションで 1 件も残っていなかった不具合を直した。この種のセッションでは、hook はメインのチェックアウトの root で走る（Claude Code の docs の worktrees の頁）。hook はそこで HEAD の reflog を読んでいたので、worktree での commit を毎回「HEAD がこのコマンドで更新されていない」と判定して抜けていた。今は入力の `cwd`（Claude が commit した作業ツリー）へ移ってから判定する。`cwd` が無い入力では今までどおり hook の作業ディレクトリで判定する
+  - m1 の transcript を見ると、2026-12-05 以降の worktree のセッションの commit は、ほぼ全件、hook が起動したうえで同じ理由で抜けていた。`if:` の条件に合わずに起動しなかったのではない
+  - 記録は直した版を入れた後の commit から残る。1 週間の集計は、入れ直した日から測り直しになる
+
 ## [2.177.0] - 2026-12-09
 
 ### Added
