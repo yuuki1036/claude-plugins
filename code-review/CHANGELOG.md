@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.178.0] - 2026-12-10
+## [2.179.0] - 2026-12-10
 
 ### Added
 
@@ -12,6 +12,14 @@
   - `triage-signals.sh` は `--since` の tree を size ファイルにも書く（`since_tree=`。縮退して diff 全体を見た回も含む）
   - `review-retro.sh` に「self-review の回し直し」の節を足した。回し直し 0 回 / 1 回 / 2 回以上 / 上限に達した回の件数と、前の Step 7 の判定の内訳、直した行が次の回の見直しに数えられなかった回の割合を出す（`--json` では `rerun`）。⚠️ は出さない。後者は、次の self-review が `--staged` か別の tree を `--since` に渡した回だけを数える。見直さずに push した系列は `prev_fix` ごと載らないので数えない（2026-12-10 決定）
   - `orchestration-measurement.md` の `## 16` に `rerun` の行と読み方を書いた。この版以降の回で、上限に達した回の割合と、直した行が次の回の見直しに数えられなかった回の割合を追う
+
+## [2.177.1] - 2026-12-10
+
+### Fixed
+
+- commit の照合の記録（`receipt-log.sh` / GitHub issue #429）が、デスクトップアプリの worktree のセッションで 1 件も残っていなかった不具合を直した。この種のセッションでは、hook はメインのチェックアウトの root で走る（Claude Code の docs の worktrees の頁）。hook はそこで HEAD の reflog を読んでいたので、worktree での commit を毎回「HEAD がこのコマンドで更新されていない」と判定して抜けていた。今は入力の `cwd`（Claude が commit した作業ツリー）へ移ってから判定する。`cwd` が無い入力では今までどおり hook の作業ディレクトリで判定する
+  - m1 の transcript を見ると、2026-12-05 以降の worktree のセッションの commit は、ほぼ全件、hook が起動したうえで同じ理由で抜けていた。`if:` の条件に合わずに起動しなかったのではない
+  - 記録は直した版を入れた後の commit から残る。1 週間の集計は、入れ直した日から測り直しになる
 
 ## [2.177.0] - 2026-12-09
 

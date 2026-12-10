@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.51.1] - 2026-12-10
+
+### Fixed
+
+- `commit:created`（`on-commit.sh`）が、デスクトップアプリの worktree のセッションで発行されていなかった不具合を直した（GitHub issue #429）。この種のセッションでは、hook はメインのチェックアウトの root で走る（Claude Code の docs の worktrees の頁）。hook はそこで HEAD の reflog を読んでいたので、worktree での commit を毎回「HEAD がこのコマンドで更新されていない」と判定して抜けていた。m1 のメインのチェックアウトの events.jsonl では、2026-11-08 を最後に出ていなかった。今は入力の `cwd`（Claude が commit した作業ツリー）へ移ってから判定する
+  - `cwd` は Claude の `cd` に付いて動くので、`cd <別の repo> && git commit` の後は別の repo を見る。発行先は `CLAUDE_PROJECT_DIR` の events.jsonl なので、git の common dir が `CLAUDE_PROJECT_DIR` と違う repo の commit は発行しない。同じ repo の worktree は common dir が同じなので発行する
+
 ## [1.51.0] - 2026-12-09
 
 ### Added

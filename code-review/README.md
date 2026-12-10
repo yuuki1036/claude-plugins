@@ -276,7 +276,7 @@ self-review の Step 7 で直した修正を回し直さないまま push する
 commit の時点で、その内容が self-review を通ったかを照合する警告を入れたら、どれだけ鳴るかを測るための記録（GitHub issue #429）。止めない・警告しない・会話に何も注入しない。
 
 - self-review の Step 1 が、レビューした内容の tree（追跡しているファイルの作業ツリー。`--staged` なら index）を作り、`review:completed` の `reviewed_tree` に載せる
-- `git commit` の後の PostToolUse hook（`hooks/scripts/receipt-log.sh`）が、commit が変えたファイルごとに直近の self-review の tree と比べる。結果は `commit:receipt_checked`（`sha` と `checked` / `matched` / `would_fire` だけ）として `review:completed` と同じ events.jsonl に書く。メインのチェックアウトに `.claude/` が無い repo・merge の commit・空の commit には書かない
+- `git commit` の後の PostToolUse hook（`hooks/scripts/receipt-log.sh`）が、commit が変えたファイルごとに直近の self-review の tree と比べる。結果は `commit:receipt_checked`（`sha` と `checked` / `matched` / `would_fire` だけ）として `review:completed` と同じ events.jsonl に書く。照合は hook の入力の `cwd`（Claude が commit した作業ツリー。worktree のセッションでは worktree）で行う。メインのチェックアウトに `.claude/` が無い repo・merge の commit・空の commit には書かない
 - 集計は `scripts/receipt-report.sh`。区分ごとの件数と「鳴るはずだった」割合を出す。self-review の Step 7 の修正（publish の後に直す）・`git add -p` での部分的な commit・pre-commit の formatter の書き換えは「レビューの後に変わった」に入る。誤って鳴る側の候補はそこから読む。一致しないファイルをどのレビューでも見ていない commit は「レビューの記録が無い」に入る（レビューを飛ばした commit の候補）。見ていたかは、レビューの tree でそのファイルが commit の親と違うかで決める
 
 ```bash
