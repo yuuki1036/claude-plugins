@@ -1212,6 +1212,20 @@ class AgentPromptTemplateTest(TranscriptFixture):
         self.publish(env=self.env_home())
         self.assertEqual(self.last_payload()["agent_prompts"]["handwritten"], 1)
 
+    def test_template_pairing_decides_handwritten(self):
+        """観点のテンプレートだけでも片方なので手書き。別のテンプレートと共通指示を並べた指示は手書きでない."""
+        focus_only = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/bug-detection.md` を Read せよ"
+        skeptic_with_common = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
+                               "`${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` を Read せよ")
+        for prompt, want in ((focus_only, 1), (skeptic_with_common, 0)):
+            with self.subTest(want=want):
+                self.write_transcript([[0]], prompts=[prompt])
+                r = subprocess.run(["bash", str(PLUGIN / "scripts" / "measure-tokens.sh"), "--json"],
+                                   cwd=self.root, capture_output=True, text=True, env=self.env_home(),
+                                   timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["agent_prompts"], {"total": 1, "handwritten": want})
+
     def test_absent_without_prompts_and_drops_caller_value(self):
         """指示を数えられない回は載せない。呼び出し側が書いた値は機械計測のふりをさせない."""
         self.write_transcript([[0, 5]])

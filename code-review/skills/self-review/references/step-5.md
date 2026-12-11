@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @5ed10955 -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @7a73fb13 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1eafe6e1 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
 ### 5. スコアリングとフィルタリング（2軸: confidence × severity）

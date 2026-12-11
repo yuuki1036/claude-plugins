@@ -199,7 +199,7 @@ verify モードが使う 3 系統をすべて skill / command の allowed-tools
 
 #### B-1. `code-review:comment-polish`（skill + 同名 command）
 
-- 対象: `git diff <base>...HEAD`（引数で `--staged` / `<base>` 指定可）で**追加・変更されたコード内コメント行のみ**。md 散文は対象外（comment-rule の適用範囲）
+- 対象: `git diff <base との分岐点>`（作業ツリーと比べ、コミット済み・ステージ済み・未ステージを読む。未追跡のファイルは読まない / GitHub issue #670。引数で `--staged` / `<base>` 指定可）で**追加・変更されたコード内コメント行のみ**。md 散文は対象外（comment-rule の適用範囲）
 - 手順
   1. `scripts/detect-external-ids.sh <base>` で ID を機械検出（B-2）
   2. コメント行を 2 観点（`prompts/focus/comment-polish.md` の COMMENT-RULE 区間を Read。**観点を本文に複製しない**）で推敲し、ID 検出結果と合わせて before → after の一覧を作る

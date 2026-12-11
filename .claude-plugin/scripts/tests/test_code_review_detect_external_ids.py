@@ -233,6 +233,61 @@ class DetectExternalIdsTest(unittest.TestCase):
         self.assertEqual([json.loads(l)["match"] for l in res.stdout.splitlines() if l.strip()],
                          ["ABC-123"])
 
+    def _feature_branch_with_commit(self) -> None:
+        """main に初期コミット、feat にコミット済みのコメントを 1 つ持つ状態を作る."""
+        self._commit("f.ts", "const x = 1;\n")
+        self._git("branch", "-M", "main")
+        self._git("checkout", "-q", "-b", "feat")
+        self._commit("committed.ts", "// ABC-1 コミット済み\n")
+
+    def test_reads_uncommitted_changes_without_staged(self):
+        """--staged が無ければ、コミット済みに加えてステージ済み・未ステージの変更のコメントも拾う（#670）.
+
+        `<base>..HEAD` だけを読んでいた旧版は、コミットを Phase 7 の後に回す feature-dev の Phase 6.7 で
+        その run のコメントを 1 件も拾えなかった。
+        """
+        self._feature_branch_with_commit()
+        self._stage("staged.ts", "// ABC-2 ステージ済み\n")
+        (self.root / "f.ts").write_text("// ABC-3 未ステージ\nconst x = 1;\n")
+        res = self._run_base("main")
+        self.assertEqual(res.returncode, 1, res.stderr)
+        rows = [json.loads(l) for l in res.stdout.splitlines() if l.strip()]
+        self.assertEqual(sorted(r["match"] for r in rows), ["ABC-1", "ABC-2", "ABC-3"])
+
+    def test_unstaged_only_change_is_detected(self):
+        """コミットが base と同じでも、未ステージの変更だけで検出する（exit 1）."""
+        self._commit("f.ts", "const x = 1;\n")
+        self._git("branch", "-M", "main")
+        (self.root / "f.ts").write_text("const x = 1;\n// ABC-9 足したコメント\n")
+        res = self._run_base("main")
+        self.assertEqual(res.returncode, 1, res.stderr)
+        rows = [json.loads(l) for l in res.stdout.splitlines() if l.strip()]
+        # 行番号は作業ツリーのファイルの行（comment-polish が Edit で当てる先）
+        self.assertEqual([(r["file"], r["line"], r["match"]) for r in rows], [("f.ts", 2, "ABC-9")])
+
+    def test_untracked_file_is_not_read(self):
+        """新しく作った未追跡のファイルは読まない（self-review と同じ範囲 / #670）."""
+        self._feature_branch_with_commit()
+        (self.root / "new.ts").write_text("// ABC-5 未追跡\n")
+        res = self._run_base("main")
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual([json.loads(l)["match"] for l in res.stdout.splitlines() if l.strip()], ["ABC-1"])
+
+    def test_staged_flag_still_ignores_unstaged_changes(self):
+        """--staged はステージ済みだけを読む（commit 前 hook の external-id-reminder.sh が頼る契約）."""
+        self._feature_branch_with_commit()
+        self._stage("staged.ts", "// ABC-2 ステージ済み\n")
+        (self.root / "f.ts").write_text("// ABC-3 未ステージ\nconst x = 1;\n")
+        rc, rows = self._run()
+        self.assertEqual(rc, 1)
+        self.assertEqual([r["match"] for r in rows], ["ABC-2"])
+
+    def test_comment_polish_reads_the_same_range(self):
+        """comment-polish の手順 1 も作業ツリーと比べる（`..HEAD` に戻すと未コミットのコメントが消える / #670）."""
+        text = (REPO / "code-review" / "skills" / "comment-polish" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("`git diff <diff_base>` を取り", text)
+        self.assertNotIn("`git diff <diff_base>..HEAD`", text)
+
     def test_unresolvable_base_is_undeterminable(self):
         """解決できない base は exit 2（判定不能）。旧版は git の 128 が pipefail でそのまま返っていた（契約の外）."""
         self._commit("f.ts", "// ABC-123 対応\n")

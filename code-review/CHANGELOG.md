@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.182.0] - 2026-12-11
+## [2.183.0] - 2026-12-11
 
 ### Added
 
@@ -11,6 +11,20 @@
   - publish が size ファイルから読み、review と self-review の両方の payload に配列で載せる。並びは implementation・instruction・document の順に固定する。呼び出し側が書いた値は捨てる。語彙の外の値なら publish を止める。行が無い回（旧版・triage を経ていない回・numstat を取れなかった回）は載せず、gap も立てない
   - 割り当ての規則を triage-guide.md の `## 2.6` に、種類の定義と種類ごとの severity の目安を scoring-guide.md に書いた。目安はまだ使わない（reviewer に渡すのは校正の段 4）
   - orchestration-measurement.md `## 16` の表と、SKILL が渡さない値のリスト（review の step-7.md、self-review の step-6.4.md）に `review_kinds` を足した
+
+## [2.181.3] - 2026-12-11
+
+### Changed
+
+- `push-target.py` の閉じ引用符を探すループの条件を行に分け、`j > 0` の行に `# mutation-ok:` の印を置いた（GitHub issue #669）。`j` は `find` の戻り値で -1 か 1 以上になるので、`j >= 0` への変異は挙動を変えない。印は行の変異をすべて外すので、同じ行にあった殺せる変異（`c == '"'` の反転）まで一緒に外さないよう分けた。挙動は変わらない
+- 2026-12-10 の nightly の変異テストで生存した、`receipt-log.sh`・`push-target.py`・`measure-tokens.sh` の変異を殺すテストを足した（GitHub issue #669）。足したテストは次の 3 つを見る: 入力の `cwd` が無いディレクトリのときの記録 / heredoc の 2 行目以降・`\` のエスケープ・引用の中の `\` の扱い / テンプレートの組み合わせによる書き下ろしの判定
+
+## [2.181.2] - 2026-12-11
+
+### Fixed
+
+- comment-polish と `detect-external-ids.sh` が、未コミットの変更（ステージ済みと未ステージ）を読むようにした（GitHub issue #670）。`--staged` が無いときは、base との分岐点と作業ツリーを比べる（`git diff <diff_base>`）。以前は `<diff_base>..HEAD` だけを読んでいたので、コミット前のコメントは `--staged` でステージしないと見えなかった。feature-dev の Phase 6.7 はコミットの前に呼ぶので、その run で足したコメントを読めていなかった。新しく作った未追跡のファイルは、self-review と同じく読まない。作業ツリーと比べるので、`detect-external-ids.sh` が出す行番号は今のファイルの行になる。`--staged` の挙動は変えていない（commit 前の hook が使う）
+- self-review の Step 7 がコメント推敲の提案を comment-polish に渡す一時ファイルを、使い終わったら消すようにした（GitHub issue #671）。パスを決める `path` と消す `clear` は新しい `scripts/polish-findings-file.sh` が持つ。以前は消す手順が無く、利用者の作業ツリーに未追跡のファイルとして残り、コミットに入りうる状態だった
 
 ## [2.181.1] - 2026-12-11
 

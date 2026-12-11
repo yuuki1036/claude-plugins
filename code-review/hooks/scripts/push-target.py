@@ -53,7 +53,10 @@ def mark_quotes_and_strip_comments(text, quoted):
             continue
         if c in "'\"":
             j = text.find(c, i + 1)
-            while c == '"' and j > 0 and text[j - 1] == "\\":
+            # 印は行の変異をすべて外すので、等価な `j > 0` だけを 1 行に分ける
+            while (c == '"' and
+                   j > 0  # mutation-ok: j は find の戻り値で -1 か i + 1 以上になり、0 にならない
+                   and text[j - 1] == "\\"):
                 j = text.find(c, j + 1)
             if j < 0:
                 return None

@@ -106,14 +106,21 @@ RC_VAR_TEXT_RE = re.compile(r"(?:GUARDRAIL_[A-Za-z0-9_]*|CLAUDE_REVIEW_CONFIG_DI
 MENTIONS_PUBLISH_RE = re.compile(
     r"(?<![\w.-])gh(?![\w.-])[\s\S]{0,80}?\b(issue|pr|api|gist|release|repo|project|label)\b"
     r"|(?<![\w.-])git(?![\w.-])[\s\S]{0,80}?\bpush\b")
+#: Windows の PowerShell 用。コマンド名は大小文字を区別せず `.exe` も付く（上の式では `gh.exe` / `Gh` に当たらない）
+MENTIONS_PUBLISH_WIN_RE = re.compile(
+    r"(?<![\w.-])gh(?:\.exe)?(?![\w.-])[\s\S]{0,80}?\b(issue|pr|api|gist|release|repo|project|label)\b"
+    r"|(?<![\w.-])git(?:\.exe)?(?![\w.-])[\s\S]{0,80}?\bpush\b", re.I)
 
 #: 辞書照合の前に消す値（SRI の integrity・長い base64・16 進ハッシュ）。
 #: 3 文字の語が `sha512-…` の中に偶然現れて push が止まる誤検知を避ける（語境界でも防げない:
 #: `-` と `/` に挟まれると境界になる）
 NOISE_RE = re.compile(r"\bsha(?:1|256|384|512)-[A-Za-z0-9+/=]+|[A-Za-z0-9+/]{40,}={0,2}|\b[0-9a-f]{12,}\b")
-#: インラインスクリプトがプロセスを起動しているか（gh / git push の字面だけの解析スクリプトを止めない）
+#: インラインスクリプトがプロセスを起動しているか（gh / git push の字面だけの解析スクリプトを止めない）。
+#: system / exec の直前に引用符を許さないのは、"role": "system" のような語そのものを起動と読まないため
 SPAWN_RE = re.compile(r"subprocess|os\.system|popen|execSync|execFileSync|spawn|child_process|"
-                      r"\bsystem\s*\(|\bexec\s*\(|Open3|do shell script|Deno\.Command|Bun\.spawn")
+                      r"shell_exec|passthru|proc_open|os\.execute|"
+                      r"(?<![\"'\w])(?:system2?|exec)\s*(?:[(\"'$@*{]|q[qwx]?\s*[^\w\s]|%[wWqQ]?[^\w\s])|"
+                      r"os\.exec|pcntl_exec|Open3|do shell script|doShellScript|Deno\.Command|Bun\.spawn")
 #: 言語ごとの起動の書き方。バッククォートは言語によって意味が違うので、起動になる言語でだけ当てる
 #: （python は構文エラー、pwsh はエスケープ文字。どこでも当てると Markdown のバッククォートを
 #: 含むだけのスクリプトを止める / #619）。node・deno・bun の素のバッククォートはテンプレート文字列で、
@@ -126,7 +133,18 @@ LANG_SPAWN_RE = {
     "node": re.compile(r"\$\s*`"),
     "deno": re.compile(r"\$\s*`"),
     "bun": re.compile(r"\$\s*`"),
+    # pwsh は -c の引数がそのままコマンドになる。文の先頭（行頭・; | && { ( と、$変数 = の代入の直後）にある
+    # gh / git push の直書き（呼び出し演算子 & 付きは引用した名前も可。パス付きも可で、引用したパスは空白を
+    # 含んでよい）と、文の先頭の Start-Process（saps）・Invoke-Expression（iex）、どこにあっても
+    # [Diagnostics.Process]::Start を起動と見なす。Write-Output "gh pr create" や "cmd=gh …" のような文字列、
+    # ( の直後の "gh …"（引用した名前は & が無いと実行されない）は起動ではない（#651）
+    "pwsh": re.compile(r"(?:^|&&|[;|{(]|\$[\w:]+\s*=)\s*"
+                       r"(?:(?:&\s*[\"'](?:[^\"'\n]*[/\\])?|(?:&\s*)?(?:[^\s;|&{}()\"'=]*[/\\])?)"
+                       r"(?:gh(?:\.exe)?(?=[\s\"']|$)|git(?:\.exe)?[\"']?\s[^\n;|]*?\bpush\b)"
+                       r"|(?:Start-Process|saps|Invoke-Expression|iex)\b)"
+                       r"|\]::Start\s*\(", re.M | re.I),
 }
+LANG_SPAWN_RE["powershell"] = LANG_SPAWN_RE["pwsh"]
 LINEAR_ID_RE = re.compile(r"\b([A-Z]{2,6})-(\d+)\b")
 USER_PATH_RE = re.compile(r"/Users/([^/\s'\"`<>$]+)/")
 USER_PATH_PLACEHOLDERS = {"shared", "<name>", "name", "user", "username", "you", "me", "xxx",
@@ -483,6 +501,51 @@ def remote_repos(repo_dir):
     return uniq, others
 
 
+def remote_for_url(repo_dir, url):
+    """宛先 URL と同じ GitHub repo だけを指す名前付き remote の名前. 無ければ None.
+
+    追跡 ref（refs/remotes/<name>/）は fetch でも、その remote 経由の push（pushurl 宛て・url が
+    複数なら全部宛て）でも進む。fetch の URL と push の URL が全部同じ repo のときだけ合うとする
+    （別の repo へ push して進んだ追跡 ref で除くと、公開先にまだ無い commit を見落とす）。
+    照合にネットワークは使わない（#653）
+    """
+    kind = parse_remote_url(url)
+    if kind[0] != "github":
+        return None  # mutation-ok: 外しても want が github の remote の URL と合わず None に落ちる
+    want = (kind[1], kind[2].lower())
+    rc, out = git(["remote"], repo_dir)
+    if rc != 0:
+        return None  # mutation-ok: 外しても out が空でループが回らず None に落ちる
+    for name in out.split():
+        if not owns_tracking_refs(out.split(), name):
+            continue
+        got = []
+        for extra in ([], ["--push"]):
+            rc, urls = git(["remote", "get-url"] + extra + ["--all", name], repo_dir)
+            if rc != 0:
+                got = []
+                break  # mutation-ok: get-url は同じ名前で fetch 側だけ失敗することがない
+            got += [parse_remote_url(u) for u in urls.splitlines() if u.strip()]
+        if got and all(g[0] == "github" and (g[1], g[2].lower()) == want for g in got):
+            return name
+    return None
+
+
+def owns_tracking_refs(names, name):
+    """refs/remotes/<name>/ の下が name の remote だけのものか.
+
+    `--remotes=<name>` は `*` が `/` をまたぐので、入れ子の名前の remote（upstream と upstream/internal）の
+    追跡 ref まで除く。別の repo から fetch した commit を見落とさないよう、入れ子があれば除外に使わない
+    """
+    return not any(o.startswith(name + "/") for o in names if o != name)
+
+
+def is_remote_name(repo_dir, name):
+    """name が名前付き remote か（Bash の hook が get-url の成否で見るのと同じ判定にする）."""
+    rc, out = git(["remote"], repo_dir)
+    return rc == 0 and name in out.split()
+
+
 class Visibility:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -581,7 +644,7 @@ class PushSpec:
     def __init__(self, repo_dir, revs, exclude_remote, refnames, tags):
         self.repo_dir = repo_dir
         self.revs = revs
-        self.exclude_remote = exclude_remote   # remote 名（None なら全 remote を除外しない）
+        self.exclude_remote = exclude_remote   # remote 名（URL の宛先は合う remote の名前。None なら除外しない）
         self.refnames = refnames
         self.tags = tags
 
@@ -771,7 +834,9 @@ RESERVED = {"!", "if", "then", "else", "elif", "fi", "do", "done", "while", "unt
             "in", "case", "esac", "{", "}", "function", "select", "coproc", "[[", "]]"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "php", "deno", "bun", "osascript",
-                "lua", "Rscript", "pwsh"}
+                "lua", "Rscript", "pwsh", "powershell"}
+#: インタプリタ名の末尾の版（ruby3.3・perl5.34・python3.12・php8.2・lua5.4）。外してから INTERPRETERS と比べる
+INTERP_VERSION_RE = re.compile(r"(?<=[A-Za-z])\d+(?:\.\d+)*$")
 #: 前段にあってもファイル内容・git 履歴を変えないコマンド
 SAFE_COMMANDS = {"cd", "pushd", "popd", "echo", "printf", "cat", "true", "false", ":", "test",
                  "[", "ls", "pwd", "mkdir", "sleep", "export", "set", "unset", "head", "tail",
@@ -1078,7 +1143,8 @@ def analyze_command(cmd, words, env, ctx, depth):
             ctx.ops.append(_unresolved_op("名前が静的に決まらないコマンド",
                                           "コマンド名に展開があり、gh / git push かを判定できない"))
         return
-    base = os.path.basename(name).lstrip("\\")
+    # Git Bash・WSL では gh.exe / git.exe / pwsh.exe の名前でも呼べる
+    base = re.sub(r"\.exe$", "", os.path.basename(name).lstrip("\\"), flags=re.I)
     args = words[1:]
     vals = static_words(args, ctx, env)
 
@@ -1122,13 +1188,15 @@ def analyze_command(cmd, words, env, ctx, depth):
         elif MENTIONS_PUBLISH_RE.search(raw_text):
             ctx.ops.append(_unresolved_op("eval", "eval の中身を静的に決められない"))
         return
-    if base in INTERPRETERS or re.match(r"^python3?\.\d+$", base):
+    interp = INTERP_VERSION_RE.sub("", base)
+    if base in INTERPRETERS or interp in INTERPRETERS:
         inline = [w.literal_text() for w in args]
         inline += [r.heredoc.body or "" for r in cmd.redirs if r.heredoc is not None]
         joined = "\n".join(inline)
-        lang_re = LANG_SPAWN_RE.get(base)
+        lang_re = LANG_SPAWN_RE.get(interp)
         spawns = SPAWN_RE.search(joined) or (lang_re is not None and lang_re.search(joined))
-        if MENTIONS_PUBLISH_RE.search(joined) and spawns:
+        mentions = MENTIONS_PUBLISH_WIN_RE if interp in ("pwsh", "powershell") else MENTIONS_PUBLISH_RE
+        if mentions.search(joined) and spawns:
             ctx.ops.append(_unresolved_op("%s のインラインスクリプト" % base,
                                           "スクリプトの中から gh / git push を呼んでいて本文を検査できない"))
         return
@@ -1927,7 +1995,12 @@ def _push_dest_and_spec(op, repo_dir, remote_list, revs, names, tags, ctx):
         op.dest = Dest("repo", repos)
     else:
         op.dest = Dest("local")
-    op.push = PushSpec(top, revs, remote if named else None, names, tags)
+    if named:
+        rc, out = git(["remote"], top)
+        exclude = remote if rc == 0 and owns_tracking_refs(out.split(), remote) else None
+    else:
+        exclude = remote_for_url(top, remote)
+    op.push = PushSpec(top, revs, exclude, names, tags)
 
 
 # ============================================================================
@@ -2316,9 +2389,9 @@ def analyze_bash(command, cwd, session_cwd):
 
 
 def relevant_text(command):
-    # 引用符・バックスラッシュで語を割る形（`"g"h` / `g''h` / `\gh`）も拾う
+    # 引用符・バックスラッシュで語を割る形（`"g"h` / `g''h` / `\gh`）も拾う。PowerShell は Gh / Git でも呼べる
     flat = re.sub(r"[\"'\\\\]", "", command)
-    if re.search(r"(?<![\w-])(gh|git)(?![\w-])|GUARDRAIL_|guardrail-protect|"
+    if re.search(r"(?<![\w-])(?i:gh|git)(?![\w-])|GUARDRAIL_|guardrail-protect|"
                  r"sensitive-terms|public-leak|github\.com|claude-review|"
                  r"CLAUDE_REVIEW_CONFIG_DIR|REVIEW_METRICS_CONFIG_DIR", flat):
         return True
@@ -2479,6 +2552,12 @@ def prepush_main(argv):
             return 0
     dest_name = kind[2].split("/")[-1] if kind[0] == "github" else None
     top = git_toplevel(os.getcwd()) or os.getcwd()
+    # scp 形式の ssh の別名（host:owner/repo）や insteadOf の短縮名も URL として扱う
+    if remote and is_remote_name(top, remote):
+        rc, out = git(["remote"], top)
+        exclude_remote = remote if owns_tracking_refs(out.split(), remote) else None
+    else:
+        exclude_remote = remote_for_url(top, url)
     texts = []
     lines = sys.stdin.read().splitlines()
     zero = re.compile(r"^0+$")
@@ -2490,7 +2569,6 @@ def prepush_main(argv):
         if zero.match(local_sha):
             continue
         revs = [local_sha]
-        exclude_remote = remote if remote and not re.match(r"^[a-z]+://|^[^/]+@", remote) else None
         if not zero.match(remote_sha):
             rc, _ = git(["cat-file", "-e", remote_sha], top)
             if rc == 0:

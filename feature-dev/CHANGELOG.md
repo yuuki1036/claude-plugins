@@ -5,6 +5,13 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.6] - 2026-12-11
+
+### Fixed
+
+- Phase 6.7 で、`## コメント推敲提案` が無い回も comment-polish を `--embed` 単独で呼ぶように戻した（GitHub issue #670。#661 で外した呼び出し）。Phase 6.9 の回し直しでも同じく呼ぶようにした。comment-polish が未コミットの変更を読むようになったので、その run で足したコメントも精査の対象に入る。Phase 7 の「この run のコメントは未精査」の注記もやめた。comment-polish は未追跡のファイルを読まないため、未追跡のファイルがある回は、Phase 7 にそのファイル名と「未追跡のファイルのコメントは未精査」を書く
+- Phase 6.7・6.9 がコメント推敲の提案を comment-polish に渡す一時ファイルを、使い終わったら消すようにした（GitHub issue #671）。パスを決める `path` と消す `clear` は新しい `scripts/polish-findings-file.sh` が持つ（`exploration-file.sh` と同じ形）。ファイル名は code-review の self-review の作業ファイルと分けた。以前は消す手順が無く、未追跡のファイルとして Phase 6.9 の差と Phase 7 のコミットに入りうる状態だった
+
 ## [2.33.5] - 2026-12-11
 
 ### Changed

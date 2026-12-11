@@ -9,7 +9,7 @@
     {
       "name": "code-review",
       "description": "Phase 0 トリアージ + 動的エージェント構成のコードレビュー。confidence × severity の 2 軸で報告閾値を制御し、diff の性質と規模に応じて explorer → reviewer → 反証レイヤーを構成する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）に対応。",
-      "version": "2.182.0",
+      "version": "2.183.0",
       "author": {
         "name": "yuki"
       },
@@ -63,7 +63,7 @@
     {
       "name": "feature-dev",
       "description": "コードベース理解・アーキテクチャ設計・runtime smoke test・品質レビューを 8 phase で進める機能開発ワークフロー。code-explorer / code-architect の 2 agent を内包し、型・テスト・lint の決定的オラクルゲートを高コストレビューの前に置く。Phase 6 は code-review:self-review へ --embed 委譲する。",
-      "version": "2.33.5",
+      "version": "2.33.6",
       "author": {
         "name": "yuki"
       },
@@ -80,8 +80,8 @@
     },
     {
       "name": "guardrail-protect",
-      "description": "git commit の hook 迂回（--no-verify/-n・git 省略形・-c core.hooksPath 上書き・変数間接・sh -c スクリプト内）を常時ブロック + lint/hook/static check 設定ファイルの骨抜き編集を opt-in でブロック + gh の外向き書き込みで実在しない見出しへの参照・隔離なしの hook スクリプト実行・公開リポジトリ/gist への業務情報送信（辞書とホスト名で照合・宛先は visibility で判定・fail-closed）・zsh で壊れる Bash の書き方（$VAR:修飾子・path/status 代入・語頭の =・引用なしグロブ）・gh run list --commit への短縮 SHA をブロックする PreToolUse hook。config 自己保護・fail-loud 付き",
-      "version": "0.11.1",
+      "description": "hook 迂回・設定ファイルの骨抜き編集・公開先への業務情報送信・zsh で壊れる書き方・知らない間のブランチ切り替え後の git 書き込みなどを PreToolUse で止める guard 群 + 照合元のブランチを記録する PostToolUse hook + 止めずに知らせる検出（gh の読み取りで本文が欠ける書き方・transcript の grep 集計・Stop で設定と違う言語の応答）。config 自己保護・fail-loud 付き",
+      "version": "0.11.2",
       "author": {
         "name": "yuki"
       },
