@@ -1,4 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
+<!-- SSOT: code-review/references/triage-guide.md#2.6 @cda7d57d -->
 <!-- SSOT: code-review/references/prompts/explorer-common.md#diff @6e10af97 -->
 ### 2. 重要度スコアと 3 段振り分け（メインコンテキスト・agent なし）
 
@@ -9,7 +10,7 @@ score = 分類（core=3 / test=2 / doc=1 / gen=0）
       + red-flags・surface の代表ファイルに +2
 ```
 
-`## files` の 1 列目のラベルは core / test / doc / gen の 4 種（lockfile・生成物はすべて `gen` に畳まれる）。
+`## files` の 1 列目のラベルは core / test / doc / gen の 4 種（lockfile・生成物はすべて `gen` に畳まれる）。2 列目は review の種類で、score には使わない。
 
 - **red-flags / surface の加点は「代表ファイル」にのみ**。`triage-signals.sh` の digest は 1 signal につき代表 1 ファイル（`<key>\t<hit数>\t<代表根拠ファイル>`）しか出さないため、全該当ファイルへは配れない。代表ファイル以外は分類スコアのみ（設計判断 F2）
 - **fan-in（被参照数）や行数帯は初版では使わない**。分類だけで core・test・doc の順が確定し、精読 N の選抜には足りる。独自 Grep で被参照を数えると `triage-signals.sh ## explorer-signals` が持つ誤カウント対策（3 文字未満 basename 除外・`-lwF` 固定文字列 word 一致・自己除外）を捨てて過大カウントする（設計判断 F1）。将来足すときは独自 Grep を新設せず `## explorer-signals` 出力を再利用する
