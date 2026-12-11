@@ -7,10 +7,13 @@
 - `--check` は npx を解決できたら 0 / できなければ 1。MCP は起動しない。
 - PATH に npx が無く mise stub が `which npx` を返せば --check は 0。
 - mise も npx も引けなければ --check は 1（silent に素通りさせない）。
+- browser_connect=default（と未知の値・`userDataDir=`（path が空））は --isolated を 1 回だけ付ける
+  （起動のたびに一時プロファイル。別セッションと既定のプロファイルを取り合わない / GitHub issue #684）。
 - browser_connect=autoConnect で、旧版 npx stub を掴んだら autoConnect を付けず
-  既定プロファイルに落とす（@latest がキャッシュ旧版に解決する事故の歯止め）。
-- browser_connect=userDataDir=<path> は --userDataDir=<path> に、path が空なら既定プロファイル
-  （値の解釈は chrome-profile-lock.sh と共有の scripts/lib/browser-connect.sh）。
+  --isolated に落とす（@latest がキャッシュ旧版に解決する事故の歯止め）。
+- browser_connect=userDataDir=<path> は --userDataDir=<path> に（値の解釈は chrome-profile-lock.sh と
+  共有の scripts/lib/browser-connect.sh）。autoConnect と userDataDir には --isolated を付けない
+  （autoConnect とは conflicts、userDataDir は利用者の明示指定）。
 
 実行:
   python3 .claude-plugin/scripts/run-tests.py
@@ -58,6 +61,23 @@ class LaunchWrapperTest(unittest.TestCase):
             capture_output=True, text=True, env=env, timeout=30,
         )
 
+    @staticmethod
+    def _exec_args(stdout: str) -> list[str]:
+        # npx stub が exec で受けた引数（`ARGS: ...` の行）を語に分ける。行が無ければ失敗させる
+        line = next((ln for ln in stdout.splitlines() if ln.startswith("ARGS:")), None)
+        if line is None:
+            raise AssertionError(f"exec に到達していない: {stdout!r}")
+        return line[len("ARGS:"):].split()
+
+    def _new_npx(self, version: str = "1.7.0") -> None:
+        self._stub("npx", rf'''
+            for a in "$@"; do
+              if [ "$a" = "--version" ]; then echo "{version}"; exit 0; fi
+            done
+            echo "ARGS: $*"
+            exit 0
+        ''')
+
     def test_check_succeeds_via_mise_when_npx_not_on_path(self) -> None:
         # npx は PATH に無いが mise which npx が在り処を返す
         fake_npx = self.bin / "real-npx"
@@ -81,23 +101,35 @@ class LaunchWrapperTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("ARGS:", res.stdout)
         self.assertNotIn("unbound", res.stderr)
+        self.assertEqual(self._exec_args(res.stdout).count("--isolated"), 1)
+
+    def test_unknown_connect_value_uses_isolated(self) -> None:
+        self._stub("npx", 'echo "ARGS: $*"\nexit 0\n')
+        res = self._run(env=self._env(DEV_WORKFLOW_BROWSER_CONNECT="bogus"))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self._exec_args(res.stdout).count("--isolated"), 1)
+
+    def test_autoconnect_with_unknown_version_falls_back_to_isolated(self) -> None:
+        # --version が何も返さない（版が分からない）autoConnect は付けずに --isolated へ落とす
+        self._new_npx(version="")
+        res = self._run(env=self._env(DEV_WORKFLOW_BROWSER_CONNECT="autoConnect"))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        args = self._exec_args(res.stdout)
+        self.assertIn("--isolated", args)
+        self.assertNotIn("--autoConnect", args)
 
     def test_autoconnect_dropped_on_old_npx_version(self) -> None:
         # npx が chrome-devtools-mcp 1.2.0 を返す（autoConnect 非対応）。
         # launcher は --autoConnect を付けず、警告を stderr に出す。
-        self._stub("npx", r'''
-            for a in "$@"; do
-              if [ "$a" = "--version" ]; then echo "1.2.0"; exit 0; fi
-            done
-            echo "ARGS: $*"
-            exit 0
-        ''')
+        self._new_npx(version="1.2.0")
         env = self._env(DEV_WORKFLOW_BROWSER_CONNECT="autoConnect")
         res = self._run(env=env)
         self.assertEqual(res.returncode, 0, res.stderr)  # exec 到達（crash しない）
         self.assertIn("ARGS:", res.stdout)               # exec 成功を確認（vacuous pass 防止）
         self.assertIn("autoConnect", res.stderr)         # 落とした旨の警告
+        self.assertIn("--isolated", res.stderr)
         self.assertNotIn("--autoConnect", res.stdout)    # 実起動引数に付いていない
+        self.assertEqual(self._exec_args(res.stdout).count("--isolated"), 1)
 
     def test_check_resolves_mise_from_known_install_path(self) -> None:
         # mise は PATH に無いが ~/.local/bin/mise に在る（GUI app の痩せた PATH を模す）。
@@ -120,13 +152,7 @@ class LaunchWrapperTest(unittest.TestCase):
         # `[ -z "$raw" ] && [ -f json ] && command -v jq` 連鎖）。
         # jq スタブと新しめの npx スタブを置き、autoConnect が実起動引数に乗ることを測る。
         self._stub("jq", 'echo autoConnect\n')  # .browser_connect の値として返す
-        self._stub("npx", r'''
-            for a in "$@"; do
-              if [ "$a" = "--version" ]; then echo "1.7.0"; exit 0; fi
-            done
-            echo "ARGS: $*"
-            exit 0
-        ''')
+        self._new_npx()
         cfg = self.root / ".claude"
         cfg.mkdir()
         (cfg / "dev-workflow.json").write_text('{"browser_connect":"autoConnect"}\n')
@@ -135,19 +161,14 @@ class LaunchWrapperTest(unittest.TestCase):
                              capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("--autoConnect", res.stdout)
+        self.assertNotIn("--isolated", self._exec_args(res.stdout))  # autoConnect とは conflicts
 
     def test_env_connect_wins_over_project_config(self) -> None:
         # 環境変数 DEV_WORKFLOW_BROWSER_CONNECT が設定済みなら .claude/dev-workflow.json は
         # 読まない（lib/browser-connect.sh の `[ -z "$raw" ] && ...` 連鎖の先頭 &&）。env=default なのに
         # file の autoConnect を拾うと env より file が勝ってしまう。
         self._stub("jq", 'echo autoConnect\n')
-        self._stub("npx", r'''
-            for a in "$@"; do
-              if [ "$a" = "--version" ]; then echo "1.7.0"; exit 0; fi
-            done
-            echo "ARGS: $*"
-            exit 0
-        ''')
+        self._new_npx()
         cfg = self.root / ".claude"
         cfg.mkdir()
         (cfg / "dev-workflow.json").write_text('{"browser_connect":"autoConnect"}\n')
@@ -157,33 +178,31 @@ class LaunchWrapperTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("ARGS:", res.stdout)            # exec 到達
         self.assertNotIn("--autoConnect", res.stdout)  # env=default が file の autoConnect に勝つ
+        self.assertIn("--isolated", self._exec_args(res.stdout))
 
     def test_user_data_dir_is_passed_through(self) -> None:
         self._stub("npx", 'echo "ARGS: $*"\nexit 0\n')
         res = self._run(env=self._env(DEV_WORKFLOW_BROWSER_CONNECT="userDataDir=/abs/prof"))
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("--userDataDir=/abs/prof", res.stdout)
+        self.assertNotIn("--isolated", self._exec_args(res.stdout))  # 明示指定のプロファイルを潰さない
 
     def test_empty_user_data_dir_falls_back_to_default(self) -> None:
-        # `userDataDir=`（path が空）は既定プロファイル。空の --userDataDir を渡さない
-        # （chrome-profile-lock.sh も既定の dir を見る。解釈は scripts/lib/browser-connect.sh を共有）
+        # `userDataDir=`（path が空）は default と同じく --isolated。空の --userDataDir を渡さない
+        # （chrome-profile-lock.sh もプロファイルを見ない。解釈は scripts/lib/browser-connect.sh を共有）
         self._stub("npx", 'echo "ARGS: $*"\nexit 0\n')
         res = self._run(env=self._env(DEV_WORKFLOW_BROWSER_CONNECT="userDataDir="))
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("ARGS:", res.stdout)
         self.assertNotIn("--userDataDir", res.stdout)
+        self.assertIn("--isolated", self._exec_args(res.stdout))
 
     def test_autoconnect_kept_on_new_npx_version(self) -> None:
-        self._stub("npx", r'''
-            for a in "$@"; do
-              if [ "$a" = "--version" ]; then echo "1.7.0"; exit 0; fi
-            done
-            echo "ARGS: $*"
-            exit 0
-        ''')
+        self._new_npx()
         env = self._env(DEV_WORKFLOW_BROWSER_CONNECT="autoConnect")
         res = self._run(env=env)
         self.assertIn("--autoConnect", res.stdout)
+        self.assertNotIn("--isolated", self._exec_args(res.stdout))  # autoConnect とは conflicts
 
 
 if __name__ == "__main__":

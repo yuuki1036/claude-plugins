@@ -340,8 +340,9 @@ class LockStateTest(ProfileLockBase):
 
 class ProfileDirSourceTest(ProfileLockBase):
     """--dir を省いたときは、起動ラッパと同じ順（env → .claude/dev-workflow.json）で読めた接続方式の dir を見る
-    （違う dir を見ると、使わないプロファイルの停止を聞く）。Bash tool からの呼び出しには env が無く、
-    userConfig だけの設定は見えない（ADR-20261020221214 の決定 2）."""
+    （違う dir を見ると、使わないプロファイルの停止を聞く）。ui-verify は command の本文に置き換わった userConfig の値を
+    env で渡す。渡さない呼び出しでは userConfig だけの設定は見えない. default は起動ラッパが --isolated で起動するので
+    プロファイルを見ない（ADR-20261211182534 / GitHub issue #684）."""
 
     def config(self, value: str) -> Path:
         cwd = self.tmp / "project"
@@ -353,13 +354,33 @@ class ProfileDirSourceTest(ProfileLockBase):
         if shutil.which("jq") is None:
             self.skipTest("jq が無い（.claude/dev-workflow.json を読む経路の前提）")
 
-    def test_default_dir_is_under_home(self):
+    def shared_profile_holder(self) -> tuple[Path, subprocess.Popen]:
+        """既定のプロファイルを別セッションの MCP 抜きのブラウザが掴んでいる状態を作る."""
+        default = self.home / ".cache" / "chrome-devtools-mcp" / "chrome-profile"
+        default.mkdir(parents=True)
+        holder = self.browser(profile=default)
+        (default / "SingletonLock").symlink_to(f"{self.host}-{holder.pid}")
+        return default, holder
+
+    def test_default_is_isolated_and_checks_no_profile(self):
+        """default は一時プロファイル. 既定のプロファイルを誰かが掴んでいても見ない（取り合わない）."""
+        default, holder = self.shared_profile_holder()
         proc, out = self.run_script("status")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(out["PROFILE_DIR"],
-                         str(self.home / ".cache" / "chrome-devtools-mcp" / "chrome-profile"))
-        self.assertEqual(out["DIR_SOURCE"], "default")
+        self.assertEqual(out["DIR_SOURCE"], "isolated")
+        self.assertEqual(out["PROFILE_DIR"], "")
         self.assertEqual(out["LOCK"], "none")
+        self.assertNoHolder(out)
+        _, out = self.run_script("status", "--dir", str(default))   # 同じ holder を --dir では held と見る（対照）
+        self.assertEqual(out["LOCK"], "held")
+        self.assertEqual(out["HOLDER_PID"], str(holder.pid))
+
+    def test_stop_without_dir_does_not_touch_the_shared_profile_holder(self):
+        """default で stop を呼んでも、使わない既定のプロファイルのブラウザは止めない."""
+        _, holder = self.shared_profile_holder()
+        proc, out = self.run_script("stop", "--pid", str(holder.pid), claude_pid=self.unrelated_pid())
+        self.assertEqual((proc.returncode, out["REFUSED"], out["STOPPED"]), (3, "not-held", "no"))
+        self.assertTrue(alive(holder.pid))
 
     def test_user_data_dir_from_env_is_followed(self):
         holder = self.browser()
@@ -371,25 +392,21 @@ class ProfileDirSourceTest(ProfileLockBase):
         self.assertEqual(out["LOCK"], "held")
 
     def test_empty_user_data_dir_is_default(self):
-        """`userDataDir=`（path が空）は既定の dir. 起動ラッパも空の --userDataDir を渡さない
-        （解釈は lib/browser-connect.sh を共有。test_dev_workflow_launch_chrome_devtools.py が対）."""
+        """`userDataDir=`（path が空）は default と同じく isolated. 起動ラッパも空の --userDataDir を渡さず
+        --isolated を付ける（解釈は lib/browser-connect.sh を共有。test_dev_workflow_launch_chrome_devtools.py が対）."""
         _, out = self.run_script("status", env_extra={"DEV_WORKFLOW_BROWSER_CONNECT": "userDataDir="})
-        self.assertEqual(out["DIR_SOURCE"], "default")
-        self.assertEqual(out["PROFILE_DIR"],
-                         str(self.home / ".cache" / "chrome-devtools-mcp" / "chrome-profile"))
+        self.assertEqual(out["DIR_SOURCE"], "isolated")
+        self.assertEqual(out["PROFILE_DIR"], "")
 
     def test_auto_connect_from_config_checks_no_profile(self):
         """autoConnect は実 Chrome につなぐだけで、既定のプロファイルを起動しない."""
         self.require_jq()
-        default = self.home / ".cache" / "chrome-devtools-mcp" / "chrome-profile"
-        default.mkdir(parents=True)
-        holder = self.browser(profile=default)
-        (default / "SingletonLock").symlink_to(f"{self.host}-{holder.pid}")
+        default, _ = self.shared_profile_holder()
         _, out = self.run_script("status", cwd=self.config("autoConnect"))
         self.assertEqual(out["DIR_SOURCE"], "autoConnect")
         self.assertEqual(out["PROFILE_DIR"], "")
         self.assertEqual(out["LOCK"], "none")
-        _, out = self.run_script("status")      # 設定が無ければ同じ holder を held と見る（対照）
+        _, out = self.run_script("status", "--dir", str(default))   # 同じ holder を --dir では held と見る（対照）
         self.assertEqual(out["LOCK"], "held")
 
     def test_env_wins_over_config(self):
