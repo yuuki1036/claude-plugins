@@ -1,4 +1,5 @@
-"""`severity_threshold` の形の正規化（publish / retro が共有 / GitHub issue #252）。
+"""`severity_threshold` の形の正規化（publish / retro が共有 / GitHub issue #252）と、実効閾値の規則
+（`effective_threshold`。triage-signals.sh が CLI で呼び、publish が突き合わせに使う / GitHub issue #657）。
 
 契約はトップレベルの 1 キー（`orchestration-measurement.md ## 16`。v2.58.0〜必須）で、retro の
 歩留まり・検出 → 報告の内訳の層別キーになる。LLM がテンプレートを埋めるときに直前の
@@ -12,6 +13,9 @@
 """
 
 from __future__ import annotations
+
+import json
+import sys
 
 THRESHOLDS = ("BLOCKER", "CRITICAL", "MAJOR", "MINOR")
 #: 入れ子の親として見るキー。実データの 5 件中 4 件が前者
@@ -77,29 +81,67 @@ def user_threshold(settings: object, plugin: str = "code-review") -> str | None:
     return value if value in THRESHOLDS else None
 
 
+def read_user_threshold(path: str) -> str | None:
+    """user settings のファイルを読んで `user_threshold` を引く。読めない・JSON でない回は None."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return user_threshold(json.load(f))
+    except (OSError, ValueError):
+        return None
+
+
+def effective_threshold(user_value: str | None, doc_only: int | None,
+                        skill: str = "review") -> str:
+    """規則から実効閾値を決める（GitHub issue #657）。triage-signals.sh の `## threshold` が出し、
+    オーケストレーターはそれを書き写す。publish の `threshold_source` も同じ関数で突き合わせる。
+
+    規則の説明は orchestration-guide.md `## 2`: review は userConfig が既定の MAJOR（未設定を含む）で、
+    doc だけの diff なら MINOR に下げる。明示した MAJOR 以外の値は下げない。self-review は userConfig が
+    未設定なら diff の種類を問わず MINOR（GitHub issue #297 の計測で採用）、設定していればその値。
+    doc_only が分からない回（None）は下げない。
+    """
+    if skill == "self-review":
+        return user_value if user_value is not None else "MINOR"
+    if user_value is not None and user_value != "MAJOR":
+        return user_value
+    return "MINOR" if doc_only == 1 else "MAJOR"
+
+
 def threshold_source(effective: str | None, user_value: str | None,
                      doc_only: int | None, skill: str = "review") -> str | None:
     """実効閾値の出どころを決める。実効値が無い回は None（フィールドごと載せない）。
 
-    規則の正本は orchestration-guide.md `## 2`: review は userConfig が既定の MAJOR（未設定を含む）で、
-    doc だけの diff なら MINOR に下げる。明示した MAJOR 以外の値は下げない。self-review は userConfig が
-    未設定なら diff の種類を問わず MINOR（GitHub issue #297 の計測で採用）、設定していればその値。
-
-    **規則と実効値が食い違う回は `unknown`**（オーケストレーターが規則を適用し損ねた・userConfig が
-    読めなかった等。どちらかに寄せると #275 の効果測定がその回を誤った側に数える）。
-    doc_only が分からない（triage を経ていない・一時ファイルが消えた）回は、下げたかどうかが
-    分からない MINOR だけを `unknown` にする。
+    **規則（`effective_threshold`）と実効値が食い違う回は `unknown`**（オーケストレーターが `## threshold` の
+    値を写し損ねた・userConfig が読めなかった等。どちらかに寄せると #275 の効果測定がその回を誤った側に
+    数える）。doc_only が分からない（triage を経ていない・一時ファイルが消えた）回は、下げたかどうかが
+    分からない MINOR だけが `unknown` になる。
     """
     if effective is None:
         return None
-    if skill == "self-review":
-        if user_value is not None:
-            return "user_config" if effective == user_value else "unknown"
-        return "default" if effective == "MINOR" else "unknown"
-    if user_value is not None and user_value != "MAJOR":
-        return "user_config" if effective == user_value else "unknown"
-    if doc_only == 1:
-        return "doc_only" if effective == "MINOR" else "unknown"
-    if effective != "MAJOR":
+    if effective != effective_threshold(user_value, doc_only, skill):
         return "unknown"
+    if skill != "self-review" and user_value in (None, "MAJOR") and doc_only == 1:
+        return "doc_only"
     return "user_config" if user_value is not None else "default"
+
+
+def main(argv: list[str]) -> int:
+    """`effective <settings.json のパス> <doc_only の値（0 / 1 / 空）> <review | self-review>`。
+
+    triage-signals.sh の `## threshold` の 2 行を出す。出どころは実効値を規則どおりに決めた前提の値で、
+    レポートの報告閾値の行（「doc だけの diff のため既定の MAJOR から下げた」）に使う。
+    """
+    if len(argv) != 4 or argv[0] != "effective" or argv[3] not in ("review", "self-review"):
+        sys.stderr.write("usage: severity_threshold.py effective <settings> <doc_only> <review|self-review>\n")
+        return 2
+    _, settings, doc_only_arg, skill = argv
+    doc_only = int(doc_only_arg) if doc_only_arg in ("0", "1") else None
+    user_value = read_user_threshold(settings)
+    effective = effective_threshold(user_value, doc_only, skill)
+    print("severity_threshold=%s" % effective)
+    print("severity_threshold_source=%s" % threshold_source(effective, user_value, doc_only, skill))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

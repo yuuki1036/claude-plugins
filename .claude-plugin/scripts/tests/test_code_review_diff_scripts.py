@@ -1059,6 +1059,107 @@ class TriageSignalTest(DiffScriptTestBase):
         self.digest()
         self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")), "doc_only=0\nscope_mode=full\n")
 
+    # ---- 実効報告閾値（`## threshold` / GitHub issue #657）----------------------------
+    # 期待値は orchestration-guide `## 2` の規則からテスト側で書く（lib の関数で作らない）
+
+    def _user_threshold(self, value: str) -> None:
+        d = self.review_config / "cc-config"
+        d.mkdir(exist_ok=True)
+        (d / "settings.json").write_text(json.dumps(
+            {"pluginConfigs": {"code-review@m": {"options": {"review_severity_threshold": value}}}}),
+            encoding="utf-8")
+
+    def _pr_digest(self) -> str:
+        """`--pr` の経路（review）。gh は stub で、diff の規模は `main...HEAD` の numstat から数える."""
+        self.git("branch", "-M", "main")
+        self.git("switch", "-qc", "feat")
+        self.add()
+        self.git("commit", "-qm", "change")
+        bin_dir = self.root / "tmp" / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        stub = bin_dir / "gh"
+        stub.write_text('#!/bin/sh\ncase "$2" in view) echo main ;; diff) printf "diff --git a/x b/x\\n" ;; esac\n',
+                        encoding="utf-8")
+        stub.chmod(0o755)
+        env = self._env()
+        env["PATH"] = "%s:%s" % (bin_dir, env["PATH"])
+        res = self.run_in(TRIAGE, "--pr", "1", env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout
+
+    def test_threshold_of_a_default_self_review_is_minor(self):
+        """self-review の既定は diff の種類を問わず MINOR（#297）。review の既定の MAJOR を当てない."""
+        # TMPDIR がリポジトリの中にあり、`add -A` が一時ファイルを拾うと doc だけの diff にならない
+        with open(self.root / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+            f.write("tmp/\n")
+        for path in ("src/a.ts", "docs/spec.md"):
+            with self.subTest(path=path):
+                f = self.write(path, "x\n")
+                out = self.digest()
+                self.assertEqual(self.kv(out, "## size")["doc_only"], "1" if path.endswith(".md") else "0")
+                self.assertEqual(self.kv(out, "## threshold"),
+                                 {"severity_threshold": "MINOR", "severity_threshold_source": "default"})
+                f.unlink()
+
+    def test_threshold_of_a_self_review_follows_user_config(self):
+        self._user_threshold("MAJOR")
+        self.write("src/a.ts", "x\n")
+        self.assertEqual(self.kv(self.digest(), "## threshold"),
+                         {"severity_threshold": "MAJOR", "severity_threshold_source": "user_config"})
+
+    def test_threshold_ignores_an_unreadable_user_config(self):
+        """語彙外の値・JSON でない settings は未設定と同じ（publish と同じ読み方）."""
+        d = self.review_config / "cc-config"
+        d.mkdir(exist_ok=True)
+        self.write("src/a.ts", "x\n")
+        for body in ('{"pluginConfigs": {"code-review@m": {"options": {"review_severity_threshold": "major"}}}}',
+                     "{not json"):
+            with self.subTest(body=body):
+                (d / "settings.json").write_text(body, encoding="utf-8")
+                self.assertEqual(self.kv(self.digest(), "## threshold"),
+                                 {"severity_threshold": "MINOR", "severity_threshold_source": "default"})
+
+    def test_threshold_of_a_doc_only_review_is_lowered_to_minor(self):
+        """review は doc だけの diff で既定の MAJOR を MINOR に下げる（#275）."""
+        self.write("docs/spec.md", "rule\n")
+        self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
+                         {"severity_threshold": "MINOR", "severity_threshold_source": "doc_only"})
+
+    def test_threshold_of_a_review_lowers_an_explicit_major_on_docs(self):
+        """明示した MAJOR も既定と同じに下げる（出どころは doc_only）."""
+        self._user_threshold("MAJOR")
+        self.write("docs/spec.md", "rule\n")
+        self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
+                         {"severity_threshold": "MINOR", "severity_threshold_source": "doc_only"})
+
+    def test_threshold_of_a_review_on_code_stays_major(self):
+        self.write("docs/spec.md", "rule\n")
+        self.write("src/a.ts", "x\n")
+        self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
+                         {"severity_threshold": "MAJOR", "severity_threshold_source": "default"})
+
+    def test_threshold_of_a_review_keeps_an_explicit_critical_on_docs(self):
+        """明示した MAJOR 以外の値は doc だけの diff でも下げない."""
+        self._user_threshold("CRITICAL")
+        self.write("docs/spec.md", "rule\n")
+        self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
+                         {"severity_threshold": "CRITICAL", "severity_threshold_source": "user_config"})
+
+    def test_threshold_cli_rejects_malformed_arguments(self):
+        """引数の数・サブコマンド・skill のどれかが違えば usage を出して exit 2（triage は節ごと出さない側に倒れる）."""
+        lib = PLUGIN / "scripts" / "lib" / "severity_threshold.py"
+        settings = str(self.root / "none.json")
+        for args in (["effective", settings, "0"],
+                     ["effective", settings, "0", "review", "extra"],
+                     ["other", settings, "0", "review"],
+                     ["effective", settings, "0", "pr"]):
+            with self.subTest(args=args):
+                res = subprocess.run(["python3", str(lib), *args], capture_output=True, text=True,
+                                     env=self._env(), timeout=30)
+                self.assertEqual(res.returncode, 2, res.stdout)
+                self.assertEqual(res.stdout, "")
+                self.assertIn("usage:", res.stderr)
+
     def test_ui_quality_fires_on_locale_files(self):
         """文言だけを変える diff でも ui-quality を起動する（GitHub issue #272）."""
         for path in ("locales/ja.json", "src/i18n/en.yml", "app-x/locale/ja.json", "public/messages/ja.json"):

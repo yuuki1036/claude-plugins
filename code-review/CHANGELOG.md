@@ -2,12 +2,21 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.181.1] - 2026-12-11
+## [2.181.2] - 2026-12-11
 
 ### Fixed
 
 - comment-polish と `detect-external-ids.sh` が、未コミットの変更（ステージ済みと未ステージ）を読むようにした（GitHub issue #670）。`--staged` が無いときは、base との分岐点と作業ツリーを比べる（`git diff <diff_base>`）。以前は `<diff_base>..HEAD` だけを読んでいたので、コミット前のコメントは `--staged` でステージしないと見えなかった。feature-dev の Phase 6.7 はコミットの前に呼ぶので、その run で足したコメントを読めていなかった。新しく作った未追跡のファイルは、self-review と同じく読まない。作業ツリーと比べるので、`detect-external-ids.sh` が出す行番号は今のファイルの行になる。`--staged` の挙動は変えていない（commit 前の hook が使う）
 - self-review の Step 7 がコメント推敲の提案を comment-polish に渡す一時ファイルを、使い終わったら消すようにした（GitHub issue #671）。パスを決める `path` と消す `clear` は新しい `scripts/polish-findings-file.sh` が持つ。以前は消す手順が無く、利用者の作業ツリーに未追跡のファイルとして残り、コミットに入りうる状態だった
+
+## [2.181.1] - 2026-12-11
+
+### Fixed
+
+- **報告閾値の実効値を、triage-signals.sh（self-review は Step 1、review は Step 2）が計算して出すようにした。オーケストレーターはその値を書き写す**（GitHub issue #657）。規則を読んで決めていた頃は、self-review の 419 回のうち 49 回（12%）が review の既定の MAJOR で回った。その 49 回では、閾値未満として外れた MINOR が 284 件あった（2026-11-01〜2026-12-10）
+  - `triage-signals.sh` が `## size` の後に `## threshold`（`severity_threshold=` / `severity_threshold_source=`）を出す。スキルは経路で決める（`--pr` は review、`--base` は self-review）。userConfig は publish と同じ user settings から読む（パスは `lib/review-paths.sh` の `review_user_settings` の 1 か所）
+  - 規則は `lib/severity_threshold.py` の `effective_threshold` だけが持つ。publish の `threshold_source` も同じ関数で比べ、食い違う回は今までどおり `unknown` にする
+  - orchestration-guide.md `## 2`・self-review の step-5.md・review の step-6.md・orchestration-measurement.md の説明を「Step 1（review は Step 2）の値を使う」に直した。README の userConfig の表の既定値を「review は MAJOR・self-review は MINOR」に直した
 
 ## [2.181.0] - 2026-12-11
 

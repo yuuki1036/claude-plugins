@@ -205,7 +205,7 @@ Step 6 で `scoring-guide.md` の報告マトリクスに従いフィルタさ�
 
 #### 実効報告閾値 `{{SEVERITY_THRESHOLD}}`（列挙の抑制 / GitHub issue #117）
 
-上のマトリクスの**さらに後段**に、userConfig `review_severity_threshold` による足切りが直列で掛かる。オーケストレーターがその実効値を `{{SEVERITY_THRESHOLD}}`（既定 `MAJOR`）として渡す。
+上のマトリクスの**さらに後段**に、userConfig `review_severity_threshold` による足切りが直列で掛かる。オーケストレーターがその実効値を `{{SEVERITY_THRESHOLD}}`（既定は review が `MAJOR`・self-review が `MINOR`。値は triage-signals.sh の `## threshold` が出す）として渡す。
 
 **実効閾値より低い severity と判定した指摘は、本文に列挙せず件数だけ申告する**（出力末尾に置く。0 件でもブロックごと省かない）:
 

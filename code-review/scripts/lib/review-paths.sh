@@ -272,3 +272,9 @@ review_path() {
     *) echo "FATAL: 未知の一時ファイル種別: $kind" >&2; return 2 ;;
   esac
 }
+
+# userConfig を読む user settings のパス。triage-signals.sh（実効閾値を出す）と publish（出どころを突き合わせる）が
+# 別のファイルを読むと、同じ回の実効値が `unknown` に倒れる（GitHub issue #657）
+review_user_settings() {
+  printf '%s/settings.json' "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+}
