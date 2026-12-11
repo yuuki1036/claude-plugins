@@ -27,7 +27,8 @@
 **修正の指針（Fix the code, not the reviewer）**: 「分かりにくい」「誤解を招く」「意図が読めない」系の指摘に対しては、説明コメントを足して取り繕うのではなく、**コード・命名・型・構造そのものを直して解消する**ことを優先する。将来の読み手（半年後の自分・別コンテキストの Claude）も同じ箇所でつまずくため（Google eng-practices "Handling reviewer comments: fix the code, not the reviewer"）。
 
 **コメント推敲（B 系統）の適用**: 指摘の修正を終えた後に、`## コメント推敲提案` ブロック（Step 6 で出力済み）を適用する。`code-review` がインストールされているので `Skill` tool で `code-review:comment-polish` を呼ぶ:
-- 提案を一時ファイル（例: `.claude/.comment-polish-findings.txt`）に書き出してから、`comment-polish --embed --from-findings <path>`（+ 現在の base / `--staged` があれば同値）で起動する
+- `bash "${CLAUDE_PLUGIN_ROOT}/scripts/polish-findings-file.sh" path` が出す `FINDINGS_PATH=` のパスに提案を書き出してから、`comment-polish --embed --from-findings <path>`（+ 現在の base / `--staged` があれば同値）で起動する
+- comment-polish から戻ったら（呼び出しが失敗した回も）`bash "${CLAUDE_PLUGIN_ROOT}/scripts/polish-findings-file.sh" clear` で消す。書く先は利用者の作業ツリーで、残すと未追跡のファイルとしてコミットに入りうる（GitHub issue #671）
 - comment-polish 側は再推敲せず、渡した提案を**全件 Edit で適用**する（オプションなしで適用。提案が 0 件 or「該当なし」なら no-op）
 - `comment-accuracy` が構成に無く `## コメント推敲提案` が出ていない回は本処理を skip する
 

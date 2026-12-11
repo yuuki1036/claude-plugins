@@ -1917,9 +1917,9 @@ class GvLoopProcedureTest(unittest.TestCase):
         self.assertIn("直近の回し直しの分を最後に置く", phase69)
         # 回し直しは --embed なので self-review の Step 7 はコメント推敲を適用しない
         self.assertIn("Phase 6.7 の「ブロックがある」回と同じ手順で適用する", phase69)
-        # --embed 単独の comment-polish は commit 済みの差しか読まないので, 未コミットの修正のコメントは見えない
-        self.assertIn("ブロックが無い回は comment-polish を呼ばない", phase69)
-        self.assertNotIn("`--embed` 単独で呼ぶ", phase69)
+        # comment-polish は未コミットの変更も読むので, ブロックが無い回も単独で呼ぶ（#670。6.7 は #664 で外した呼び出しを戻した）
+        self.assertIn("`--embed` 単独で呼ぶ", phase69)
+        self.assertNotIn("comment-polish を呼ばない", phase69)
         self.assertNotIn("diff 全体の精査は Phase 6.7 で済んでいる", phase69)
         # gv-loop は同じ fingerprint を最初の位置に残すので, 前の回の重複を除かないと直近の分が先に捨てられる
         self.assertIn("後の回と同じ fingerprint（`file:line:focus`）の行を除いてから並べる", phase69)
@@ -1930,11 +1930,13 @@ class GvLoopProcedureTest(unittest.TestCase):
         self.assertIn("Phase 6.9 の回し直しで入れた修正）に画面のファイル", phase7)
         self.assertIn("Phase 6.9 の回し直しで適用した分も足す", phase7)
         self.assertIn("「修正で足したコメントは未精査」", phase7)
-        # --embed 単独の comment-polish は未コミットの変更を読まないので, 6.7 もブロックが無ければ呼ばない
+        # 6.7 もブロックが無い回は --embed 単独で呼ぶ（#670）。「この run のコメントは未精査」の注記は要らなくなった
         phase67 = skill[skill.index("## Phase 6.7"):skill.index("## Phase 6.9")]
-        self.assertIn("comment-polish を呼ばない", phase67)
-        self.assertNotIn("`--embed` 単独で起動", phase67)
-        self.assertIn("「この run のコメントは未精査", phase7)
+        self.assertIn("`--embed` 単独で起動", phase67)
+        self.assertNotIn("comment-polish を呼ばない", phase67)
+        self.assertNotIn("「この run のコメントは未精査", phase7)
+        # comment-polish は未追跡のファイルを読まないので, 未追跡のファイルのコメントは未精査として残す
+        self.assertIn("「未追跡のファイルのコメントは未精査", phase7)
         self.assertIn("回し直しの self-review が失敗した回があれば、その回数を添える", phase7)
         # loop=unavailable は Step 4 の「Step 3 が skip」の分岐で, self-review の失敗とは扱いが違う
         unavailable = [l for l in self.REVIEW_LOOP.read_text().splitlines() if l.startswith("`loop=unavailable`")]

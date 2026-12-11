@@ -8,12 +8,12 @@
 
 **手順**: `Skill` tool で `code-review:comment-polish` を呼ぶ。入力は Phase 6 の self-review レポートで分岐する（今回の run で Step 3 が走り、G-V ループの再レビューが 1 回でも走った回 — `gv-loop.py summary` の `iterations` が 1 以上 — は下の 2 つ目に倒す。Step 3 が走らなかった回の summary は前の run の状態なので読まない。再レビューのレポートは delta 中心で、コメント推敲の提案も delta の分しか無い / GitHub issue #313）:
 
-- `## コメント推敲提案` ブロックがある → そのブロックを一時ファイル（例: `.claude/.comment-polish-findings.txt`）へ書き出し、`--embed --from-findings <path>` で起動（comment-polish は再推敲せず全件適用）
-- ブロックが無い（self-review の triage が `comment-accuracy` を起動しなかった / 上の再レビューの回） → comment-polish を呼ばない。`--embed` 単独の comment-polish は commit 済みの差（`<diff_base>..HEAD`）しか読まず、feature-dev は Phase 7 までコミットしないので、この run の変更のコメントは見えない（呼んでも「精査対象のコメント変更なし」で終わり、精査したように見える）
+- `## コメント推敲提案` ブロックがある → `bash "${CLAUDE_PLUGIN_ROOT}/scripts/polish-findings-file.sh" path` が出す `FINDINGS_PATH=` のパスへブロックを書き出し、`--embed --from-findings <path>` で起動（comment-polish は再推敲せず全件適用）。戻ったら（呼び出しが失敗した回も）`bash "${CLAUDE_PLUGIN_ROOT}/scripts/polish-findings-file.sh" clear` で消す。残すと未追跡のファイルとして Phase 6.9 の差と Phase 7 のコミットに入りうる（GitHub issue #671）
+- ブロックが無い（self-review の triage が `comment-accuracy` を起動しなかった / 上の再レビューの回） → `--embed` 単独で起動（diff から精査して全件適用）。comment-polish は base との分岐点と作業ツリーの差を読むので、コミット前のこの run のコメントも対象に入る（新しく作った未追跡のファイルは読まない / GitHub issue #670）
 
-ブロックに入らないコメントは精査されない。ブロックが無い回はこの run で足した・変えたコメントの全部、ブロックがある回は Fix Mode と Step 4 の一括修正で足した・変えたコメント（ブロックは修正の前のレビューから作られる）。Phase 7 の「コメント精査」の行に未精査として残す。
+ブロックがある回は、Fix Mode と Step 4 の一括修正で足した・変えたコメントが精査されない（ブロックは修正の前のレビューから作られ、`--from-findings` の回は再推敲しない）。Phase 7 の「コメント精査」の行に未精査として残す。
 
-`--embed` を付ける（一気通貫フローなので適用の是非を個別に聞き返さない。結果は Phase 7 summary と最終 diff で可視化される）。
+どちらも `--embed` を付ける（一気通貫フローなので適用の是非を個別に聞き返さない。結果は Phase 7 summary と最終 diff で可視化される）。
 
 **結果の確認**: 適用件数と ID を除去した行（file:line）を受け取る。`git diff --stat` で**コメント以外のコード行が変わっていたら scope 逸脱として報告**し、その場合のみ Phase 5.3 を再走させ、緑なら Phase 6.9 へ（緑以外なら Phase 5.3 Step 3 の扱い。コメントのみなら再走不要）。呼び出しが失敗したら warning を出して Phase 6.9 へ進む。
 
