@@ -79,6 +79,8 @@ REPRESENTATIVES = {
         "test_dev_workflow_pick_screenshot_dir.SinceTest.test_shots_from_the_previous_branch_are_skipped",
     "test_code_review_hooks.py":
         "test_code_review_hooks.ExternalIdReminderTest.test_fires_on_staged_linear_id_in_comment",
+    "test_polish_findings_file.py":
+        "test_polish_findings_file.PolishFindingsFileTest.test_path_prints_toplevel_file_and_removes_leftover",
     "test_code_review_detect_external_ids.py":
         "test_code_review_detect_external_ids.DetectExternalIdsTest.test_detects_linear_id_in_comment",
     "test_guardrail_protect_public_leak.py":
