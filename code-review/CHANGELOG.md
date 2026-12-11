@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.180.1] - 2026-12-11
+## [2.181.1] - 2026-12-11
 
 ### Fixed
 
@@ -10,6 +10,15 @@
   - `triage-signals.sh` が `## size` の後に `## threshold`（`severity_threshold=` / `severity_threshold_source=`）を出す。スキルは経路で決める（`--pr` は review、`--base` は self-review）。userConfig は publish と同じ user settings から読む（パスは `lib/review-paths.sh` の `review_user_settings` の 1 か所）
   - 規則は `lib/severity_threshold.py` の `effective_threshold` だけが持つ。publish の `threshold_source` も同じ関数で比べ、食い違う回は今までどおり `unknown` にする
   - orchestration-guide.md `## 2`・self-review の step-5.md・review の step-6.md・orchestration-measurement.md の説明を「Step 1（review は Step 2）の値を使う」に直した。README の userConfig の表の既定値を「review は MAJOR・self-review は MINOR」に直した
+
+## [2.181.0] - 2026-12-11
+
+### Added
+
+- **self-review と review に `--reviewer-model <opus|sonnet>` を足した**（GitHub issue #674）。reviewer の行だけをそのモデルで起動する。既定は `opus` で、指定しない回の挙動は変わらない
+  - explorer・skeptic・反証 verifier・meta-reviewer・specialist・Markdown 推敲は今のモデルのまま起動する。reviewer の effort は今と同じく spawn ごとに `high` を渡す
+  - 値が `opus` と `sonnet` 以外なら、レビューを始めずに止まる（`opus` で続けると、比べるつもりの腕が Opus のまま記録される）
+  - recall fixture で Opus と Sonnet の見逃しと費用を比べるための口で、既定は替えない。payload は reviewer のモデルを持たないので、`sonnet` で回して publish した回は retro で Opus の回と分けられない
 
 ## [2.180.0] - 2026-12-10
 

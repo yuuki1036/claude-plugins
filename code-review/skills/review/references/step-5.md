@@ -9,7 +9,7 @@
 
 **プロンプトテンプレートは Read しない。パスを渡して agent 自身に読ませる**（組み立て方の正本: `${CLAUDE_PLUGIN_ROOT}/references/reviewer-prompts.md`。共通指示だけで約 7.3k tokens あり、体数ぶん転記すると出力トークンが `(N-1) × 本文長` 膨らむ — orchestration-guide.md `## 3.5`）。
 
-Phase 0 の構成テーブルに従い、各 reviewer を `model: opus` で並列起動する。effort は `high` に固定する（実行時 `${CLAUDE_EFFORT}` には連動させない / 2026-12-10 決定・#655。設計意図は orchestration-guide.md `## 5`）。プロンプトは **Read させるパスの列挙 + 可変部**だけで構成する。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）:
+Phase 0 の構成テーブルに従い、各 reviewer を `model: opus` で並列起動する（引数に `--reviewer-model sonnet` があれば reviewer の行だけ `model: sonnet`。値の扱いと替わらない層は下の「`--reviewer-model`」/ #674）。effort は `high` に固定する（実行時 `${CLAUDE_EFFORT}` には連動させない / 2026-12-10 決定・#655。設計意図は orchestration-guide.md `## 5`）。プロンプトは **Read させるパスの列挙 + 可変部**だけで構成する。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）:
 
 - **必ず Read させる**:
   - `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`
@@ -28,6 +28,8 @@ Phase 0 の構成テーブルに従い、各 reviewer を `model: opus` で並�
 - **全 reviewer の Agent call を同一メッセージ内で一括発行し、全体の結果が届くまで次へ進まない**（orchestration-guide.md `## 0`）
 - **冷や読み skeptic の相乗り**: Step 3.4 で surface=true かつ Phase 5.8 のスキップ条件（config / emergency）に当たらない場合、skeptic 1 体（`model: opus`, `effort: max`、プロンプトは `${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` をパス渡し）を **この一括発行に含める**。skeptic は findings 非注入が設計の核で reviewer 出力に依存しないため、直列に置く理由がない（triage-dynamic-gates.md `## 8.5` 起動タイミング）。結果の統合は Phase 5.8 で行う。**publish の `recall_skeptic.launch` は `"rider"`**（起動経路の自己申告 / #216）
 - **PR 番号・期待 HEAD SHA・`{{MAIN_ROOT}}`・`{{SEVERITY_THRESHOLD}}` は共通ブロックに含める（必須）**: 値の意味と欠落時の影響は orchestration-guide.md `## 1` / `## 1.1` / `## 2`（MAIN_ROOT を欠かすと「検証不能」の誤申告で wave を 1 本失う #113、SEVERITY_THRESHOLD を欠かすと閾値未満を書かせて捨てる #117）。**プロンプトに再掲しない**
+
+**`--reviewer-model <opus|sonnet>` / `--reviewer-model=<opus|sonnet>`（reviewer のモデルの指定 / GitHub issue #674）**: 構成テーブルの reviewer の行を起動するモデルを指定する。既定は `opus` で、指定しない回の挙動は変わらない。値は `opus` と `sonnet` だけで、それ以外（`haiku`・フルのモデル ID・空）は command の本文のとおりレビューを始める前に止まる。替わるのは reviewer の行だけで、explorer（`sonnet`）・skeptic・反証 verifier・meta-reviewer・specialist は今のモデルのまま起動し、reviewer の effort は今と同じく spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない）。モードは問わない（`--emergency` などの推奨構成の reviewer も同じ）。recall fixture で Opus と Sonnet を比べるための口で、既定を替えるものではない（2026-12-11 決定）。payload は reviewer のモデルを持たないので、`sonnet` の回は retro で Opus の回と分けられない。**付けるのは利用者か呼び出し元 skill の手順だけ**で、モデルが自分の判断で足さない
 
 一括発行の**直前**に fleet 区間の開始マーカーを記録する（orchestration-measurement.md `## 14`。`TS_FILE` は Step 1 と同じ導出式で決める。Step 4 で explorer を起動していれば記録済みなので `grep` ガードで二重記録を防ぐ。`||` 形なのでガードが偽でもブロックは成功終了する）:
 

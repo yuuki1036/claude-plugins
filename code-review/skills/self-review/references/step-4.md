@@ -8,7 +8,7 @@
 
 **プロンプトテンプレートは Read しない。パスを渡して agent 自身に読ませる**（組み立て方の正本: `${CLAUDE_PLUGIN_ROOT}/references/reviewer-prompts.md`。共通指示だけで約 7.3k tokens あり、体数ぶん転記すると出力トークンが `(N-1) × 本文長` 膨らむ — orchestration-guide.md `## 3.5`）。
 
-Phase 0 の構成テーブルに従い、各 reviewer を `model: opus` で並列起動する。effort は `high` に固定する（実行時 `${CLAUDE_EFFORT}` には連動させない / 2026-12-10 決定・#655。設計意図は orchestration-guide.md `## 5`）。プロンプトは **Read させるパスの列挙 + 可変部**だけで構成する。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）:
+Phase 0 の構成テーブルに従い、各 reviewer を `model: opus` で並列起動する（引数に `--reviewer-model sonnet` があれば reviewer の行だけ `model: sonnet`。値の扱いと替わらない層は下の「`--reviewer-model`」/ #674）。effort は `high` に固定する（実行時 `${CLAUDE_EFFORT}` には連動させない / 2026-12-10 決定・#655。設計意図は orchestration-guide.md `## 5`）。プロンプトは **Read させるパスの列挙 + 可変部**だけで構成する。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）:
 
 - **必ず Read させる**:
   - `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`
@@ -30,6 +30,12 @@ Phase 0 の構成テーブルに従い、各 reviewer を `model: opus` で並�
 - **全 reviewer の Agent call を同一メッセージ内で一括発行し、全体の結果が届くまで次へ進まない**（orchestration-guide.md `## 0`）
 - **冷や読み skeptic の相乗り**: Step 2.4 で相乗りと決めた場合（Phase 4.8 のスキップ条件（config / scope）に当たらず、surface=true か `--since` / `--rereview` の回 / #638）、skeptic 1 体（`model: opus`, `effort: max`、プロンプトは `${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` をパス渡し。`--since` の回は `$DIFF_FILE` として `delta_file` を渡し、共通ブロックの `diff_file` は読まないと明記する。`--since` と `--rereview` の回は「修正を確かめる回」と 1 行書く — テンプレートの手順 6（消した・変えたものの役割）を必ず回させる / #637）を **この一括発行に含める**。skeptic は findings 非注入が設計の核で reviewer 出力に依存しないため、直列に置く理由がない（triage-dynamic-gates.md `## 8.5` 起動タイミング）。結果の統合は Phase 4.8 で行う。**publish の `recall_skeptic.launch` は `"rider"`**（起動経路の自己申告 / #216）
 - **Markdown 推敲の相乗り**: Step 2.1 で起動すると決めた回は、推敲 agent 1 体（`model: opus`, `effort: high`、プロンプトは `${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` をパス渡し）を **この一括発行に含める**。`agents` の内訳には数えない。組み立てと結果の扱いは `md-polish-guide.md` の 2・3 節
+
+**`--reviewer-model <opus|sonnet>` / `--reviewer-model=<opus|sonnet>`（reviewer のモデルの指定 / GitHub issue #674）:**
+
+この Step の reviewer（構成テーブルの reviewer の行）を起動するモデルを指定する。既定は `opus` で、指定しない回の挙動は変わらない。値は `opus` と `sonnet` だけを受け付け、それ以外（`haiku`・フルのモデル ID・空）は command の本文のとおりレビューを始める前に止まる（`opus` で続けると、比べるつもりの腕が Opus のまま記録される）。替わるのは reviewer の行だけで、explorer（`sonnet`）・skeptic・反証 verifier・meta-reviewer・specialist・Markdown 推敲は今のモデルのまま起動する。reviewer の effort も今と同じく spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない）。
+
+recall fixture で Opus と Sonnet の見逃し・誤検知・費用を比べるための口で、既定を替えるものではない（2026-12-11 決定）。payload は reviewer のモデルを持たないので（sub のモデルは集合の `models.sub_distinct` だけ）、`sonnet` で回して publish した回は retro で Opus の回と分けられない。計測は `evals/fixtures/recall/README.md` の手順（plan mode で publish しない）で回す。**付けるのは利用者か呼び出し元 skill の手順だけ**で、モデルが自分の判断で足さない
 
 一括発行の**直前**に fleet 区間の開始マーカーを記録する（orchestration-measurement.md `## 14`。`TS_FILE` は Step 1 と同じ導出式で決める。Step 3 で explorer を起動していれば記録済みなので `grep` ガードで二重記録を防ぐ。`||` 形なのでガードが偽でもブロックは成功終了する）:
 

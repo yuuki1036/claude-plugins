@@ -72,6 +72,50 @@ fixture id の誤り・PyYAML が無い・「指摘件数」の行と読めた�
 > 同じ catch に投げ直しと意図した `return` が並ぶ形を例として書いている。PASS はその例どおりの形を拾えることの確認で、
 > 別の形の後片付け漏れへの汎化は示さない。
 
+### reviewer のモデルを替えて回す（GitHub issue #674）
+
+reviewer を Sonnet にした腕と Opus の腕で、見逃し・誤検知・1 回あたりの費用を比べるときの手順。self-review の
+`--reviewer-model <opus|sonnet>` は reviewer の行だけを替え、explorer（`sonnet`）・skeptic・反証 verifier・meta-reviewer・
+specialist・Markdown 推敲は替えない。`CLAUDE_CODE_SUBAGENT_MODEL` は起動時の `model:` を上書きできず、
+`_FORCE` を付けると skeptic と反証まで替わるので、この比較には使わない。
+
+- 前提: #674 の `--reviewer-model` が入った版の code-review（それより前の版は引数を知らず、全部 Opus で回る）
+- **有料**。回す前に概算を出して承認を取る（Sonnet の腕 4 本・k=3 の 12 回で約 $50〜65 の見込み / #674）
+- 2 つの腕は同じ版の code-review で回す。Opus の腕に #655 の計測結果を使うなら、その版と離れていないかを確かめ、
+  離れていれば Opus の腕も回し直す
+
+```bash
+# 上の「1 fixture の実行」の 2 を、腕ごとに次の形で回す（ARM は opus か sonnet）。
+# --output-format json にすると、レポートの本文は .result、費用は total_cost_usd（sub を含む）と
+# modelUsage（モデルごとのトークンと costUSD）に出る
+# 腕ごとに保存先を分ける（同じ $OUT に回すと、後の腕が前の腕の run を上書きする）
+ARM=sonnet
+mkdir -p "$OUT/$ARM"
+for i in 1 2 3; do
+  claude -p "/code-review:self-review --reviewer-model $ARM" --permission-mode plan --output-format json > "$OUT/$ARM/run$i.json"
+  jq -r '.result' "$OUT/$ARM/run$i.json" > "$OUT/$ARM/run$i.md"
+done
+
+# 判定は repo のルートに戻ってから（上の「1 fixture の実行」の 3 と同じ）
+cd <repo のルート>
+python3 evals/fixtures/recall/judge.py 01 "$OUT/$ARM"/run{1,2,3}.md
+
+# 1 回あたりの費用（USD）と、モデルごとの内訳
+jq -r '[.total_cost_usd, (.modelUsage | to_entries | map("\(.key)=\(.value.costUSD)") | join(" "))] | @tsv' "$OUT/$ARM"/run*.json
+
+# 腕が本当に替わったか: reviewer の Agent 呼び出しの model を transcript で見る（reviewer の行が sonnet、skeptic などが opus）
+for j in "$OUT/$ARM"/run*.json; do
+  T=$(find ~/.claude/projects -name "$(jq -r .session_id "$j").jsonl" | head -1)
+  jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .name=="Agent")
+         | [(.input.model // "-"), (.input.description // "-")] | @tsv' "$T"
+done
+```
+
+- 記録は腕ごとに、judge.py の結果の表（PASS / FAIL・`must_not_flag` の誤検知）と、1 回あたりの費用の中央値を残す。
+  結果は #674 に書く
+- reviewer の行に `sonnet` が出ない run は Sonnet の腕に数えない（引数が渡っていない）
+- `costUSD` はクライアント側の推定で、請求額ではない。2 つの腕を同じ式で比べる用途に限る
+
 ### 判定ルール
 
 `judge.py` が機械で決めるのは、下のうち **[機械]** と書いた条件だけ。**[人]** の条件は候補を挙げるだけで、最後は人が決める。
