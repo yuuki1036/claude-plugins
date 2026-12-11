@@ -44,7 +44,7 @@ BASE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/lib/base-branch.sh" ${1:+"$1"} | sed 
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/lib/diff-base.sh" "$BASE"
 ```
 
-`--staged` 指定時は `git diff --cached`、無ければ出力の `diff_base=` の値で `git diff <diff_base>..HEAD` を取り、追加・変更コメントを把握する（`git diff <BASE>...HEAD` を直接取らない — ローカルの base が遅れていると、他で取り込まれた変更のコメントまで推敲の対象に混ざる）。`WARN: ⚠️ base:` が出たら報告にその 1 行を載せ、`FATAL:` なら base branch をユーザーに確認する。
+`--staged` 指定時は `git diff --cached`、無ければ出力の `diff_base=` の値で `git diff <diff_base>` を取り、追加・変更コメントを把握する。`<diff_base>` と作業ツリーを比べるので、コミット済み・ステージ済み・未ステージの変更をまとめて読む（`..HEAD` を付けない — 未コミットの変更が見えず、コミットを最後に回す feature-dev の Phase 6.7 では、その run で足したコメントを読めなかった / GitHub issue #670）。新しく作った未追跡のファイルは読まない（self-review と同じ範囲）。`git diff <BASE>...HEAD` も直接取らない — ローカルの base が遅れていると、他で取り込まれた変更のコメントまで推敲の対象に混ざる。`WARN: ⚠️ base:` が出たら報告にその 1 行を載せ、`FATAL:` なら base branch をユーザーに確認する。
 
 ### 2. git 外 ID と Markdown 太字の機械検出
 

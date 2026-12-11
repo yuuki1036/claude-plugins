@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.180.1] - 2026-12-11
+
+### Fixed
+
+- comment-polish と `detect-external-ids.sh` が、未コミットの変更（ステージ済みと未ステージ）を読むようにした（GitHub issue #670）。`--staged` が無いときは、base との分岐点と作業ツリーを比べる（`git diff <diff_base>`）。以前は `<diff_base>..HEAD` だけを読んでいたので、コミット前のコメントは `--staged` でステージしないと見えなかった。feature-dev の Phase 6.7 はコミットの前に呼ぶので、その run で足したコメントを読めていなかった。新しく作った未追跡のファイルは、self-review と同じく読まない。作業ツリーと比べるので、`detect-external-ids.sh` が出す行番号は今のファイルの行になる。`--staged` の挙動は変えていない（commit 前の hook が使う）
+- self-review の Step 7 がコメント推敲の提案を comment-polish に渡す一時ファイルを、使い終わったら消すようにした（GitHub issue #671）。パスを決める `path` と消す `clear` は新しい `scripts/polish-findings-file.sh` が持つ。以前は消す手順が無く、利用者の作業ツリーに未追跡のファイルとして残り、コミットに入りうる状態だった
+
 ## [2.180.0] - 2026-12-10
 
 ### Changed

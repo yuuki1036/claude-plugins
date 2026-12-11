@@ -7,6 +7,8 @@
 #   設計: .claude/designs/20260912-e2e-verify-comment-polish-pr-flow.md (B-2)
 #
 # 対象: diff の追加行（先頭 +）のうちコメント構文を含む行。Refs/Closes/Fixes 行は除外。
+# --staged が無ければ、base との分岐点と作業ツリーの差（コミット済み・ステージ済み・未ステージ）を読む。
+# 未追跡のファイルは読まない（self-review と同じ範囲 / #670）。
 # GitHub #N は既定で拾わない（本 repo 実測で 100% 偽陽性。--github で opt-in）。
 # --markdown でコメント内の Markdown 太字も kind=markdown で拾う（comment-polish だけが付ける / #231）。
 # 出力: file / line / match / kind の JSON Lines。exit: 0=なし / 1=あり / 2=判定不能。
@@ -45,7 +47,9 @@ else
   # 起点はローカルの base と origin/<base> のうち HEAD に近い方の分岐点（self-review と同じ。lib/diff-base.sh）。
   # 解決できない base を `git diff` に渡すと、pipefail で git の 128 が契約（0/1/2）の外の終了コードとして返る
   review_diff_base "$BASE" || { echo "detect-external-ids: base ref を解決できない: ${BASE}" >&2; exit 2; }
-  DIFF_CMD=(git diff --unified=0 "${REVIEW_BASE_COMMIT}..HEAD")
+  # `..HEAD` にしない。未コミットの変更が読めず、コミットを最後に回す feature-dev の Phase 6.7 で
+  # その run のコメントが見えなかった（#670）。作業ツリーと比べるので行番号も今のファイルに合う
+  DIFF_CMD=(git diff --unified=0 "${REVIEW_BASE_COMMIT}")
 fi
 
 # 空配列の "${PYARGS[@]}" は set -u 下の bash 3.2 で unbound になるので ${arr[@]+...} で守る
