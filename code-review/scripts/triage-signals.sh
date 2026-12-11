@@ -284,20 +284,49 @@ fi
 
 # 同一パスが複数系統（分岐点..HEAD / staged / unstaged）に現れるため、パス単位で集約する。
 # 集約しないとファイル数が重複計上され size_tier が実態より大きく出る
+# 生成物・vendor の判定（classify の gen と with_kinds の rename の移動先で共有する。awk には ENVIRON で渡す —
+# -v で渡すと `\.` のエスケープが解釈されて消える）
+GEN_RE='(^|/)(dist|build|vendor)/|\.lock$|package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|\.snap$|\.generated\.'
 classify() { # classify <numstat>
-  printf '%s\n' "$1" | awk -F'\t' '
+  printf '%s\n' "$1" | GEN_RE="$GEN_RE" awk -F'\t' '
   NF>=3 && $1 ~ /^[0-9]+$/ { a[$3]+=$1; d[$3]+=$2 }
   END {
     for (p in a) {
       c="core"
-      if (p ~ /(^|\/)(dist|build|vendor)\/|\.lock$|package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|\.snap$|\.generated\./) c="gen"
+      if (p ~ ENVIRON["GEN_RE"]) c="gen"
       else if (p ~ /\.(test|spec)\.|(^|\/)(__tests__|tests)\//) c="test"
       else if (p ~ /\.md$|(^|\/)docs\//) c="doc"
       printf "%s\t%s\t%s\t%s\n", c, a[p], d[p], p
     }
   }' | sort -k4
 }
+# review の種類（GitHub issue #676）。CLASSIFIED の形の行の末尾に種類の列を足す（gen は `-`）。
+# 規則の正本は triage-guide.md `## 2.6`（変えるときは publish の REVIEW_KINDS とテストの表も合わせる）。
+# CLASSIFIED そのものには足さない — `$4` と classify の `sort -k4` で読む箇所が多く、`## delta` も同じ形を使う。
+# numstat の rename の表記（`a => b` / `dir/{a => b}/c`）は移動先のパスで判定する（移動前で判定すると、SKILL.md へ
+# 名前を変えた md が文書になる）。git の brace は接頭辞の `/` の直後（か先頭）の `{` と、接尾辞の `/` の直前（か末尾）の `}`
+# なので、その位置の括弧だけを brace と読む（差分の側に `/{` か `}/` を含むパスだけ読み違える）。gen も移動先で決める
+with_kinds() {
+  GEN_RE="$GEN_RE" awk -F'\t' 'BEGIN { OFS = "\t"; GEN = ENVIRON["GEN_RE"] }
+    NF {
+      q = $4; i = index(q, " => ")
+      if (i) {
+        a = substr(q, i + 4); l = 0; r = 0
+        for (j = i - 1; j > 0; j--) if (substr(q, j, 1) == "{" && (j == 1 || substr(q, j - 1, 1) == "/")) { l = j; break }
+        for (j = 1; j <= length(a); j++) if (substr(a, j, 1) == "}" && (j == length(a) || substr(a, j + 1, 1) == "/")) { r = j; break }
+        if (l && r) q = substr(q, 1, l - 1) substr(a, 1, r - 1) substr(a, r + 1)
+        else q = a
+      }
+      if (i ? q ~ GEN : $1 == "gen") k = "-"
+      else if (q !~ /\.md$/) k = "implementation"
+      else if (q ~ /(^|\/)design-notes\//) k = "document"
+      else if (q ~ /(^|\/)SKILL\.md$/ || q ~ /(^|\/)(commands|agents|prompts|references)\//) k = "instruction"
+      else k = "document"
+      print $0, k
+    }'
+}
 CLASSIFIED=$(classify "$NUMSTAT")
+KINDED=$(printf '%s\n' "$CLASSIFIED" | with_kinds)
 # size_tier は triage-guide.md `### 6.2` の帯定義を機械適用する（stdin は CLASSIFIED の形）。
 # **判定は large → medium → small の順**（条件が重なる場合は大きい帯が勝つ）。
 # large = ファイル > 10 **または** 行数 > 500。ここを OR で書かないと
@@ -347,6 +376,18 @@ printf '%s\n' "$DOC_ONLY_LINE" | tee "$SIZE_FILE" 2>/dev/null
 # `--since-tree` の無い回も `scope_mode=full` を書く（GitHub issue #313）。PR を持たない回は `reviewed_tree=` も
 # 書く（payload の `reviewed_tree` / GitHub issue #429）。stdout には出さない
 {
+  # 回の種類（payload の `review_kinds` / GitHub issue #676）。固定順のカンマ区切りで、すべて gen なら空（バイナリは classify が落とすので数えない）。語彙に無い種類も
+  # 落とさず後ろに足す（規則にだけ種類を足した回を publish の語彙ガードで止めるため）。
+  # numstat が取れなかった回（CLASSIFIED が空）は書かない — 空の値は「すべて gen」と読まれる。delta の回も diff 全体の集まり
+  if [ -n "$CLASSIFIED" ]; then
+    printf '%s\n' "$KINDED" | awk -F'\t' '$5 != "-" { s[$5] = 1 }
+      END {
+        n = split("implementation instruction document", v, " ")
+        for (i = 1; i <= n; i++) if (v[i] in s) { o = o (o == "" ? "" : ",") v[i]; delete s[v[i]] }  # mutation-ok: 最後の document は次の行が同じ位置に足す
+        for (k in s) o = o (o == "" ? "" : ",") k
+        print "review_kinds=" o
+      }'
+  fi
   if [ -n "$REVIEWED_TREE" ]; then
     echo "reviewed_tree=${REVIEWED_TREE}"
     # tree を何と比べるか（index = `--staged` の回 / tracked = 作業ツリー）。publish が帯の記録に写す（GitHub issue #574）
@@ -416,8 +457,9 @@ echo "## files"
 # 上限を切る。ファイル数に比例して伸びる唯一のセクションで、800 ファイルの PR では
 # ここだけで約 19k tokens に達し「ダイジェストを compact に保つ」目的を打ち消す。
 # 全件が要るときは `diff-slice.sh --list` を使う（情報は失われない）
-printf '%s\n' "$CLASSIFIED" | awk -F'\t' -v cap=80 '
-  { n++; if (n <= cap) printf "%-5s +%-6s -%-6s %s\n", $1, $2, $3, $4 }
+# 2 列目は review の種類（triage-guide.md `## 2.6`。gen は `-`。記録用で、構成の判定には使わない）
+printf '%s\n' "$KINDED" | awk -F'\t' -v cap=80 '
+  { n++; if (n <= cap) printf "%-5s %-14s +%-6s -%-6s %s\n", $1, $5, $2, $3, $4 }
   END { if (n > cap) printf "... (+%d files 省略。全件は diff-slice.sh --list)\n", n - cap }'
 
 # ---- hunk ヘッダ（関数コンテキスト。core ファイルのみ） -------------------

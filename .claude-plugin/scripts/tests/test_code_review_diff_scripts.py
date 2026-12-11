@@ -604,7 +604,7 @@ class TriageSinceTreeTest(DiffScriptTestBase):
         self.assertIn("+++ b/src/b.ts", patch)
         self.assertNotIn("src/a.ts", patch)
         self.assertEqual(self.without_tree(self.size_file().read_text(encoding="utf-8")),
-                         "doc_only=0\nscope_mode=delta\ndelta_files=1\ndelta_lines=3\ndelta_size_tier=small\n")
+                         "doc_only=0\nreview_kinds=implementation\nscope_mode=delta\ndelta_files=1\ndelta_lines=3\ndelta_size_tier=small\n")
 
     def test_delta_is_not_limited_to_the_80_listed_files(self):
         """`## files` は 80 件で打ち切る表示なので、絞り込みには使わない."""
@@ -713,7 +713,7 @@ class TriageSinceTreeTest(DiffScriptTestBase):
         self.assertEqual(self.section(out, "## delta"), [])
         self.assertFalse(patch.exists(), "前の回の delta の patch が残っている")
         self.assertEqual(self.without_tree(self.size_file().read_text(encoding="utf-8")),
-                         "doc_only=0\nscope_mode=full\n")
+                         "doc_only=0\nreview_kinds=implementation\nscope_mode=full\n")
 
     def test_a_failed_run_leaves_no_size_file_or_patch_of_the_previous_run(self):
         self.write("src/a.ts", "x\n")
@@ -948,6 +948,174 @@ class TriageSizeTierTest(DiffScriptTestBase):
         self.assertIn("(+5 files 省略", body[-1])
 
 
+class TriageReviewKindsTest(DiffScriptTestBase):
+    """review の種類の割り当て（triage-guide `## 2.6` / GitHub issue #676）.
+
+    期待値はガイドの表からテスト側で書く（`with_kinds` の出力から作らない）。
+    """
+
+    FILE_LINE = re.compile(r"^(\S+) +(\S+) +\+\d+ +-\d+ +(.+)$")
+
+    def setUp(self):
+        super().setUp()
+        # TMPDIR がリポジトリの中にあり、`add -A` が triage の一時ファイルを拾うと implementation が混ざる
+        with open(self.root / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+            f.write("tmp/\n")
+
+    def triage(self) -> str:
+        self.add()
+        res = self.run_in(TRIAGE, "--base", "HEAD")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout
+
+    def kinds_of(self, out: str) -> dict[str, str]:
+        kinds = {}
+        for line in self.section(out, "## files"):
+            m = self.FILE_LINE.match(line)
+            self.assertIsNotNone(m, line)
+            kinds[m.group(3)] = m.group(2)
+        return kinds
+
+    def size_line(self) -> str | None:
+        text = self._size_file().read_text(encoding="utf-8")
+        found = [l for l in text.splitlines() if l.startswith("review_kinds=")]
+        self.assertLessEqual(len(found), 1, text)
+        return found[0] if found else None
+
+    def _size_file(self) -> Path:
+        proc = subprocess.run(
+            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; review_path size',
+             "_", str(PLUGIN)], cwd=str(self.root), capture_output=True, text=True, env=self._env())
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return Path(proc.stdout.strip())
+
+    def test_path_rules(self):
+        table = {
+            "src/a.ts": "implementation",
+            "src/a.test.ts": "implementation",
+            "tests/test_a.py": "implementation",
+            "db/migrate/001.sql": "implementation",
+            ".github/workflows/ci.yml": "implementation",
+            "package.json": "implementation",
+            "docs/conf.yaml": "implementation",
+            "plug/commands/c.txt": "implementation",
+            "foo/SKILL.md": "instruction",
+            "plug/skills/x/SKILL.md": "instruction",
+            "plug/commands/c.md": "instruction",
+            "plug/agents/a.md": "instruction",
+            "plug/references/guide.md": "instruction",
+            "plug/references/prompts/p.md": "instruction",
+            "prompts/top.md": "instruction",
+            "plug/references/design-notes/why.md": "document",
+            "plug/references/design-notes/SKILL.md": "document",
+            "README.md": "document",
+            "CLAUDE.md": "document",
+            "docs/guide.md": "document",
+            ".claude/adr/x.md": "document",
+            "tests/fixtures/readme.md": "document",
+            "mycommands/x.md": "document",
+            "references.md": "document",
+            "notSKILL.md": "document",
+            "x/skill.md": "document",
+            "docs/my notes.md": "document",
+            "docs/日本語.md": "document",
+            "dist/bundle.js": "-",
+            "pnpm-lock.yaml": "-",
+            "vendor/lib/README.md": "-",
+            "build/commands/c.md": "-",
+        }
+        for path in table:
+            self.write(path, "x\n")
+        got = self.kinds_of(self.triage())
+        for path, kind in table.items():
+            with self.subTest(path=path):
+                self.assertEqual(got.get(path), kind)
+        self.assertEqual(self.size_line(), "review_kinds=implementation,instruction,document")
+
+    def test_a_rename_is_judged_by_the_destination(self):
+        """numstat の rename の表記（`dir/{a => b}` と `a => b`）は移動先のパスで判定する."""
+        for path in ("p1/b.md", "p2/SKILL.md", "a.md", "references/c.md", "x/{t}/d.md", "x/{t}/references/e.md",
+                     "{r}/f.md", "docs/{old}.md", "g/h.md", "src/i.md", "k/old/references}/l.md", "m.md"):
+            self.write(path, "same body\nline\n")
+        self.add()
+        self.git("commit", "-qm", "base")
+        cases = [
+            ("p1/b.md", "p1/SKILL.md", "instruction"),
+            ("p2/SKILL.md", "p2/notes.md", "document"),
+            ("a.md", "skills/y/SKILL.md", "instruction"),
+            # パスの括弧を git の brace と取り違えない。numstat の表記は順に
+            # `references/c.md => docs/{x}.md`（brace でない形の移動先の `{`）/ `x/{t}/references/{e.md => f.md}`（接頭辞の `{`）/
+            # `{{r} => references}/f.md`（移動前の差分の `{`）/ `docs/{{old}.md => SKILL.md}`（同）/ `g/{h.md => {y}.md}`（移動先の差分の `}`）
+            ("references/c.md", "docs/{x}.md", "document"),
+            ("x/{t}/references/e.md", "x/{t}/references/f.md", "instruction"),
+            ("{r}/f.md", "references/f.md", "instruction"),
+            ("docs/{old}.md", "docs/SKILL.md", "instruction"),
+            ("g/h.md", "g/{y}.md", "document"),
+            # 接尾辞の `}` は最初のものを brace と読む。`k/{old => new}/references}/l.md` の 2 つ目の `}` を brace と読むと
+            # `k/new}/references/l.md` になり指示文に化ける
+            ("k/old/references}/l.md", "k/new/references}/l.md", "document"),
+            # brace の無い表記（`m.md => references}/n.md`）の移動先の `}/` は brace ではない。片側の括弧だけで組み直さない
+            ("m.md", "references}/n.md", "document"),
+            # 生成物・vendor も移動先で決める（`src/i.md => vendor/i.md` の表記は classify では doc になる）
+            ("src/i.md", "vendor/i.md", "-"),
+        ]
+        for src, dst, kind in cases:
+            with self.subTest(src=src, dst=dst):
+                self.git("reset", "-q", "--hard")
+                self.git("clean", "-fdq")
+                (self.root / dst).parent.mkdir(parents=True, exist_ok=True)
+                self.assertEqual(self.git("mv", src, dst).returncode, 0)
+                self.assertIn("=>", self.git("diff", "--cached", "--numstat").stdout, "前提: rename として出る")
+                renamed = [k for p, k in self.kinds_of(self.triage()).items() if "=>" in p]
+                self.assertEqual(renamed, [kind])
+
+    def test_kinds_of_a_run_are_a_fixed_order_set(self):
+        cases = [
+            (("src/a.ts",), "review_kinds=implementation"),
+            (("docs/a.md",), "review_kinds=document"),
+            (("docs/a.md", "skills/x/SKILL.md"), "review_kinds=instruction,document"),
+            (("docs/a.md", "src/a.ts", "agents/r.md", "dist/b.js"), "review_kinds=implementation,instruction,document"),
+            (("dist/b.js", "pnpm-lock.yaml"), "review_kinds="),
+        ]
+        for paths, line in cases:
+            with self.subTest(paths=paths):
+                self.git("reset", "-q", "--hard")
+                self.git("clean", "-fdq")
+                for path in paths:
+                    self.write(path, "x\n")
+                self.triage()
+                self.assertEqual(self.size_line(), line)
+
+    def test_a_kind_out_of_the_vocabulary_is_appended(self):
+        """規則にだけ種類を足した回も、その種類を落とさず固定順の後ろに足す（publish の語彙ガードで止めるため）."""
+        holder = tempfile.TemporaryDirectory()  # リポジトリの外に置く（中だと `add -A` が写しを拾う）
+        self.addCleanup(holder.cleanup)
+        copy = Path(holder.name) / "code-review"
+        shutil.copytree(PLUGIN / "scripts", copy / "scripts")
+        script = copy / "scripts" / "triage-signals.sh"
+        text = script.read_text(encoding="utf-8")
+        self.assertEqual(text.count('else k = "document"\n'), 1, "前提: 最後の既定の行")
+        script.write_text(text.replace('else k = "document"\n', 'else k = "novel"\n'), encoding="utf-8")
+        for paths, line in ((("src/a.ts", "docs/a.md"), "review_kinds=implementation,novel"),
+                            (("docs/a.md",), "review_kinds=novel")):
+            with self.subTest(paths=paths):
+                self.git("reset", "-q", "--hard")
+                self.git("clean", "-fdq")
+                for path in paths:
+                    self.write(path, "x\n")
+                self.add()
+                res = self.run_in(script, "--base", "HEAD")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(self.size_line(), line)
+
+    def test_no_line_when_numstat_is_empty(self):
+        """バイナリだけの diff は numstat の行が無い。空の値（すべて gen）と区別して書かない."""
+        (self.root / "img.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00binary")
+        out = self.triage()
+        self.assertEqual(self.kv(out, "## size").get("numstat"), "failed")
+        self.assertIsNone(self.size_line())
+
+
 class TriageSignalTest(DiffScriptTestBase):
     """観点判定シグナル（triage-guide `## 3`）と red-flags."""
 
@@ -1051,13 +1219,18 @@ class TriageSignalTest(DiffScriptTestBase):
 
     def test_doc_only_is_handed_to_publish(self):
         """publish が報告閾値の出どころを決めるのに使う（GitHub issue #277）。前回の値は残さない."""
+        # TMPDIR がリポジトリの中にあり、2 回目の digest が 1 回目の一時ファイルを `add -A` で拾わないように
+        with open(self.root / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+            f.write("tmp/\n")
         size = self._size_file()
         self.write("docs/spec.md", "rule\n")
         self.digest()
-        self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")), "doc_only=1\nscope_mode=full\n")
+        self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")),
+                         "doc_only=1\nreview_kinds=document\nscope_mode=full\n")
         self.write("src/a.ts", "x\n")
         self.digest()
-        self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")), "doc_only=0\nscope_mode=full\n")
+        self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")),
+                         "doc_only=0\nreview_kinds=implementation,document\nscope_mode=full\n")
 
     # ---- 実効報告閾値（`## threshold` / GitHub issue #657）----------------------------
     # 期待値は orchestration-guide `## 2` の規則からテスト側で書く（lib の関数で作らない）

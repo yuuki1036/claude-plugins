@@ -81,6 +81,27 @@ Phase 0 の本判定（Stage 1 / Stage 2）に入る前に、**diff の構成か
 
 ---
 
+## 2.6. review の種類の割り当て（記録だけ / GitHub issue #676）
+
+`triage-signals.sh` が diff の各ファイルに review の種類（定義は `scoring-guide.md` の「review の種類と種類ごとの severity の目安」）を 1 つ割り当てる。上の行から順に当てはめる。
+
+| 順 | 条件（diff のファイルのパス） | 種類 |
+|---|---|---|
+| 1 | 生成物・vendor・lock（`triage-signals.sh` の分類の gen と同じ規則）。バイナリ（numstat に行数が無いファイル）は分類と同じく表に入らない | 対象外（`## files` は `-`。回の種類に入れない） |
+| 2 | `.md` で終わらない（テスト・設定・migration・依存を含む） | `implementation` |
+| 3 | `design-notes/` の下の md | `document` |
+| 4 | basename が `SKILL.md`、またはパスのどこかに `commands`・`agents`・`prompts`・`references` という名前のディレクトリを含む md | `instruction` |
+| 5 | それ以外の md（`docs/`・ADR・設計書・CLAUDE.md・rules・README など） | `document` |
+
+- rename は移動先のパスで判定する（順 1 も含む）
+- 回の種類はファイルの種類の集まりで、並びは `implementation`・`instruction`・`document` に固定する。すべて gen（とバイナリ）なら空。numstat を取れなかった回は決めない
+- 出る先は 2 つ。`## files` の 2 列目と、size ファイルの `review_kinds=`（publish が payload の `review_kinds` に載せる。SKILL からは渡さない）。`--since` の delta の回も diff 全体の集まり
+- 分類（core・test・doc・gen）とは別物。`docs/` の下の、md でないファイルは分類が doc で種類は `implementation`、テストの下の md は分類が test で種類は `document`
+- **構成の判定には使わない**。Stage 0〜2 の構成と `## 2.5` のモードは今のまま決める。種類に合わせて構成を変えるのは校正の段 4（設計書 `.claude/designs/20261210-confidence-calibration.md` の「段階」）
+- 規則の実装は `triage-signals.sh` の `with_kinds`。規則を変えるときは、この表・publish の `REVIEW_KINDS`・回帰テストの表も合わせて直す
+
+---
+
 ## 3. Stage 1: タイプ判定
 
 ### explorer の必要性判定

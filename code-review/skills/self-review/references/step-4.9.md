@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @38addca0 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1eafe6e1 -->
 <!-- SSOT: code-review/references/triage-dynamic-gates.md#9 @a0503469 -->
 ### 4.9 反証レイヤー（adversarial verification / 動的・**meta-reviewer(4.6) と同一 wave**）
 

@@ -927,6 +927,25 @@ _rt = _kv.get("reviewed_tree", "")
 if is_self_review and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", _rt):
     payload["reviewed_tree"] = _rt
 
+# ---- review の種類（`review_kinds` / GitHub issue #676）------------------------------------
+# 書くのは triage-signals.sh だけ（size ファイルの `review_kinds=`。規則は triage-guide.md `## 2.6`）で、呼び出し側が
+# 書いた値は捨てる。review と self-review の両方に載せる。行が無い回（旧版・triage を経ていない回・numstat を取れなかった回）
+# は載せず、gap も立てない。値が空なら空配列（diff のファイルがすべて生成物・vendor かバイナリ）。並びは REVIEW_KINDS の順に揃える。
+# 語彙の外は止める — triage-signals.sh と publish は同じ版から読まれるので、外れるのは size ファイルが壊れたか、
+# 規則と語彙の片方だけを直した回で、通すと集計の層が割れる（review_mode と同じ扱い）
+REVIEW_KINDS = ("implementation", "instruction", "document")
+payload.pop("review_kinds", None)
+if "review_kinds" in _kv:
+    _kinds = _kv["review_kinds"].split(",") if _kv["review_kinds"] else []
+    if [k for k in _kinds if k not in REVIEW_KINDS]:
+        sys.stderr.write(
+            "review_kinds が語彙の外: %s（size ファイルの値。許容値は %s をカンマで区切ったもの）。\n"
+            "triage-signals.sh を回し直してから publish をやり直す（この回の計測は書き込んでいない）。\n"
+            % (json.dumps(_kv["review_kinds"], ensure_ascii=False), " / ".join(REVIEW_KINDS))
+        )
+        sys.exit(1)
+    payload["review_kinds"] = [k for k in REVIEW_KINDS if k in _kinds]
+
 # ---- 回し直し（`rerun` / GitHub issue #643）------------------------------------------
 # 書くのは prior-fixes.sh の rerun-state だけ（上の bash が読んだ値）で、呼び出し側が書いた値は捨てる。
 # publish はその回の Step 7 より前に走るので、`reruns` / `max_reruns` / `at_cap` は**この回**、`prev_fix` は

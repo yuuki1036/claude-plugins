@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.183.0] - 2026-12-11
+
+### Added
+
+- **`review:completed` の payload に、その回の review の種類（`review_kinds`）を載せるようにした**（GitHub issue #676）。種類は実装（`implementation`）・LLM 向けの指示文（`instruction`）・文書（`document`）の 3 つ。確信度の校正で、報告した指摘の精度を種類ごとに数えるための記録で、起動する agent の構成と報告は変えない
+  - `triage-signals.sh` が diff の各ファイルにパスの規則で種類を割り当て、`## files` の 2 列目に出す。生成物・vendor は対象外で `-`。回の種類の集まりは size ファイルに書く
+  - publish が size ファイルから読み、review と self-review の両方の payload に配列で載せる。並びは implementation・instruction・document の順に固定する。呼び出し側が書いた値は捨てる。語彙の外の値なら publish を止める。行が無い回（旧版・triage を経ていない回・numstat を取れなかった回）は載せず、gap も立てない
+  - 割り当ての規則を triage-guide.md の `## 2.6` に、種類の定義と種類ごとの severity の目安を scoring-guide.md に書いた。目安はまだ使わない（reviewer に渡すのは校正の段 4）
+  - orchestration-measurement.md `## 16` の表と、SKILL が渡さない値のリスト（review の step-7.md、self-review の step-6.4.md）に `review_kinds` を足した
+
 ## [2.181.3] - 2026-12-11
 
 ### Changed
