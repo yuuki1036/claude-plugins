@@ -1169,5 +1169,19 @@ class PushTargetTest(unittest.TestCase):
         self.assertEqual(self.target(f"cd -- /repo/b && {p}"), "/repo/b")
         self.assertEqual(self.target(f"pushd /repo/b && {p}"), "/repo/b")
 
+    def test_heredoc_body_is_skipped_until_its_terminator(self):
+        # 本文の 2 行目以降の push も拾わない（終わりの行を「区切りと違う行」と取り違えると 1 行目で抜ける）
+        self.assertIsNone(self.target(f"cat <<EOF > f\nmemo\n{self.PUSH}\nEOF"))
+
+    def test_backslash_escapes_follow_bash(self):
+        p = self.PUSH
+        # `\git` は bash では git（エイリアスを避ける書き方）。外した文字を落とすと push を見逃す
+        self.assertEqual(self.target(f"\\{p} origin HEAD"), "/w")
+        # 末尾の `\` は続きが無いので文字のまま残す（次の文字を読みに行って落ちない）
+        self.assertEqual(self.target(f"{p} \\"), "/w")
+        # `'…'` の中の `\` は文字のまま（`\'` で引用が閉じる）。`"…"` の中の `\"` は引用を閉じない
+        self.assertEqual(self.target(f"echo 'a\\' && {p}"), "/w")
+        self.assertEqual(self.target(f'echo "say \\"hi\\"" && {p}'), "/w")
+
 if __name__ == "__main__":
     unittest.main()

@@ -254,6 +254,15 @@ class OnCommitTest(HookTestCase):
             self.assertEqual(events[0]["payload"]["type"], "feat")
             self.assertFalse((wt / ".claude" / "events.jsonl").exists(), "worktree の側へ書いている")
 
+    def test_missing_input_cwd_falls_back_to_hook_directory(self):
+        """入力の cwd が無いディレクトリなら移らず、hook の作業ディレクトリで判定する（黙って落とさない）."""
+        with TempGitRepo() as repo_path:
+            sha = TempGitRepo.at(repo_path).commit("feat: x")
+            res = self.run_hook(self.bash_payload('git commit -m "feat: x"', cwd=str(repo_path / "gone")),
+                                cwd=repo_path)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertEqual([e["payload"]["sha"] for e in self._events(repo_path)], [sha], res.stderr)
+
     def test_commit_in_another_repository_is_not_published(self):
         """cwd が Claude の `cd` で別の repo に動いた回: その repo の commit をこの project の commit として出さない."""
         with TempGitRepo() as main, TempGitRepo() as other:
@@ -617,6 +626,25 @@ class CommitRouteCheckTest(HookTestCase):
         self.assertFired(res)
         self.assertNotIn("Unexpected", res.stderr)
 
+    def test_skill_body_line_is_not_a_prompt(self):
+        """skill の本文の差し込み（`type: user` で `origin` が無く、`turnOrigin: human` を持つ行）は利用者の発言に数えない.
+
+        数えると、helper を起動した直後の行で窓が埋まり、その手前の起動に届かない。
+        """
+        body = {"type": "user", "isMeta": True, "turnOrigin": "human",
+                "message": {"role": "user", "content": [{"type": "text", "text": "git-commit-helper の手順"}]}}
+        res = self._run("git commit -m x", self.human("コミットして"),
+                        self.skill("dev-workflow:git-commit-helper"), body, self.human("y"))
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+    def test_skill_named_line_without_content_list_is_not_an_invocation(self):
+        """`"Skill"` を含んでも content が配列でない行（進捗の行など）は起動に数えず、判定器も落ちない."""
+        progress = {"type": "progress", "data": {"tool": "Skill"}}
+        res = self._run("git commit -m x", self.human("コミットして"), progress)
+        self.assertFired(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
     def test_silent_without_human_prompt(self):
         """別のセッションから始まった会話など、利用者の発言が無ければ判定しない."""
         peer = {"type": "user", "origin": {"kind": "peer"}, "message": {"role": "user", "content": "コミットして"}}
@@ -653,7 +681,9 @@ class CommitRouteCheckTest(HookTestCase):
 
     def test_silent_for_non_commit_command(self):
         for cmd in ("git push", "git status", 'echo "git commit"', "git log --grep commit",
-                    "git commit-tree HEAD^{tree}", "cat <<'EOF'\ngit commit -m x\nEOF"):
+                    "git commit-tree HEAD^{tree}", "cat <<'EOF'\ngit commit -m x\nEOF",
+                    # 本文の 2 行目以降も heredoc の中（終わりの行を「区切りと違う行」と取り違えると 1 行目で抜ける）
+                    "cat <<'EOF'\nmemo\ngit commit -m x\nEOF"):
             with self.subTest(cmd=cmd):
                 self.assertSilent(self._run(cmd, self.human("コミットして")))
 

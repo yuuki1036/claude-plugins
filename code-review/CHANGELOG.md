@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.181.3] - 2026-12-11
+
+### Changed
+
+- `push-target.py` の閉じ引用符を探すループの条件を行に分け、`j > 0` の行に `# mutation-ok:` の印を置いた（GitHub issue #669）。`j` は `find` の戻り値で -1 か 1 以上になるので、`j >= 0` への変異は挙動を変えない。印は行の変異をすべて外すので、同じ行にあった殺せる変異（`c == '"'` の反転）まで一緒に外さないよう分けた。挙動は変わらない
+- 2026-12-10 の nightly の変異テストで生存した、`receipt-log.sh`・`push-target.py`・`measure-tokens.sh` の変異を殺すテストを足した（GitHub issue #669）。足したテストは次の 3 つを見る: 入力の `cwd` が無いディレクトリのときの記録 / heredoc の 2 行目以降・`\` のエスケープ・引用の中の `\` の扱い / テンプレートの組み合わせによる書き下ろしの判定
+
+## [2.181.2] - 2026-12-11
+
+### Fixed
+
+- comment-polish と `detect-external-ids.sh` が、未コミットの変更（ステージ済みと未ステージ）を読むようにした（GitHub issue #670）。`--staged` が無いときは、base との分岐点と作業ツリーを比べる（`git diff <diff_base>`）。以前は `<diff_base>..HEAD` だけを読んでいたので、コミット前のコメントは `--staged` でステージしないと見えなかった。feature-dev の Phase 6.7 はコミットの前に呼ぶので、その run で足したコメントを読めていなかった。新しく作った未追跡のファイルは、self-review と同じく読まない。作業ツリーと比べるので、`detect-external-ids.sh` が出す行番号は今のファイルの行になる。`--staged` の挙動は変えていない（commit 前の hook が使う）
+- self-review の Step 7 がコメント推敲の提案を comment-polish に渡す一時ファイルを、使い終わったら消すようにした（GitHub issue #671）。パスを決める `path` と消す `clear` は新しい `scripts/polish-findings-file.sh` が持つ。以前は消す手順が無く、利用者の作業ツリーに未追跡のファイルとして残り、コミットに入りうる状態だった
+
 ## [2.181.1] - 2026-12-11
 
 ### Fixed
