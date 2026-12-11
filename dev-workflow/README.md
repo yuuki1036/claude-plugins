@@ -56,8 +56,8 @@ chrome-devtools MCP を使って Web UI の動作確認・スタイル調整・�
 - dev server はセッション中保持し、タスク完了ごとの再起動を避ける
 - 複数ステップの E2E が必要な場合は公式 skill `webapp-testing` へ委譲
 - `--caller=<feature-dev|lightweight-flow>`: feature-dev の Phase 5.5 / issue-workflow の軽量フローから呼ぶ口。UI に影響する変更か（`scripts/ui-impact.sh`。未コミットの変更と未追跡のファイルを見る）を先に判定し、該当しなければブラウザを開かず skipped を返す。結果は応答の最後の `UI_VERIFY_*` の 5 行。確認（dev server の起動許可・ケース表など）は省かない。無操作の自動続行（askUserQuestionTimeout）の回答は許可・確認とみなさない（起動しない・実行しない）
-- verify のブラウザ基盤はスクショの要否で選ぶ（要る → chrome-devtools／要らない → Claude Browser → Claude in Chrome → chrome-devtools）。tune / snap は chrome-devtools
-- chrome-devtools のプロファイルを別のブラウザ（別セッションの MCP が開いたもの等）が掴んでいたら、`scripts/chrome-profile-lock.sh` で検知し、利用者が「止めて続行」を選んだときだけ止める。起動前の検知が読める接続方式は `.claude/dev-workflow.json` の `browser_connect` だけなので、userConfig で `browser_connect` を `autoConnect` / `userDataDir=<path>` にしたら同じ値をこのファイルにも書く（書かないと既定のプロファイルを見る）。`userDataDir=<path>` の path は絶対パスで書く（相対・`~` は MCP の cwd を起点に解決されるので照合できず、`LOCK=unknown` として chrome-devtools を基盤から外す）
+- verify・tune・snap のブラウザ基盤は chrome-devtools。`browser_connect` が既定（default）なら起動ラッパがいつも `--isolated` を付け、起動のたびに一時プロファイルを作るので、別のセッションと取り合わない。認証が要る画面は毎回ログインを頼む（パスワードは入力しない）。Claude in Chrome は利用者が名指ししたときだけ使う。chrome-devtools を起動できなければ blocked にして理由を残す
+- `browser_connect` を `userDataDir=<path>` にした回は、そのプロファイルを別のブラウザ（別セッションの MCP が開いたもの等）が掴んでいれば、`scripts/chrome-profile-lock.sh` で検知し、利用者が「止めて続行」を選んだときだけ止める。起動前の検知には、ui-verify の command の本文に置き換わった userConfig の値を渡す（SKILL.md だけを読んだ回は `.claude/dev-workflow.json` の `browser_connect` だけを読む）。`userDataDir=<path>` の path は絶対パスで書く（相対・`~` は MCP の cwd を起点に解決されるので照合できず、`LOCK=unknown` として chrome-devtools を基盤から外す）
 
 **トリガー例**: 「動作確認」「UI チェック」「スクリーンショット」「スタイル調整」「レスポンシブ確認」「/ui-verify」
 
@@ -115,7 +115,7 @@ git worktree ベースの並列開発環境をセットアップするスキル�
 
 **ペインで行う（mod `/worktree-gc-pane`）**: mods が有効な端末・Desktop（Claude Code 2.1.287 以降）では、`/worktree-gc-pane [--all [root]] [--no-lsof]` でモデルを呼ばずに棚卸しできる。fetch → `scan.sh` の結果をペインに並べ、削除候補の行を選んで「dry-run で確認」→「削除する」と押す（押すことが承認）。`reap.sh` には scan の行をそのまま渡す。Linear の Issue 状態で分類を補う段（`--issue-status`）は行わないので、それが要るときはスキルを使う。ペインを描けない場所では表をテキストで返すだけで、削除はしない。実装: `hooks/worktree-gc.tsx`
 
-**動作確認を済ませたかを帯に出す（mod）**: mods が有効な端末・Desktop では、今のブランチの動作確認をプロンプトの上に 1 行で出す。例: `動作確認: 済み pass · browser-pane · port 3000 · worktree`
+**動作確認を済ませたかを帯に出す（mod）**: mods が有効な端末・Desktop では、今のブランチの動作確認をプロンプトの上に 1 行で出す。例: `動作確認: 済み pass · chrome-devtools(isolated) · port 3000 · worktree`
 
 - 記録は ui-verify の verify が書く `.claude/verification/<branch>.md`（合否・head・環境）と、UI ファイルの変更で立つ `.claude/.ui-verify-pending`。書き手と同じ cwd の `.claude/` を先に見て、無ければ git の toplevel を見る
 - 記録の head の後にコミットが進んでいれば「（その後にコミットあり）」、pending flag が unverified なら「UI の変更が未確認」を添える。記録が無ければ flag だけを出す（未 / snap で済み / 目視で済み）。どちらも無ければ出さない

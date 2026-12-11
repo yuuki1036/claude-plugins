@@ -21,15 +21,6 @@ allowed-tools:
   - mcp__plugin_dev-workflow_chrome-devtools__fill
   - mcp__plugin_dev-workflow_chrome-devtools__press_key
   - mcp__plugin_dev-workflow_chrome-devtools__wait_for
-  - mcp__Claude_Browser__navigate
-  - mcp__Claude_Browser__computer
-  - mcp__Claude_Browser__find
-  - mcp__Claude_Browser__read_page
-  - mcp__Claude_Browser__form_input
-  - mcp__Claude_Browser__read_console_messages
-  - mcp__Claude_Browser__read_network_requests
-  - mcp__Claude_Browser__preview_start
-  - mcp__Claude_Browser__preview_logs
   - mcp__claude-in-chrome__navigate
   - mcp__claude-in-chrome__computer
   - mcp__claude-in-chrome__find
@@ -47,6 +38,12 @@ ui-verify スキルを使用して、Web UI の動作確認・スタイル調整
 
 引数が渡されていればそれも考慮してください（例: `verify`, `tune`, `snap`, 対象 URL やパス、`--screenshot=need|none`、呼び出し元のワークフローからの `--caller=<feature-dev|lightweight-flow>`。`--caller` は確認を省く意味を持たない — 他スキルの `--embed` と違う）。
 引数がなければユーザーに使用モードを確認してください。
+
+## 接続方式（`chrome-profile-lock.sh` に渡す値）
+
+`browser_connect` の userConfig の値: `${user_config.browser_connect}`
+
+SKILL.md の `chrome-profile-lock.sh status` / `stop` は、この値を `DEV_WORKFLOW_BROWSER_CONNECT='<値>'` として前に付けて呼ぶ（GitHub issue #684）。値はこの command の本文が読み込まれたときに置き換わる。userConfig の値は `.mcp.json` の env で MCP プロセスにだけ渡り、Bash の環境には無い。渡さないと、userConfig だけで `autoConnect` / `userDataDir=<path>` にした環境を status が default として読む。上の値が `${user_config` で始まるまま（置き換わらなかった）なら、そのまま渡してよい（同梱の lib が値として扱わない）。値に `'` が入っていれば `'\''` に置き換える。
 
 ## 呼び出し元からの早期終了（`verify --caller` のときだけ）
 

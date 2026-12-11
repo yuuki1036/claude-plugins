@@ -13,6 +13,7 @@
 # 展開されずに残ったリテラル `${user_config...}` は値として扱わない。
 # `userDataDir=`（path が空）と未知の値は default: chrome-devtools-mcp も空の userDataDir は既定の
 # プロファイルにする（1.11.0 の BrowserManager で確認）ので、空の `--userDataDir=` を渡さずに揃える。
+# default は起動ラッパが --isolated（一時プロファイル）で起動し、chrome-profile-lock.sh はプロファイルを見ない。
 browser_connect_resolve() {
   local raw="${DEV_WORKFLOW_BROWSER_CONNECT:-}"
   case "$raw" in *'${user_config'*) raw="" ;; esac

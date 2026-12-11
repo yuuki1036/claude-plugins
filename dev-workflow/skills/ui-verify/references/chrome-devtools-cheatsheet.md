@@ -212,7 +212,7 @@ for viewport in [mobile, tablet, desktop]:
 
 ## 認証突破ガイド
 
-chrome-devtools-mcp は既定で**専用プロファイルの Chrome を新規起動する**ため、普段のブラウザのログイン状態は引き継がれない。なお `--headless` は既定 false なので、**画面には実際に Chrome が開く**（headless ではない）。プロファイルは `--isolated` も既定 false のため `$HOME/.cache/chrome-devtools-mcp/chrome-profile` に**永続**し、一度ログインすると Cookie が残る（＝「毎回まっさらで安全」ではない）。プロジェクト固有の認証（SSO / OAuth / form login / Cookie session / Bearer）を突破する手段を、推奨度順に列挙する。
+chrome-devtools-mcp は既定で**専用プロファイルの Chrome を新規起動する**ため、普段のブラウザのログイン状態は引き継がれない。なお `--headless` は既定 false なので、**画面には実際に Chrome が開く**（headless ではない）。プロファイルは `--isolated` も既定 false のため `$HOME/.cache/chrome-devtools-mcp/chrome-profile` に**永続**し、一度ログインすると Cookie が残る（＝「毎回まっさらで安全」ではない）。ただし同梱の起動ラッパは `browser_connect` が default のとき `--isolated` を付けるので、このプラグイン経由では起動のたびに一時プロファイルになり、ログイン状態は残らない（永続させたいなら `userDataDir=<絶対パス>` を指定する）。プロジェクト固有の認証（SSO / OAuth / form login / Cookie session / Bearer）を突破する手段を、推奨度順に列挙する。
 
 ### 大原則：id/pass をファイル化しない
 

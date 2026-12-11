@@ -1,6 +1,6 @@
 {
   "name": "dev-workflow",
-  "version": "1.51.1",
+  "version": "1.52.0",
   "description": "Git 操作・PR 作成・UI 動作確認・バグ診断・worktree 並列環境セットアップの開発ワークフロー。原子性重視のコミット、承認ゲート付き PR 作成、chrome-devtools MCP による UI 自動化、feedback loop 駆動の 6 Phase バグ診断、worktree 単位の DB / port 分離を提供する。",
   "author": {
     "name": "yuki"
@@ -16,7 +16,7 @@
     },
     "browser_connect": {
       "title": "UI 動作確認のブラウザ接続方式",
-      "description": "ui-verify が認証あり画面を E2E するときの chrome-devtools 接続方式。default=専用プロファイル / autoConnect=実 Chrome のログイン状態を再利用（Chrome 144+） / userDataDir=<path>=指定プロファイル。launcher が .claude/dev-workflow.json の browser_connect も参照する（userConfig 到達経路が未確定なため。設計 open 1）",
+      "description": "ui-verify が認証あり画面を E2E するときの chrome-devtools 接続方式。default=一時プロファイル（--isolated。起動のたびに空で、認証画面は毎回ログイン） / autoConnect=実 Chrome のログイン状態を再利用（Chrome 144+） / userDataDir=<path>=指定プロファイル（path は絶対パスで書く。相対・~ は照合できず、ui-verify が chrome-devtools を使わない）。userConfig が展開されなかったときは .claude/dev-workflow.json の browser_connect を読む",
       "type": "string",
       "required": false,
       "default": "default"

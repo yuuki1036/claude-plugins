@@ -5,7 +5,8 @@
 #   chrome-devtools-mcp は既定で 1 つのプロファイル（~/.cache/chrome-devtools-mcp/chrome-profile）を
 #   全セッションで共有し、同時に 1 ブラウザしか使えない。別セッションの MCP が開いたブラウザが残って
 #   いると、こちらの最初のツール呼び出しが `The browser is already running for <dir>` で失敗する
-#   （GitHub issue #306）。ui-verify は chrome-devtools の最初のツール呼び出しの前に status を見て、
+#   （GitHub issue #306）。browser_connect=default は起動ラッパが --isolated で一時プロファイルを作るので
+#   取り合わない（GitHub issue #684）。ここが要るのは userDataDir=<path> の回と、呼び出しが失敗した後の回。ui-verify は chrome-devtools の最初のツール呼び出しの前に status を見て、
 #   止めるのは利用者が選択 UI で「止めて続行」を選んだときだけ。ここはその判断材料（誰のブラウザか）を
 #   出し、止める直前に lock を確かめ直す。
 #
@@ -15,15 +16,16 @@
 #
 #   --dir を省くと、launch-chrome-devtools.sh と共有する scripts/lib/browser-connect.sh で接続方式を読む
 #   （DEV_WORKFLOW_BROWSER_CONNECT → .claude/dev-workflow.json の browser_connect）。userDataDir=<path> なら
-#   その path、autoConnect なら見ない（実 Chrome につなぐだけでプロファイルを起動しない）、それ以外は既定の dir。
-#   ui-verify が Bash tool から呼ぶ回は DEV_WORKFLOW_BROWSER_CONNECT が無い（.mcp.json の env が渡るのは
-#   MCP プロセスだけ）。userConfig だけで設定した接続方式は見えず、既定の dir を見る。
+#   その path、autoConnect なら見ない（実 Chrome につなぐだけでプロファイルを起動しない）、それ以外（default）も
+#   見ない（起動ラッパが --isolated で起動のたびに一時プロファイルを作る）。
+#   .mcp.json の env が渡るのは MCP プロセスだけなので、ui-verify は command の本文に置き換わった userConfig の値を
+#   DEV_WORKFLOW_BROWSER_CONNECT で渡して呼ぶ。渡さない回は userConfig だけで設定した接続方式が見えず、default（isolated）として読む。
 #   dir は絶対パスで渡す / 書く。相対・`~` は MCP の cwd を起点に解決されるので、ここからは照合できない（unknown）
 #
 # 出力（KEY=VALUE を 1 行ずつ）:
-#   PROFILE_DIR=<dir>（autoConnect は空）  DIR_SOURCE=arg|userDataDir|autoConnect|default
+#   PROFILE_DIR=<dir>（autoConnect / isolated は空）  DIR_SOURCE=arg|userDataDir|autoConnect|isolated
 #   LOCK=none|stale|held|foreign-host|unknown
-#     none         = SingletonLock が無い（autoConnect も含む）
+#     none         = SingletonLock が無い（autoConnect / isolated も含む）
 #     stale        = lock の pid が生きていないか、その pid が --user-data-dir=<dir> を持たない（pid の再利用）
 #     held         = lock の pid が生きていて <dir> を使っている
 #     foreign-host = lock の hostname がこの機と違う（pid を照合できない）
@@ -42,7 +44,7 @@
 
 set -uo pipefail
 
-usage() { sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"
 case "$CMD" in
@@ -77,15 +79,10 @@ else
   . "$LIB"
   browser_connect_resolve
   case "$BROWSER_CONNECT_MODE" in
-    # autoConnect が版落ちした回（起動ラッパが chrome-devtools-mcp の版を 1.7.0 未満か不明と見て、既定の
-    # プロファイルで起動する）は見ない。同じ判定には npx で版を引き直す（数秒・ネットワーク）必要がある。
-    # 既定の dir を見る側に倒すと、autoConnect が効いている大半の回に、使わないプロファイルを掴む
-    # 別セッションのブラウザを止める確認が出て、「止めない」を選ぶと動く chrome-devtools まで基盤から外れる。
-    # 版落ちの回は最初の呼び出しが `already running for <既定の dir>` で失敗し、その dir を --dir に渡す
-    # ui-verify の保険で拾う
+    # autoConnect が版落ちした回も、起動ラッパは --isolated に落とすので見るプロファイルは無い
     autoConnect) DIR_SOURCE=autoConnect; DIR="" ;;
     userDataDir) DIR_SOURCE=userDataDir; DIR="$BROWSER_CONNECT_DIR" ;;
-    *) DIR_SOURCE=default; DIR="${HOME}/.cache/chrome-devtools-mcp/chrome-profile" ;;
+    *) DIR_SOURCE=isolated; DIR="" ;;
   esac
 fi
 # chrome-devtools-mcp は dir を加工せずに puppeteer へ渡し、puppeteer は絶対パスなら無加工で、それ以外は
