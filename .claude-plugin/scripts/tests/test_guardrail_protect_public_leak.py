@@ -947,8 +947,12 @@ class PushTest(PublicLeakBase):
     def test_tracking_refs_of_a_nested_remote_are_not_treated_as_published(self):
         # --remotes=origin は refs/remotes/origin/internal/* にも合う。入れ子の remote（別の repo）から
         # fetch した commit を、URL 宛ての push でも名前付きの push でも見落とさない
-        self.git("remote", "add", "origin/internal", "https://github.com/acme-user/private-repo.git",
+        # git remote add は版によって入れ子の名前を拒む（CI の runner で exit 128）。config に直接書く
+        self.git("config", "remote.origin/internal.url", "https://github.com/acme-user/private-repo.git",
                  cwd=self.repo)
+        self.git("config", "remote.origin/internal.fetch", "+refs/heads/*:refs/remotes/origin/internal/*",
+                 cwd=self.repo)
+        self.assertIn("origin/internal", self.git("remote", cwd=self.repo).split())
         self.commit(self.repo, "fix: AcmeCorp 向けの修正", "leak.txt")
         self.git("update-ref", "refs/remotes/origin/internal/main", "HEAD", cwd=self.repo)
         self.git("checkout", "-qb", "feature", cwd=self.repo)
