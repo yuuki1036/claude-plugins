@@ -159,6 +159,13 @@ class PublicLeakBase(HookTestCase):
         self.git("add", "-A", cwd=repo)
         self.git("commit", "-qm", message, cwd=repo)
 
+    def publish_then_branch(self, repo: Path, branch: str = "feature") -> None:
+        """語を含む commit を公開済み（refs/remotes/origin/main）にし、きれいなブランチを切る."""
+        self.commit(repo, "fix: AcmeCorp 向けの修正", "leak.txt")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo)
+        self.git("checkout", "-qb", branch, cwd=repo)
+        self.commit(repo, "feat: きれい", "clean.txt")
+
     def env(self, **extra: str) -> dict:
         env = {
             "HOME": str(self.home),
@@ -194,6 +201,7 @@ class PublicLeakBase(HookTestCase):
     # ---- 判定 -----------------------------------------------------------------
     def assertBlocked(self, res, contains: str = ""):
         self.assertEqual(res.returncode, 2, "止めるべき: %r" % res)
+        self.assertNotIn("内部エラー", res.stderr, "例外で止まっている: %r" % res)
         for word in SECRET_WORDS:
             self.assertNotIn(word, res.stderr, "出力に語そのものが出ている")
             self.assertNotIn(word, res.stdout, "出力に語そのものが出ている")
@@ -558,6 +566,126 @@ class ExecutionFormTest(PublicLeakBase):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.bash(cmd))
 
+    def test_php_and_lua_spawn_functions(self):
+        # #651: php の shell_exec / passthru / proc_open と lua の os.execute も起動とみなす
+        for cmd in (
+            "php -r 'shell_exec(\"gh issue create -t t -b x\");'",
+            "php -r 'passthru(\"git push origin HEAD\");'",
+            "php -r '$p = proc_open(\"gh pr create --fill\", [], $pipes);'",
+            "lua -e 'os.execute(\"gh issue create -t t -b x\")'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+        for cmd in (
+            "php -r 'echo \"gh pr create の説明\";'",
+            "lua -e 'print(\"git push の回数\")'",
+            "php -r 'echo \"shell_exec は使わない\";'",
+            "lua -e 'os.execute(\"ls\")'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertPassed(self.bash(cmd))
+
+    def test_pwsh_runs_its_argument_as_a_command(self):
+        # #651: pwsh の -c の引数はそのままコマンド。文の先頭の gh / git push と Start-Process・iex を起動とみなす
+        for cmd in (
+            "pwsh -c \"gh issue create -t t -b x\"",
+            "pwsh -NoProfile -Command 'Write-Output start; gh pr create --fill'",
+            "pwsh -c 'git push origin HEAD'",
+            "pwsh -c '& gh issue create -t t -b x'",
+            "pwsh -c '& \"gh\" issue create -t t -b x'",
+            "pwsh -c 'if ($true) { gh issue create -t t -b x }'",
+            "pwsh -c 'Write-Output a && gh pr create --fill'",
+            "pwsh -c 'Get-Date | gh issue create -t t -F -'",
+            "pwsh -c - <<'EOF'\ngh issue create -t t -b x\nEOF",
+            "pwsh -c '$r = gh issue create -t t -b x'",
+            "pwsh -c '$out = git push origin HEAD 2>&1'",
+            "pwsh -c 'try { $u = gh pr create --fill } catch { }'",
+            "pwsh -c '/usr/bin/git push origin HEAD'",
+            "pwsh -c 'Start-Process gh -ArgumentList \"pr create --fill\" -Wait'",
+            "pwsh -c 'Invoke-Expression \"gh issue create -t t -b x\"'",
+            "pwsh -c 'iex \"git push origin HEAD\"'",
+            "pwsh -c '\"gh pr create --fill\" | iex'",
+            "pwsh -c '[Diagnostics.Process]::Start(\"gh\", \"pr create --fill\")'",
+            "pwsh -c 'saps gh -ArgumentList \"pr create --fill\"'",
+            "pwsh -c '& \"C:/Program Files/GitHub CLI/gh.exe\" issue create -t t -b x'",
+            "pwsh -c 'gh.exe issue create -t t -b x'",
+            "pwsh -c 'Gh issue create -t t -b x'",
+            "pwsh -c 'Git push origin HEAD'",
+            "pwsh.exe -c 'gh issue create -t t -b x'",
+            "powershell -Command 'gh issue create -t t -b x'",
+            "powershell.exe -NoProfile -Command 'git push origin HEAD'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+        for cmd in (
+            "pwsh -c 'Write-Output (\"gh pr create\")'",
+            "pwsh -c 'Get-Content a.md | Select-String \"gh issue create\"'",
+            "pwsh -c '$s = \"git push origin main\"; Write-Output $s.Length'",
+            "pwsh -c 'Write-Output x; # git push は後で'",
+            "pwsh -c 'git log -1; Write-Output \"git push\"'",
+            "pwsh -c 'Write-Output \"github issue\"; ghost push'",
+            "pwsh -c 'Write-Output \"cmd=gh issue list\"'",
+            "pwsh -c 'Write-Output \"next = git push origin\"'",
+            "pwsh -c 'Write-Output \"iex で gh issue create を呼ぶ説明\"'",
+            "pwsh -c 'Write-Output \"Start-Process docs: gh pr create\"'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertPassed(self.bash(cmd))
+
+    def test_ruby_and_perl_system_without_parentheses(self):
+        # 括弧なしの system "…" / exec "…"（変数・qw・%w の引数も）と、python の os.exec*・R の system2・
+        # php の pcntl_exec・JXA の doShellScript も起動とみなす
+        for cmd in (
+            "perl -e '$c = \"gh issue create -t t -b x\"; system $c'",
+            "perl -e 'system qw(gh issue create -t t -b x)'",
+            "perl -e 'exec { \"gh\" } \"gh\", \"issue\", \"create\"'",
+            "ruby -e 'system %w[gh issue create -t t -b x]'",
+            "Rscript -e 'system2(\"gh\", c(\"issue\", \"create\"))'",
+            "php -r 'pcntl_exec(\"/usr/bin/gh\", [\"issue\", \"create\"]);'",
+            "osascript -l JavaScript -e 'app.doShellScript(\"gh pr create --fill\")'",
+            "ruby -e 'system \"gh issue create -t t -b x\"'",
+            "perl -e 'system \"gh pr create --fill\"'",
+            "ruby -e 'exec \"git push origin HEAD\"'",
+            "python3 -c \"import os; os.execvp('gh', ['gh', 'issue', 'create'])\"",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+        for cmd in (
+            "ruby -e 'puts \"systemd と gh issue の話\"'",
+            "perl -e 'print \"execute git push later\"'",
+            "python3 -c 'msgs = [{\"role\": \"system\", \"content\": \"run gh pr create later\"}]; print(msgs)'",
+            "python3 -c 'd = {}; print(d.get(\"type\") == \"system\" and \"gh pr create\" in str(d))'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertPassed(self.bash(cmd))
+
+    def test_exe_suffix_of_gh_and_git(self):
+        # Git Bash・WSL では gh.exe / git.exe の名前でも呼べる
+        self.assertBlocked(self.bash("gh.exe issue create %s -t t -b AcmeCorp" % PUB))
+        self.assertPassed(self.bash("gh.exe issue create %s -t t -b hello" % PUB))
+
+    def test_versioned_interpreter_names(self):
+        # #651: 末尾の版を外してから INTERPRETERS と言語ごとの起動の書き方を引く
+        for cmd in (
+            "ruby3.3 -e '`gh issue create -t t -b x`'",
+            "perl5.34 -e 'print `gh pr create --fill`'",
+            "php8.2 -r 'echo `gh api repos/o/r/issues -f title=t`;'",
+            "python3.12 -c \"import os; os.system('git push origin HEAD')\"",
+            "lua5.4 -e 'os.execute(\"git push origin HEAD\")'",
+            "/usr/local/bin/ruby3.3 -e '`git push origin main`'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+        for cmd in (
+            "ruby3.3 -e 'puts \"%x\" % 255 # gh issue の数'",
+            "perl5.34 -e 'printf(\"%x\", 1); # git push の回数'",
+            "node18 -e 'console.log(`gh pr create`)'",
+            "python3.12 -c 'print(\"`gh issue create` の説明\")'",
+            "md5 -s 'git push origin main'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertPassed(self.bash(cmd))
+
     def test_dynamic_command_names(self):
         self.assertBlocked(self.bash("G=gh; $G issue create %s -t t -b AcmeCorp" % PUB))
         self.assertBlocked(self.bash("\"$(command -v gh)\" issue create %s -t t -b clean" % PUB))
@@ -755,6 +883,91 @@ class PushTest(PublicLeakBase):
         self.assertBlocked(res)
         self.assertNotIn("秒以内", res.stderr)
         self.assertNotIn("内部エラー", res.stderr)
+
+    # ---- 宛先が URL の push（#653） ----------------------------------------------------------
+    def test_url_push_scans_only_the_new_commits_of_the_branch(self):
+        self.publish_then_branch(self.repo)
+        for url in ("https://github.com/acme-user/public-repo.git",
+                    "git@github.com:acme-user/public-repo.git",
+                    "https://github.com/Acme-User/Public-Repo"):
+            with self.subTest(url=url):
+                self.assertPassed(self.bash("git push %s feature" % url))
+        self.commit(self.repo, "fix: ProjectFalcon", "h.txt")
+        self.assertBlocked(self.bash("git push https://github.com/acme-user/public-repo.git feature"))
+
+    def test_url_push_does_not_count_published_history_against_the_limit(self):
+        self.set_config(max_push_commits=1)
+        self.commit(self.repo, "a", "a.txt")
+        self.publish_then_branch(self.repo)
+        self.assertPassed(self.bash("git push https://github.com/acme-user/public-repo.git feature"))
+
+    def test_url_push_to_an_unmatched_repository_scans_the_whole_history(self):
+        self.publish_then_branch(self.repo)
+        res = self.bash("git push https://github.com/other-org/oss-lib.git feature")
+        self.assertBlocked(res)
+        self.assertNotIn("内部エラー", res.stderr)
+
+    def test_url_matching_skips_a_remote_whose_fetch_url_is_elsewhere(self):
+        repo = self.make_repo("pushurl", None)
+        bare = self.tmp / "m.git"
+        self.git("init", "-q", "--bare", str(bare), cwd=self.tmp)
+        self.git("remote", "add", "m", str(bare), cwd=repo)
+        self.git("remote", "set-url", "--push", "m", "git@github.com:acme-user/public-repo.git", cwd=repo)
+        self.commit(repo, "fix: AcmeCorp 向けの修正", "leak.txt")
+        self.git("update-ref", "refs/remotes/m/main", "HEAD", cwd=repo)
+        self.git("checkout", "-qb", "feature", cwd=repo)
+        self.commit(repo, "feat: きれい", "clean.txt")
+        res = self.bash("git push https://github.com/acme-user/public-repo.git feature", cwd=repo)
+        self.assertBlocked(res)
+        self.assertNotIn("内部エラー", res.stderr)
+
+    def test_url_matching_skips_a_remote_that_pushes_elsewhere(self):
+        # 追跡 ref は pushurl への push でも進む。公開先を fetch しても、別の repo へ push する remote の
+        # 追跡 ref は公開済みの印にならない
+        bare = self.tmp / "mirror.git"
+        self.git("init", "-q", "--bare", str(bare), cwd=self.tmp)
+        self.git("remote", "set-url", "--push", "origin", str(bare), cwd=self.repo)
+        self.commit(self.repo, "fix: AcmeCorp 向けの修正", "leak.txt")
+        self.git("checkout", "-qb", "feature", cwd=self.repo)
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main", cwd=self.repo)
+        self.assertEqual(self.git("rev-parse", "origin/main", cwd=self.repo).strip(),
+                         self.git("rev-parse", "HEAD", cwd=self.repo).strip())
+        res = self.bash("git push https://github.com/acme-user/public-repo.git feature")
+        self.assertBlocked(res)
+        self.assertNotIn("内部エラー", res.stderr)
+
+    def test_url_matching_requires_every_url_of_the_remote(self):
+        self.publish_then_branch(self.repo)
+        self.git("remote", "set-url", "--add", "origin", "https://github.com/other-org/oss-lib.git",
+                 cwd=self.repo)
+        res = self.bash("git push https://github.com/acme-user/public-repo.git feature")
+        self.assertBlocked(res)
+        self.assertNotIn("内部エラー", res.stderr)
+
+    def test_tracking_refs_of_a_nested_remote_are_not_treated_as_published(self):
+        # --remotes=origin は refs/remotes/origin/internal/* にも合う。入れ子の remote（別の repo）から
+        # fetch した commit を、URL 宛ての push でも名前付きの push でも見落とさない
+        self.git("remote", "add", "origin/internal", "https://github.com/acme-user/private-repo.git",
+                 cwd=self.repo)
+        self.commit(self.repo, "fix: AcmeCorp 向けの修正", "leak.txt")
+        self.git("update-ref", "refs/remotes/origin/internal/main", "HEAD", cwd=self.repo)
+        self.git("checkout", "-qb", "feature", cwd=self.repo)
+        self.commit(self.repo, "feat: きれい", "clean.txt")
+        self.assertBlocked(self.bash("git push https://github.com/acme-user/public-repo.git feature"))
+        self.assertBlocked(self.bash("git push origin feature"))
+
+    def test_named_remote_push_is_unchanged(self):
+        self.publish_then_branch(self.repo)
+        self.assertPassed(self.bash("git push origin feature"))
+        self.commit(self.repo, "fix: AcmeCorp", "h.txt")
+        self.assertBlocked(self.bash("git push -u origin feature"))
+
+    def test_url_push_with_follow_tags_still_scans_new_tags(self):
+        # origin は ssh の URL で、ssh の stub が失敗するので ls-remote が引けず全部の tag を見る
+        self.publish_then_branch(self.repo)
+        self.git("tag", "-a", "v1", "-m", "release for AcmeCorp", cwd=self.repo)
+        self.assertBlocked(self.bash(
+            "git push https://github.com/acme-user/public-repo.git feature --follow-tags"))
 
 
 class McpTest(PublicLeakBase):
@@ -973,12 +1186,55 @@ class BrowserTest(PublicLeakBase):
 class PrePushHookTest(PublicLeakBase):
     """人の push を止める git hook（同じ検出器を呼ぶ）."""
 
-    def prepush(self, url: str, repo: Path, script: Path = PREPUSH):
+    def prepush(self, url: str, repo: Path, script: Path = PREPUSH, remote: str = "origin",
+                ref: str = "main", base: str | None = None):
         sha = self.git("rev-parse", "HEAD", cwd=repo).strip()
-        base = self.git("rev-parse", "origin/main", cwd=repo).strip()
-        line = "refs/heads/main %s refs/heads/main %s\n" % (sha, base)
-        return subprocess.run(["bash", str(script), "origin", url], input=line, cwd=str(repo),
+        if base is None:
+            base = self.git("rev-parse", "origin/main", cwd=repo).strip()
+        line = "refs/heads/%s %s refs/heads/%s %s\n" % (ref, sha, ref, base)
+        return subprocess.run(["bash", str(script), remote, url], input=line, cwd=str(repo),
                               capture_output=True, text=True, env=scrub(**self.env()), timeout=60)
+
+    def test_url_push_of_a_new_branch_scans_only_new_commits(self):
+        # #653: URL へ push すると git は remote にも URL を渡す。合う remote の追跡 ref で除く
+        url = "https://github.com/acme-user/public-repo.git"
+        self.publish_then_branch(self.repo)
+        res = self.prepush(url, self.repo, remote=url, ref="feature", base="0" * 40)
+        self.assertEqual(res.returncode, 0, res)
+        self.commit(self.repo, "fix: AcmeCorp", "h.txt")
+        res = self.prepush(url, self.repo, remote=url, ref="feature", base="0" * 40)
+        self.assertEqual(res.returncode, 1, res)
+        self.assertNotIn("Traceback", res.stderr)
+
+    def test_url_push_with_a_short_name_is_treated_as_a_url(self):
+        # insteadOf の短縮名や ssh の別名（host:owner/repo）は remote 名ではない。URL として照合する
+        url = "https://github.com/acme-user/public-repo.git"
+        self.publish_then_branch(self.repo)
+        res = self.prepush(url, self.repo, remote="gh:acme-user/public-repo.git", ref="feature",
+                           base="0" * 40)
+        self.assertEqual(res.returncode, 0, res)
+
+    def test_named_remote_is_not_matched_by_url(self):
+        # remote 名で呼ばれた push は、URL の照合（全部の URL が同じ repo）を通さずその remote の追跡 ref で除く
+        url = "https://github.com/acme-user/public-repo.git"
+        self.publish_then_branch(self.repo)
+        self.git("remote", "set-url", "--add", "origin", "https://github.com/other-org/oss-lib.git",
+                 cwd=self.repo)
+        res = self.prepush(url, self.repo, remote="origin", ref="feature", base="0" * 40)
+        self.assertEqual(res.returncode, 0, res)
+
+    def test_url_push_to_an_unmatched_repository_scans_the_whole_history(self):
+        url = "https://github.com/other-org/oss-lib.git"
+        self.publish_then_branch(self.repo)
+        res = self.prepush(url, self.repo, remote=url, ref="feature", base="0" * 40)
+        self.assertEqual(res.returncode, 1, res)
+        self.assertNotIn("Traceback", res.stderr)
+
+    def test_named_remote_new_branch_is_unchanged(self):
+        self.publish_then_branch(self.repo)
+        res = self.prepush("git@github.com:acme-user/public-repo.git", self.repo, ref="feature",
+                           base="0" * 40)
+        self.assertEqual(res.returncode, 0, res)
 
     def test_blocks_a_dictionary_word_and_passes_clean_pushes(self):
         url = "git@github.com:acme-user/public-repo.git"
