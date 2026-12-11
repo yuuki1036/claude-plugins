@@ -313,5 +313,5 @@ exit 0（緑）/ 1（未充足。理由を項目ごとに出す）/ 2（判定�
 
 - 関連 Issue: GitHub issue #306（動作確認を正式な段にした）
 - 関連 spec: なし
-- 関連 ADR: ADR-20261020221214（ブラウザ基盤の選択。決定 1 の一部を ADR-20261102225822 が上書き予定）/ ADR-20261102225822 / ADR-20261102225845 / ADR-20261102225906（この doc から切り出した 3 件。いずれも proposed で、実装時に accepted へ更新する）
+- 関連 ADR: ADR-20261020221214（ブラウザ基盤の選択。決定 1 の一部を ADR-20261102225822 が上書き予定。2026-12-11 に ADR-20261211182534 が置き換え、基盤は chrome-devtools だけになった）/ ADR-20261102225822 / ADR-20261102225845 / ADR-20261102225906（この doc から切り出した 3 件。いずれも proposed で、実装時に accepted へ更新する）
 - 関連 design doc: `.claude/designs/20260912-e2e-verify-comment-polish-pr-flow.md`（ui-verify verify と verification.md）

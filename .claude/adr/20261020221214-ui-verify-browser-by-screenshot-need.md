@@ -1,10 +1,10 @@
 ---
 id: 20261020221214
-status: accepted
-phase: current
-last-validated: 2026-10-20
+status: superseded
+phase: superseded
+last-validated: 2026-12-11
 supersedes: [20260912195236]
-superseded-by: null
+superseded-by: 20261211182534
 append_only: true
 tags: [architecture, dev-workflow, ui-verify, mcp, browser, e2e]
 ---
