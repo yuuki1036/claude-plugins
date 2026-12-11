@@ -2,12 +2,21 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.180.1] - 2026-12-11
+## [2.181.1] - 2026-12-11
 
 ### Fixed
 
 - comment-polish と `detect-external-ids.sh` が、未コミットの変更（ステージ済みと未ステージ）を読むようにした（GitHub issue #670）。`--staged` が無いときは、base との分岐点と作業ツリーを比べる（`git diff <diff_base>`）。以前は `<diff_base>..HEAD` だけを読んでいたので、コミット前のコメントは `--staged` でステージしないと見えなかった。feature-dev の Phase 6.7 はコミットの前に呼ぶので、その run で足したコメントを読めていなかった。新しく作った未追跡のファイルは、self-review と同じく読まない。作業ツリーと比べるので、`detect-external-ids.sh` が出す行番号は今のファイルの行になる。`--staged` の挙動は変えていない（commit 前の hook が使う）
 - self-review の Step 7 がコメント推敲の提案を comment-polish に渡す一時ファイルを、使い終わったら消すようにした（GitHub issue #671）。パスを決める `path` と消す `clear` は新しい `scripts/polish-findings-file.sh` が持つ。以前は消す手順が無く、利用者の作業ツリーに未追跡のファイルとして残り、コミットに入りうる状態だった
+
+## [2.181.0] - 2026-12-11
+
+### Added
+
+- **self-review と review に `--reviewer-model <opus|sonnet>` を足した**（GitHub issue #674）。reviewer の行だけをそのモデルで起動する。既定は `opus` で、指定しない回の挙動は変わらない
+  - explorer・skeptic・反証 verifier・meta-reviewer・specialist・Markdown 推敲は今のモデルのまま起動する。reviewer の effort は今と同じく spawn ごとに `high` を渡す
+  - 値が `opus` と `sonnet` 以外なら、レビューを始めずに止まる（`opus` で続けると、比べるつもりの腕が Opus のまま記録される）
+  - recall fixture で Opus と Sonnet の見逃しと費用を比べるための口で、既定は替えない。payload は reviewer のモデルを持たないので、`sonnet` で回して publish した回は retro で Opus の回と分けられない
 
 ## [2.180.0] - 2026-12-10
 
