@@ -130,7 +130,7 @@ INDEX.md                         # プラグイン詳細一覧（CLAUDE.md の�
 | plugin-feedback | 1 | 1 | - | SessionStart | プラグインへの改善要望・バグ報告を GitHub Issue 化 |
 | feature-dev | 1 | 1 | 2 | SessionStart | 8 phase 機能開発ワークフロー（spec 品質ゲート・G-V fix ループ・self-review 委譲） |
 | notebooklm-workflow | 2 | 2 | - | SessionStart | NotebookLM 連携ワークフロー（notebooklm-mcp-cli を .mcp.json で同梱） |
-| guardrail-protect | - | - | - | PreToolUse, PostToolUse, Stop | git commit の hook 迂回・lint/hook 設定ファイルの骨抜き編集・隔離なしの hook スクリプト実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みをブロック + 設定と違う言語の応答を知らせる |
+| guardrail-protect | - | - | - | PreToolUse, PostToolUse, Stop | git commit の hook 迂回・lint/hook 設定ファイルの骨抜き編集・隔離なしの hook スクリプト実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みをブロック + gh の読み取りで本文が欠ける書き方・transcript の grep 集計・設定と違う言語の応答を知らせる |
 | doc-freshness | 1 | 1 | - | PostToolUse, SessionStart | frontmatter による project doc の鮮度機械強制（走査 + hook 検知 + stale 通知） |
 | bdd-spec | 3 | 3 | - | - | BDD spec の scaffold（create）・5 観点静的レビュー（evaluate）・Vitest のテストへの変換（to-test） |
 | adr-keeper | 1 | 1 | - | PreToolUse, SessionStart | 設計判断 (ADR) の append-only 蓄積と supersede 機械化 |

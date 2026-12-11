@@ -2,6 +2,34 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.11.2] - 2026-12-11
+
+### Fixed
+
+- **public-leak-guard: php・lua の起動関数、`pwsh -c` の直書き、版付きのインタプリタ名から gh / git push を起動しても止めていなかった**（GitHub issue #651）。
+  php の `shell_exec`・`passthru`・`proc_open` と lua の `os.execute` も、プロセスを起動する書き方として見る。
+  pwsh は `-c` の引数をそのままコマンドとして実行する。そこで、文の先頭（行頭と `;` `|` `&&` `{` `(` の直後。呼び出し演算子 `&` も含む）にある
+  gh と、push を含む git の文を起動とみなす。`$変数 =` の代入の右辺・パス付きの呼び出し（引用したパスは空白を含んでよい）・`gh.exe` / `git.exe`・大文字の `Gh` / `Git`、文の先頭の `Start-Process`（`saps`）・`Invoke-Expression`（`iex`）、`[Diagnostics.Process]::Start` も含める。`Write-Output "gh pr create"` や `"cmd=gh …"` のような文字列は止めない。
+  `pwsh.exe`・`powershell`・`powershell.exe` も同じに扱い、bash から `gh.exe` / `git.exe` の名前で呼んだ場合も gh / git として見る。
+  ruby と perl の括弧なしの `system` / `exec`（引数が文字列・変数・`qw`・`%w` のもの）と、python の `os.exec*`・R の `system2`・php の `pcntl_exec`・JXA の `doShellScript` も起動とみなす。`"role": "system"` のように引用符の中の語は起動とみなさない。
+  インタプリタ名は末尾の版（`ruby3.3`・`perl5.34`・`lua5.4` など）を外してから照合する。以前に版付きで拾っていたのは python だけだった
+- **public-leak-guard: 宛先を URL にした push で、範囲から何も除かずに履歴の全体を数えていた**（GitHub issue #653）。
+  宛先の URL が、名前付きの remote と同じ GitHub のリポジトリを指していれば、その remote の追跡 ref で範囲から除く。
+  remote の fetch の URL と push の URL が全部同じリポジトリを指す場合だけ合うとする（追跡 ref は fetch でも、pushurl 宛ての push でも進むため）。
+  合う remote が無ければ、今までどおり履歴の全体を見る（別のリポジトリの追跡 ref で除くと、公開先にまだ無い commit を見落とすため）。
+  `upstream` と `upstream/internal` のように入れ子の名前の remote があるときは、その remote の追跡 ref で除かない（`--remotes=upstream` が入れ子の側の追跡 ref まで除くため）。名前付きの remote への push も同じにした。
+  remote を選ぶ照合ではネットワークを使わない。`--follow-tags` などの tag は、合う remote に既にあるものを `git ls-remote` で除く（引けなければ全部見る）。
+  Claude の Bash の hook と、公開リポジトリ用の pre-push の両方を直した。pre-push は remote 名かどうかを remote の一覧で決めるようにし、ssh の別名（`host:owner/repo`）や insteadOf の短縮名も URL として扱う。
+  以前は、新しいブランチを URL へ push すると、公開済みの履歴まで数えて上限で止まることがあった
+
+### Changed
+
+- **plugin.json・marketplace の description と README の冒頭を、今の hook の構成に合わせた**（GitHub issue #628）。
+  以前は PreToolUse の hook だけのプラグインとして書いていた。今は次の 3 種類を挙げる。description に無かった branch-drift-guard も足した。description は 400 字に収まる概要にし、guard ごとの説明は README に任せた
+  - PreToolUse で止める guard
+  - 照合元のブランチを記録する PostToolUse の hook
+  - 止めずに知らせる検出（gh-read-guard の `--comments`・transcript-count-guard・Stop の reply-language-check）
+
 ## [0.11.1] - 2026-12-09
 
 ### Fixed

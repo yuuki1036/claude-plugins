@@ -1,6 +1,12 @@
 # guardrail-protect
 
-lint / hook / static check の「骨抜き」変更、`git commit --no-verify`、**`gh` で公開する本文の裏取り漏れ**、そして**公開リポジトリへの業務情報の送信**を PreToolUse hook で機械的にブロックする plugin。
+lint / hook / static check の「骨抜き」変更、`git commit --no-verify`、**`gh` で公開する本文の裏取り漏れ**、**公開リポジトリへの業務情報の送信**などを機械的に止める plugin。止める guard（PreToolUse）のほかに、照合元を記録する hook（PostToolUse）と、止めずにコンテキストへ知らせる検出（PreToolUse / Stop）を持つ。
+
+| 種類 | hook | 機能 |
+|---|---|---|
+| 止める | PreToolUse（Edit / Write / MultiEdit、Bash、GitHub MCP など） | 1〜7（6 の echo のエスケープは警告だけ）、8 の `gh run list --commit` |
+| 記録する | PostToolUse（Bash） | 7 の照合元（`branch-drift-record.sh`） |
+| 止めずに知らせる | PreToolUse（Bash）、Stop | 8 の `--comments`、9、10（Stop） |
 
 AI agent が「赤を消すために linter を緩める」「hook がうるさいから `--no-verify` する」「典拠を確認せずに公開文書へ書く」「業務の名前を実例として公開 issue に書く」逃げ道を構造的に塞ぐ。
 
@@ -122,7 +128,10 @@ CLAUDE_PROJECT_DIR=/tmp/scratch-repo bash path/to/hooks/scripts/x.sh < payload.j
   `bash -c` / `eval` / `bash <<EOF`、`$(…)` の中で実行される gh、コマンド名が変数の呼び出し
 - `git push`（`--tags` / `--follow-tags` / `--mirror` / `tag <name>`、`git -C`、git alias）と `gh pr create`
   （head ブランチを push しうる）: `git rev-list <ref> --not --remotes=<remote>` の範囲の
-  **追加行・commit メッセージ・作者とコミッター・ファイル名・ブランチ名・annotated tag の名前とメッセージ**
+  **追加行・commit メッセージ・作者とコミッター・ファイル名・ブランチ名・annotated tag の名前とメッセージ**。
+  宛先が URL のときは、fetch の URL と push の URL が全部同じ GitHub リポジトリを指す remote の追跡 ref で除く。
+  合う remote が無いときと、入れ子の名前の remote（`upstream` と `upstream/internal`）があるときは、
+  除かずに履歴全体を見る（公開用の pre-push も同じ）
 - GitHub MCP（server 名に github を含む）の書き込み系すべて（`get_` / `list_` / `search_` 等の読み取り以外。
   `create_issue`・`add_issue_comment`・`update_issue`・`create_pull_request`・`create_pull_request_review`・
   `merge_pull_request`・`push_files`・`create_or_update_file`・`create_repository`・`create_branch` を含む）
