@@ -1,5 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @ca2a59da -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
+<!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @50b65482 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @d6a3bd92 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
@@ -33,6 +34,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 |---|---|---|
 | `## meta` | `diff_file=` / **`agent_ctx_file=`** の**パス**、base ref、`models=`（**実行世代** / #210。引けなければ行ごと出ない） | 以降の全 agent へ渡す。**ただし `models=` だけは渡さない** — 世代を伝えるとレビュー挙動が変わりうる（#210 のスコープ外）。人が回す前に見るための表示 |
 | `## size` | `core_files` / `core_lines` / `size_tier` / `md_ratio` / `generated_ratio` / `migration_files` | Stage 0 のモード判定・Stage 2 の規模キャップ |
+| `## threshold` | `severity_threshold=`（実効報告閾値）/ `severity_threshold_source=`（出どころ）。python3 が無い回は節ごと出ない | Step 5 の共通ブロックの `{{SEVERITY_THRESHOLD}}`・Step 6 手順 6 の実効値・報告閾値の行の注記（orchestration-guide.md `## 2`） |
 | `## files` | 変更ファイルの `class`(core/test/doc/gen) × 増減行数 | 担当ファイルの割り当て |
 | `## hunks` | core ファイルの `@@` 行（関数コンテキスト付き） | 変更の性質の把握 |
 | `## focus-signals` | 観点判定表（triage-guide.md `## 3`）のヒット数と根拠ファイル | Stage 1 のタイプ判定・Step 3.3 の起動前検算 |

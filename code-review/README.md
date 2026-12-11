@@ -237,7 +237,7 @@ confidence は explorer の裏付け（+10）・冗長ペア合意（+10）・CL
 
 | キー | デフォルト | 説明 |
 |------|-----------|------|
-| `review_severity_threshold` | `MAJOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR） |
+| `review_severity_threshold` | review は `MAJOR`・self-review は `MINOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR）。実効値は triage-signals.sh が決める（self-review は Step 1、review は Step 2） |
 | `review_confidence_threshold` | `80` | CRITICAL 以下の最低 confidence（後方互換のため残置） |
 | `enable_meta_reviewer` | `true` | Phase 5.6 meta-reviewer ラウンドの有効化 |
 | `enable_adversarial_verify` | `true` | Phase 5.9/4.9 反証レイヤーの有効化（反証の対象が 1 件以上あるときに動作） |
