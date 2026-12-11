@@ -431,6 +431,20 @@ class ReceiptLogTest(HookTestCase):
             self.assertEqual(self._flags(got[0]), (True, True, False))
             self.assertFalse((wt / ".claude" / "events.jsonl").exists(), "worktree の側へ書いている")
 
+    def test_missing_input_cwd_falls_back_to_hook_directory(self):
+        """入力の cwd が無いディレクトリなら移らず、hook の作業ディレクトリで照合する（黙って落とさない）."""
+        with TempGitRepo() as root:
+            repo = self._repo(root)
+            repo.commit("init", filename="a.txt", body="1")
+            (root / "a.txt").write_text("2")
+            self._review(root, repo.write_tree())
+            repo.commit("feat: x", filename="a.txt", body="2")
+            res = self.run_hook(self.bash_payload(self.CMD, cwd=str(root / "gone")), cwd=root)
+            self.assertNotIn("Unexpected", res.stderr)
+            got = self._receipts(root)
+            self.assertEqual(len(got), 1, res.stderr)
+            self.assertEqual(self._flags(got[0]), (True, True, False))
+
     def test_skipped_review_counts_as_no_receipt(self):
         """別のファイルのレビューの tree しか無い commit（レビューを飛ばした）は「記録が無い」."""
         for files in (("a.txt",), ("a.txt", "c.txt")):
