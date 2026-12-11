@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.22.1] - 2026-12-11
+
+### Changed
+
+- 軽量フローの、ui-verify の verify モード (f)（呼び出し元への結果）を指す SSoT pin を打ち直した。ui-verify の基盤が chrome-devtools になり `UI_VERIFY_BROWSER=` の値に `chrome-devtools(isolated)` が増えたが、分岐に使う `none` / `unselected` の意味は変わらないので本文は変えていない（GitHub issue #684）
+
 ## [1.22.0] - 2026-12-07
 
 ### Added

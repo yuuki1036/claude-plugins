@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.52.0] - 2026-12-11
+
+### Changed
+
+- **ui-verify の verify の基盤を chrome-devtools にした**（GitHub issue #684 / ADR-20261211182534）。スクショの要否で基盤を選ぶのをやめ、Claude Browser（デスクトップアプリのブラウザ pane）を基盤と allowed-tools から外した。Claude in Chrome は利用者が名指ししたときだけ使う。chrome-devtools を起動できないときは、ほかの基盤へ落とさず全ケースを `blocked`（理由）で残す
+- **`browser_connect` が default のときは、chrome-devtools をいつも `--isolated`（一時プロファイル）で起動する**（`launch-chrome-devtools.sh`）。起動のたびに空のプロファイルを作り、ブラウザを閉じると消すので、別のセッションと既定のプロファイルを取り合わない。開始時に使用中かを見て付ける形にしなかったのは、起動ラッパが引数を決めるのはセッション開始時の 1 回だけで、後から別のセッションに掴まれると最初の操作が失敗するため（2026-12-11 決定）。`autoConnect` の版落ちも `--isolated` に落とす。`autoConnect`（`--isolated` と conflicts）と `userDataDir=<path>`（利用者の明示指定）には付けない
+  - 認証が要る画面は、開いたブラウザで利用者に毎回ログインしてもらう（パスワードは入力しない）。ログイン状態を残したいなら `userDataDir=<絶対パス>` を指定する
+  - `chrome-profile-lock.sh` は default をプロファイルを見ない側に読む（`DIR_SOURCE=isolated` / `LOCK=none`）。既存のブラウザを止める確認が出るのは、`userDataDir=<path>` の回と、呼び出しが `already running` で失敗した後の回だけになる
+  - 記録の `browser` 欄（verification.md）と `UI_VERIFY_BROWSER=` に `chrome-devtools(isolated)` を足し、`browser-pane` は書かなくなった。値は起動前の status の `DIR_SOURCE` から写す
+  - ui-verify の command の本文で userConfig の `browser_connect` を置き換え、`chrome-profile-lock.sh` の status / stop に `DEV_WORKFLOW_BROWSER_CONNECT` で渡す。userConfig の値は MCP プロセスにだけ渡るので、渡さないと userConfig だけで `autoConnect` にした回を status が default と読み、記録が `chrome-devtools(isolated)` になって実 Chrome 向けの歯止めが外れていた。userConfig で `userDataDir=<path>` に相対パスや `~` を書いている環境は、値が status に届くようになったので照合できずに `LOCK=unknown` になり、ui-verify が chrome-devtools を使わなくなる（path は絶対パスで書く）
+
 ## [1.51.1] - 2026-12-10
 
 ### Fixed

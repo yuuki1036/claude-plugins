@@ -7,6 +7,11 @@
 #   npx の在り処を複数のバージョンマネージャ経路から探して exec する。
 #   あわせて browser_connect（認証あり画面で実 Chrome のログイン状態を使う設定）を
 #   引数に展開する。設計: .claude/designs/20260912-e2e-verify-comment-polish-pr-flow.md (A-5)
+#   browser_connect=default では --isolated を付け、起動のたびに一時プロファイルを作る。既定の
+#   プロファイル（~/.cache/chrome-devtools-mcp/chrome-profile）は同時に 1 ブラウザしか使えず、
+#   セッション開始時に空いていても後から別のセッションに掴まれうるので、使用中かを見ずにいつも付ける
+#   （2026-12-11 決定 / GitHub issue #684）。--isolated は --autoConnect と conflicts、userDataDir は
+#   利用者の明示指定なので、どちらにも付けない
 #   既存のブラウザ（別セッションがプロファイルを掴んでいる）の検知はここでしない。stdout は MCP の
 #   通信路で、ブラウザは最初のツール呼び出しで起動する。検知と停止は ui-verify が
 #   scripts/chrome-profile-lock.sh で行う（browser_connect の読み取りは scripts/lib/browser-connect.sh を共有する）
@@ -58,20 +63,23 @@ case "$BROWSER_CONNECT_MODE" in
   autoConnect)
     # 実 Chrome のログイン状態を使う。Chrome 144+ 前提。
     # @latest がキャッシュの旧版（autoConnect 非対応）に解決すると黙殺されるので
-    # 解決版を一度確認し、満たさなければ autoConnect を付けず既定プロファイルに落とす。
-    # この版落ちは chrome-profile-lock.sh の起動前の status には見えない（見ない理由はそちらに書いた）
+    # 解決版を一度確認し、満たさなければ autoConnect を付けず、default と同じく --isolated に落とす。
     VER="$("$NPX" -y chrome-devtools-mcp@latest --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
     if [ -n "$VER" ] && [ "$(printf '%s\n1.7.0\n' "$VER" | sort -V | head -1)" = "1.7.0" ]; then
       EXTRA_ARGS+=(--autoConnect)
     else
-      echo "launch-chrome-devtools: chrome-devtools-mcp が ${VER:-不明} で autoConnect（1.7.0+ 必須）に満たないため既定プロファイルで起動します。" >&2
+      EXTRA_ARGS+=(--isolated)
+      echo "launch-chrome-devtools: chrome-devtools-mcp が ${VER:-不明} で autoConnect（1.7.0+ 必須）に満たないため一時プロファイル（--isolated）で起動します。" >&2
     fi
     ;;
   userDataDir)
     EXTRA_ARGS+=("--userDataDir=${BROWSER_CONNECT_DIR}")
     ;;
+  *)
+    EXTRA_ARGS+=(--isolated)
+    ;;
 esac
 
 # 空配列の "${EXTRA_ARGS[@]}" は set -u 下の bash 3.2（macOS /bin/bash）で unbound になる。
-# 既定 browser_connect=default では EXTRA_ARGS が空なので ${arr[@]+...} でガードする。
+# 今はどの分岐も 1 つ以上足すが、引数を足さない分岐を増やしたときに落ちないよう ${arr[@]+...} のガードを残す。
 exec "$NPX" -y chrome-devtools-mcp@latest ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}

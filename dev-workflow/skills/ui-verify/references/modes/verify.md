@@ -4,31 +4,29 @@
 
 ##### (a) ブラウザ基盤の選択
 
-**スクショが要るかを先に決める**（上から順に、最初に当たったものを採る）:
+**基盤は chrome-devtools**（2026-12-11 決定 / ADR-20261211182534）。Claude Browser（デスクトップアプリのブラウザ pane）は使わない。Claude in Chrome（mcp__claude-in-chrome__*）は、利用者が依頼でそれを名指ししたときだけ chrome-devtools の代わりに使う。接続は `userConfig.browser_connect` で決まる:
+
+| `browser_connect` | 起動のされ方 | 記録の `browser` |
+|---|---|---|
+| `default`（既定） | 起動ラッパがいつも `--isolated` を付ける。起動のたびに空の一時プロファイルを作り、ブラウザを閉じると消える。別のセッションと取り合わない | `chrome-devtools(isolated)` |
+| `autoConnect` | 実 Chrome のログイン状態につなぐ（Chrome 144 以上。chrome-devtools-mcp が 1.7.0 未満か版が分からなければ `--isolated` に落ちる） | `chrome-devtools(autoConnect)` |
+| `userDataDir=<path>` | 指定したプロファイル（永続）。別のセッションが掴んでいれば SKILL.md の「既存のブラウザがプロファイルを掴んでいるとき」を通る | `chrome-devtools` |
+
+- chrome-devtools を起動できないとき（npx が無い・接続に失敗した・既存のブラウザを止めなかった・`HOLDER_SESSION=unknown`・`LOCK=foreign-host` / `LOCK=unknown`）は、ほかの基盤へ落とさず全ケースを `blocked`（理由 1 行）で残す。名指しの Claude in Chrome が未接続・別アカウントのときも同じ
+- 記録の `browser` は、起動前の status（SKILL.md の `chrome-profile-lock.sh status`）の `DIR_SOURCE` から写す: `isolated` → `chrome-devtools(isolated)` / `autoConnect` → `chrome-devtools(autoConnect)` / `userDataDir` と、失敗の後に `--dir` で見直した回 → `chrome-devtools`。status に command の本文の userConfig の値を渡さなかった回は、userConfig だけで設定した接続方式が `isolated` と読まれる（SKILL.md の `<browser_connect の値>`）。`autoConnect` の版落ちで実際は `--isolated` で起動した回も、status は版を見ないので `chrome-devtools(autoConnect)` と書く（実 Chrome 向けの歯止めが掛かる側に外れる）
+
+**スクショが要るかを決める**（(d) の撮影だけに効く。上から順に、最初に当たったものを採る）:
 
 1. 引数 `--screenshot=need|none` があればその値
 2. 依頼（呼び出し元の引数・ユーザーの発話・Issue 本文）に証跡・スクショ・PR 添付・動画の指定があれば「要る」
 3. それ以外は「要らない」
 
-```
-スクショが要る ───→ chrome-devtools（認証不要は既定プロファイル／認証必要は --autoConnect）
-                     ↓ 起動不可（Chrome 144 未満 / npx 不在 / 接続失敗 / 既存のブラウザを止めなかった）
-                   下の「要らない」側の基盤（chrome-devtools を除く）で続け、証跡は「なし（理由）」と記録する
-スクショが要らない ─→ Claude Browser（mcp__Claude_Browser__*。デスクトップアプリのブラウザ pane）
-                     ↓ 無い（CLI など）
-                   Claude in Chrome（mcp__claude-in-chrome__*）
-                     ↓ 未接続 / 別アカウント
-                   chrome-devtools（認証の扱いは上と同じ）
-                     ↓ どれも使えない
-                   blocked（基盤なし）
-```
-
 - tune / snap は撮影そのものが目的なので、常に chrome-devtools を使う。PR に添付するスクショは pr-creator の Step 4.5 が選ぶ: このチェックアウトが今のブランチに切り替わった後に撮った snap / verify / tune のディレクトリがあればその最新を使い、無ければ snap で撮る（判定は `scripts/pick-screenshot-dir.sh`）
-- **chrome-devtools を使う回は、最初の chrome-devtools のツール呼び出しの前に**「既存のブラウザがプロファイルを掴んでいるとき」（SKILL.md の `## MCP Tool の使い方`）の status を 1 回見る
-- 認証の要否は、対象 URL を開いてログイン画面（`/login` `/signin` へのリダイレクト、password 型 input）を検知して決める。事前にユーザーへ聞かない。どの基盤でもログイン画面で止まったら、ユーザーにログインを依頼して続行する（パスワードは入力しない）
+- **chrome-devtools を使う回は、最初の chrome-devtools のツール呼び出しの前に**「既存のブラウザがプロファイルを掴んでいるとき」（SKILL.md の `## MCP Tool の使い方`）の status を 1 回見る（default と `autoConnect` は `LOCK=none` が返るだけ）
+- 認証の要否は、対象 URL を開いてログイン画面（`/login` `/signin` へのリダイレクト、password 型 input）を検知して決める。事前にユーザーへ聞かない。どの基盤でもログイン画面で止まったら、ユーザーにログインを依頼して続行する（パスワードは入力しない）。default（`--isolated`）は起動のたびに空のプロファイルなので、認証が要る画面は毎回ログインを頼む（同じブラウザを閉じるまではログイン状態が残る）
 - `--autoConnect` を使うには `userConfig.browser_connect` を `autoConnect` にする（既定は `default`）。ADR-20260831 の privacy posture から既定では実プロファイルに繋がない
-- **Claude Browser / Claude in Chrome はスクショをファイルに保存できない**。スクショが要る回にこの 2 基盤へ落ちたら E2E の操作と合否判定だけを行い、証跡は (d) で別途撮るか「証跡なし」と記録する
-- Claude in Chrome は利用者の実 Chrome プロファイルにつながる。スクショを保存しないので raw URL の懸念（ADR-20260831）は当たらないが、書き込み系は (c) の実 Chrome の歯止めの対象（ADR-20261020221214）
+- **Claude in Chrome はスクショをファイルに保存できない**。名指しで Claude in Chrome を使う回にスクショが要るなら、E2E の操作と合否判定だけを行い、証跡は (d) で別途撮るか「証跡なし」と記録する
+- Claude in Chrome は利用者の実 Chrome プロファイルにつながる。スクショを保存しないので raw URL の懸念（ADR-20260831）は当たらないが、書き込み系は (c) の実 Chrome の歯止めの対象（ADR-20261211182534）
 - **期待ユーザーの確認**（アカウント切替対策）: E2E 起動時にユーザーへ 1 回「どのアカウントでログイン中か」を確認し、`expected_user` として verification.md に記録する。最初のケースで画面の表示ユーザー名を読み取り `signed_in_as` に記録し、`expected_user` と照合する。違えば停止して報告（自動で切り替えない）。表示名が読めない場合はその旨を記録し、意図したアカウントかを起動時に確認する。確認は利用者が自分で返した回答だけ。無操作の自動続行（askUserQuestionTimeout）の回答は確認とみなさず、`expected_user` を null のまま記録する（自動続行の回答を期待ユーザーとして書かない。2 回目以降の実行に引き継がれる）。この回は照合できないので、サマリに `期待ユーザー未確認` と書く（`--caller` の回も省かない）
 
 ##### (b) ケース列挙
@@ -79,9 +77,9 @@
 
 ##### (d) 証跡撮影（E2E とは別係）
 
-- スクショは (a) で「要る」と決めた回だけ撮る。要らない回は撮らず、ケース表の証跡列は `-`。要る回は、基盤が chrome-devtools なら `take_screenshot(filePath=.claude/screenshots/verify-<timestamp>/<case-id>.png)`。pane / Claude in Chrome に落ちたときは Storybook があればその story を chrome-devtools で開いて撮る。ただし chrome-devtools を基盤から外した回（既存ブラウザを止めなかった・`HOLDER_SESSION=unknown`・`LOCK=foreign-host` / `LOCK=unknown`）は Storybook でも撮らない。撮れなければ「証跡なし（理由）」
+- スクショは (a) で「要る」と決めた回だけ撮る。要らない回は撮らず、ケース表の証跡列は `-`。要る回は、基盤が chrome-devtools なら `take_screenshot(filePath=.claude/screenshots/verify-<timestamp>/<case-id>.png)`。名指しの Claude in Chrome の回は Storybook があればその story を chrome-devtools で開いて撮る。撮れなければ「証跡なし（理由）」
 - 動画: ユーザーが要求したケース、または `fail` したケースで Playwright recordVideo（webm）。認証画面は chrome-devtools 側 cookie から storageState を生成
-- **最小形は「スクショが要る回は chrome-devtools で撮る。要らない回と、要る回に pane 系へ落ちた回は証跡なし」**。Storybook 再現・Playwright 動画は必要になった回に足す
+- **最小形は「スクショが要る回は chrome-devtools で撮る。要らない回と、名指しの Claude in Chrome の回は証跡なし」**。Storybook 再現・Playwright 動画は必要になった回に足す
 - **autoConnect / 実 Chrome の証跡は実ユーザー情報を含みやすい**ので、既定で PR 添付対象外（ローカル保持）とし、PR 添付は dev アカウント画面に限りユーザー承認で opt-in する（pr-creator の機密チェックと重ねる）
 
 ##### (e) verification.md への記録
@@ -103,7 +101,7 @@ checkout: main | worktree
 toplevel: <Step 0 の TOPLEVEL>
 dev_port: <Step 0 の DEV_PORT>
 server_match: ours | none（自分で起動した）
-browser: chrome-devtools(autoConnect) | chrome-devtools | browser-pane | claude-in-chrome
+browser: chrome-devtools(isolated) | chrome-devtools(autoConnect) | chrome-devtools | claude-in-chrome
 expected_user: <起動時に確定した期待ユーザー or null>
 signed_in_as: <表示ユーザー名 or null>
 backend_isolation: confirmed | unconfirmed
@@ -131,6 +129,7 @@ backend_isolation: confirmed | unconfirmed
 ```
 
 - 2 回目実行は上書きする（最新の head が正）。ただし `expected_user` は消さず引き継ぐ
+- `browser` の値は (a) の写し方で決める。前の版が書いた `browser-pane` は読み手がそのまま表示するので、書き換えない
 - 出力先を作る: `mkdir -p .claude/verification` し、`.claude/verification/.gitignore` に `*` を書く（初回のみ）
 - 記録後に pending flag を `verified-snap` で上書きする（SKILL.md の Step 4 参照）。ただし pass も fail も 0 件の回（全ケースが `blocked`。ケース表の確認が無かった回を含む）は上書きしない（UI を変えた後なら `unverified` のまま残る。何も確かめていないのに commit 前の gate hook を黙らせない）
 
@@ -141,7 +140,7 @@ backend_isolation: confirmed | unconfirmed
 ```
 UI_VERIFY_RESULT=pass|fail|blocked|skipped
 UI_VERIFY_REASON=<1 行。skipped / blocked の理由、fail なら fail したケース id。pass なら空>
-UI_VERIFY_BROWSER=chrome-devtools(autoConnect)|chrome-devtools|browser-pane|claude-in-chrome|none|unselected
+UI_VERIFY_BROWSER=chrome-devtools(isolated)|chrome-devtools(autoConnect)|chrome-devtools|claude-in-chrome|none|unselected
 UI_VERIFY_RECORD=.claude/verification/<branch>.md|none
 UI_VERIFY_UNCOVERED=<verification.md の「未カバー:」の値。なしは none>
 ```
@@ -154,4 +153,4 @@ UI_VERIFY_UNCOVERED=<verification.md の「未カバー:」の値。なしは no
 | `pass` | fail 0 件かつ pass 1 件以上 |
 
 - `skipped` の回は verification.md も pending flag も書かない（`UI_VERIFY_RECORD=none`）
-- `UI_VERIFY_BROWSER` は `skipped` なら `none`。`blocked` で基盤を選ぶ前に止まった回（dev server の起動を断られた等）は `unselected` で、verification.md を書かない（`UI_VERIFY_RECORD=none`）。`blocked` の `none` は「基盤を選ぼうとして使えるものが無かった」に限る（呼び出し元はこの回だけを手動の確認に回す）
+- `UI_VERIFY_BROWSER` は `skipped` なら `none`。`blocked` で基盤を選ぶ前に止まった回（dev server の起動を断られた等）は `unselected` で、verification.md を書かない（`UI_VERIFY_RECORD=none`）。`blocked` の `none` は「基盤を選ぼうとして使えるものが無かった」（chrome-devtools を起動できなかった。名指しの Claude in Chrome が使えなかった回を含む）に限る（呼び出し元はこの回だけを手動の確認に回す）

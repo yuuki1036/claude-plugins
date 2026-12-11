@@ -27,7 +27,7 @@ REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "dev-workflow" / "scripts" / "pick-screenshot-dir.sh"
 PR_CREATOR = REPO / "dev-workflow" / "skills" / "pr-creator" / "SKILL.md"
 UI_VERIFY = REPO / "dev-workflow" / "skills" / "ui-verify" / "SKILL.md"
-ADR = REPO / ".claude" / "adr" / "20261020221214-ui-verify-browser-by-screenshot-need.md"
+ADR = REPO / ".claude" / "adr" / "20261211182534-ui-verify-chrome-devtools-isolated-by-default.md"
 
 T0 = 1_000_000_000
 KEYS = {"SCREENSHOT_DIR", "SINCE", "SINCE_SOURCE", "SKIPPED", "REASON"}

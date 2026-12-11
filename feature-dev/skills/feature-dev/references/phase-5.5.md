@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。Step 3・Step 4 の `UI_VERIFY_*` の値ごとの扱いは ui-verify の verify.md の (f) を要約したもの（プラグイン間依存禁止のため要約で持つ）。正本が変わったら Step 3・Step 4 を確認して pin を打ち直す -->
-<!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @eb4430a9 -->
+<!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 
 ## Phase 5.5: Runtime Smoke Test と動作確認
 

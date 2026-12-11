@@ -3,12 +3,12 @@ id: 20260912-e2e-verify-comment-polish-pr-flow
 title: 実装完了後フロー（実機 E2E 動作確認 → コメント精査 → PR 作成）の改修
 status: approved
 phase: current
-last-validated: 2026-10-20
+last-validated: 2026-12-11
 supersedes: []
 superseded-by: null
 issue: null
 spec: null
-adrs: [20260912195236, 20261020221214]
+adrs: [20260912195236, 20261020221214, 20261211182534]
 tags: [dev-workflow, code-review, ui-verify, pr-creator, comment-rule, e2e]
 ---
 
@@ -83,7 +83,7 @@ grill（2026-09-12）でユーザーが確定した事項と、コード・ADR �
             ログイン画面で停止し、ユーザーにログインを依頼して続行
 ```
 
-> 現在の選び方はスクショの要否が第 1 キー（ADR-20261020221214 / GitHub issue #306）。上の図は「スクショが要る」側の認証の扱いとして残る。スクショが要らない回は Claude Browser → Claude in Chrome → chrome-devtools の順で、chrome-devtools の既存ブラウザは利用者の確認を取ってから `scripts/chrome-profile-lock.sh` で止める。
+> 現在の選び方は ADR-20261211182534（GitHub issue #684）。基盤は chrome-devtools だけで、Claude Browser は使わない。Claude in Chrome は利用者が名指ししたときだけ使う。`browser_connect` が default の回は起動ラッパがいつも `--isolated`（一時プロファイル）で起動する。上の図と、その後のスクショの要否を第 1 キーにした選び方（ADR-20261020221214。superseded）は経緯として残す。
 
 - 「認証必要」の判定: 対象 URL を開いてログイン画面（`/login` / `/signin` へのリダイレクト、password 型 input の存在）を検知したとき。事前にユーザーへ聞かない
 - `--autoConnect` は同梱 `.mcp.json` の既定にはしない（ADR-20260831 の privacy posture）。`dev-workflow` の `userConfig` に `browser_connect`（`default` / `autoConnect` / `userDataDir=<path>`）を追加し、MCP 起動ラッパ（後述 A-5）が値を読んで引数を組み立てる
@@ -135,6 +135,8 @@ Playwright は公式 `webapp-testing` skill（`~/.claude/plugins/marketplaces/an
 
 `.mcp.json` の `command: "npx"` を `bash ${CLAUDE_PLUGIN_ROOT}/scripts/launch-chrome-devtools.sh` に変える。ラッパは次を行う。
 
+> 現在の引数は ADR-20261211182534（GitHub issue #684）。default と autoConnect の版落ちは `--isolated` で起動する（下の 1.5 の「fallback 基盤に落とす」は経緯として残す）。`browser_connect` の値は、MCP には `.mcp.json` の env で、`chrome-profile-lock.sh` には ui-verify の command の本文の `${user_config.browser_connect}` で渡す（2. の open 1 は解決済み）。
+
 1. `npx` を `command -v` → `mise which npx` → `~/.nvm` / `~/.volta` の順に探す。**mise 本体も GUI app の PATH に無い場合がある**（design-review MINOR）ので、`mise` も `command -v mise` → `~/.local/bin/mise` の既知 install 先フォールバックで探す。見つからなければ stderr に理由を出して exit 1（`check-deps.sh` の既存 WARN と文言を揃える）
 1.5. **autoConnect を使う回は解決版を確認する**（design-review MINOR）: `@latest` がキャッシュの旧版（ADR-20260831 の未確認事項: npm キャッシュに 1.2.0 と 1.7.0 が同居）に解決すると `--autoConnect` が未知オプションで黙殺される。autoConnect 指定時のみ `npx chrome-devtools-mcp@latest --version` 相当で 1.7.0 以上を確認し、満たさなければ fallback 基盤に落とす
 2. `browser_connect` の値を読んで `--autoConnect` / `--userDataDir=` を付ける。**値の読み取り経路は未確定**（design-review #5 / open 1）。既存の userConfig 消費はskill プロンプト内の `${user_config.commit_language}` 展開のみで（`git-commit-helper/SKILL.md:76`）、`.mcp.json` が spawn する MCP プロセスに userConfig が届く経路は未確認。**暫定の既定は open 1 の (b)**（`.claude/dev-workflow.json` をラッパが読む）とし、(a) が成立すると確認できたら (a) に寄せる
@@ -154,7 +156,7 @@ last_updated: <ISO8601>
 branch: <branch>
 base: <base-branch>
 head: <commit sha>
-browser: chrome-devtools(autoConnect) | chrome-devtools | browser-pane | claude-in-chrome
+browser: chrome-devtools(isolated) | chrome-devtools(autoConnect) | chrome-devtools | claude-in-chrome  # 正本は ui-verify の verify.md の (e)。browser-pane は ADR-20261211182534 より前の記録にだけ残る
 expected_user: <起動時にユーザーが確定した期待ログインユーザー or null>
 signed_in_as: <表示ユーザー名 or null>
 backend_isolation: confirmed | unconfirmed  # 破壊的ケースを解禁したか（A-3 の歯止め）
@@ -188,6 +190,8 @@ backend_isolation: confirmed | unconfirmed  # 破壊的ケースを解禁した�
 #### A-7. allowed-tools
 
 verify モードが使う 3 系統をすべて skill / command の allowed-tools に列挙する。
+
+> ADR-20261211182534 で Claude Browser を基盤と allowed-tools から外した。今は chrome-devtools と Claude in Chrome の 2 系統（下の列挙は経緯として残す）。
 
 - `mcp__plugin_dev-workflow_chrome-devtools__*`（現行 13 個）
 - `mcp__Claude_Browser__navigate` / `computer` / `find` / `read_page` / `form_input` / `read_console_messages` / `read_network_requests` / `preview_start` / `preview_logs`

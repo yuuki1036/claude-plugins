@@ -3,7 +3,7 @@ name: ui-verify
 description: |
   Web UI の動作確認（実機 E2E）・スタイル調整・スクリーンショット取得を自動化する。
   verify は正常・準正常・異常系を実機ブラウザで通し、合否と証跡を .claude/verification/ に残す。
-  認証あり画面はログイン済みブラウザの状態を再利用する（パスワード入力はしない）。
+  認証あり画面は開いたブラウザで利用者にログインしてもらう（パスワード入力はしない）。
   トリガー: 「動作確認」「UIチェック」「E2E」「スクリーンショット」「スタイル調整」「見た目確認」「レスポンシブ確認」「/ui-verify」「visual check」「screenshot」「UI verification」「responsive check」
   引数: [verify|tune|snap] [target-url-or-path] [--screenshot=need|none] [--caller=<feature-dev|lightweight-flow>]
 effort: medium
@@ -28,15 +28,6 @@ allowed-tools:
   - mcp__plugin_dev-workflow_chrome-devtools__fill
   - mcp__plugin_dev-workflow_chrome-devtools__press_key
   - mcp__plugin_dev-workflow_chrome-devtools__wait_for
-  - mcp__Claude_Browser__navigate
-  - mcp__Claude_Browser__computer
-  - mcp__Claude_Browser__find
-  - mcp__Claude_Browser__read_page
-  - mcp__Claude_Browser__form_input
-  - mcp__Claude_Browser__read_console_messages
-  - mcp__Claude_Browser__read_network_requests
-  - mcp__Claude_Browser__preview_start
-  - mcp__Claude_Browser__preview_logs
   - mcp__claude-in-chrome__navigate
   - mcp__claude-in-chrome__computer
   - mcp__claude-in-chrome__find
@@ -83,7 +74,7 @@ feature-dev の Phase 5.5 と issue-workflow の軽量フロー（Step 3）は�
 
 | 目的 | 手段 |
 |---|---|
-| E2E の実行と合否判定 | 実機ブラウザ（chrome-devtools / Claude Browser / Claude in Chrome。verify モードの (a) の優先順位） |
+| E2E の実行と合否判定 | 実機ブラウザ（chrome-devtools。Claude in Chrome は利用者が名指ししたときだけ。verify モードの (a)） |
 | スクショ（添付用証跡） | Storybook があればそれ、なければ chrome-devtools / Playwright |
 | 動画（添付用証跡） | Playwright の recordVideo（webm） |
 
@@ -166,7 +157,7 @@ port と起動中判定は Step 0 の `DEV_PORT` / `SERVER_MATCH` を使う（�
 **認証や環境変数が必要な場合:**
 - `.env` / `.env.local` が存在するか確認
 - 必要な環境変数が未設定なら起動せず、ユーザーに状況を伝える
-- ログイン画面が出る場合は認証済みセッションの使い回しをユーザーに相談
+- ログイン画面が出る場合は verify モードの (a) に従い、利用者にログインを頼む（パスワードは入力しない）
 
 #### dev server ライフサイクル（セッション中は保持する）
 
@@ -236,14 +227,15 @@ chrome-devtools MCP のツール一覧と典型的な呼び出しパターンは
 
 ### 既存のブラウザがプロファイルを掴んでいるとき（全モード共通）
 
-chrome-devtools-mcp のプロファイル（既定は `~/.cache/chrome-devtools-mcp/chrome-profile`）は同時に 1 つのブラウザしか使えず、別セッションの MCP が開いたブラウザが残っていると、こちらの呼び出しが `The browser is already running for <dir>` で失敗する。検知と停止は同梱スクリプトで行う:
+chrome-devtools-mcp のプロファイルは同時に 1 つのブラウザしか使えず、別セッションの MCP が開いたブラウザが残っていると、こちらの呼び出しが `The browser is already running for <dir>` で失敗する。`browser_connect` が default の回は、起動ラッパがいつも `--isolated`（起動のたびに一時プロファイル）で起動するので取り合わない（2026-12-11 決定 / GitHub issue #684）。この節の確認が出うるのは、`userDataDir=<path>` の回と、呼び出しが `already running` で失敗した回（userConfig の値を status に渡せなかった回の `userDataDir=<path>`・更新前の起動ラッパで立った MCP など）だけ。検知と停止は同梱スクリプトで行う:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/chrome-profile-lock.sh" status [--dir '<dir>']
+DEV_WORKFLOW_BROWSER_CONNECT='<browser_connect の値>' bash "${CLAUDE_PLUGIN_ROOT}/scripts/chrome-profile-lock.sh" status [--dir '<dir>']
 ```
 
 - **いつ見るか**: verify / tune / snap で chrome-devtools を使う回に、最初の chrome-devtools のツール呼び出しの**前に** 1 回（`--dir` は省く）。ツール呼び出しが `The browser is already running for <dir>` で失敗した回も、`--dir '<エラーに出た dir>'`（文末の `.` は含めない。エラー文から取った dir はシングルクォートで囲み、中の `'` は `'\''` に置き換える）で同じ分岐を通る
-- **`--dir` を省いたときに見る dir**: Bash から読める接続方式は `.claude/dev-workflow.json` の `browser_connect` だけ（userConfig の値は `.mcp.json` の env で MCP プロセスにだけ渡り、Bash の環境には無い）。userConfig だけで `autoConnect` / `userDataDir=<path>` にした環境では、MCP が使う dir ではなく既定の dir を見る（`DIR_SOURCE=default`）。同じ値を `.claude/dev-workflow.json` にも書けば、起動前の status が MCP と同じ dir を見る。`userDataDir=<path>` の path は絶対パスで書く（相対・`~` は MCP の cwd を起点に解決されるので照合できず、`LOCK=unknown` になる）
+- **`<browser_connect の値>`**: command（`commands/ui-verify.md`）の本文の「接続方式」の行に置き換わって入っている userConfig の値を使う（userConfig の値は `.mcp.json` の env で MCP プロセスにだけ渡り、Bash の環境には無い）。その行が見当たらない回（SKILL.md だけを読んだ）は `DEV_WORKFLOW_BROWSER_CONNECT=''`（空）を渡す。このとき status は `.claude/dev-workflow.json` の `browser_connect` だけを読み、userConfig だけの設定を default として読む
+- **`--dir` を省いたときに見る dir**: default と `autoConnect` はプロファイルを見ずに `LOCK=none` を返す（`DIR_SOURCE=isolated` / `DIR_SOURCE=autoConnect`）。`userDataDir=<path>` はその path を見る。`userDataDir=<path>` の path は絶対パスで書く（相対・`~` は MCP の cwd を起点に解決されるので照合できず、`LOCK=unknown` になる）
 - **分岐はキー名つきで読む**（`LOCK=unknown` と `HOLDER_SESSION=unknown` は別のキー）:
 
 | status の出力 | 対応 |
@@ -251,20 +243,20 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/chrome-profile-lock.sh" status [--dir '<dir>
 | `LOCK=none` / `LOCK=stale` | そのまま進む（失敗した後の回なら、失敗した呼び出しを 1 回だけやり直す。同じエラーなら「止めない」と同じ扱い） |
 | `LOCK=held` かつ `HOLDER_SESSION=self` | そのまま進む（このセッションの MCP のブラウザ。止めない）。失敗した後の回なら、そのウィンドウをユーザーに閉じてもらってから 1 回だけやり直す |
 | `LOCK=held` かつ `HOLDER_SESSION=other` / `HOLDER_SESSION=orphan` | 下の確認を出す |
-| `LOCK=held` かつ `HOLDER_SESSION=unknown` / `LOCK=foreign-host` / `LOCK=unknown` | 止めずに報告し（`LOCK=unknown` は `REASON` も添える）、chrome-devtools を基盤から外す（(a) の次の基盤へ。スクショが要る回は「証跡なし（理由）」を記録。tune / snap は中止して報告） |
+| `LOCK=held` かつ `HOLDER_SESSION=unknown` / `LOCK=foreign-host` / `LOCK=unknown` | 止めずに報告し（`LOCK=unknown` は `REASON` も添える）、chrome-devtools を使わない（verify は全ケースを `blocked`（理由）にする。tune / snap は中止して報告） |
 
 **確認**（AskUserQuestion を 1 問）:
-- question: 既存ブラウザの pid（`HOLDER_PID`）と起動時刻（`HOLDER_STARTED`）、起動元の MCP の pid と起動時刻（`HOLDER_MCP_PID` / `HOLDER_MCP_STARTED`。orphan なら「見当たらない」）を含める。`DIR_SOURCE=default` なら「userConfig の browser_connect を autoConnect / userDataDir にしているなら、このブラウザは今回使わないので止める必要はない」と添える
+- question: 既存ブラウザの pid（`HOLDER_PID`）と起動時刻（`HOLDER_STARTED`）、起動元の MCP の pid と起動時刻（`HOLDER_MCP_PID` / `HOLDER_MCP_STARTED`。orphan なら「見当たらない」）を含める
 - header: 「既存ブラウザ」
 - options（この順。どちらにも (Recommended) を付けない）:
-  1. 「止めない」 / description: 「chrome-devtools を使わずに次の基盤で続ける（tune / snap は中止して報告）」
+  1. 「止めない」 / description: 「chrome-devtools を使わない（verify は blocked、tune / snap は中止して報告）」
   2. 「止めて続行」 / description: `other` なら「別セッションの chrome-devtools は、そのセッションがブラウザを開き直すまで使えなくなる」、`orphan` なら「起動元の chrome-devtools-mcp が見当たらない（MCP の終了後に残ったか、手動で起動したブラウザ）」
 - `stop` を呼ぶのは、利用者が自分で「止めて続行」を選んだ回答のときだけ。無操作の自動続行（askUserQuestionTimeout）の回答は「止めない」扱い
 
 「止めて続行」のとき:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/chrome-profile-lock.sh" stop --pid <HOLDER_PID> [--dir '<dir>']
+DEV_WORKFLOW_BROWSER_CONNECT='<browser_connect の値>' bash "${CLAUDE_PLUGIN_ROOT}/scripts/chrome-profile-lock.sh" stop --pid <HOLDER_PID> [--dir '<dir>']
 ```
 
 `--dir` は status に付けた回だけ同じ値（同じクォート）を付ける。exit 0（`STOPPED=yes`）なら続行する（失敗した後の回なら、失敗した呼び出しを 1 回だけやり直す）。exit 1（SIGTERM で終わらない）/ exit 3（`REFUSED=…`。`signal-failed` は SIGTERM を送れなかった（権限など）、ほかは確認の後に lock が変わった）は結果を報告し、「止めない」と同じ扱いにする。status / stop の exit 2（引数の誤り・同梱の lib を読めない）も止めずに stderr を報告し、「止めない」と同じ扱いにする。
