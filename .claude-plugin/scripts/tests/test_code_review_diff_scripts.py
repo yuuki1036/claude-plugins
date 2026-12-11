@@ -2323,5 +2323,61 @@ class GuideOrderTest(DiffBaseFixture):
         self.assertIn("git の作業ツリーではない", res.stderr)
 
 
+class ReviewerModelArgumentTest(unittest.TestCase):
+    """`--reviewer-model` が reviewer の行だけを替え、他の層を opus のまま残す（GitHub issue #674）.
+
+    口はモデルが読む本文だけにあるので、本文の約束を見る。reviewer の起動行が引数を参照しないと
+    Sonnet の腕が Opus のまま記録され、skeptic などの行が引数を参照すると比較の条件が崩れる。
+    """
+
+    SKILLS = ("self-review", "review")
+
+    def flow(self, skill: str) -> list[str]:
+        return flow_text(PLUGIN / "skills" / skill / "SKILL.md").splitlines()
+
+    def launch_lines(self, skill: str) -> dict[str, str]:
+        lines = self.flow(skill)
+        reviewer = [ln for ln in lines if "各 reviewer を `model: opus` で並列起動する" in ln]
+        skeptic = [ln for ln in lines if "**冷や読み skeptic の相乗り**" in ln]
+        self.assertEqual(len(reviewer), 1, skill)
+        self.assertEqual(len(skeptic), 1, skill)
+        return {"reviewer": reviewer[0], "skeptic": skeptic[0]}
+
+    def test_reviewer_launch_switches_only_on_sonnet(self):
+        for skill in self.SKILLS:
+            with self.subTest(skill=skill):
+                line = self.launch_lines(skill)["reviewer"]
+                self.assertIn("`--reviewer-model sonnet` があれば reviewer の行だけ `model: sonnet`", line)
+
+    def test_other_layers_do_not_follow_the_argument(self):
+        for skill in self.SKILLS:
+            with self.subTest(skill=skill):
+                line = self.launch_lines(skill)["skeptic"]
+                self.assertIn("`model: opus`", line)
+                self.assertNotIn("reviewer-model", line)
+        md_polish = [ln for ln in self.flow("self-review") if "**Markdown 推敲の相乗り**" in ln]
+        self.assertEqual(len(md_polish), 1)
+        self.assertIn("`model: opus`", md_polish[0])
+        self.assertNotIn("reviewer-model", md_polish[0])
+
+    def test_definition_accepts_only_opus_and_sonnet(self):
+        for skill in self.SKILLS:
+            with self.subTest(skill=skill):
+                text = "\n".join(self.flow(skill))
+                m = re.search(r"\*\*`--reviewer-model <([a-z|]+)>`", text)
+                self.assertIsNotNone(m, skill)
+                self.assertEqual(m.group(1), "opus|sonnet")
+                self.assertIn("値は `opus` と `sonnet` だけ", text)
+                self.assertIn("既定は `opus`", text)
+
+    def test_commands_carry_the_argument_and_the_stop_rule(self):
+        for name in self.SKILLS:
+            with self.subTest(command=name):
+                text = (PLUGIN / "commands" / f"{name}.md").read_text(encoding="utf-8")
+                hint = next(ln for ln in text.splitlines() if ln.startswith("argument-hint:"))
+                self.assertIn("[--reviewer-model <opus|sonnet>]", hint)
+                self.assertIn("値が opus か sonnet でなければ、レビューを始めずに", text)
+
+
 if __name__ == "__main__":
     unittest.main()

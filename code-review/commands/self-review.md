@@ -8,7 +8,7 @@ allowed-tools:
   - Agent
   - AskUserQuestion
   - Skill
-argument-hint: "[--staged | base branch] [--focus <観点>] [--exclude <観点1,観点2>] [--spec <path>] [--embed] [--rereview] [--since=<tree>] [--prior-findings=<path>] (省略時はデフォルトブランチとの差分)"
+argument-hint: "[--staged | base branch] [--focus <観点>] [--exclude <観点1,観点2>] [--spec <path>] [--embed] [--rereview] [--since=<tree>] [--prior-findings=<path>] [--reviewer-model <opus|sonnet>] (省略時はデフォルトブランチとの差分)"
 ---
 
 **まず `${CLAUDE_PLUGIN_ROOT}/skills/self-review/SKILL.md` を Read し、その手順に従う**（同名の command と skill は `Skill` tool で呼んでもこの本文が返り、SKILL.md には到達しない。`${CLAUDE_PLUGIN_ROOT}` が展開されていなければ `~/.claude/plugins/installed_plugins.json` の `code-review@…` の `installPath` を使う — cache を `ls` して選ばない（辞書順で旧版を掴む）。記憶から手順を再現しない / GitHub issue #219）。**SKILL.md が持つのは、全 Step に効く節（review との違い・前提など）と、Step の並び・Read の行だけで、各 Step の手順は `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-<番号>.md` にある。Step に入るたびに、その見出しの下の Read の行が指すファイルを読んでから進む** — Step 6 の定型を読まないまま締めた回は 3/3 で定型を出さなかった（GitHub issue #250 / #426）。
@@ -22,5 +22,6 @@ self-review スキルを使用して、現在の変更のセルフレビュー�
 `--focus` / `--exclude` / `--rereview` / `--since` / `--prior-findings` は利用者か呼び出し元 skill の手順が付ける引数です。利用者が「self-review 回して」としか言っていない回に、前回の構成から推して足さないでください（絞った観点の外は誰も見ず、計測では修正確認の再レビューに入る / GitHub issue #300）。
 `--exclude md-polish` は観点ではなく、Markdown 推敲（diff の md の散文を writing-polish に通す別枠）を止めます。
 `--exclude design-review` も観点ではなく、決定系 doc（RFC / ADR / design doc）の決定の質を design-review に見させる別枠を止めます。
+引数に `--reviewer-model <opus|sonnet>`（または `--reviewer-model=<値>`）が指定されている場合は、reviewer の行だけをそのモデルで起動してください（既定は opus。skeptic・反証・meta・specialist・Markdown 推敲は替えない / GitHub issue #674。値をモデル名として読み、base branch と読み違えない）。値が opus か sonnet でなければ、レビューを始めずに「`--reviewer-model` は opus か sonnet」と伝えて止まってください。
 引数に `--spec <path>`（または `--spec=<path>`）が指定されている場合は、その仕様ファイルを spec-compliance の照合元にしてください（パスを base branch と読み違えない）。
 引数に `--embed` が指定されている場合は、他 plugin からの呼び出しと判断し、終端の Step 7（指摘の修正と報告）を skip してください（呼び出し元側で findings を集約する想定）。**marker を書いた後もターンを終えず**、同じターンのまま呼び出し元の次の手順へ戻ってください（このスキルは呼び出し元と同じ会話の中で動くので、ツールを呼ばずに止まると呼び出し元の手順ごと終わる）。
