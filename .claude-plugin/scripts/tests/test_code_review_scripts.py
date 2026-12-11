@@ -2605,6 +2605,99 @@ class ReviewScopePublishTest(ScriptTestBase):
                 self.assertEqual(self._scope(None)["mode"], want)
 
 
+class ReviewKindsPublishTest(ScriptTestBase):
+    """publish が review の種類（`review_kinds`）を triage-signals.sh の size ファイルから載せる（GitHub issue #676）.
+
+    書くのは triage-signals.sh だけで、呼び出し側が書いた値は捨てる。review と self-review の両方に載る。
+    """
+
+    _size_file = ReviewScopePublishTest._size_file
+    REVIEW = dict(BASE_PAYLOAD, review_mode="default")
+
+    def _kinds(self, size_text: str | None, plugin: str = "code-review:self-review", **payload_extra):
+        if size_text is not None:
+            self._size_file().write_text(size_text, encoding="utf-8")
+        base = self.REVIEW if plugin.endswith(":review") else BASE_PAYLOAD
+        r = self.publish(dict(base, **payload_extra), plugin)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.last_payload()
+
+    def test_both_skills_carry_the_kinds(self):
+        for plugin in ("code-review:self-review", "code-review:review"):
+            with self.subTest(plugin=plugin):
+                got = self._kinds("doc_only=0\nreview_kinds=implementation,document\nscope_mode=full\n", plugin)
+                self.assertEqual(got["review_kinds"], ["implementation", "document"])
+
+    def test_an_empty_value_is_an_empty_list(self):
+        """diff のファイルがすべて生成物・vendor の回."""
+        self.assertEqual(self._kinds("doc_only=0\nreview_kinds=\nscope_mode=full\n")["review_kinds"], [])
+
+    def test_order_and_duplicates_are_normalized(self):
+        for value, want in (("document,implementation,document", ["implementation", "document"]),
+                            ("document,instruction,implementation", ["implementation", "instruction", "document"]),
+                            ("instruction", ["instruction"])):
+            with self.subTest(value=value):
+                self.assertEqual(self._kinds("review_kinds=%s\n" % value)["review_kinds"], want)
+
+    def test_no_line_means_no_kinds_and_no_gap(self):
+        """行が無い回（旧版の triage・triage を経ていない回・numstat を取れなかった回）."""
+        for text in (None, "doc_only=0\nscope_mode=full\n"):
+            with self.subTest(text=text):
+                got = self._kinds(text)
+                self.assertNotIn("review_kinds", got)
+                self.assertFalse([g for g in got.get("measurement_gaps") or [] if "review_kinds" in g])
+
+    def test_kinds_written_by_the_caller_are_discarded(self):
+        self.assertNotIn("review_kinds", self._kinds(None, review_kinds=["document"]))
+        self.assertEqual(self._kinds("review_kinds=implementation\n", review_kinds=["document"])["review_kinds"],
+                         ["implementation"])
+
+    def test_a_value_outside_the_vocabulary_stops_the_publish(self):
+        for plugin in ("code-review:self-review", "code-review:review"):
+            for value in ("code", "Implementation", "implementation,", ",document", "implementation, document",
+                          "implementation;document", "実装"):
+                with self.subTest(plugin=plugin, value=value):
+                    self._size_file().write_text("doc_only=0\nreview_kinds=%s\n" % value, encoding="utf-8")
+                    base = self.REVIEW if plugin.endswith(":review") else BASE_PAYLOAD
+                    r = self.publish(base, plugin)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("review_kinds が語彙の外: %s" % json.dumps(value, ensure_ascii=False), r.stderr)
+                    self.assertNotIn("Traceback", r.stderr)
+                    self.assertEqual(self.events(), [])
+
+    def test_the_vocabulary_matches_the_triage_guide_and_the_triage_script(self):
+        """publish の `REVIEW_KINDS`・triage-signals.sh の `with_kinds`・triage-guide.md `## 2.6` の表の語彙は同じ.
+
+        期待値は triage-guide の表から独立に組む（publish の定数から作ると壊れていても通る）。
+        """
+        guide = (PLUGIN / "references" / "triage-guide.md").read_text(encoding="utf-8")
+        table = guide.split("## 2.6.", 1)[1].split("\n## ", 1)[0]
+        kinds = set(re.findall(r"^\|[^|]*\|[^|]*\| `([a-z]+)` \|$", table, re.M))
+        self.assertEqual(len(kinds), 3, "表を読めていない")
+        src = (PLUGIN / "scripts" / "publish-review-event.sh").read_text(encoding="utf-8")
+        m = re.search(r"^REVIEW_KINDS = \(([^)]*)\)$", src, re.M)
+        self.assertIsNotNone(m, "REVIEW_KINDS の定義が見つからない")
+        self.assertEqual(re.findall(r'"([^"]+)"', m.group(1)), ["implementation", "instruction", "document"])
+        self.assertEqual(set(re.findall(r'"([^"]+)"', m.group(1))), kinds)
+        triage = (PLUGIN / "scripts" / "triage-signals.sh").read_text(encoding="utf-8")
+        body = triage.split("with_kinds() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertEqual(set(re.findall(r'k = "([a-z]+)"', body)), kinds)
+
+    def test_triage_then_publish_end_to_end(self):
+        with open(self.root / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+            f.write("tmp/\n")
+        for rel in ("src/a.ts", "plug/skills/x/SKILL.md", "docs/d.md", "dist/b.js"):
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n", encoding="utf-8")
+        env = self._env()
+        subprocess.run(["git", "add", "-A"], cwd=self.root, env=env, check=True, capture_output=True)
+        r = subprocess.run(["bash", str(PLUGIN / "scripts" / "triage-signals.sh"), "--base", "HEAD"],
+                           cwd=self.root, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self._kinds(None)["review_kinds"], ["implementation", "instruction", "document"])
+
+
 class PlanGapPublishTest(ScriptTestBase):
     """plan を呼ぶはずの回に plan ファイルが無ければ `plan` gap を立てる（GitHub issue #387）.
 
