@@ -412,7 +412,7 @@ MERGED=$(
   REVIEW_LIB_DIR="$HERE/lib" \
   REVIEW_SIZE_FILE="$(review_path size)" \
   REVIEW_PLAN_FILE="$(review_path plan)" \
-  REVIEW_USER_SETTINGS="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json" \
+  REVIEW_USER_SETTINGS="$(review_user_settings)" \
   REVIEW_PLUGIN="$PLUGIN" \
   python3 - "$PAYLOAD" <<'PY'
 import json, os, re, sys
@@ -422,7 +422,7 @@ sys.dont_write_bytecode = True    # mutation-ok: 配布物の `lib/` に `__pyca
 sys.path.insert(0, os.environ["REVIEW_LIB_DIR"])
 from wave_expect import expected_waves, SKEPTIC_LAUNCH
 from report_counts import REPORT_KEYS, lift_nested_report_counts
-from severity_threshold import THRESHOLDS, lift_nested_threshold, threshold_source, user_threshold
+from severity_threshold import THRESHOLDS, lift_nested_threshold, read_user_threshold, threshold_source
 from body_bound import body_bound
 try:
     payload = json.loads(sys.argv[1])
@@ -468,14 +468,14 @@ if _missing_counts:
 
 # ---- `severity_threshold` の語彙検証（GitHub issue #252） --------------------
 # 歩留まり・検出内訳の層別キー。**語彙外は fail-fast**（`missing_coverage` / `skip_reason` と同じ）—
-# 正しい値は呼び出し側（userConfig の実効値）が知っているので、黙って正規化しない。既存データ
+# 正しい値は呼び出し側（triage-signals.sh の `## threshold` が出した実効値）が知っているので、黙って正規化しない。既存データ
 # （schema 2 の 144 件）に語彙外は 0 件なので、止めても過去の運用は止まらない。
 # 値が無い回は落とさず gap に倒す（下の gaps の段。報告件数と違って他の分子は生きている）
 _threshold = payload.get("severity_threshold")
 if _threshold is not None and _threshold not in THRESHOLDS:
     sys.stderr.write(
-        "FATAL: severity_threshold が語彙外: %s（許容値: %s）。実効閾値（userConfig の "
-        "`review_severity_threshold`）をそのまま書いて publish をやり直す"
+        "FATAL: severity_threshold が語彙外: %s（許容値: %s）。実効閾値（triage-signals.sh の "
+        "`## threshold` の `severity_threshold=`）をそのまま書いて publish をやり直す"
         "（この回の計測は書き込んでいない。打点ファイルは残っている）\n"
         "  → 正本の payload テンプレートは orchestration-measurement.md `## 16`\n"
         % (json.dumps(_threshold, ensure_ascii=False), " / ".join(THRESHOLDS))
@@ -890,14 +890,8 @@ def _read_doc_only(path):
     except OSError:
         return None
     return int(m.group(1)) if m else None
-def _read_user_threshold(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return user_threshold(json.load(f))
-    except (OSError, ValueError):
-        return None
 _source = threshold_source(payload.get("severity_threshold"),
-                           _read_user_threshold(os.environ["REVIEW_USER_SETTINGS"]),
+                           read_user_threshold(os.environ["REVIEW_USER_SETTINGS"]),
                            _read_doc_only(os.environ["REVIEW_SIZE_FILE"]),
                            "self-review" if os.environ.get("REVIEW_PLUGIN", "").endswith(":self-review") else "review")
 if _source is not None:

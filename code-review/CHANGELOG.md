@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.181.1] - 2026-12-11
+
+### Fixed
+
+- **報告閾値の実効値を、triage-signals.sh（self-review は Step 1、review は Step 2）が計算して出すようにした。オーケストレーターはその値を書き写す**（GitHub issue #657）。規則を読んで決めていた頃は、self-review の 419 回のうち 49 回（12%）が review の既定の MAJOR で回った。その 49 回では、閾値未満として外れた MINOR が 284 件あった（2026-11-01〜2026-12-10）
+  - `triage-signals.sh` が `## size` の後に `## threshold`（`severity_threshold=` / `severity_threshold_source=`）を出す。スキルは経路で決める（`--pr` は review、`--base` は self-review）。userConfig は publish と同じ user settings から読む（パスは `lib/review-paths.sh` の `review_user_settings` の 1 か所）
+  - 規則は `lib/severity_threshold.py` の `effective_threshold` だけが持つ。publish の `threshold_source` も同じ関数で比べ、食い違う回は今までどおり `unknown` にする
+  - orchestration-guide.md `## 2`・self-review の step-5.md・review の step-6.md・orchestration-measurement.md の説明を「Step 1（review は Step 2）の値を使う」に直した。README の userConfig の表の既定値を「review は MAJOR・self-review は MINOR」に直した
+
 ## [2.181.0] - 2026-12-11
 
 ### Added

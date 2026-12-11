@@ -341,7 +341,8 @@ printf '%s\n' "$CLASSIFIED" | awk -F'\t' '
 # MINOR になり、そのまま実装者の誤読になるのに、既定の MAJOR では件数だけになって本文が読めない
 # publish にも同じ行を渡す（報告閾値の出どころを payload に載せる / GitHub issue #277）。前回の残骸は
 # agentctx と同じく配る前に消す（冒頭の diff の取得の前で消している）— 残すと別の diff の判定で出どころを決めることになる
-printf '%s\n' "$CLASSIFIED" | awk -F'\t' 'NF { n++; if ($1 != "doc") o++ } END { printf "doc_only=%d\n", (n > 0 && o == 0) ? 1 : 0 }' | tee "$SIZE_FILE" 2>/dev/null
+DOC_ONLY_LINE=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' 'NF { n++; if ($1 != "doc") o++ } END { printf "doc_only=%d\n", (n > 0 && o == 0) ? 1 : 0 }')
+printf '%s\n' "$DOC_ONLY_LINE" | tee "$SIZE_FILE" 2>/dev/null
 # publish は範囲（`review_scope`）もこのファイルから作る。mode はファイルの有無ではなく中身で持つので、
 # `--since-tree` の無い回も `scope_mode=full` を書く（GitHub issue #313）。PR を持たない回は `reviewed_tree=` も
 # 書く（payload の `reviewed_tree` / GitHub issue #429）。stdout には出さない
@@ -394,6 +395,22 @@ CORE_LIST=$(review_path corelist)
 rm -f "$CORE_LIST"
 printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1=="core" { printf "%d\t%s\n", $2+$3, $4 }' \
   | sort -t "$(printf '\t')" -k1,1nr | cut -f2- > "$CORE_LIST" 2>/dev/null || true
+
+# ---- 実効報告閾値（GitHub issue #657）-----------------------------------------
+# オーケストレーターが規則を読んで決めていた頃は、self-review の 12% が review の既定の MAJOR で回っていた。
+# 規則は lib/severity_threshold.py の `effective_threshold` だけが持ち、ここはその値を出す。publish は同じ関数で
+# payload の値と突き合わせ、食い違えば `severity_threshold_source: unknown` にする。
+# skill は経路で決まる: `--pr` は review、`--base` は self-review（review-guide は `--pr` でも `--base` でも呼ぶが閾値を使わない）。
+# publish は `--plugin` が `:self-review` で終わるかで決めるので、経路を足すときは両方を合わせる。
+# userConfig は publish と同じ user settings を読む（hook ではないので `CLAUDE_PLUGIN_OPTION_*` は来ない）。
+# 出せない回（python3 が無い）は節ごと出さず、オーケストレーターは orchestration-guide `## 2` の規則で決める
+if [ -n "$PR" ]; then THRESHOLD_SKILL=review; else THRESHOLD_SKILL=self-review; fi
+THRESHOLD_OUT=$(python3 "$HERE/lib/severity_threshold.py" effective \
+  "$(review_user_settings)" "${DOC_ONLY_LINE#doc_only=}" "$THRESHOLD_SKILL" 2>/dev/null) || THRESHOLD_OUT=""
+if [ -n "$THRESHOLD_OUT" ]; then
+  echo "## threshold"
+  printf '%s\n' "$THRESHOLD_OUT"
+fi
 
 echo "## files"
 # 上限を切る。ファイル数に比例して伸びる唯一のセクションで、800 ファイルの PR では
