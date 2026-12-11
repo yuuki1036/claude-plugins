@@ -29,7 +29,7 @@ plg_relevant() {
     | sed -E 's/"(cwd|transcript_path|session_id|tool_use_id|hook_event_name|permission_mode|agent_id|agent_type)"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"//g' \
     | tr -d '"'"'"'\\' 2>/dev/null) || flat="$input"
   case "$flat" in
-    *gh*|*git*|*GUARDRAIL*|*guardrail-protect*|*sensitive-terms*|*public-leak*|*mcp__*) return 0 ;;
+    *[Gg][Hh]*|*[Gg][Ii][Tt]*|*GUARDRAIL*|*guardrail-protect*|*sensitive-terms*|*public-leak*|*mcp__*) return 0 ;;
     *claude-review*|*CLAUDE_REVIEW_CONFIG_DIR*|*REVIEW_METRICS_CONFIG_DIR*) return 0 ;;
   esac
   local plg_env_path plg_env_base
