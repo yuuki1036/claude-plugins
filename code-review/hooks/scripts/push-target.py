@@ -52,22 +52,24 @@ def mark_quotes_and_strip_comments(text, quoted):
             i += 2
             continue
         if c in "'\"":
-            j = text.find(c, i + 1)
-            # 印は行の変異をすべて外すので、等価な `j > 0` だけを 1 行に分ける
-            while (c == '"' and
-                   j > 0  # mutation-ok: j は find の戻り値で -1 か i + 1 以上になり、0 にならない
-                   and text[j - 1] == "\\"):
-                j = text.find(c, j + 1)
-            if j < 0:
+            j = i + 1
+            while j < n and text[j] != c:
+                # `"…"` の中だけ `\` が次の 1 文字を外す（`"C:\\"` の閉じ引用符は `\` の直後でも閉じる）
+                j += 2 if c == '"' and text[j] == "\\" else 1
+            if j >= n:
                 return None
             body = text[i + 1:j]
-            quoted.append(None if c == '"' and ("$" in body or "`" in body) else body)
+            # 印は行の変異をすべて外すので、等価でない `and` → `or`（`"…"` の中身をすべて None にする）だけを印の無い行に分ける
+            unsafe = "$" in body or "`" in body  # mutation-ok: None にする範囲を狭めても、`$` やバッククォートを含むパスは resolve が捨てるので結果は同じ
+            quoted.append(None if (c == '"'  # mutation-ok: `!=` にしても同上
+                                   and unsafe) else body)
             res.append("\x00%d\x00" % (len(quoted) - 1))
             i = j + 1
             continue
         if c == "#" and (i == 0 or text[i - 1] in " \t\n;&|("):
             j = text.find("\n", i)
-            i = n if j < 0 else j
+            # `j < 0` と書くと `<=` の変異が等価で生き残る（j は 0 にならない）。印は同じ行の等価でない変異まで外すので、-1 と比べる
+            i = n if j == -1 else j
             continue
         res.append(c)
         i += 1
