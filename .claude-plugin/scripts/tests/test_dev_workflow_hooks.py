@@ -664,8 +664,16 @@ class CommitRouteCheckTest(HookTestCase):
         self.assertSilent(res)
         self.assertNotIn("Unexpected", res.stderr)
 
+    def test_fires_on_prompt_with_content_list(self):
+        """画像や貼り付けを含む発言は content が配列で入る。その text を読まないと発言に数えず、判定しないまま黙る."""
+        prompt = {"type": "user", "origin": {"kind": "human"},
+                  "message": {"role": "user", "content": [{"type": "text", "text": "コミットして"}]}}
+        self.assertFired(self._run("git commit -m x", prompt))
+
     def test_silent_without_transcript(self):
-        self.assertSilent(self._run("git commit -m x"))
+        res = self._run("git commit -m x")
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
         res = self.run_hook({**self.bash_payload("git commit -m x"), "transcript_path": "/nonexistent/t.jsonl"})
         self.assertSilent(res)
         self.assertNotIn("Unexpected", res.stderr)

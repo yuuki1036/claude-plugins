@@ -1234,11 +1234,14 @@ class AgentPromptTemplateTest(TranscriptFixture):
 
     def test_measure_tokens_skips_agents_after_agents_until(self):
         self.write_transcript([[0], [100]], prompts=[self.TEMPLATE, "後から起動した手書き"])
-        r = subprocess.run(["bash", str(PLUGIN / "scripts" / "measure-tokens.sh"), "--json",
-                            "--agents-until", "2026-08-18T01:01:00Z"],
-                           cwd=self.root, capture_output=True, text=True, env=self.env_home(), timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout)["agent_prompts"], {"total": 1, "handwritten": 0})
+        # 2 体目の起動は 01:01:40。境界と同時刻の起動も「以降」として外す
+        for until in ("2026-08-18T01:01:00Z", "2026-08-18T01:01:40Z"):
+            with self.subTest(until=until):
+                r = subprocess.run(["bash", str(PLUGIN / "scripts" / "measure-tokens.sh"), "--json",
+                                    "--agents-until", until],
+                                   cwd=self.root, capture_output=True, text=True, env=self.env_home(), timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["agent_prompts"], {"total": 1, "handwritten": 0})
 
 
 class TokenAndDispatchPayloadTest(TranscriptFixture):

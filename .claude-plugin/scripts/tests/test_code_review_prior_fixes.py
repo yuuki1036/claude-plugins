@@ -12,9 +12,11 @@ self-review を「前回以降」に絞ると、前回の指摘を受けて入�
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -1182,6 +1184,37 @@ class PushTargetTest(unittest.TestCase):
         # `'…'` の中の `\` は文字のまま（`\'` で引用が閉じる）。`"…"` の中の `\"` は引用を閉じない
         self.assertEqual(self.target(f"echo 'a\\' && {p}"), "/w")
         self.assertEqual(self.target(f'echo "say \\"hi\\"" && {p}'), "/w")
+        # `"…"` の中の偶数個の `\` は互いを外すだけなので、直後の `"` は引用を閉じる（直前の 1 個だけを見ると後ろの push を見逃す）
+        self.assertEqual(self.target(f'echo "C:\\\\" && {p}'), "/w")
+        self.assertEqual(self.target(f'echo "a\\\\\\"b" && {p}'), "/w")
+        # `"…"` が閉じないまま終わる形（末尾が `\` の回を含む）は push と見なさない
+        for cmd in (f'{p} "origin', f'{p} "origin\\'):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.target(cmd))
+
+    def test_comment_at_the_start_or_after_a_separator_hides_push(self):
+        p = self.PUSH
+        for cmd in (f"# {p}", f"echo a # {p}", f"true;# {p}"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.target(cmd))
+
+    def test_unresolvable_tree_stays_unresolved_through_later_cd(self):
+        # 解けなかった cd の後の cd も起点が無いので解けない（相対パスを None に継ぎ足して落ちない）
+        p = self.PUSH
+        for cmd in (f'cd "$WT" && cd sub && {p}', f'cd "$WT" && git -C sub push'):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.target(cmd))
+
+    def test_falls_back_to_the_process_cwd_without_a_cwd_argument(self):
+        # hook の cwd が空か渡されない回は、スクリプトを起動した作業ディレクトリを push 先にする
+        with tempfile.TemporaryDirectory() as d:
+            here = os.path.realpath(d)
+            for argv in ([], [""]):
+                with self.subTest(argv=argv):
+                    r = subprocess.run([sys.executable, str(self.SCRIPT), *argv], input=self.PUSH,
+                                       capture_output=True, text=True, timeout=30, cwd=here)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(r.stdout.strip(), "push\t" + here)
 
 if __name__ == "__main__":
     unittest.main()
