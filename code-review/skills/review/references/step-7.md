@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1eafe6e1 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @9fc52c34 -->
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @5ed10955 -->
 <!-- SSOT: code-review/references/triage-guide.md#2.5 @b0730968 -->
 <!-- SSOT: code-review/references/triage-guide.md#4 @af3b4421 -->
@@ -119,6 +119,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 4. **このステップの直前に `${CLAUDE_PLUGIN_ROOT}/references/orchestration-measurement.md` を Read する**（publish 先の固定・`TS_FILE` のパス導出・区間の算出式・payload 契約の正本。レビュー本体の実行には不要なのでここまで読まない）。**Event Bus publish (`review:completed`)**: 集計結果を `.claude/events.jsonl` に追記する fire-and-forget の publisher。**指摘の精査を行った場合は精査後（post）の確定件数を使う**（取り下げ・降格を反映）。レポートに必要な数値（critical = confidence ≥ 90 件数、warning = 80 ≤ confidence < 90 件数、missing_coverage 配列）は既に手元にあるはず。
 
    **publish は専用スクリプトで行う**（書込先の固定・所要時間の算出・一時ファイルの掃除をまとめて担当する）。`duration_*` と **`agents.explorer_waves`** は**渡さない** — スクリプトが計測ファイル（explorer wave の打点）から算出して注入する:
+
+   **publish の直前に `finding_ledger` の入力ファイルを書く**（GitHub issue #677）: Step 2 の `## meta` の `ledger_file=` のパスへ、本文と 🔁 付録の指摘を Write する（形と各キーの意味は orchestration-measurement.md `## 16` の「`finding_ledger` の入力ファイル」）。**値は 1 の精査の後の値を使い、精査で取り下げた指摘は `report: "withdrawn"` で残す**。**指摘が 0 件の回も `{"findings": []}` を書く**。publish は本文の件数を `<sev>_count` と突き合わせ、合わなければ `FATAL` で止める — メッセージにある N 件目の、そのキーの値を直して再実行する。`finding_ledger` を payload に書かない（書いても捨てる）
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/publish-review-event.sh" \

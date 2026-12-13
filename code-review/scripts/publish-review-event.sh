@@ -411,6 +411,10 @@ MERGED=$(
   REVIEW_RERUN_STATE="$RERUN_STATE" \
   REVIEW_LIB_DIR="$HERE/lib" \
   REVIEW_SIZE_FILE="$(review_path size)" \
+  REVIEW_KINDS_FILE="$(review_path kinds)" \
+  REVIEW_LEDGER_FILE="$(review_path ledger)" \
+  REVIEW_DIFF_FILE="$DIFF_FILE_PATH" \
+  REVIEW_WT_ROOT="$REVIEW_WT" \
   REVIEW_PLAN_FILE="$(review_path plan)" \
   REVIEW_USER_SETTINGS="$(review_user_settings)" \
   REVIEW_PLUGIN="$PLUGIN" \
@@ -424,6 +428,7 @@ from wave_expect import expected_waves, SKEPTIC_LAUNCH
 from report_counts import REPORT_KEYS, lift_nested_report_counts
 from severity_threshold import THRESHOLDS, lift_nested_threshold, read_user_threshold, threshold_source
 from body_bound import body_bound
+import finding_ledger
 try:
     payload = json.loads(sys.argv[1])
 except ValueError as e:
@@ -945,6 +950,41 @@ if "review_kinds" in _kv:
         )
         sys.exit(1)
     payload["review_kinds"] = [k for k in REVIEW_KINDS if k in _kinds]
+
+# ---- 指摘ごとの記録（`finding_ledger` / GitHub issue #677）-------------------------------
+# 組むのは publish だけ（入力はオーケストレーターが `ledger_file=` へ書いた申告。検査と種類・要素の割り当て・
+# パスと本文の除去は `lib/finding_ledger.py`）で、呼び出し側が payload に書いた値は捨てる。
+# 入力ファイルが無い回は書き忘れなので、載せずに gap を立てる（0 件の回も `{"findings":[]}` を書く契約）。
+# 語彙の外の値と、本文の件数と報告件数の食い違いは止める — 通すと種類 × severity の層が報告とずれ、
+# 段 3 の精度の分母が壊れる。失敗回は入力ファイルが残るので、直して同じ引数で再実行できる
+payload.pop("finding_ledger", None)
+_ledger_path = os.environ.get("REVIEW_LEDGER_FILE", "")
+if not (_ledger_path and os.path.isfile(_ledger_path)):
+    gaps.append("payload:finding_ledger")
+else:
+    def _ledger_fail(msg):
+        sys.stderr.write(
+            "finding_ledger の入力が契約に合わない: %s\n"
+            "入力ファイル（%s）を orchestration-measurement.md `## 16` の形に直して publish をやり直す"
+            "（この回の計測は書き込んでいない）。\n" % (msg, _ledger_path))
+        sys.exit(1)
+    try:
+        with open(_ledger_path, encoding="utf-8") as _fh:
+            _ledger_doc = json.load(_fh)
+    except (OSError, ValueError) as e:
+        _ledger_fail("JSON として読めない（%s）" % e)
+    try:
+        _ledger_items = finding_ledger.validate(_ledger_doc)
+    except finding_ledger.LedgerError as e:
+        _ledger_fail(str(e))
+    _ledger_diff = finding_ledger.count_mismatch(_ledger_items, payload)
+    if _ledger_diff:
+        _ledger_fail("本文（report=body）の件数が報告件数と一致しない（%s）" % " / ".join(_ledger_diff))
+    payload["finding_ledger"] = finding_ledger.build(
+        _ledger_items, payload,
+        finding_ledger.read_kinds(os.environ.get("REVIEW_KINDS_FILE", "")),
+        os.environ.get("REVIEW_WT_ROOT", ""),
+        finding_ledger.old_side(os.environ.get("REVIEW_DIFF_FILE", "")))
 
 # ---- 回し直し（`rerun` / GitHub issue #643）------------------------------------------
 # 書くのは prior-fixes.sh の rerun-state だけ（上の bash が読んだ値）で、呼び出し側が書いた値は捨てる。
@@ -1761,7 +1801,8 @@ if [ "$PUBLISHED" = "1" ]; then
     bash "$HERE/review-timing.sh" cleanup ${PR_ARGS[@]+"${PR_ARGS[@]}"}
     rm -f "$(review_path prctx)" "$(review_path diff)" "$(review_path agentctx)" \
           "$(review_path oracles)" "$(review_path size)" "$(review_path corelist)" \
-          "$(review_path pastrev)" "$(review_path delta)" "$(review_path plan)"
+          "$(review_path pastrev)" "$(review_path delta)" "$(review_path plan)" \
+          "$(review_path kinds)" "$(review_path ledger)"
   fi
 else
   echo "WARN: publish に失敗したので一時ファイルを残した（同じ引数で再実行すれば復旧できる。" >&2
