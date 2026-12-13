@@ -42,6 +42,8 @@ REPRESENTATIVES = {
         "test_code_review_metrics_update.StateTest.test_commits_since_previous_main_touching_code_review_only",
     "test_doc_locate.py":
         "test_doc_locate.ListAndBaseTest.test_base_collects_committed_staged_unstaged_and_untracked",
+    "test_code_review_finding_ledger.py":
+        "test_code_review_finding_ledger.FindingLedgerKindTest.test_triage_writes_the_table_and_the_ledger_path",
     "test_code_review_scripts.py":
         "test_code_review_scripts.BelowThresholdCountsValidationTest.test_bool_is_rejected",
     "test_bump_version.py":
