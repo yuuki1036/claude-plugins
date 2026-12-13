@@ -694,6 +694,13 @@ class SincePreviousComparisonTest(unittest.TestCase):
         sp = self.run_spc([self.row("2026-11-01T00:00:00Z")])
         self.assertIn("回が無い（再レビューを除く）", "\n".join(mu.render_since_previous(sp, None)))
 
+    def test_version_column_appears_only_when_split(self):
+        rows = [self.row("2026-11-01T00:00:00Z"), self.row("2026-11-20T00:00:00Z")]
+        for split, want in ((None, False), ("2.1.0", True)):
+            with self.subTest(split=split):
+                text = "\n".join(mu.render_since_previous(self.run_spc(rows, split=split), split))
+                self.assertEqual("| 範囲 | 版 | n 以前/以降 |" in text, want)
+
     def test_token_metrics_use_the_token_count_as_their_n(self):
         old = [self.row("2026-11-01T00:00:00Z")] * mu.MIN_LAYER_N
         new = [self.row("2026-11-20T00:00:00Z", tokens=None)] * mu.MIN_LAYER_N

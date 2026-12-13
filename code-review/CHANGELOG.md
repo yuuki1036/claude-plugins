@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.184.0] - 2026-12-12
+## [2.185.0] - 2026-12-13
 
 ### Added
 
@@ -15,6 +15,16 @@
   - publish-guard（PreToolUse）は、self-review の Step 6.4 で `ledger_file=` へ書く Write・Edit では鳴らない（macOS で `T//` の `/` を畳んで写したパスでも同じ）（手順どおりの Write で偽の警告を出し、その回の残りのガードを使い切っていた）
   - `review-retro.sh` に「指摘ごとの記録」の集計（報告の内訳・種類 × severity・申告を下げた割合・検証・合意の数）を足した
   - **この版から reviewer の prompt が変わる**。前後で列挙される指摘と確信度が動きうるので、`pre_adjust_counts` と報告件数の分布は、この版の前と後を分けて比べる
+
+## [2.183.1] - 2026-12-12
+
+### Fixed
+
+- `push-target.py` が、`echo "C:\\" && git push` のように偶数個の `\` の直後で閉じる `"…"` を閉じていないと読み、後ろの push を見逃していた（#669 の作業で見つかった）。閉じ引用符の直前の `\` を 1 個だけ見てエスケープと判定していたのを、`"…"` の中では `\` が次の 1 文字を外すものとして左から走査する形に直した
+
+### Changed
+
+- 2026-12-11 の nightly の変異テストで生存した変異のうち 13 件（GitHub issue #687。`push-target.py`・`metrics_update.py`・`measure-tokens.sh` と、dev-workflow の `detect_commit_route.py`）を、殺すテストを足して消した。等価な変異は理由つきの `# mutation-ok:` で外し、等価でない変異が同じ行に載らないよう行を分けた。`push-target.py` のコメントの終わりを探す行は、印を置くと同じ行の等価でない変異まで外れるので、`-1` と比べる形にして等価な変異が出ないようにした。挙動は引用の修正のほかは変わらない
 
 ## [2.183.0] - 2026-12-11
 
