@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.185.0] - 2026-12-13
+
+### Added
+
+- **`review:completed` の payload に、指摘ごとの記録（`finding_ledger`）を載せるようにした**（GitHub issue #677）。確信度の校正の段 1 で、報告と severity の付け方は変えない
+  - reviewer（meta-reviewer・recall-skeptic を含む）の出力に、根拠の種類（`traced` / `spec-text` / `measured` / `external` / `preference`）・根拠の行・発現の条件（`unconditional` / `path-shown` / `speculative`）の 3 欄を足した
+  - オーケストレーターは publish の直前に、本文・🔁 付録・取り下げた指摘の申告を入力ファイル（triage の `## meta` の `ledger_file=`）へ書く。publish が語彙と件数を検査して payload に載せる。入力が契約に合わなければ publish を止め、入力ファイルが無い回は `payload:finding_ledger` の gap を立てる
+  - publish は申告を作業ツリーで確かめる。実在する行の無い `traced`・引用が見つからない（diff で消した行も探す。空白を畳んで 8 文字未満も含む）`spec-text` は `unsupported`、実在する行が 2 つ未満の `path-shown` は `speculative` に下げて記録する。申告の値も残す
+  - 種類は triage がファイルごとに割り当てた値を継ぐ（triage が表を一時ファイルに書く）。payload に載せるのは 15 キーの値だけで、パス・本文・根拠の行は載せない
+  - 根拠の行は、reviewer が書きがちな形（バッククォート・行番号の後ろの注記・`、` `,` の並べ書き・`:N` や `N` の省略形・列番号・範囲の `–` `〜`・repo の中の絶対パス）を読み替えてから確かめる。diff の旧側の行は、hunk の中の `-- ` で始まる削除行を見出しと読まない。triage は diff の見出しと色を利用者の設定（`diff.noprefix` / `diff.mnemonicPrefix` / `diff.srcPrefix` / `diff.dstPrefix` / `color.diff`）によらず固定し、`dir/{sub => }/x.py` の rename を `dir/x.py` として表に書く
+  - publish-guard（PreToolUse）は、self-review の Step 6.4 で `ledger_file=` へ書く Write・Edit では鳴らない（macOS で `T//` の `/` を畳んで写したパスでも同じ）（手順どおりの Write で偽の警告を出し、その回の残りのガードを使い切っていた）
+  - `review-retro.sh` に「指摘ごとの記録」の集計（報告の内訳・種類 × severity・申告を下げた割合・検証・合意の数）を足した
+  - **この版から reviewer の prompt が変わる**。前後で列挙される指摘と確信度が動きうるので、`pre_adjust_counts` と報告件数の分布は、この版の前と後を分けて比べる
+
 ## [2.183.1] - 2026-12-12
 
 ### Fixed

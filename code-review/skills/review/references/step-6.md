@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @5ed10955 -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1eafe6e1 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f2edc478 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
 ### 6. スコアリングとフィルタリング（2軸: confidence × severity）
@@ -11,6 +11,7 @@
    - reviewer 出力の `[confidence: XX]` と `[severity: BLOCKER|CRITICAL|MAJOR|MINOR]` をパース
    - severity が欠落している指摘は **CRITICAL とみなす**（後方互換 / 安全側デフォルト）
    - **この時点の severity 別件数を控える**（= `pre_adjust_counts`。統合・dedup 後、手順 2 以降の verdict 反映・加減算・降格・フィルタを**一切かける前**の生の分布）。締めフロー 4 の publish で使う。**手順 5 通過後の件数との差が「調整で消えた分」**であり、これが無いと「reviewer が検出しなかった」と「検出したが調整で消えた」を事後に区別できない（orchestration-measurement.md `## 16`）
+   - **指摘ごとの申告も控える**（`finding_ledger` の入力。締めフロー 4 の publish の直前に書く）: 指摘ごとに、出した reviewer の観点名・dedup でまとめた reviewer の数・この時点の severity / confidence・reviewer の出力の「根拠の種類」「根拠の行」「発現の条件」。手順 2 以降の反証の判定と最終の severity / confidence は、決まったところで足す（書き方は orchestration-measurement.md `## 16` の「`finding_ledger` の入力ファイル」/ GitHub issue #677）
    - **base 検算は `pre_adjust_counts` を控えた後に行う**（降格が「調整で消えた分」として会計されるため）。`退行` / 「変更前は X だった」を根拠にする指摘は `git show <base>:<path>` で base 側を検算する（orchestration-guide.md `## 5`「origin 主張の base 検算」。**冷や読み skeptic は reviewer 側の base 確認規約を継承しない**ため、この層の主張が主対象。反証レイヤーは BLOCKER / CRITICAL（と high-risk surface の緩和帯）の指摘がある回にしか走らないので、MAJOR だけの回ではこの検算だけが掛かる / #124 (d)）
 2. **反証 verdict の反映**（Phase 5.9 が動いた場合のみ。scoring-guide.md `## 反証レイヤーの verdict 反映` に従う）
    - **BLOCKER / CRITICAL の `refuted` は confidence / severity を据え置き**、指摘本文先頭に `⚠️ 反証メモ: <軸>（<根拠 file:line>、要確認）` を付与（**報告から消さない**）

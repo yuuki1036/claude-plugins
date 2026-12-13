@@ -48,7 +48,10 @@ WT="$REVIEW_WT"
 # awk 側での復元は `%c` がロケールと awk のバージョンでバイト／文字に揺れるため移植できない。
 # **生成側で生の UTF-8 に正規化する**のが唯一 1 箇所で済む対策。
 # `gh pr diff` は GitHub 側の生成なのでこの制御は効かない（そちらは既に生の UTF-8）
-QP="-c core.quotePath=false"
+# 見出しの `a/` `b/` と色も利用者の設定（`diff.noprefix` / `diff.mnemonicPrefix` / `diff.srcPrefix` /
+# `diff.dstPrefix` / `color.diff`）で変わるので固定する（古い git は知らないキーを無視する）。
+# finding_ledger.py の旧側の行の読み取りが `--- a/<path>` を前提にしている（GitHub issue #677）
+QP="-c core.quotePath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false -c diff.srcPrefix=a/ -c diff.dstPrefix=b/ -c color.diff=false"
 [ -n "$OUT" ] || OUT=$(review_path diff)
 
 # ---- diff の取得 -----------------------------------------------------------
@@ -57,11 +60,13 @@ QP="-c core.quotePath=false"
 # （成功時のみ mv するガードは空ファイル対策であって stale 対策ではない）。
 # publish に渡す size ファイルと delta の patch も、どの経路で終わるかに関わらずここで消す。途中で exit した
 # 回に前の回の `scope_mode=delta` が残ると、diff 全体を見た回が delta として記録される（GitHub issue #313）。
-# reviewer の構成の plan も消す。前の回の plan が残ると、plan を呼ばずに check だけ呼んだ回が古い plan で通る（#351）
+# reviewer の構成の plan も消す。前の回の plan が残ると、plan を呼ばずに check だけ呼んだ回が古い plan で通る（#351）。
+# ファイルごとの種類の表と指摘ごとの申告も消す。前の回の表や申告が残ると、別の diff の指摘に掛かる（#677）
 SIZE_FILE=$(review_path size)
+KINDS_FILE=$(review_path kinds)
 DELTA_OUT=$(review_path delta)
 trap 'rm -f "$OUT.tmp" "$DELTA_OUT.tmp" "$DELTA_OUT.paths" "$DELTA_OUT.paths.deleted"' EXIT
-rm -f "$OUT" "$SIZE_FILE" "$DELTA_OUT" "$(review_path plan)"
+rm -f "$OUT" "$SIZE_FILE" "$DELTA_OUT" "$(review_path plan)" "$KINDS_FILE" "$(review_path ledger)"
 if [ -n "$PR" ]; then
   BASE=$(gh pr view "$PR" --json baseRefName -q .baseRefName 2>/dev/null)
   gh pr diff "$PR" > "$OUT.tmp" || { echo "FATAL: gh pr diff に失敗した (PR=${PR})" >&2; exit 1; }
@@ -220,6 +225,9 @@ echo "diff_file=$OUT"
 # diff 側と同じ「配る前に消す」規約に揃える — 縮退先は誤値ではなく欠測
 rm -f "$(review_path agentctx)"
 echo "agent_ctx_file=$(review_path agentctx)"
+# 指摘ごとの申告の書き先（payload の `finding_ledger` / GitHub issue #677）。中身はオーケストレーターが publish の
+# 直前に書く。前の回の残骸は冒頭で消している
+echo "ledger_file=$(review_path ledger)"
 echo "base=${BASE:-unknown}"
 # diff の変更前と一致するコミット（self-review の base 経路のみ）。agent の `git show <x>:<file>` と
 # base 検算はこちらを使う — `base=` の ref の先端は、ブランチを切った後に base が進むと diff とずれる
@@ -300,7 +308,7 @@ classify() { # classify <numstat>
     }
   }' | sort -k4
 }
-# review の種類（GitHub issue #676）。CLASSIFIED の形の行の末尾に種類の列を足す（gen は `-`）。
+# review の種類（GitHub issue #676）。CLASSIFIED の形の行の末尾に種類の列と、種類を決めたパス（rename は移動先）の列を足す（gen は `-`）。
 # 規則の正本は triage-guide.md `## 2.6`（変えるときは publish の REVIEW_KINDS とテストの表も合わせる）。
 # CLASSIFIED そのものには足さない — `$4` と classify の `sort -k4` で読む箇所が多く、`## delta` も同じ形を使う。
 # numstat の rename の表記（`a => b` / `dir/{a => b}/c`）は移動先のパスで判定する（移動前で判定すると、SKILL.md へ
@@ -316,17 +324,23 @@ with_kinds() {
         for (j = 1; j <= length(a); j++) if (substr(a, j, 1) == "}" && (j == length(a) || substr(a, j + 1, 1) == "/")) { r = j; break }
         if (l && r) q = substr(q, 1, l - 1) substr(a, 1, r - 1) substr(a, r + 1)
         else q = a
+        # `dir/{sub => }/x.py` は中身が空なので `dir//x.py` になる。表のキーを指摘の file と揃える
+        gsub(/\/\/+/, "/", q)
       }
       if (i ? q ~ GEN : $1 == "gen") k = "-"
       else if (q !~ /\.md$/) k = "implementation"
       else if (q ~ /(^|\/)design-notes\//) k = "document"
       else if (q ~ /(^|\/)SKILL\.md$/ || q ~ /(^|\/)(commands|agents|prompts|references)\//) k = "instruction"
       else k = "document"
-      print $0, k
+      print $0, k, q
     }'
 }
 CLASSIFIED=$(classify "$NUMSTAT")
 KINDED=$(printf '%s\n' "$CLASSIFIED" | with_kinds)
+# ファイルごとの種類の表（publish が指摘のファイルから種類を引く / GitHub issue #677）。numstat を取れなかった回は書かない
+if [ -n "$CLASSIFIED" ]; then
+  printf '%s\n' "$KINDED" | awk -F'\t' 'NF >= 6 { print $5 "\t" $6 }' > "$KINDS_FILE"
+fi
 # size_tier は triage-guide.md `### 6.2` の帯定義を機械適用する（stdin は CLASSIFIED の形）。
 # **判定は large → medium → small の順**（条件が重なる場合は大きい帯が勝つ）。
 # large = ファイル > 10 **または** 行数 > 500。ここを OR で書かないと

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import re
 import subprocess
 import tempfile
 import unittest
@@ -135,8 +136,9 @@ class PublishGuardTest(HookTestCase):
 
     # --- PreToolUse 経路（#232）: t2 後・publish 前に次のフェーズへ進むとその場で鳴る ---
 
-    def _pre(self, tool: str, cwd: Path | None = None, session_id: str | None = None):
-        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {}}
+    def _pre(self, tool: str, cwd: Path | None = None, session_id: str | None = None,
+             tool_input: dict | None = None):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input or {}}
         if session_id is not None:
             payload["session_id"] = session_id
         return self.run_hook(payload, cwd=cwd or self.repo, env_extra={"TMPDIR": self.tmpdir})
@@ -239,6 +241,68 @@ class PublishGuardTest(HookTestCase):
                 self._timing("start")
                 self._timing("mark", "t2")
                 self.assertTrue(self._pre(tool).fired, tool)
+
+    def _ledger_path(self) -> str:
+        env = scrub(TMPDIR=self.tmpdir)
+        env.pop("CLAUDE_CODE_SESSION_ID", None)
+        lib = self.plugin_root / "scripts" / "lib" / "review-paths.sh"
+        return subprocess.run(
+            ["bash", "-c", '. "$1" && review_paths_init "" && review_path ledger', "_", str(lib)],
+            cwd=self.repo, env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_pre_tool_silent_on_the_ledger_write(self):
+        """self-review Step 6.4 は publish の直前に ledger の入力ファイルを Write する（#677）.
+
+        手順どおりの Write で鳴ると偽の警告が入り、共有の nag を使い切って、その後に publish を
+        飛ばしても PreToolUse・Stop の両方が黙る。
+        """
+        self._timing("start")
+        self._timing("mark", "t2")
+        res = self._pre("Write", tool_input={"file_path": self._ledger_path(), "content": "{}"})
+        self.assertSilent(res, "ledger の入力ファイルへの Write で鳴っている")
+        self.assertNotIn("Unexpected", res.stderr)
+        self.assertNotIn("nag ", self._timing_files()[0].read_text())
+        # 本来の脱落はその後も拾う
+        self.assertTrue(self._pre("Edit").fired, "ledger の Write の後に Edit で鳴らない")
+
+    def test_pre_tool_silent_on_the_ledger_path_with_slashes_folded(self):
+        """macOS の TMPDIR は末尾が `/` で、`ledger_file=` は `T//…` になる。写すときに `/` を畳んでも黙る.
+
+        FATAL の後に値を直す Edit も手順の一部なので同じく黙る。
+        """
+        self.tmpdir = self.tmpdir + "/"
+        self._timing("start")
+        self._timing("mark", "t2")
+        raw = self._ledger_path()
+        self.assertIn("//", raw, "TMPDIR の末尾の / が効いていない（この試験の前提）")
+        folded = re.sub("/+", "/", raw)
+        for tool, path in (("Write", folded), ("Edit", raw), ("MultiEdit", folded)):
+            with self.subTest(tool=tool, path=path):
+                res = self._pre(tool, tool_input={"file_path": path})
+                self.assertSilent(res, "%s で ledger のパスを書いて鳴っている" % tool)
+        self.assertNotIn("nag ", self._timing_files()[0].read_text())
+
+    def test_ledger_path_is_read_from_stdin_without_jq(self):
+        """jq の無い環境でも `file_path` を拾って黙る（鳴る側も見る: 別のパスなら鳴る）."""
+        self._timing("start")
+        self._timing("mark", "t2")
+        path = self.path_with_only("cksum", "id", "mkdir", "chmod", "date", "awk", "grep", "sed", "head", "tr")
+        env = {"TMPDIR": self.tmpdir, "PATH": path}
+        ok = self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Write",
+                            "tool_input": {"file_path": self._ledger_path(), "content": "{}"}},
+                           cwd=self.repo, env_extra=env)
+        self.assertSilent(ok, "jq が無いと ledger のパスを拾えていない")
+        self.assertNotIn("Unexpected", ok.stderr)
+        other = self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Write",
+                               "tool_input": {"file_path": self._ledger_path() + ".other"}},
+                              cwd=self.repo, env_extra=env)
+        self.assertTrue(other.fired, "jq が無い経路で別のファイルの Write に鳴らない")
+
+    def test_pre_tool_fires_on_other_writes_after_t2(self):
+        self._timing("start")
+        self._timing("mark", "t2")
+        other = self._ledger_path() + ".other"
+        self.assertTrue(self._pre("Write", tool_input={"file_path": other}).fired)
 
     def test_pre_tool_silent_on_bash(self):
         # publish 自体が Bash なので、Bash で鳴らすと publish を止める誘導になる

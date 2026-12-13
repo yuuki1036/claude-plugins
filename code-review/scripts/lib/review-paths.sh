@@ -230,7 +230,7 @@ review_snapshot_tree() {
   return 1
 }
 
-# review_path <diff|delta|prctx|timing|agentctx|oracles|size|corelist|pastrev|plan|priorfix|fixbase>
+# review_path <diff|delta|prctx|timing|agentctx|oracles|size|kinds|ledger|corelist|pastrev|plan|priorfix|fixbase>
 review_path() {
   local kind="$1" suffix=""
   [ -n "${REVIEW_PR:-}" ] && suffix="-pr${REVIEW_PR}"
@@ -252,6 +252,12 @@ review_path() {
     # `delta_lines=` / `delta_size_tier=`（payload の `review_scope` / GitHub issue #313）と `delta_files=`
     # （payload の `plan_expected` の判定 / GitHub issue #387）と `review_kinds=`（payload の `review_kinds` / GitHub issue #676）
     size)   printf '%s/review-size-%s%s.txt'  "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
+    # kinds: triage-signals.sh が書くファイルごとの種類の表（`<種類>\t<パス>`。gen は `-`）。publish が指摘の
+    # ファイルから種類を引く（payload の `finding_ledger` / GitHub issue #677）。規則は triage にだけ置く
+    kinds)  printf '%s/review-kinds-%s%s.tsv' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
+    # ledger: オーケストレーターが publish の直前に書く指摘ごとの申告（パスと根拠の行を含む）。publish が検査して
+    # `finding_ledger` を組む。triage-signals.sh が配る前に消し、publish が掃除する（GitHub issue #677）
+    ledger) printf '%s/review-ledger-%s%s.json' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
     # corelist: core に分類した変更ファイルのパス（変更行の多い順）。`fetch-past-reviews.sh` が読む
     # （core の分類式を triage-signals.sh の外に複製しないため / GitHub issue #286）
     corelist) printf '%s/review-corelist-%s%s.txt' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;

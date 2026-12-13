@@ -33,7 +33,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 
 | セクション | 内容 | 使う場所 |
 |---|---|---|
-| `## meta` | `diff_file=` / **`agent_ctx_file=`** の**パス**、base ref、`models=`（**実行世代** / #210。引けなければ行ごと出ない） | 以降の全 agent へ渡す。**ただし `models=` だけは渡さない** — 世代を伝えるとレビュー挙動が変わりうる（#210 のスコープ外）。人が回す前に見るための表示 |
+| `## meta` | `diff_file=` / **`agent_ctx_file=`** / **`ledger_file=`**（`finding_ledger` の入力ファイル。publish の直前に書く / #677。agent へは渡さない）の**パス**、base ref、`models=`（**実行世代** / #210。引けなければ行ごと出ない） | 以降の全 agent へ渡す。**ただし `models=` と `ledger_file=` は渡さない** — `models=` は世代を伝えるとレビュー挙動が変わりうる（#210 のスコープ外）。人が回す前に見るための表示。`ledger_file=` はオーケストレーターが締めで書く先 |
 | `## size` | `core_files` / `core_lines` / `size_tier` / `md_ratio` / `generated_ratio` / `migration_files` | Stage 0 のモード判定・Stage 2 の規模キャップ |
 | `## threshold` | `severity_threshold=`（実効報告閾値）/ `severity_threshold_source=`（出どころ）。python3 が無い回は節ごと出ない | Step 5 の共通ブロックの `{{SEVERITY_THRESHOLD}}`・Step 6 手順 6 の実効値・報告閾値の行の注記（orchestration-guide.md `## 2`） |
 | `## files` | 変更ファイルの `class`(core/test/doc/gen) × review の種類（`implementation` / `instruction` / `document`。gen は `-` / triage-guide.md `## 2.6`）× 増減行数 | 担当ファイルの割り当て（種類の列は記録用で、構成の判定には使わない） |

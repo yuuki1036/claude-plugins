@@ -41,6 +41,9 @@ BLOCKER または CRITICAL 指摘が出た場合のみ起動される、「こ�
    見落とし理由: なぜ既存 reviewer は気付かなかったか
    影響: もし真なら何が起きるか
    修正案: 具体的な修正方法
+   根拠の種類: traced|spec-text|measured|external|preference
+   根拠の行: path:line, path:line-line（spec-text は「引用」も添える）
+   発現の条件: unconditional|path-shown|speculative
 
 #### 既存指摘の補強（任意）
 - 既存指摘 #N について、追加の根拠やリスク観点があれば短く補足
@@ -52,5 +55,6 @@ BLOCKER または CRITICAL 指摘が出た場合のみ起動される、「こ�
 - **観点の重複も避ける**: 既存 reviewer が同じ角度から見て出さなかったなら、それは正常と判断（過剰指摘禁止）
 - **BLOCKER / CRITICAL を出す場合は影響を明示**: meta レベルでの BLOCKER は人間が即座に判断できる根拠が必要
 - **観点カバレッジに問題なければ「追加指摘なし」で OK**: meta-reviewer の出力が空であることは健全
+- **根拠の種類・根拠の行・発現の条件は全件に書く**: 語彙と意味は `{{PLUGIN_ROOT}}/references/prompts/reviewer-common.md` の同名の欄と同じ
 ```
 

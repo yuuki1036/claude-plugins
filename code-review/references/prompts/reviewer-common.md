@@ -377,6 +377,9 @@ HEAD 検証: <git rev-parse HEAD の実測値> / 期待 <{{HEAD_SHA}}> / 一致|
    理由: なぜこれが問題か（confidence の根拠）
    影響: もし真なら何が起きるか（severity の根拠）
    修正案: 具体的な修正方法
+   根拠の種類: traced|spec-text|measured|external|preference
+   根拠の行: path:line, path:line-line（spec-text は「引用」も添える）
+   発現の条件: unconditional|path-shown|speculative
 
 #### 総括
 - 変更の概要理解
@@ -389,6 +392,13 @@ MINOR: <実効閾値未満と判定した件数。0 でも書く。抑制対象�
 **`HEAD 検証:` 行は PR 番号付きで起動された場合の必須行**（self-review 経由で PR 番号が渡らない場合は省略してよい）。省略・`不一致`・`未実行` はオーケストレーターが欠損として扱う。
 
 **重要**: `[confidence: XX]` と `[severity: XXX]` の両方を指摘冒頭に必ず明記すること。severity の欠落は CRITICAL 扱いとして処理されるため、MINOR/MAJOR/BLOCKER に該当する指摘は明示すること。
+
+**根拠の種類・根拠の行・発現の条件（全 severity の必須欄 / GitHub issue #677）**: 指摘の根拠と発現の確からしさを、次の語彙から 1 つずつ選んで申告する。記録に使うだけで、confidence と severity の付け方は変えない。
+
+- 根拠の種類: `traced`（コードの行を辿って確かめた）/ `spec-text`（仕様・規約・ドキュメントの条文。「根拠の行」に条文の引用を添える）/ `measured`（実行・計測で確かめた）/ `external`（検証できない外部の状態。`[unverified: …]` を付けた指摘はこれ）/ `preference`（好み・拡張の提案。`[extension: …]` を付けた指摘はこれ）
+- 根拠の行: 根拠にした `path:line` を並べる。`traced` は少なくとも 1 つ、`spec-text` は条文の行と引用
+- 発現の条件: `unconditional`（どの入力でも起きる）/ `path-shown`（起きる入力から問題の行までの経路を行で示した）/ `speculative`（起きうるが経路を示していない）
+- 申告は publish が作業ツリーで確かめる。実在する行を 1 つも挙げていない `traced`、引用が根拠の行のファイル（diff で消した行を含む）に見つからない（または空白を畳んで 8 文字未満の）`spec-text`、実在する行が 2 つ未満の `path-shown` は、記録の上で下げられる
 
 **CRITICAL 以上（BLOCKER / CRITICAL）の必須欄**: 高 severity の指摘には、上記「影響」に加えて以下 2 欄を必ず添える。書けない（発現条件を具体化できない・既存テストで気づけたはず）なら severity を過大評価している疑いがあるため見直す。自己較正のための欄。
 

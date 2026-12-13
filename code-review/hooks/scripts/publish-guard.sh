@@ -12,7 +12,8 @@
 # self-review を回して**同じターンのまま次のフェーズへ進む**と、鳴るのは 10 分以上後で
 # duration が欠測に倒れた後になる（#232）。そこで self-review の打点ファイル（`-prN` の無い
 # もの）に `t2` があり `pub` が無い状態で Edit / Write / Skill / Agent を呼んだら、その場で鳴らす。
-# `t2` 以降で正当な tool 呼び出しは publish（Bash）だけなので、Bash は対象にしない。
+# `t2` 以降で正当な tool 呼び出しは publish（Bash）と、その直前に書く `finding_ledger` の入力ファイル
+# （`review_path ledger` への Write と、FATAL の後に直す Edit / GitHub issue #677）だけなので、この 2 つは対象にしない。
 # review（`-prN` 付き）は t2 と publish の間に締めフロー 1〜3（writing-polish を Skill で呼ぶ）
 # があるので対象にしない。
 #
@@ -55,6 +56,19 @@ if [ -n "$TOOL_NAME" ]; then
     Edit|Write|MultiEdit|NotebookEdit|Skill|Agent|Task) ;;
     *) safe_hook_error Validation "not a phase-advancing tool" ;;
   esac
+  # publish の直前に ledger の入力ファイルを書く（FATAL の後に直す）のは手順の一部なので、鳴らさず nag も書かない
+  if [ "$TOOL_NAME" = "Write" ] || [ "$TOOL_NAME" = "Edit" ] || [ "$TOOL_NAME" = "MultiEdit" ]; then
+    WPATH=""
+    if command -v jq &>/dev/null; then
+      WPATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null || true)
+    else
+      WPATH=$(printf '%s' "$INPUT" | grep -oE '"file_path"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
+    fi
+    # macOS の TMPDIR は末尾が `/` なので review_path は `T//…` を返す。写したパスは `/` が 1 つに畳まれうるので、畳んでから比べる
+    if [ -n "$WPATH" ] && [ "$(printf '%s' "$WPATH" | tr -s /)" = "$(review_path ledger | tr -s /)" ]; then
+      safe_hook_error Validation "finding_ledger input"
+    fi
+  fi
   f="$(review_path timing)"
   if [ ! -f "$f" ]; then
     safe_hook_error NotFound "no self-review timing file"

@@ -1770,6 +1770,10 @@ n_plan_judged = sum(1 for e in events if e["p"].get("plan_expected") is True)
 # 全回で注入する）。#387 より前の review の回はこの gap が立ちようがないので、入れると率が薄まる
 n_review_mode_judged = sum(1 for e in events
                            if str(e["plugin"]).endswith(":review") and "plan_expected" in e["p"])
+# ledger を載せたか、載せられずに gap を立てた回（#677 以降の版）
+n_ledger_judged = sum(1 for e in events
+                      if isinstance(e["p"].get("finding_ledger"), list)
+                      or "payload:finding_ledger" in (e["p"].get("measurement_gaps") or []))
 n_fleet_span_conflict = sum(1 for e in events if _fleet_span_conflict(e["p"]))
 
 # 健全性表示の母集団は `measurement_gaps` を持つ回（= v2.62.0 以降）に絞る（issue #127）.
@@ -2015,6 +2019,43 @@ for d in rr_rows:
 rr_prev_n = sum(rr_prev.values())
 
 
+# ---- 9.7. 指摘ごとの記録（`finding_ledger` / GitHub issue #677） ---------------------
+# 段 1（記録だけ）の分布を読む。契約は orchestration-measurement.md `## 16` の `finding_ledger`。精度（当たりの割合）は
+# ラベルが付く段 2 以降で、ここでは出さない。⚠️ も出さない（下げた割合の良し悪しは、確かめ役の判定と突き合わせて読む）。
+# 下げた割合の分母は、機械で確かめる値（根拠の traced / spec-text・発現の path-shown）を申告した指摘
+FL_CHECKED = {"evidence": ("traced", "spec-text"), "trigger": ("path-shown",)}
+fl_runs = 0
+fl_rows = []
+for e in events:
+    led = e["p"].get("finding_ledger")
+    if not isinstance(led, list):
+        continue
+    fl_runs += 1
+    fl_rows.extend(r for r in led if isinstance(r, dict))
+fl_report, fl_verification, fl_agreement, fl_kind_sev = {}, {}, {}, {}
+fl_down = {"evidence": {}, "trigger": {}}
+
+
+def _fl_bump(d, k):
+    d[k] = d.get(k, 0) + 1
+
+
+for r in fl_rows:
+    _fl_bump(fl_report, str(r.get("report")))
+    _fl_bump(fl_verification, str(r.get("verification")))
+    a = r.get("agreement")
+    _fl_bump(fl_agreement, str(a) if isinstance(a, int) and not isinstance(a, bool) and a < 3 else "3+")
+    if r.get("report") in ("body", "appendix"):
+        _fl_bump(fl_kind_sev.setdefault(str(r.get("kind")), {}), str(r.get("severity")))
+    for axis, checked in FL_CHECKED.items():
+        declared = r.get(axis + "_declared")
+        if declared in checked:
+            cell = fl_down[axis].setdefault(declared, [0, 0])
+            cell[1] += 1
+            if r.get(axis) != declared:
+                cell[0] += 1
+
+
 # ---- シグナル判定（ロールバック条件・再監視条件のトリガー） ----------------
 # **すべて「サンプル数下限 × 比率」で判定する**。1 件でも点灯する条件を混ぜると
 # シグナル欄が常時点灯し、「⚠️ が出たときだけ行動する」という契約が壊れる
@@ -2132,6 +2173,8 @@ def gap_denom(g):
         return n_gapfield_selfreview
     if g == "payload:review_mode":     # review だけで、#387 以降の回にだけ立つ
         return n_review_mode_judged
+    if g == "payload:finding_ledger":  # #677 以降の回にだけ立つ（旧版の回を入れると率が薄まる）
+        return n_ledger_judged
     # **`agents-abandoned` / `agents-nested` / `wave-split` はここに来ない** — 欠測ではないので `gap_counts` から外してあり
     # （#192）、分母 `n_wave_judged` と分子は専用の判定ブロックが持つ（#200）
     return n_gapfield
@@ -2522,6 +2565,10 @@ if as_json:
         "rerun": {"n": len(rr_rows), **rerun_counts, "prev_fix": {"n": rr_prev_n, **rr_prev},
                   "left_unreviewed": rr_left, "left_denom": rr_left_denom,
                   "left_unknown": rr_left_unknown},
+        "finding_ledger": {"runs": fl_runs, "findings": len(fl_rows), "report": fl_report,
+                           "kind_by_severity": fl_kind_sev,
+                           "evidence_downgraded": fl_down["evidence"], "trigger_downgraded": fl_down["trigger"],
+                           "verification": fl_verification, "agreement": fl_agreement},
         "recall_skeptic": skeptic, "meta_reviewer": meta,
         "adversarial_verify": adversarial,
         "md_polish": md_polish,
@@ -3082,6 +3129,28 @@ if rr_rows:
         print("  - 前の Step 7 の結果: 判定対象なし（`prev_fix` を持つ回が 0 件）")
 else:
     print("**self-review の回し直し**: 判定対象なし（`rerun` を持つ回が 0 件）")
+
+# 段 1 の記録の分布（#677）。⚠️ は出さない（精度はラベルが付く段 2 以降に読む）
+print()
+if fl_runs:
+    def _fl_txt(d):
+        return "・".join("%s %d" % (k, v) for k, v in sorted(d.items(), key=lambda kv: (-kv[1], kv[0])))
+
+    def _fl_down_txt(axis):
+        cells = fl_down[axis]
+        if not cells:
+            return "申告なし"
+        return "・".join("%s %d/%d（%.0f%%）" % (k, c[0], c[1], pct(c[0], c[1])) for k, c in sorted(cells.items()))
+
+    print("**指摘ごとの記録**（`finding_ledger` を持つ回 n=%d・指摘 %d 件 / #677）: %s"
+          % (fl_runs, len(fl_rows), _fl_txt(fl_report) or "指摘なし"))
+    for kind in sorted(fl_kind_sev):
+        print("  - 種類 %s（本文 + 付録）: %s" % (kind, _fl_txt(fl_kind_sev[kind])))
+    print("  - 機械の検査で下げた申告: 根拠 %s / 発現 %s" % (_fl_down_txt("evidence"), _fl_down_txt("trigger")))
+    if fl_rows:
+        print("  - 検証: %s / 独立の合意: %s" % (_fl_txt(fl_verification), _fl_txt(fl_agreement)))
+else:
+    print("**指摘ごとの記録**: 判定対象なし（`finding_ledger` を持つ回が 0 件）")
 
 # **発行パターン**（GitHub issue #142 / 判定単位の是正が #149）: 一括発行が守られた割合。
 # **`dispatch.schema >= 2` だけを集計する** — schema 1 は起動時刻のフラットな時系列に 120 秒
