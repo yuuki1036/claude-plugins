@@ -580,8 +580,9 @@ class DetectRecentReviewTest(ScriptTestBase):
 
 
 class DuplicateReviewQuestionContractTest(unittest.TestCase):
-    """重複検出の質問文（self-review 1.4 / review 2.4）が、スクリプトの出すラベルと呼び出し元の参照に合っている.
+    """重複検出の質問文（review 2.4）が、スクリプトの出すラベルと呼び出し元の参照に合っている.
 
+    self-review は組み込みの /code-review を中核にしてから重複検出の質問を持たない（GitHub issue #691）。
     質問文は明細のラベルで書き分ける。ラベルの綴りがずれると、どちらの文を出すかを決められない。
     読み合わせの後に self-review を回す呼び出し元（issue-workflow の軽量フロー・feature-dev の Phase 7）は、
     この質問を header「重複レビュー」で指して「続行してよい」と添えるので、header が変わると案内が外れる.
@@ -589,7 +590,6 @@ class DuplicateReviewQuestionContractTest(unittest.TestCase):
 
     REPO = PLUGIN.parent
     SECTIONS = {
-        PLUGIN / "skills" / "self-review" / "SKILL.md": ("### 1.4 ", "### 1.5 "),
         PLUGIN / "skills" / "review" / "SKILL.md": ("### 2.4.", "### 2.5."),
     }
     # 節の始まりと終わりの正規表現。軽量フローの Step は挿入で番号が動くので、見出しの名前で探す
