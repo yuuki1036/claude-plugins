@@ -21,10 +21,10 @@ reviewer / specialist / meta-reviewer / 反証 / skeptic / Markdown 推敲の各
 | `## 6` Meta-reviewer | `${CLAUDE_PLUGIN_ROOT}/references/prompts/meta-reviewer.md` | Phase 5.6 / 4.6 |
 | `## 7` Adversarial-verify | `${CLAUDE_PLUGIN_ROOT}/references/prompts/adversarial-verify.md` | Phase 5.9 / 4.9（反証レイヤー） |
 | `## 8` 冷や読み skeptic | `${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` | Phase 5.8 / 4.8（recall 補強） |
-| - Markdown 推敲 | `${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` | **self-review のみ**（Step 4 の reviewer wave に相乗り）。reviewer ではないので `reviewer-common.md` は読ませない。起動条件・結果の扱いは `md-polish-guide.md` |
+| - Markdown 推敲 | `${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` | **self-review のみ**（Step 3 の一括発行に相乗り）。reviewer ではないので `reviewer-common.md` は読ませない。起動条件・結果の扱いは `md-polish-guide.md` |
 
 - focus キーの語彙は triage-guide.md `## 3` の観点判定表と一致する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/<focus キー>.md` で一意に引ける）
-- **`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` は Focus テンプレートではない** — `comment-accuracy` reviewer に self-review のときだけ連結する追加ブロック
+- **`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` は Focus テンプレートではない** — self-review のコメント推敲の専任 agent が単独で読む（reviewer-common.md と組にしない / GitHub issue #691）
 - **`md-polish.md` は `focus/` の外に置く**（`--focus` の語彙に入れない。観点ではなく別枠の agent）。出力は `### レビュー結果` を持たないので、reviewer 用の出力形式の検証と auto-retry を当てない
 - **specialist** は triage-guide.md `## 3`「Red-flag pattern による specialist 自動起動」で起動される別カテゴリ。**指摘の大半が BLOCKER / CRITICAL になる前提**で動作する（人間判断を促すのが目的なので、低 confidence でも報告マトリクスで届く）。specialist agent も `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` を最初に Read する
 

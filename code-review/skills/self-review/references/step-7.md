@@ -8,13 +8,13 @@
 
 **修正方針は聞かない**（GitHub issue #589）。レポート全文を出力し終えたら、確認を出さずに直す。**何を直すかは、publish（6.4）が出す `Step 7 で直すもの:` の行に従う** — payload の件数から機械的に決めたもので、自分の記憶で選び直さない（指摘だけを直し、Markdown 推敲を落とした実例がある / GitHub issue #279）。直すものと順番:
 
-1. **指摘事項（A 系統）**: レポートの指摘を severity によらず全部直す。md ファイルへの指摘もコードと同じに直す。付録（閾値未満の記録など、件数に入らないもの）と、Step 6.4 の後に出す「🧭 決定の品質」の節は対象外（`design-review-guide.md` の 3 節）。ファイルごとにまとめて直す
+1. **指摘事項（A 系統）**: レポートの指摘を severity によらず全部直す。md ファイルへの指摘もコードと同じに直す。付録（閾値未満の記録など、件数に入らないもの）・「🗂 既存の問題」と「🚫 スコープで外した・下げた組み込みの指摘」の節と、Step 6.4 の後に出す「🧭 決定の品質」の節は対象外（`design-review-guide.md` の 3 節）。ファイルごとにまとめて直す
 2. **コメント推敲（B 系統）**: 指摘を直した後に、`## コメント推敲提案` を全件適用する（下の「コメント推敲の適用」）
 3. **Markdown 推敲**: `[確実]` の提案だけを当てる（`md-polish-guide.md` の 6 節）
 
 **直す前の作業ツリーを記録する（GitHub issue #446）**: 最初の修正に入る前に 1 回だけ、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" before-fix` を実行する。この self-review が `--since=<tree>` を受けて起動した回は `--since <その tree>` を付ける（前回の Step 7 の報告が出した `fix_base` を渡した回し直しだけ、回数が 1 増える）。Step 7 の修正は再レビューを通らないので、この記録で直した行を下の報告に示す。出力の `fix_base=unavailable` は修正を止めずに進め、報告の「レビューを通していない修正」を「確かめられなかった」とする
 
-**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。**反証レイヤーが覆っていない指摘**（`反証: 未実施` の回の全件 / `⚠️ 反証未実施（対象帯外）` 付き）では、**load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
+**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。self-review は反証の層を持たないので、**全指摘で load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
 
 **直し方が 1 つに決まらない指摘だけ聞く**: 次の 3 つがすべて当てはまる指摘は直さずに残し、ほかをすべて直し終えた後で **AskUserQuestion で 1 問ずつ**聞く（まとめて 1 回にしない）:
 
@@ -30,11 +30,11 @@
 - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/polish-findings-file.sh" path` が出す `FINDINGS_PATH=` のパスに提案を書き出してから、`comment-polish --embed --from-findings <path>`（+ 現在の base / `--staged` があれば同値）で起動する
 - comment-polish から戻ったら（呼び出しが失敗した回も）`bash "${CLAUDE_PLUGIN_ROOT}/scripts/polish-findings-file.sh" clear` で消す。書く先は利用者の作業ツリーで、残すと未追跡のファイルとしてコミットに入りうる（GitHub issue #671）
 - comment-polish 側は再推敲せず、渡した提案を**全件 Edit で適用**する（オプションなしで適用。提案が 0 件 or「該当なし」なら no-op）
-- `comment-accuracy` が構成に無く `## コメント推敲提案` が出ていない回は本処理を skip する
+- コメント推敲の agent を起動しておらず `## コメント推敲提案` が出ていない回は本処理を skip する
 
 **Markdown 推敲の適用**: 指摘の修正とコメント推敲の適用を終えた後に、**メインが Edit で当てる**（writing-polish を呼び直さない — 呼び直すと推敲がやり直されてレポートと食い違う）。当てる提案の範囲、行が変わっていて当たらない提案の扱いと報告の書式は `md-polish-guide.md` の 6 節
 
-**修正した指摘を記録する（GitHub issue #298）**: 指摘の修正を終えたら（聞いた指摘を回答の案で直した回は、その修正も終えた後に）、直した指摘をまとめて 1 回だけ記録し、次の self-review に渡す。`record` はそのブランチの前回の分を置き換えるので、分けて 2 回呼ぶと先の分が消える（`file` は repo のルート相対、`focus` は観点判定表のキー、`title` は指摘の要旨。扱いの詳細は `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 2・3 節）:
+**修正した指摘を記録する（GitHub issue #298）**: 指摘の修正を終えたら（聞いた指摘を回答の案で直した回は、その修正も終えた後に）、直した指摘をまとめて 1 回だけ記録し、次の self-review に渡す。`record` はそのブランチの前回の分を置き換えるので、分けて 2 回呼ぶと先の分が消える（`file` は repo のルート相対、`focus` は観点判定表のキー（組み込みの指摘は `builtin-review`）、`title` は指摘の要旨。扱いの詳細は `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 2・3 節）:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" record <<'JSON'

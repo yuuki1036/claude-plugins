@@ -80,7 +80,7 @@ if [ -n "$TOOL_NAME" ]; then
     safe_hook_error NotFound "already published or nagged"
   fi
   echo "nag $(date +%s)" >> "$f"
-  MSG="self-review のレポート出力（mark t2）の後、publish（review:completed / Step 6.4）を踏まずに ${TOOL_NAME} へ進もうとしている。先に \`bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/publish-review-event.sh\"\` で publish を済ませる。レポートを Step 6 の定型（総合判定 / 総合評価 / レビュー構成 / 動的ラウンド / 指摘件数 / 反証）以外で出していたら、publish の前に定型で出し直す。他 skill から self-review を回している場合も、Step 6 と 6.4 は self-review の手順として踏む（GitHub issue #232）。"
+  MSG="self-review のレポート出力（mark t2）の後、publish（review:completed / Step 6.4）を踏まずに ${TOOL_NAME} へ進もうとしている。先に \`bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/publish-review-event.sh\"\` で publish を済ませる。レポートを Step 6 の定型（総合判定 / 総合評価 / レビュー構成 / 組み込みのレビュー / 指摘件数 / 仕様整合）以外で出していたら、publish の前に定型で出し直す。他 skill から self-review を回している場合も、Step 6 と 6.4 は self-review の手順として踏む（GitHub issue #232）。"
   echo "WARN: ${MSG}" >&2
   safe_hook_emit_context PreToolUse "$MSG"
   exit 0

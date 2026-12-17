@@ -19,18 +19,22 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 
 セルフレビュー。PR 不要でコミット前・PR 作成前に自分の変更をチェックする。base branch からの全差分（コミット済み + 未コミット）が対象。
 
+中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
+
+組み込みの level は同じセッションの次の呼び出しに残る。self-review を回した後に level を付けずに `/code-review` を打つと high で動く（2026-12-17 に m1 で実測。`--max-findings all` は残らず、件数は既定の上限に戻った）。level を付けて打てば、その値で動く。
+
 **トリガー**: 「セルフレビュー」「/self-review」「自分の変更を確認」「コミット前にチェック」
 
 **引数**:
 - `[base branch]` — 省略時は自動検出、不明なら確認
 - `--staged` — ステージ済みの変更（`git diff --cached`）のみを対象にする
-- `--focus <観点>` — レビュー対象を特定の観点に絞る（最小保証 reviewer も focus に含まれない限り起動しない。カンマ区切りで複数指定可）
-- `--exclude <観点1,観点2>` — 同一セッションで既に検証済みの観点をスキップする
+- `--focus <観点>` — 仕様整合・コメント推敲の起動を絞る（組み込みの /code-review には効かない。Markdown 推敲は止めない — 止めるのは `--exclude md-polish`。カンマ区切りで複数指定可）
+- `--exclude <観点1,観点2>` — 同一セッションで既に検証済みの観点をスキップする（組み込みの /code-review には効かない）
 - `--embed` — 他 plugin からの呼び出し用。終端の Step 7（指摘の修正と報告）を skip し、レポート + 機械可読 findings JSON を return する（feature-dev Phase 6 等で使用）
-- `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。観点は delta で決め、体数は規模で下げない（feature-dev の G-V ループと Phase 6.9 が渡す）
-- `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する。体数を規模で下げず、冷や読み skeptic を surface を問わず起動する
+- `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。組み込みの /code-review には delta のパスと前回の対象のファイルを渡す（feature-dev の G-V ループと Phase 6.9 が渡す）
+- `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する（構成は変わらない。計測で修正確認の回を見分けるために使う）
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
-- `--reviewer-model <opus|sonnet>` — reviewer の行だけを起動するモデル（既定は opus）。skeptic・反証・meta・specialist・Markdown 推敲は替えない。recall fixture でモデルを比べる用（evals/fixtures/recall/README.md）
+- `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent と Markdown 推敲は替えない。recall fixture でモデルを比べる用（evals/fixtures/recall/README.md）
 
 ### review-triage
 
@@ -102,7 +106,7 @@ review / self-review の publish に載せるトークン消費を、transcript 
 
 ## 機械層の先行実行（self-review のみ / opt-in）
 
-**agent の担当を「機械が決められないもの」に限る**ための前段。プロジェクトのリポジトリルートに `.claude/review-oracles.sh` を置くと、self-review は Phase 0 の**前に**それを実行する。置かなければ何も起きない（完全 no-op）。
+**agent の担当を「機械が決められないもの」に限る**ための前段。プロジェクトのリポジトリルートに `.claude/review-oracles.sh` を置くと、self-review は agent の起動の**前に**（Step 1.7）それを実行する。置かなければ何も起きない（完全 no-op）。
 
 ```bash
 #!/usr/bin/env bash
@@ -203,7 +207,7 @@ React/Next.js プロジェクトでは ui-quality に modern-web-checklist の�
 - **Phase 5.5 Adaptive deepening**: 廃止（Round 2 は起動しない / 2026-12-10 決定・#655）。番号は残している
 - **Phase 5.6 Meta-reviewer**: BLOCKER / CRITICAL が 1 件以上あるときに、他 reviewer の見落とし観点を探すメタレビューを 1 ラウンド実行する（2026-12-10 決定 / #655 で effort の条件と MAJOR 3 件の経路を外した）。**反証レイヤー (Phase 5.9) と同一 wave で発行**し、meta が足した指摘だけを上限 5 件の追加反証バッチに回す（v2.61.0）
 
-- **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す（self-review の `--since` と `--rereview` の回は surface を問わず起動する）。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
+- **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
 - **Phase 5.9 反証レイヤー**: reviewer の指摘を独立エージェントが 5 件ずつのバッチで反証し、偽陽性を先回りで摘出する（反証の対象（高 band と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）が 1 件以上あるとき / 2026-12-10 決定・#655）。**高 severity は消さず係争注記**にとどめ、MAJOR 以下のみ取り下げる
 
 いずれも `plugin.json` の userConfig（`enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic`）で無効化できる。

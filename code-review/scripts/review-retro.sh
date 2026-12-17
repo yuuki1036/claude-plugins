@@ -665,6 +665,15 @@ def total_agents(p):
         d = p.get(field)
         if isinstance(d, dict) and d.get("fired") is True:
             extra += 1
+    # 組み込みを包む agent とコメント推敲の専任 agent（#691）。足し方は publish の declared_agents と同じ
+    br = p.get("builtin_review")
+    if isinstance(br, dict):
+        launched = br.get("launched")
+        if isinstance(launched, int) and not isinstance(launched, bool) and launched > 0:
+            extra += launched
+        cp = p.get("comment_polish")
+        if isinstance(cp, dict) and cp.get("fired") is True:
+            extra += 1
     return sum(vals) + extra
 
 
@@ -729,8 +738,9 @@ def pct(part, whole):
 # 積み上がり、ゲートの実装バグと運用上の非該当を区別できなくなる
 # `no-md-prose` / `embed` / `not-installed` は Markdown 推敲（`md_polish`）だけの値（#243）。
 # md の変更がある回にだけ意味を持つ層なので、対象が無い回も分母に入れない
+# `builtin` は中核を組み込みの /code-review に置き換えた self-review に、反証・skeptic・meta の層が無いこと（#691）
 OUT_OF_SCOPE_SKIPS = {"effort", "config", "emergency", "scope", "scope-rereview",
-                      "no-md-prose", "embed", "not-installed"}
+                      "no-md-prose", "embed", "not-installed", "builtin"}
 
 report, signals = [], []
 
