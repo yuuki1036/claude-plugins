@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.22.2] - 2026-12-18
+
+### Changed
+
+- 軽量フローの self-review の手順を、組み込みの `/code-review` を中核にした今の構成に合わせた（GitHub issue #691）。self-review から消えた重複レビューの質問への言及を外した。self-review のレポートの「⚠️ 欠損観点」に `builtin-review` がある回（組み込みのレビューが失敗）は、指摘 0 件でもレビューを通ったと扱わず、報告に「self-review: 組み込みのレビューが失敗（未検査）」と残すようにした
+
 ## [1.22.1] - 2026-12-11
 
 ### Changed

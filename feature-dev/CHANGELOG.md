@@ -5,6 +5,17 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.9] - 2026-12-18
+
+### Fixed
+
+- Phase 6 の G-V ループが、self-review の組み込みのレビューが失敗した回（FINDINGS_JSON の `missing_coverage` に `builtin-review`）を、対象 0 件だからといって `success` と読まないようにした（GitHub issue #691）。`gv-loop.py review` は対象の有無・regression・上限より先に判定し、`reason=builtin-failed` で止める。remaining には、その回の対象と、直前の回で直したが組み込みで確かめていない対象（修正で動いた行へ写す）を入れ、後者は review では `target` ではなく `unverified` の行で出す。Step 4 は（手動修正 / Phase 6 をやり直す / 受け入れて続行 / abandon）を聞き、Step 3 を飛ばした回も同じに扱う。Phase 6.9 の回し直しでは `save` せず差を未レビューのまま残し、Phase 7 は「組み込みのレビューが失敗（未検査）」と出す
+
+### Changed
+
+- Phase 6・6.7・6.9・7、`references/review-loop.md`・`references/triage-guide.md`・README・SKILL.md の self-review の説明を、組み込みの `/code-review` を中核にした今の構成に合わせた。triage・観点別の reviewer・反証・skeptic・meta-reviewer・重複レビューの質問の記述を外した。code-review の `triage-guide.md` の 6.5 への SSoT pin も外した。本文がその節を要約しなくなったため
+- G-V ループの往復の上限（effort ごとの値）は変えず、上限が往復の回数に掛かること、1 回の再レビューの費用（組み込みの `/code-review high` が 1 回、平均約 1.2 USD）、上限の目的（修正が次の指摘を生む連鎖を止める）を `references/review-loop.md` に書いた。組み込みの important は写し替えで CRITICAL / 90 になり、self-review が Issue の典拠で外した・下げたものを除いてループに入る
+
 ## [2.33.8] - 2026-12-17
 
 ### Changed

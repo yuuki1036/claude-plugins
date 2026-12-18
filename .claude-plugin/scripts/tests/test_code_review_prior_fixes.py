@@ -927,13 +927,18 @@ class RerunPublishTest(FixBaseFixture):
         self.assertNotEqual(a["fix_base"], "")
 
     def test_failed_publish_does_not_mark(self):
+        # env は `_env()` に足す形で渡す。`CLAUDE_PLUGIN_ROOT` だけの env に差し替えると TMPDIR が消え、
+        # 印が `fixbase()` の見ない置き場所に書かれて、`&&` を `||` にした変異が生き残った（GitHub issue #687）
         self.fix_round(edit="v1")
         self.touch_triage()
+        # 前提は publish の前に確かめる（印が付くと rerun-state は prev_next を出さないので、後だと回帰と区別できない）
+        self.assertIn("prev_next", self.kv(self.prior("rerun-state").stdout),
+                      "前の Step 7 の結果が無い（印を付ける条件の前提が立っていない）")
         before = len(self.events())
         self.publish(BASE_PAYLOAD, "code-review:self-review",
-                     env={"CLAUDE_PLUGIN_ROOT": "/nonexistent"})
+                     env=self._env(CLAUDE_PLUGIN_ROOT="/nonexistent"))
         self.assertEqual(len(self.events()), before, "publish が失敗していない（テストが空振りする）")
-        self.assertNotIn("reported", self.fixbase())
+        self.assertNotIn("reported", self.fixbase(), "失敗した publish が印を付けた")
 
     def test_pr_review_carries_no_rerun_and_does_not_mark(self):
         self.fix_round(edit="v1")

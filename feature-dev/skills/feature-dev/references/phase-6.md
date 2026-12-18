@@ -1,20 +1,19 @@
 <!-- 正本依存（SSoT pin）。Phase 6 Step 4 の「範囲の行が無ければ旧版」と Phase 6.9 の `--since` / `--prior-findings` の渡し方は、code-review の self-review の Step 6（`skills/self-review/references/step-6.md`）「6. レポート出力」の範囲の行と prior-fixes-guide.md「4.」の形を要約したもの。正本が変わったら Step 4 と 6.9 を確認して pin を打ち直す -->
 <!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @54b88f9e -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @f5c76a67 -->
-<!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・`--focus` と併用したときのスキップ）と、delta が未追跡を含まないこと・観点を delta で選び直すことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」と triage-guide.md「6.5」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
+<!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
 <!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @db579851 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @4f482761 -->
 ## Phase 6: Quality Review
 
 **Goal**: `code-review:self-review` skill に委譲して品質ゲートを通し、致命指摘を Generator-Verifier ループで自動 fix する。ループの対象外の指摘は Step 4 でまとめて直す
 
 **モデル切り替えの停止点（Step 0 の前）**: 実行中のメインモデルが**現行世代の Opus より前の世代**（例: Opus 4.8 で実装した）なら、Phase 6 に入る前にここで止まり、次のメッセージを出してターンを終える。ユーザーの返信を待ってから Step 0 へ進む。現行世代（またはそれより上位）で動いているなら止まらず、何も出さずに Step 0 へ進む:
 
-> 🔀 **モデル切り替えポイント**: これから Phase 6（self-review）に入ります。self-review 内の `opus` 指定の reviewer・検証役はメインモデルの世代に解決されるため、前の世代のままだと見落としが増えます。**現行世代の Opus へ切り替えてから**「続けて」と返信してください。このまま進める場合もそのまま返信で構いません。
+> 🔀 **モデル切り替えポイント**: これから Phase 6（self-review）に入ります。self-review の、組み込みのレビューを包む agent・仕様整合の reviewer・コメント推敲の agent（どれも `opus` 指定）はメインモデルの世代に解決されるため、前の世代のままだと見落としが増えます（組み込みのレビュー自体の世代が包む側に従うかは確かめている途中です）。**現行世代の Opus へ切り替えてから**「続けて」と返信してください。このまま進める場合もそのまま返信で構いません。
 
 選択 UI（`AskUserQuestion`）ではなく通常メッセージで止めるのは、ユーザーがモデル選択を操作してから返信する必要があるため。
 
-**設計判断**: v2.0.0 で feature-dev 内蔵の `code-reviewer` agent を廃止し、`code-review` plugin の `self-review` skill に品質基準を一本化した。理由は (a) 同リポジトリ内で reviewer ロジックが二重化していた DRY 違反、(b) `code-review` の 2 軸スコアリング × 15 観点 × specialist × meta-reviewer 構造の方が遥かに堅牢だから。`code-review` plugin は `_requirements` で `required: false` 宣言（claude-plugins 規約で plugin 間の強制依存を避ける）だが、Phase 6 では fail-fast する。
+**設計判断**: v2.0.0 で feature-dev 内蔵の `code-reviewer` agent を廃止し、`code-review` plugin の `self-review` skill に品質基準を一本化した。理由は (a) 同リポジトリ内で reviewer ロジックが二重化していた DRY 違反、(b) `code-review` の 2 軸スコアリング × 15 観点 × specialist × meta-reviewer 構造の方が遥かに堅牢だから（中核は GitHub issue #691 で組み込みの `/code-review` に置き換わり、この構成はもう無い）。`code-review` plugin は `_requirements` で `required: false` 宣言（claude-plugins 規約で plugin 間の強制依存を避ける）だが、Phase 6 では fail-fast する。
 
 ### Step 0: Existence Check (code-review plugin)
 
@@ -40,7 +39,7 @@ git diff HEAD 2>/dev/null > /tmp/feature-dev-final-diff.txt
 git diff --name-only HEAD 2>/dev/null > /tmp/feature-dev-final-files.txt
 ```
 
-**reviewer の観点はここで選ばない。** 観点の選定・体数・束ね方は self-review の Phase 0 triage に任せる（`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 6 / GitHub issue #283）。初回のレビューに `--focus` を付けると、反証レイヤーと skeptic が `scope` でスキップされ、triage が出す観点（`layer-responsibility` など）も範囲外になる。
+**レビューの構成はここで選ばない。** 構成は self-review が決める（組み込みを包む agent が必須で、仕様整合・コメント推敲・Markdown 推敲は条件を満たしたときだけ / self-review の step-2.md 2.2・`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 6）。`--focus` は組み込みには効かず、付けると `--focus` に含めなかった仕様整合・コメント推敲が外れる。
 
 ### Step 2: Invoke code-review:self-review
 
@@ -54,14 +53,13 @@ git diff --name-only HEAD 2>/dev/null > /tmp/feature-dev-final-files.txt
 
 self-review 内部の動き（詳細は `code-review:self-review` skill の Step ごとのファイル `skills/self-review/references/step-<番号>.md` 参照）:
 
-- Phase 0 triage（Step 2）で reviewer 体数を規模帯で決定（上限は固定で reviewer 4 体。実行時 effort には連動しない / 2026-12-10 決定・#655）
-- Phase 3/4 で explorer + reviewer 並列起動
-- Phase 4.5 adaptive deepening（Round 2）は起動しない（2026-12-10 決定 / #655）
-- Phase 4.6 meta-reviewer ラウンド（BLOCKER/CRITICAL が 1 件以上のとき動作）
-- Phase 5 で **2 軸スコアリング** (confidence 0-100 × severity BLOCKER/CRITICAL/MAJOR/MINOR)
-- Phase 6 でレポート出力（severity 別グループ、欠損観点、総括）
-- Phase 6.5（**code-review ≥ 2.18.0**）で `--embed` 時に **構造化 findings JSON ブロック**を markdown レポート直後に出力（`<!-- FINDINGS_JSON_START -->` / `<!-- FINDINGS_JSON_END -->` で囲む）
-- Phase 7 は `--embed` 指定により skip（末尾 marker `[embed-mode: findings-only, no-prompt]` を確認）
+- Step 2 で構成を決める（組み込みを包む agent・仕様ソースがあれば仕様整合・コメントを変えた回はコメント推敲。Markdown 推敲は `--embed` では起動しない。体数の上限も実行時 effort との連動も無い）
+- Step 3 で一括発行する。組み込みは `/code-review high` で、包む agent が 1 回呼ぶ
+- Step 4 で組み込みの戻りを写す: important は CRITICAL / confidence 90、nit は MINOR / 80、pre_existing は「既存の問題」の節に送り、FINDINGS_JSON に入れない。仕様ソースがある回は、Issue の典拠を示せる指摘だけを外す・下げる
+- Step 5 で **2 軸スコアリング** (confidence 0-100 × severity BLOCKER/CRITICAL/MAJOR/MINOR)。組み込みの指摘はマトリクスと閾値だけを通す
+- Step 6 でレポート出力（severity 別グループ、欠損観点、総括）。組み込みのレビューが起動し直しても失敗した回は、欠損観点に `builtin-review` を出し、総合判定を Needs work にする
+- Step 6.5 で `--embed` 時に **構造化 findings JSON ブロック**を markdown レポート直後に出力（`<!-- FINDINGS_JSON_START -->` / `<!-- FINDINGS_JSON_END -->` で囲む）
+- Step 7 は `--embed` 指定により skip（末尾 marker `[embed-mode: findings-only, no-prompt]` を確認）
 
 **self-review の Step 6 定型レポートと Step 6.4 publish は feature-dev が省かない**（GitHub issue #232）: self-review の手順をこのコンテキストで回すので、実行主体が曖昧になると定型を独自要約に置き換えたり、publish を踏まずに Step 3 へ進んだりしやすい。`--embed` を外して呼んだ場合も含め、self-review の定型レポート → `mark t2` → publish を済ませてから Step 3 に進む。feature-dev の集約（Step 4）は定型レポートの後に足し、置き換えない。publish 前に Edit / Skill 等を呼ぶと code-review の publish-guard hook が鳴る。
 
@@ -71,7 +69,7 @@ self-review 内部の動き（詳細は `code-review:self-review` skill の Step
 
 **構造化 findings の消費（dual format）**: Step 3 / Step 4 は self-review 出力を、`<!-- FINDINGS_JSON_START -->`〜`END` の JSON ブロックがあれば決定的にパースし、無ければ markdown を正規表現でフォールバックパースする。schema 契約と詳細は `${CLAUDE_PLUGIN_ROOT}/references/review-loop.md` を参照。
 
-**Partial failure tolerance**: self-review 自体が失敗した場合は warning を出して Step 3 を skip し、Step 4 で「Phase 6 not executed」状態をユーザー提示する。
+**Partial failure tolerance**: self-review 自体が失敗した場合は warning を出して Step 3 を skip し、Step 4 で「Phase 6 not executed」状態をユーザー提示する。組み込みのレビューだけが失敗した回（FINDINGS_JSON の `missing_coverage` に `builtin-review`）は self-review の失敗ではない。Step 3 の `review` に渡すと `reason=builtin-failed` で止まる（指摘 0 件でも成功と読まない / GitHub issue #691）。
 
 ### Step 3: Generator-Verifier Loop (automatic critical-issue fix)
 
@@ -84,21 +82,22 @@ self-review の出力を severity × confidence で auto-fix トリガーに変�
 | `CRITICAL && confidence < 90` | ループに入れず、Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Step 4 の 6. でまとめて直す |
 
-**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は confidence ≥ 90 閾値を維持して誤検知を防ぐ。それ以外の報告された指摘はループに入れない。修正のたびに再レビューを回すと、その修正が次の回の新しい指摘になってループが収束しない（GitHub issue #310）。ただし直さずに残すと、self-review を直接起動した回（Step 7 が severity によらず全部直す / GitHub issue #589）より質が下がる。feature-dev から呼ばれた self-review 38 回で、MAJOR 7 件と MINOR 97 件が直されないまま残っていた（GitHub issue #658）。そこでループの後の Step 4 でまとめて直し、その修正は Phase 6.9 が差として拾って確かめる（回し直しの上限が 0 の `low` effort では self-review を回し直さない）。
+**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は confidence ≥ 90 閾値を維持して誤検知を防ぐ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたもの（self-review の step-4.md 4.2）を除いてループの対象に入る。confidence の閾値で外れるのは仕様整合の CRITICAL だけ。それ以外の報告された指摘はループに入れない。修正のたびに再レビューを回すと、その修正が次の回の新しい指摘になってループが収束しない（GitHub issue #310）。ただし直さずに残すと、self-review を直接起動した回（Step 7 が severity によらず全部直す / GitHub issue #589）より質が下がる。feature-dev から呼ばれた self-review 38 回で、MAJOR 7 件と MINOR 97 件が直されないまま残っていた（GitHub issue #658）。そこでループの後の Step 4 でまとめて直し、その修正は Phase 6.9 が差として拾って確かめる（回し直しの上限が 0 の `low` effort では self-review を回し直さない）。
 
 ループの初期化（`${CLAUDE_EFFORT}` → `max_iterations`）・実行・集計の読み方は `${CLAUDE_PLUGIN_ROOT}/references/review-loop.md` に従う。対象の選別・regression / budget の判定・2 回目以降に delta の外の対象を `deferred` に回すこと・範囲外の変更の集計は `scripts/gv-loop.py review` が持ち、Claude はその `action=` に従って Fix と再レビューを回す（GitHub issue #310）。再レビューには `review` が出す `since=` / `prior_findings=` を渡し、self-review は直前の修正からの delta を主に見る（GitHub issue #313）。2 回目以降で上限の回は、続けるかを利用者に聞く。`low` effort は `max_iterations=0` で Step 3 を skip し Step 4 へ直行する。
 
 ### Step 4: Consolidate and present
 
-0. **レビューした時点を記録する**（GitHub issue #276）: Step 3 のループが終わった直後（skip した回は Step 2 の直後）に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する。この後に入る変更（下の 5. のユーザー判断の修正・6. の一括修正・Phase 6.7・別の決定の反映）は self-review を通らないので、Phase 6.9 で差を取る
+0. **レビューした時点を記録する**（GitHub issue #276）: Step 3 のループが終わった直後（skip した回は Step 2 の直後）に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する。この後に入る変更（下の 5. のユーザー判断の修正・6. の一括修正・Phase 6.7・別の決定の反映）は self-review を通らないので、Phase 6.9 で差を取る。組み込みのレビューが失敗したまま進む回（`reason=builtin-failed`、または Step 3 を飛ばした回で初回の FINDINGS_JSON の `missing_coverage` に `builtin-review`）も `save` するが、この記録は組み込みのレビューを通っていない。そのことを控え、Phase 6.9 に渡す。下の 4. で Phase 6 をやり直し、組み込みのレビューが通った回はこの控えを消す（Phase 6.9 は差があれば中身によらず self-review の回し直しを推奨にし、`--since` / `--prior-findings` を付けずに diff 全体を見直させる）
 1. **集約**: Step 2 の初回のレポートと Step 3 の**各回の**再レビューのレポート、`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" summary`（Step 3 が走った回）を読み、全ての BLOCKER / CRITICAL / MAJOR / MINOR を列挙する。同じ fingerprint（`file:line:focus`）は後の回の判定を使う。再レビューは delta を主に見るので、最後の回だけを読むと初回や途中の回で出た delta の外の指摘が落ちる（GitHub issue #313）。`--since` を渡したのに再レビューのレポート冒頭に `**範囲**:` の行が無かった回は、code-review が旧版で diff 全体を見直した旨を 1 行添える（`since=unavailable` で渡さなかった回は、新版でも行が出ない）
-2. **タグ付け**: Step 3 で解決したものは `[auto-fixed]`、ループ後も残ったもの（summary の `remaining`）は `[persisting]`、delta の外にあってループに入れなかったもの（`deferred`）は `[deferred]`。範囲外の変更（`out_of_scope`）が 1 以上なら「範囲外の変更 N か所」と場所を添える（ループの再レビューは通っているが、auto-fix の対象ではない変更）
+2. **タグ付け**: Step 3 で解決したものは `[auto-fixed]`、ループ後も残ったもの（summary の `remaining`）は `[persisting]`（`reason=builtin-failed` の回の `remaining` のうち、summary の `unverified` の行にも出る対象は `[unverified]`。直前の回で直したが組み込みで確かめていない。ほかはその回にまた報告された対象なので `[persisting]`）、delta の外にあってループに入れなかったもの（`deferred`）は `[deferred]`。範囲外の変更（`out_of_scope`）が 1 以上なら「範囲外の変更 N か所」と場所を添える（ループの再レビューは通っているが、auto-fix の対象ではない変更）
 3. **Recommend**: 手動修正を推奨する高 severity issue を identify
 4. **Present findings and ask**（`reason=` で分岐）:
    - `success`: 聞かずに 6. へ
    - `regression` / `budget` / `manual`: persisting critical issues を提示し、ユーザーに（手動修正 / 受け入れて続行 / abandon）を聞く
-   - `deferred`: deferred の対象（BLOCKER / CRITICAL ≥ 90 で、ループの修正と関係ない箇所にあった。前の回の分は最後に報告された時点の状態で、delta を主に見る再レビューは確かめ直していない）を提示し、同じ 3 択を聞く
-   - Step 3 が skip（`low` effort / `loop=unavailable`）: ループの対象の帯（BLOCKER と `CRITICAL && confidence ≥ 90`）を全部提示してユーザー判断。それ以外は 6. で直す
+   - `builtin-failed`: 組み込みのレビューが起動し直しても失敗し、指摘 0 件は未検査になっている。`remaining` を提示し、（手動修正 / Phase 6 を Step 2 からやり直す / 受け入れて続行 / abandon）を聞く（`remaining` が 0 件なら手動修正を外す）。手動修正は `regression` などと同じく 5. で直す（`remaining` には仕様整合が報告した対象も入る）。やり直しは 1 回まで（2 回目の失敗では選択肢から外す）。やり直すと `init` が状態を上書きし、ループの修正を含む diff 全体を組み込みが見直す。上書きの前に `gv-loop.py summary` の出力とやり直した回数を控え、Phase 7 のサマリに足す（状態からは消える）。手動修正と受け入れのどちらの回も、組み込みのレビューは通っていないので Phase 7 に未検査として残す
+   - `deferred`: deferred の対象（BLOCKER / CRITICAL ≥ 90 で、ループの修正と関係ない箇所にあった。前の回の分は最後に報告された時点の状態で、delta を主に見る再レビューは確かめ直していない）を提示し、`regression` などと同じ 3 択を聞く
+   - Step 3 が skip（`low` effort / `loop=unavailable`）: ループの対象の帯（BLOCKER と `CRITICAL && confidence ≥ 90`）を全部提示してユーザー判断。それ以外は 6. で直す。Phase 6 Step 2 の初回の FINDINGS_JSON の `missing_coverage` に `builtin-review` があれば（JSON が無い回はレポートの「⚠️ 欠損観点」の `builtin-review` の行）、`builtin-failed` と同じ選択肢にする（`remaining` の代わりにループの対象の帯を提示し、帯が 0 件なら手動修正を外す。やり直しても summary は控えない — Step 3 が走っておらず、状態は前の run のもの。Phase 6.9 の回し直しには当てない）
    - self-review が失敗: warning を提示し、ユーザー判断（リトライ / skip / abandon）
 5. ユーザー判断に従って対応する（abandon なら 6. へ進まずに終える）。直すと決めた指摘は、Phase 6.9 で前回の対象として渡すので、FINDINGS_JSON の形（`{"findings": [...]}`。self-review の出力の該当行をそのまま）で控える
 6. **ループの対象外の指摘をまとめて直す**（GitHub issue #658）: 1. で列挙した指摘のうち、Step 3 の表でループに入れない行（`CRITICAL && confidence < 90`・`MAJOR`・`MINOR`）を、聞かずに全部直す。self-review を直接起動した回の Step 7 と同じ扱いにする（GitHub issue #589）。self-review が失敗した回は直すものが無いので、何もせずに Phase 6.7 へ進む

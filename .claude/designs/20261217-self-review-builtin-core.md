@@ -85,10 +85,10 @@ minimal-changes。既存の部品（triage-signals・plan の spec_source・md-p
 ## 未解決事項 (open)
 
 - コードとコメントの食い違い（旧 comment-accuracy の A 系統）を見る係が無い。推敲の agent は正確性の指摘を出さず、組み込みは拾わないことがある。担当を仕様整合か推敲の agent に移すかを別の Issue で決める
-- SSoT pin だけを打ち直し、本文が古いままの消費サイトがある: feature-dev の phase-6.md・review-loop.md（PR3）。共有 references は PR2 で、Issue と self-review の指摘が挙げた行を直し、self-review の節の多いファイル（orchestration-guide・orchestration-dynamic-rounds・triage-dynamic-gates）の冒頭に「self-review の記述は #691 より前のもの」と注記した。ほかのファイルの self-review の記述は全行を見ていない。self-review だけの節・分岐（triage-guide.md `### 6.5`・reviewer_plan.py の `--prior` / `--focus` / `--exclude`）は PR の review の中核の置き換え（#693）と合わせて片付ける
+- SSoT pin だけを打ち直し、本文が古いままの消費サイトがある。feature-dev の phase-6.md・review-loop.md ほかは PR3 で本文を合わせた（2026-12-18）。共有 references は PR2 で、Issue と self-review の指摘が挙げた行を直し、self-review の節の多いファイル（orchestration-guide・orchestration-dynamic-rounds・triage-dynamic-gates）の冒頭に「self-review の記述は #691 より前のもの」と注記した。ほかのファイルの self-review の記述は全行を見ていない。self-review だけの節・分岐（triage-guide.md `### 6.5`・reviewer_plan.py の `--prior` / `--focus` / `--exclude`）は PR の review の中核の置き換え（#693）と合わせて片付ける
 
 - 組み込みを Skill ではなく `claude -p` で呼ぶ案。docs によれば `-p` で渡した level と `--max-findings` は記憶されないので、利用者の次の `/code-review` に self-review の値は残らなくなる。費用と transcript の取り方（fork の計測が別セッションになる）を見て決める
-- `--embed` で組み込みが失敗した回に、feature-dev の gv-loop が 0 件を成功と読む。確定タイミング: PR3
+- ~~`--embed` で組み込みが失敗した回に、feature-dev の gv-loop が 0 件を成功と読む~~ → PR3 で解消（2026-12-18）。gv-loop は FINDINGS_JSON の `missing_coverage` の `builtin-review` を読み、`reason=builtin-failed` で止める。self-review の出力は変えていない
 
 ## 実装ブリッジ (Implementation Bridge)
 
