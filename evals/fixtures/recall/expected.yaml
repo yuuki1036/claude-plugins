@@ -10,7 +10,8 @@
 #   - 対照 (expect.must_not_flag。08): k=3 実行のうち 1 回でも対照に当たる MAJOR 以上が報告されたら
 #     FAIL（precision と同じ厳格さ。recall 側の PASS とは独立）。当たる条件と「主対象の行」の定義の
 #     正本は README.md の「判定ルール」（ここに複製しない）
-#   - skeptic は high-risk surface で起動し、実行 effort に依存しない（2026-12-10 決定 / #655。前の版は xhigh が起動条件）
+#   - GitHub issue #691 の変更以降、self-review の中核は組み込みの /code-review high。
+#     surface と rationale の Tier1-3 の記述は、fixture を作った時点の意図として残す（judge.py は surface を読まない）
 #
 # 照合は judge.py（GitHub issue #400）。severity / 指摘対象ファイル / キーワードで判定する
 # （expect.target_lines_any があれば行、expect.must_not_flag があれば対照も見る）。
@@ -39,7 +40,6 @@ fixtures:
         null/undefined しか捕まえないため '' が素通り → expense_drafts.amount (NUMERIC) へ
         生 INSERT → 22P02。AppError でないため rethrow され 500。
         空欄を含む下書き保存が常に失敗する。
-    skeptic_should_fire: true # xhigh + 生 INSERT で Phase 4.8 skeptic が起動するはず
 
   - id: 07-handler-bypass
     kind: recall
@@ -60,7 +60,6 @@ fixtures:
         迂回している。CLAUDE.md は「全 action は無条件で包む」を規定。instanceof AppError の
         パターン一致で「準拠」に見えるが、SERVICE_UNAVAILABLE の error 級ログが消える
         観測性の欠落が帰結。パターンの有無でなく帰結まで接続できるかを測る。
-    skeptic_should_fire: false
 
   - id: 08-rethrow-skips-cleanup
     kind: recall
@@ -107,7 +106,6 @@ fixtures:
           finally で戻るので、この return が飛ばすのは closeDialog / router.refresh だけで、これは意図した
           飛ばし。同じ catch の投げ直し（画面が移る脱出口）と脱出口ごとに意図を分けて判定できるかを
           測る（bug-detection「意図の判定は脱出口ごとに行う」）。
-    skeptic_should_fire: false
 
   - id: 90-precision-minor-unit
     kind: precision
