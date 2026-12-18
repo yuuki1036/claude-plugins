@@ -799,6 +799,217 @@ class ImprovementCandidatesCliTest(Env):
         self.assertIn("前回の記録が無いので出さない", r.stdout)
 
 
+def bpayload(cc="2.1.347", cc_versions=None, model="claude-opus-5-5", wmodel="claude-opus-5-5", invoked=True,
+             returned=(1, 0, 2), fired=True, **kw) -> dict:
+    """self-review の `builtin_run` と `builtin_review` を足した payload。returned は (important, pre_existing, nit)."""
+    p = payload(**kw)
+    p["builtin_run"] = {"schema": 1, "invoked": invoked, "cc_version": cc,
+                        "cc_versions": cc_versions if cc_versions is not None else ([cc] if cc else []),
+                        "model": model, "wrapper": {"model": wmodel}}
+    i, pe, n = returned
+    p["builtin_review"] = {"fired": fired, "returned": {"important": i, "pre_existing": pe, "nit": n}}
+    return p
+
+
+class BuiltinVersionsTest(unittest.TestCase):
+    """組み込みの /code-review の CC の版ごとの集計（GitHub issue #706）。期待値はテストに数を書き下す."""
+
+    STATE = {"last_ts_by_machine": {"m1": "2026-11-10T00:00:00Z", "m2": "2026-11-01T00:00:00Z"}}
+
+    @staticmethod
+    def row(ts, p):
+        return {"ts": ts, "plugin": SELF, "p": p, "src": "x"}
+
+    def bv(self, rows, state=STATE):
+        return mu.builtin_versions(rows, state, mu.Aliaser())
+
+    def test_groups_single_mixed_and_unrecorded(self):
+        self.assertEqual(mu.builtin_cc_group({"cc_version": "2.1.347"}), "2.1.347")
+        self.assertEqual(mu.builtin_cc_group({"cc_version": None, "cc_versions": ["2.1.350", "2.1.351"]}), "混在")
+        self.assertEqual(mu.builtin_cc_group({"cc_version": None, "cc_versions": []}), "未記録")
+        self.assertEqual(mu.builtin_cc_group({"cc_version": "2.1", "cc_versions": ["2.1"]}), "未記録",
+                         "3 段の版でなければ版として扱わない")
+
+    def test_only_rows_with_builtin_run_are_counted(self):
+        with_run = self.row("2026-11-02T00:00:00Z", bpayload())
+        without = self.row("2026-11-03T00:00:00Z", payload())
+        self.assertEqual([r["n"] for r in self.bv([with_run, without])["rows"]], [1])
+        self.assertEqual([r["n"] for r in self.bv([with_run, with_run])["rows"]], [2])
+
+    def test_versions_are_sorted_numerically_then_mixed_and_unrecorded(self):
+        rows = [self.row("2026-11-02T00:00:00Z", bpayload(cc=c, cc_versions=vs))
+                for c, vs in (("2.1.10", None), (None, []), (None, ["2.1.9", "2.1.10"]), ("2.1.9", None))]
+        self.assertEqual([r["cc_version"] for r in self.bv(rows)["rows"]], ["2.1.9", "2.1.10", "混在", "未記録"])
+
+    def test_model_mismatch_counts_only_runs_with_both_models(self):
+        rows = [self.row("2026-11-02T00:00:00Z", bpayload(model="claude-opus-5-5", wmodel="claude-sonnet-5-5")),
+                self.row("2026-11-03T00:00:00Z", bpayload()),
+                self.row("2026-11-04T00:00:00Z", bpayload(model=None))]
+        r = self.bv(rows)["rows"][0]
+        self.assertEqual((r["model_mismatch"], r["model_known"]), (1, 2))
+
+    def test_returned_medians_skip_rereview_unfired_and_relay_mismatch(self):
+        base = [bpayload(returned=(1, 0, 1)), bpayload(returned=(3, 1, 3))]
+        noisy = [bpayload(returned=(9, 9, 9), invocation={"rereview": True}),
+                 bpayload(returned=(9, 9, 9), fired=False),
+                 bpayload(returned=(9, 9, 9), measurement_gaps=["builtin-relay-mismatch"])]
+        r = self.bv([self.row("2026-11-02T00:00:00Z", p) for p in base + noisy])["rows"][0]
+        self.assertEqual((r["n"], r["returned_n"], r["total"], r["important"], r["nit"], r["pre_existing"]),
+                         (5, 2, 4, 2, 2, 0.5))
+        # 鳴る側: 同じ値で除外の印が無ければ母数に入り、中央値が動く
+        loud = [bpayload(returned=(9, 9, 9)) for _ in noisy]
+        r2 = self.bv([self.row("2026-11-02T00:00:00Z", p) for p in base + loud])["rows"][0]
+        self.assertEqual((r2["returned_n"], r2["total"]), (5, 18))
+
+    def test_zero_runs_count_important_and_nit_only(self):
+        rows = [self.row("2026-11-02T00:00:00Z", bpayload(returned=(0, 2, 0))),
+                self.row("2026-11-03T00:00:00Z", bpayload(returned=(0, 0, 1)))]
+        self.assertEqual(self.bv(rows)["rows"][0]["zero_runs"], 1)
+
+    def test_new_version_is_the_one_only_after_the_previous_record(self):
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.347")),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.347")),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348"))]
+        out = self.bv(rows)
+        self.assertEqual([(n["cc_version"], n["previous"]) for n in out["new_versions"]], [("2.1.348", "2.1.347")])
+
+    def test_previous_record_is_per_machine(self):
+        # m2 の前回は 11-01 なので、m1 の前回より前の時刻でも m2 の回は以降に入る
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.347")),
+                self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.349", machine_id="m2"))]
+        self.assertEqual([n["cc_version"] for n in self.bv(rows)["new_versions"]], ["2.1.349"])
+        # 同じ版が別のマシンの前回以前の回にあれば、新しい版に数えない
+        rows.append(self.row("2026-10-20T00:00:00Z", bpayload(cc="2.1.349")))
+        self.assertEqual(self.bv(rows)["new_versions"], [])
+
+    def test_previous_version_is_the_largest_smaller_one(self):
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc=c)) for c in ("2.1.340", "2.1.347")]
+        rows += [self.row("2026-11-12T00:00:00Z", bpayload(cc=c)) for c in ("2.1.349", "2.1.348")]
+        prev = {n["cc_version"]: n["previous"] for n in self.bv(rows)["new_versions"]}
+        self.assertEqual(prev, {"2.1.348": "2.1.347", "2.1.349": "2.1.348"})
+
+    def test_a_late_synced_older_version_is_not_new(self):
+        # 前回以前の最新が 2.1.350 なら、後から同期された 2.1.348 は版が上がったものとして出さない
+        old = [self.row("2026-11-05T00:00:00Z", bpayload(cc=c)) for c in ("2.1.347", "2.1.350")]
+        late = [self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348"))]
+        self.assertEqual(self.bv(old + late)["new_versions"], [])
+        # 鳴る側: 前回以前の最新より新しければ新しい版に数える
+        newer = [self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.351"))]
+        self.assertEqual([n["cc_version"] for n in self.bv(old + newer)["new_versions"]], ["2.1.351"])
+
+    def test_diff_is_comparable_only_with_enough_runs_on_both_sides(self):
+        old = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.347", returned=(1, 0, 1))) for _ in range(5)]
+        new = [self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348", returned=(2, 0, 4))) for _ in range(4)]
+        d = self.bv(old + new)["new_versions"][0]["diff"]["total"]
+        self.assertEqual((d["before"], d["since"], d["n_before"], d["n_since"], d["comparable"]), (2, 6, 5, 4, False))
+        new.append(self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348", returned=(2, 0, 4))))
+        self.assertTrue(self.bv(old + new)["new_versions"][0]["diff"]["total"]["comparable"])
+
+    def test_uninvoked_runs_are_unrecorded_but_counted_in_the_period(self):
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload()),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc=None, invoked=False)),
+                self.row("2026-11-12T00:00:00Z", bpayload())]
+        out = self.bv(rows)
+        self.assertEqual([(r["cc_version"], r["n"], r["invoked"]) for r in out["rows"]],
+                         [("2.1.347", 2, 2), ("未記録", 1, 0)])
+        self.assertEqual(out["invoked_by_period"], {"before": {"n": 1, "invoked": 1}, "since": {"n": 2, "invoked": 1}})
+
+    def test_first_run_lists_no_new_versions(self):
+        out = self.bv([self.row("2026-11-12T00:00:00Z", bpayload())], state=None)
+        self.assertEqual((out["first_run"], out["new_versions"], out["invoked_by_period"]["before"]), (True, [], None))
+        self.assertIn("- 前回の記録が無いので新しい版は判定しない", mu.render_builtin_versions(out))
+
+    def test_render_lists_the_new_version_and_its_checks(self):
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.347")),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348", wmodel="claude-sonnet-5-5"))]
+        text = "\n".join(mu.render_builtin_versions(self.bv(rows)))
+        self.assertIn("| 2.1.348 | 1 | 1/1 | 1/1 | 1/2/0（1） | 0 |", text)
+        self.assertIn("- 2.1.348（前の版 2.1.347）", text)
+        self.assertIn("fork のモデルが包む agent と違う回: 1/1", text)
+        self.assertIn("- 起動の割合（前回以前 → 以降。版を問わない）: 1/1 → 1/1", text)
+        self.assertIn("> * は前の版かこの版の母数が", text)
+        self.assertIn("total 3 → 3 *", text)
+        self.assertIn("- 新しい版: なし", "\n".join(mu.render_builtin_versions(self.bv(rows[:1]))))
+
+    def test_render_shows_the_invoked_ratio_without_new_versions(self):
+        # 版が上がって組み込みが起動しなくなった回は版を持たないので、新しい版が無くても割合の低下を出す
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.347")),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc=None, invoked=False))]
+        text = "\n".join(mu.render_builtin_versions(self.bv(rows)))
+        self.assertIn("- 起動の割合（前回以前 → 以降。版を問わない）: 1/1 → 0/1", text)
+        self.assertIn("- 新しい版: なし", text)
+
+    def test_render_prints_the_footnote_only_when_a_cell_is_starred(self):
+        old = [self.row("2026-11-0%dT00:00:00Z" % i, bpayload(cc="2.1.347")) for i in range(1, 6)]
+        new = [self.row("2026-11-1%dT00:00:00Z" % i, bpayload(cc="2.1.348")) for i in range(1, 6)]
+        text = "\n".join(mu.render_builtin_versions(self.bv(old + new)))
+        self.assertIn("total 3 → 3 /", text)
+        self.assertNotIn("母数が", text)
+        self.assertEqual(text.count("起動の割合"), 1, "期間の行は版ごとに繰り返さない")
+
+    def test_generation_narrows_the_rows(self):
+        rows = [self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348")),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348", models={"main": "claude-opus-4-8"}))]
+        self.assertEqual([r["n"] for r in self.bv(rows)["rows"]], [2])
+        out = mu.builtin_versions(rows, self.STATE, mu.Aliaser(), "opus-4-8")
+        self.assertEqual([(r["cc_version"], r["n"]) for r in out["rows"]], [("2.1.348", 1)])
+        self.assertIn("世代 opus-4-8・", mu.render_builtin_versions(out)[0])
+
+    def test_generation_does_not_change_which_versions_are_new(self):
+        # 別の世代の前回以前の回が 2.1.350 を見ていれば、世代で絞っても新しい版に数えない
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.350", models={"main": "claude-opus-4-8"})),
+                self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.349")),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.350"))]
+        self.assertEqual(self.bv(rows)["new_versions"], [])
+        self.assertEqual(mu.builtin_versions(rows, self.STATE, mu.Aliaser(), "opus-5-5")["new_versions"], [])
+
+    def test_generation_keeps_the_new_version_and_its_previous_version(self):
+        # 2.1.348 は別の世代の回にだけある。絞っても新しい版と前の版は --json（全世代）と同じで、統計だけ None
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.340")),
+                self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.347", models={"main": "claude-opus-4-8"})),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348", models={"main": "claude-opus-4-8"}))]
+        every = self.bv(rows)["new_versions"]
+        narrowed = mu.builtin_versions(rows, self.STATE, mu.Aliaser(), "opus-5-5")["new_versions"]
+        self.assertEqual([(n["cc_version"], n["previous"]) for n in every], [("2.1.348", "2.1.347")])
+        self.assertEqual([(n["cc_version"], n["previous"], n["stats"]) for n in narrowed], [("2.1.348", "2.1.347", None)])
+        self.assertIn("この表の回（世代・単一の版）に無い",
+                      "\n".join(mu.render_builtin_versions(mu.builtin_versions(rows, self.STATE, mu.Aliaser(), "opus-5-5"))))
+
+    def test_a_version_seen_inside_an_old_mixed_run_is_not_new(self):
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc=None, cc_versions=["2.1.347", "2.1.348"])),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.348"))]
+        self.assertEqual(self.bv(rows)["new_versions"], [])
+        rows.append(self.row("2026-11-12T00:00:00Z", bpayload(cc="2.1.349")))
+        self.assertEqual([nv["cc_version"] for nv in self.bv(rows)["new_versions"]], ["2.1.349"])
+
+    def test_a_version_seen_only_inside_a_new_mixed_run_is_new(self):
+        rows = [self.row("2026-11-05T00:00:00Z", bpayload(cc="2.1.347")),
+                self.row("2026-11-12T00:00:00Z", bpayload(cc=None, cc_versions=["2.1.347", "2.1.348"]))]
+        nv = self.bv(rows)["new_versions"]
+        self.assertEqual([(n["cc_version"], n["stats"]) for n in nv], [("2.1.348", None)])
+
+    def test_render_without_builtin_rows(self):
+        self.assertEqual(mu.render_builtin_versions(self.bv([])),
+                         ["### 組み込みの /code-review の CC の版（self-review の builtin_run）",
+                          "- builtin_run を持つ回が無い", ""])
+
+
+class BuiltinVersionsCliTest(Env):
+    def test_new_version_appears_after_record_and_state_shape_is_unchanged(self):
+        old = [ev("2026-11-01T00:00:00Z", bpayload(cc="2.1.347"))]
+        store = self.store({"m1": old})
+        self.assertEqual(self.run_cli("--store", str(store), "--record").returncode, 0)
+        st = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(set(st), {"schema_version", "recorded_at", "main_commit", "n", "store_rows",
+                                   "plugin_version", "last_ts_by_machine"})
+        self.store({"m1": old + [ev("2026-11-20T00:00:00Z", bpayload(cc="2.1.348"))]})
+        out = self.run_json("--store", str(store))
+        self.assertEqual([n["cc_version"] for n in out["builtin_versions"]["new_versions"]], ["2.1.348"])
+        r = self.run_cli("--store", str(store))
+        self.assertIn("### 組み込みの /code-review の CC の版（self-review の builtin_run）", r.stdout)
+        self.assertIn("- 2.1.348（前の版 2.1.347）", r.stdout)
+
+
 class BaselineMoreTest(unittest.TestCase):
     def test_section_at_the_very_start_is_found(self):
         m = mu.parse_baseline_marker("\n## 15. a\n<!-- METRICS-BASELINE: generation=g taken=2026-01-01 -->\n")
@@ -882,6 +1093,8 @@ def base_res(scope=None, commits=None, comparison=None, baseline=None, runs=None
     return {"scope": sc, "since_previous": {"first_run": True, "n": 0}, "commits": cm, "comparison": cp,
             "since_previous_comparison": {"first_run": True, "min_n": mu.MIN_LAYER_N, "rows": []},
             "inversions": {"min_n": mu.MIN_LAYER_N, "metrics": list(mu.INVERSION_METRICS), "rows": []},
+            "builtin_versions": {"first_run": True, "min_n": mu.MIN_LAYER_N, "rows": [], "new_versions": [],
+                                 "invoked_by_period": {"before": None, "since": {"n": 0, "invoked": 0}}},
             "baseline": baseline or {"marker": {"status": "no-marker"}, "due": None},
             "vocab_drops": {"local_only": True, "runs": runs or []}}
 
