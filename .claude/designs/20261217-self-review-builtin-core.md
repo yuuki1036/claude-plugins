@@ -3,7 +3,7 @@ id: 20261217-self-review-builtin-core
 title: self-review の中核を組み込みの /code-review high に置き換える（#691 PR1）
 status: approved
 phase: current
-last-validated: 2026-12-17
+last-validated: 2026-12-18
 supersedes: []
 superseded-by: null
 issue: "#691"
@@ -59,11 +59,12 @@ minimal-changes。既存の部品（triage-signals・plan の spec_source・md-p
 
 - 案 B は PR が増えるので採らなかった
 - 案 C は報告の通し番号の振り方が合わないので採らなかった
-- 包む agent を sonnet にする案は、fork が包む側のモデルを継ぐかが未確認なので採らなかった（計測で確かめてから PR2 で見直す）
+- 包む agent を sonnet にする案は採らなかった。2026-12-18 の計測で、fork は包む側のモデルと effort を継いだ（下の「確かめたこと」）。sonnet で包むと組み込みのレビューまで Sonnet で動く
 
 ## 設計判断ログ
 
 - [local] 包む agent は opus。fork のモデル・effort が包む側に依るかを `builtin_run.model` と `builtin_run.wrapper.model` で記録する
+- [local] 包む agent は opus のまま据え置く（2026-12-18 決定）。fork は包む側のモデルと effort を継ぐので、下げると組み込みのレビューの重さまで下がる
 - [local] 包む agent が失敗したら 1 回だけ起動し直し、それでも失敗した回は総合判定を Needs work にする
 - [local] pre_existing は G-V ループに入れない（FINDINGS_JSON に入れない）
 
@@ -72,14 +73,21 @@ minimal-changes。既存の部品（triage-signals・plan の spec_source・md-p
 - `review:completed` に `builtin_run.invoked=true` が載った。fork と包む agent のモデルはどちらも `claude-opus-5-5`（セッションも Opus 5.5）で、CC は 2.1.347
 - target に複数のパスを空白区切りで渡すと、組み込みはそのパスを見て ok を返した
 - 公開 docs の target の例に revision range（`main...my-feature`）がある
-- 組み込みの level は同じセッションの次の呼び出しに残る。self-review を回した後に level を付けずに `/code-review` を打つと high で動く（2026-12-17 に m1 で実測。`--max-findings all` は残らず、件数は既定の上限に戻った）。level を付けて打てば、その値で動く
+- 組み込みの docs によれば、level を付けずに打った `/code-review` は利用者が最後に打った level を使い、`--max-findings` も利用者が打った値を覚える。`claude -p` で渡した値は覚えないとある。self-review のように Skill として呼んだときに渡した値を覚えるかは書いていない。2026-12-17 に m1 で確かめたのは、self-review の後に `--max-findings all` が残らないことだけで、level が残るかは確かめていない（PR1 では「level は残る」と書いていた。2026-12-18 に訂正）
+
+## 確かめたこと（2026-12-18 の包む agent のモデルの計測）
+
+- sonnet・effort high で包んだ agent から組み込みを `high code-review/scripts/builtin-target.sh` で 1 回呼んだ（m1・CC 2.1.347）
+- fork の meta.json は model `claude-sonnet-5-5`・`modelNotNamed: true`・spawnDepth 2 で、親は包む agent だった。fork の transcript の応答 12 件はどれも `claude-sonnet-5-5`、effort は high だった
+- PR1 以降の `review:completed` 4 件（2026-12-17）は、`builtin_run.model` と `builtin_run.wrapper.model` がどれも `claude-opus-5-5` だった
+- 結論: fork は包む側のモデルと effort を継ぐ。公開 docs（skills・sub-agents・code-review）は継承先を書いていないので、CC の版が変わったら `builtin_run.model` で見直す
 
 ## 未解決事項 (open)
 
 - コードとコメントの食い違い（旧 comment-accuracy の A 系統）を見る係が無い。推敲の agent は正確性の指摘を出さず、組み込みは拾わないことがある。担当を仕様整合か推敲の agent に移すかを別の Issue で決める
-- SSoT pin だけを打ち直し、本文が古いままの消費サイトがある: feature-dev の phase-6.md・review-loop.md（PR3）、共有 references の design-review-guide.md・triage-guide.md・orchestration-rationale.md など（PR2）
+- SSoT pin だけを打ち直し、本文が古いままの消費サイトがある: feature-dev の phase-6.md・review-loop.md（PR3）。共有 references は PR2 で、Issue と self-review の指摘が挙げた行を直し、self-review の節の多いファイル（orchestration-guide・orchestration-dynamic-rounds・triage-dynamic-gates）の冒頭に「self-review の記述は #691 より前のもの」と注記した。ほかのファイルの self-review の記述は全行を見ていない。self-review だけの節・分岐（triage-guide.md `### 6.5`・reviewer_plan.py の `--prior` / `--focus` / `--exclude`）は PR の review の中核の置き換え（#693）と合わせて片付ける
 
-- fork のモデル・effort が包む側に依るか。(a) 依る → 包む agent は opus のまま (b) 依らない → sonnet に下げる。方向性: 計測を見て PR2 で決める
+- 組み込みを Skill ではなく `claude -p` で呼ぶ案。docs によれば `-p` で渡した level と `--max-findings` は記憶されないので、利用者の次の `/code-review` に self-review の値は残らなくなる。費用と transcript の取り方（fork の計測が別セッションになる）を見て決める
 - `--embed` で組み込みが失敗した回に、feature-dev の gv-loop が 0 件を成功と読む。確定タイミング: PR3
 
 ## 実装ブリッジ (Implementation Bridge)
