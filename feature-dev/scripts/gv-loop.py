@@ -10,7 +10,13 @@
   review         self-review の findings（stdin。self-review の出力をそのまま渡してよい）を受け、次の一手を出す:
                    action=fix   auto-fix 対象を直して再レビューする
                    action=ask   2 回目以降で上限の回。続けるかを利用者に聞く
-                   action=stop  reason=success / regression / budget / deferred
+                   action=stop  reason=success / regression / budget / deferred / builtin-failed
+                 findings の `missing_coverage` に `builtin-review` がある回（self-review の組み込みのレビューが、
+                 起動し直しても失敗した回）は、対象の有無や regression・上限によらず `reason=builtin-failed` で止める。
+                 remaining には、その回の対象と、直前の回で直したが確かめていない対象を入れる（後者は review では
+                 `target` ではなく `unverified` の行で出し、summary では `unverified` の行にも出す）。
+                 delta が空で組み込みを起動しなかった回（`no-delta`）は `missing_coverage` に入らず、止めない
+                 （GitHub issue #691）。
                  2 回目以降は、ループの起点からの差分（delta）の外にある対象をループに入れず deferred に回す。
                  deferred は回をまたいで残す（delta を主に見る再レビューは、前の回の deferred を出し直さない）。
                  前回の修正のうち、対象の行の周辺の外を変えた hunk を「範囲外の変更」として数える（止めはしない）。
@@ -61,6 +67,10 @@ TREE_RE = re.compile(r"snapshot=([0-9a-f]{40,64})")
 SAFE_PATH_RE = re.compile(r"[A-Za-z0-9._/-]+")
 # ループの状態を使わない回（`prior-findings` を `--with-loop` なしで呼ぶ）の名前。毎回上書きし、init でも消す
 NO_STATE_RUN = "nostate"
+# self-review の FINDINGS_JSON の `missing_coverage` で、組み込みのレビューの失敗を表す識別子
+BUILTIN_REVIEW = "builtin-review"
+# 識別子の直後に `:`・全角の `：`・括弧・空白で理由が続く形も読む（`builtin-reviewer` のような別名は当てない）
+BUILTIN_REVIEW_RE = re.compile(r"\s*" + re.escape(BUILTIN_REVIEW) + r"(?![\w-])")
 
 
 class InputError(Exception):
@@ -126,7 +136,7 @@ def near(rng: list[int] | tuple[int, int], line: int, margin: int) -> bool:
     return rng[0] <= line + margin and rng[1] >= line - margin
 
 
-def read_findings(text: str) -> list[dict]:
+def read_block(text: str) -> dict:
     i = text.find(JSON_START)
     if i != -1:
         j = text.find(JSON_END, i)
@@ -144,7 +154,28 @@ def read_findings(text: str) -> list[dict]:
     findings = data.get("findings") if isinstance(data, dict) else None
     if not isinstance(findings, list):
         raise InputError("findings の配列が無い（self-review の FINDINGS_JSON の形で渡す）")
-    return [f for f in findings if isinstance(f, dict)]
+    return data
+
+
+def findings_of(data: dict) -> list[dict]:
+    return [f for f in data["findings"] if isinstance(f, dict)]
+
+
+def read_findings(text: str) -> list[dict]:
+    return findings_of(read_block(text))
+
+
+def builtin_failed(data: dict) -> bool:
+    """self-review の組み込みのレビューが失敗した回か（`missing_coverage` に `builtin-review`）.
+
+    レポートの「⚠️ 欠損観点」の行（`builtin-review: 起動し直しても unparsed`）を写した値も読めるよう、
+    先頭の識別子だけを比べる。キーが無い回（旧版の code-review）は False. markdown から組み立てた JSON は、
+    呼び出し元が「⚠️ 欠損観点」の行から `missing_coverage` を埋める（references/review-loop.md）.
+    """
+    missing = data.get("missing_coverage")
+    if not isinstance(missing, list):
+        return False
+    return any(BUILTIN_REVIEW_RE.match(str(x)) for x in missing)
 
 
 def confidence(f: dict) -> int:
@@ -287,6 +318,7 @@ def carry_deferred(old: list[dict], targets: list[dict], changes: dict[str, list
 def stop(state: dict, reason: str, remaining: list[dict]) -> None:
     state["terminated"] = {"at": now_iso(), "reason": reason}
     state["remaining"] = remaining
+    state["unverified"] = []
 
 
 def closed_rounds(state: dict) -> list[dict]:
@@ -415,7 +447,8 @@ def cmd_review(args: argparse.Namespace) -> int:
         raise InputError("ループの状態が無い（先に init）")
     if state["terminated"]:
         raise InputError(f"ループは止まっている（reason={state['terminated']['reason']}）。新しいループは init から")
-    findings = read_findings(sys.stdin.read())
+    data = read_block(sys.stdin.read())
+    findings = findings_of(data)
     tree = snapshot()
     closed, changes = close_round(state, tree)
     targets = [target(f) for f in findings if is_target(f)]
@@ -444,7 +477,17 @@ def cmd_review(args: argparse.Namespace) -> int:
     deferred = deferred + carry_deferred(state["deferred"], targets, changes)
     state["deferred"] = deferred
 
-    if persisting:
+    if builtin_failed(data):
+        # 組み込みが見ていない回の「対象 0 件」は success ではない。直前の回の修正も確かめられていない。
+        # 続けると次の `--since` が新しい修正前の tree になり、組み込みが見損ねた delta を二度と見ない
+        unverified = remap(closed["targets"], changes) if closed else []
+        unverified = [t for t in unverified if not any(same_finding(t, u) for u in loop)]
+        loop = loop + unverified
+        action, reason = "stop", "builtin-failed"
+        stop(state, reason, loop)
+        # 報告された対象（persisting を含む）と、報告されていないが確かめていない修正を分けて出す
+        state["unverified"] = unverified
+    elif persisting:
         action, reason = "stop", "regression"
         stop(state, reason, loop)
     elif not loop:
@@ -484,8 +527,9 @@ def cmd_review(args: argparse.Namespace) -> int:
             print(f"prior_findings={prior}")
         else:
             print("since=unavailable")
+    unverified = state.get("unverified") or []
     for t in loop:
-        print(target_row("target", t))
+        print(target_row("unverified" if t in unverified else "target", t))
     for t in deferred:
         print(target_row("deferred", t))
     if closed:
@@ -543,11 +587,16 @@ def cmd_summary(args: argparse.Namespace) -> int:
     print(f"auto_fix_targets={sum(len(r['targets']) for r in rounds)}")
     print("out_of_scope=" + ("unavailable" if None in scopes else str(sum(len(s) for s in scopes))))
     print(f"remaining={len(state['remaining'])}")
+    unverified = state.get("unverified") or []
+    if unverified:
+        print(f"unverified={len(unverified)}")
     print(f"deferred={len(state['deferred'])}")
     for r in rounds:
         print(f"iteration\t{r['iteration']}\t{len(r['targets'])}\t{scope_count(r)}")
     for t in state["remaining"]:
         print(target_row("remaining", t))
+    for t in unverified:
+        print(target_row("unverified", t))
     for t in state["deferred"]:
         print(target_row("deferred", t))
     for r in rounds:

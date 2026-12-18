@@ -117,15 +117,15 @@ architect に公式 skill `context7` を経由した最新仕様確認を許可�
 | `xhigh` | 5 | 3 | 多角的検証 |
 | `max` | 6 | 3 | 上限まで使い、深掘り優先 |
 
-Phase 6 の reviewer 体数は、self-review が diff の規模帯と code-review の固定の上限で決める。実行時 effort には連動しない（2026-12-10 決定 / #655）。
+Phase 6 のレビューの構成は self-review が持つ（組み込みの `/code-review` を包む agent と、条件を満たしたときの仕様整合・推敲。体数の上限も実行時 effort との連動も無い / #655・#691）。
 
-## 6. Phase 6 の reviewer 構成は code-review の triage に任せる
+## 6. Phase 6 のレビューの構成は code-review の self-review に任せる
 
-Phase 1.7 は reviewer の構成を決めない。Phase 6 の初回 self-review は `--focus` を付けずに呼び、観点の選定・体数・束ね方は self-review の Phase 0 triage（diff シグナル・規模）が決める（GitHub issue #283）。
+Phase 1.7 はレビューの構成を決めない。Phase 6 の self-review は `--focus` を付けずに呼び、構成は self-review が決める（組み込みを包む agent が必須で、仕様整合・コメント推敲・Markdown 推敲は条件を満たしたときだけ。Markdown 推敲は `--embed` では起動しない / self-review の step-2.md 2.2）。
 
-- **`--focus` を付けない理由**: self-review の `--focus` は「既に検証した観点の再評価を避ける」ための引数で、指定すると反証レイヤーと skeptic が `scope` でスキップされ、triage の `## focus-signals`（`layer-responsibility` など）も範囲外になる。Phase 6 の初回はその変更の最初のレビューなので、この前提が成り立たない。実測では feature-dev 経由の high 以上 5 回すべてで反証が `scope` でスキップされ、auto-fix 対象になる CRITICAL が反証を通らずに残った
-- **feature-dev が持つ情報の渡し方**: BDD spec は `--spec=<path>` で渡す（self-review の triage が spec-compliance を起動する）。Issue ファイル・`.claude/session-context.md` は self-review 側が自分で読んで spec-compliance の起動条件に使う
-- **`--focus` はどの呼び出しでも付けない**。G-V ループの再レビュー（Section 10）は `--since` / `--prior-findings` で範囲を delta に絞り、観点と体数は self-review の triage が delta で選び直す（GitHub issue #313）。`--focus` で絞ると、修正が持ち込んだ別の観点の欠陥を誰も見ず、反証と skeptic も `scope` でスキップされる
+- **`--focus` を付けない理由**: self-review の `--focus` は組み込みのレビューには効かず、付けると `--focus` に含めなかった仕様整合・コメント推敲が外れる（GitHub issue #691）。旧構成でも、付けると反証が `scope` でスキップされ、auto-fix 対象の CRITICAL が反証を通らずに残った（GitHub issue #283）
+- **feature-dev が持つ情報の渡し方**: BDD spec は `--spec=<path>` で渡す（self-review の plan が仕様ソースとして拾い、spec-compliance を起動する）。Issue ファイル・`.claude/session-context.md` は self-review 側が自分で読んで spec-compliance の起動条件に使う
+- **`--focus` はどの呼び出しでも付けない**。G-V ループの再レビュー（Section 10）は `--since` / `--prior-findings` で範囲を delta に絞り、組み込みの target は delta のパスと前回の対象のファイルになる（self-review の step-1.md / GitHub issue #313）。`--focus` で絞っても組み込みの範囲は変わらず、`--focus` に含めなかった仕様整合・コメント推敲が外れるだけになる
 
 ## 7. 出力フォーマット
 
@@ -206,7 +206,7 @@ Phase 5 (Implementation) に自動差し戻して修正を試行する点は変�
 | `CRITICAL && confidence < 90` | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す（GitHub issue #658） |
 
-self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。
+self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。`CRITICAL && confidence ≥ 90` の閾値で外れうるのは仕様整合の指摘だけ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたものを除いて auto-fix 対象になる（GitHub issue #691）。
 
 ### Regression 検知と delta
 
@@ -223,6 +223,7 @@ self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 8
 3. `current_iteration == max_iterations` に到達（`budget`）
 4. Regression 検知（前の回の対象と同じ指摘が残存。`regression`）
 5. メインスレッドが「修正不能」と判断した、または上限の回の確認で利用者が止めた（`manual`）
+6. 組み込みのレビューが失敗した（FINDINGS_JSON の `missing_coverage` に `builtin-review`。`builtin-failed`。1〜4 より先に判定する / GitHub issue #691）
 
 ### Fix の責務分離
 
