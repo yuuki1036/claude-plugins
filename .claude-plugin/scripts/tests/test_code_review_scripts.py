@@ -79,6 +79,8 @@ BASE_PAYLOAD = {
                        "pushed_skipped": 0,
                        "returned": {"important": 0, "pre_existing": 0, "nit": 0},
                        "excluded": 0, "demoted": 0},
+    # 同じく self-review だけの層（#701）。既定はシグナルが無く comment-accuracy の reviewer を起動しなかった回
+    "comment_accuracy": {"fired": False, "skip_reason": "no-signal"},
 }
 
 
@@ -416,7 +418,8 @@ class SkipReasonValidationTest(ScriptTestBase):
                 ("meta_reviewer", ("effort", "config", "no-high-severity", "size-tier",
                                    "emergency", "scope", "builtin")),
                 ("md_polish", ("no-md-prose", "embed", "scope", "not-installed")),
-                ("builtin_review", ("skill-error", "unparsed", "wrapper-failed", "no-delta"))):
+                ("builtin_review", ("skill-error", "unparsed", "wrapper-failed", "no-delta")),
+                ("comment_accuracy", ("no-signal", "scope", "no-delta"))):
             for reason in allowed:
                 with self.subTest(field=field, reason=reason):
                     r = self.publish(self._payload(field, reason))
@@ -1276,6 +1279,8 @@ class BuiltinLayerTest(TranscriptFixture):
     SPEC = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
             "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/spec-compliance.md` を Read してから始める")
     COMMENT = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` を Read して従う"
+    ACCURACY = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
+                "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-accuracy.md` を Read してから始める")
     PLAIN = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
              "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/bug-detection.md` を Read してから始める")
     BASE = datetime(2026, 12, 17, 1, 0, 0)
@@ -1510,6 +1515,83 @@ class BuiltinLayerTest(TranscriptFixture):
         p = self.last_payload()
         self.assertNotIn("builtin_run", p)
         self.assertNotIn("spec_run", p)
+
+    def test_comment_accuracy_reviewer_is_its_own_layer(self):
+        """comment-accuracy の reviewer は spec-compliance とも包む agent とも別の層に数える（#701）."""
+        path = self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC), ("c", self.ACCURACY)]],
+                                  forks={"w": [("2.1.351", "2.1.351")]})
+        d = self.measure(path)
+        layers = d["layers"]
+        self.assertEqual((layers["comment_accuracy"]["agents"], layers["comment_accuracy"]["turns"],
+                          layers["comment_accuracy"]["output"]), (1, 1, 40))
+        self.assertEqual((layers["spec_compliance"]["agents"], layers["wrapper"]["agents"]), (1, 1))
+        # reviewer-common.md と組で読ませた指示は書き下ろしに数えない
+        self.assertEqual(d["agent_prompts"]["handwritten"], 0)
+
+    def test_no_comment_accuracy_reviewer_means_zero_agents(self):
+        layers = self.measure(self.standard())["layers"]
+        self.assertEqual((layers["comment_accuracy"]["agents"], layers["comment_accuracy"]["turns"]), (0, 0))
+
+    def test_publish_carries_comment_accuracy_run(self):
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC), ("c", self.ACCURACY)]],
+                           forks={"w": [("2.1.351", "2.1.351")]})
+        p = self.builtin_payload()
+        p["agents"] = {"explorer": 0, "reviewer": 2}
+        p["comment_accuracy"] = {"fired": True, "skip_reason": None}
+        r = self.publish(dict(p, comment_accuracy_run={"agents": 99}), env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        p = self.last_payload()
+        self.assertEqual(p["comment_accuracy_run"], {"schema": 1, "agents": 1, "turns": 1, "output_k": 0.0,
+                                                     "cache_write_k": 0.0, "cache_read_k": 0.0,
+                                                     "duration_sec": 0})
+        self.assertEqual(p["comment_accuracy"]["gate_schema"], 1)
+        # reviewer 2 体（spec-compliance + comment-accuracy）を申告どおりに数えている
+        self.assertNotIn("agents-mismatch", p["measurement_gaps"])
+        self.assertNotIn("comment-accuracy-mismatch", p["measurement_gaps"])
+
+    def test_comment_accuracy_fired_against_transcript(self):
+        """`comment_accuracy.fired` と transcript の起動体数が食い違う回は gap と WARN（#701）.
+
+        比べるのは窓が `since-t0` の回だけ。t0 の無い回（窓 `session`）は前の self-review の reviewer も
+        数に入るので比べない
+        """
+        cases = (([("w", self.WRAPPER), ("s", self.SPEC)], True, 1),   # 起動していないのに真
+                 ([("w", self.WRAPPER), ("s", self.SPEC), ("c", self.ACCURACY)], False, 2))  # 起動したのに偽
+        t0 = int(self.BASE.replace(tzinfo=timezone.utc).timestamp()) - 60
+        for with_t0 in (True, False):
+            for agents, fired, reviewers in cases:
+                with self.subTest(fired=fired, with_t0=with_t0):
+                    self.write_builtin([agents], forks={"w": [("2.1.351", "2.1.351")]})
+                    ts = self.ts_file()
+                    if with_t0:
+                        ts.write_text("t0 %d\n" % t0, encoding="utf-8")
+                    else:
+                        ts.unlink()
+                    p = self.builtin_payload()
+                    p["agents"] = {"explorer": 0, "reviewer": reviewers}
+                    p["comment_accuracy"] = {"fired": fired, "skip_reason": None if fired else "no-signal"}
+                    r = self.publish(p, env=self.env_home())
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    got = self.last_payload()
+                    self.assertEqual(got["tokens"]["window"], "since-t0" if with_t0 else "session", "前提: 窓")
+                    if with_t0:
+                        self.assertIn("comment-accuracy-mismatch", got["measurement_gaps"])
+                        self.assertIn("コメント整合の起動の申告が transcript と合わない", r.stderr)
+                    else:
+                        self.assertNotIn("comment-accuracy-mismatch", got["measurement_gaps"])
+
+    def test_comment_accuracy_object_missing_is_a_gap_on_self_review_only(self):
+        p = json.loads(json.dumps(BASE_PAYLOAD))
+        del p["comment_accuracy"]
+        self.assertEqual(self.publish(p).returncode, 0)
+        self.assertIn("payload:comment_accuracy", self.last_payload()["measurement_gaps"])
+        r = self.publish(dict(p, pr="12"), "code-review:review", "--pr", "12")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("payload:comment_accuracy", self.last_payload()["measurement_gaps"])
+
+    def test_comment_accuracy_without_reason_is_a_gap(self):
+        self.publish(dict(BASE_PAYLOAD, comment_accuracy={"fired": False}))
+        self.assertIn("payload:comment_accuracy.skip_reason", self.last_payload()["measurement_gaps"])
 
     def test_a_run_without_a_fork_is_flagged(self):
         """組み込みを動かしたと申告したのに fork が無い回は手順外."""
@@ -10326,6 +10408,64 @@ class RetroAdversarialEffortTest(RetroFixture):
         out = self._out()
         self.assertIn("- high: 不発 0/1", out)
         self.assertNotIn("報告見込みの MAJOR への verdict", out)
+
+
+class RetroCommentAccuracyTest(RetroFixture):
+    """comment-accuracy の reviewer（`comment_accuracy` / self-review のみ）の集計（GitHub issue #701）."""
+
+    def _row(self, fired: bool, reason=None, ledger=None) -> dict:
+        r = {"effort": "high", "comment_accuracy": {"fired": fired, "skip_reason": reason, "gate_schema": 1}}
+        if ledger is not None:
+            r["finding_ledger"] = ledger
+        return r
+
+    @staticmethod
+    def _f(focus: str, report: str = "body") -> dict:
+        return {"report": report, "focus": focus, "severity": "MINOR"}
+
+    def test_valuable_runs_are_counted_from_the_ledger(self):
+        """価値は本文に載った focus `comment-accuracy` の指摘。付録・別の focus は数えない."""
+        self._events([self._row(True, ledger=[self._f("comment-accuracy")]),
+                      self._row(True, ledger=[self._f("comment-accuracy", "appendix"),
+                                              self._f("builtin-review")]),
+                      self._row(True),
+                      self._row(False, "no-signal")])
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("コメント整合（self-review のみ / #701）: 起動 3/3 回（指摘を報告 1 回）", out)
+        self.assertIn("no-signal=1", out)
+
+    def test_no_signal_and_scope_are_out_of_scope(self):
+        """`no-signal` は設計上の非該当で分母から外す。`scope` も既存の規則どおり分母の外."""
+        self._events([self._row(True), self._row(False, "no-signal"), self._row(False, "scope")])
+        ca = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["comment_accuracy"]
+        self.assertEqual((ca["n"], ca["fired"], ca["dropped_scope"]), (1, 1, 2))
+
+    def test_gap_rate_counts_only_runs_after_701(self):
+        """`payload:comment_accuracy` の欠測率は #701 以降の回を分母にする（前の回を入れると薄まる）."""
+        old = [{"effort": "high", "measurement_gaps": []} for _ in range(60)]
+        new = ([dict(self._row(True), measurement_gaps=[]) for _ in range(5)]
+               + [{"effort": "high", "measurement_gaps": ["payload:comment_accuracy"]} for _ in range(5)])
+        self._events(old + new)
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("計測マーカー `payload:comment_accuracy` の欠測が 50%（5/10）", out)
+
+    def test_mismatch_is_a_deviation_over_compared_runs(self):
+        """`comment-accuracy-mismatch` は欠測の枠に入れず、突き合わせられた回で割る（#701）.
+
+        突き合わせられたのは `comment_accuracy_run` があって窓が `since-t0` の 5 回で、そのうち 2 回が食い違い。
+        transcript を引けなかった 15 回を分母に入れると 2/20 = 10% で ⚠️ に届かない
+        """
+        run = {"comment_accuracy_run": {"schema": 1, "agents": 0}, "tokens": {"window": "since-t0"}}
+        compared = ([dict(self._row(False, "no-signal"), measurement_gaps=["comment-accuracy-mismatch"], **run)
+                     for _ in range(2)]
+                    + [dict(self._row(False, "no-signal"), measurement_gaps=[], **run) for _ in range(3)])
+        unread = [dict(self._row(False, "no-signal"), measurement_gaps=[]) for _ in range(15)]
+        self._events(compared + unread)
+        r = self.run_script(RETRO, env=self._env())
+        self.assertIn("コメント整合の起動の申告の食い違い `comment-accuracy-mismatch` が 40%（2/5）", r.stdout)
+        self.assertNotIn("計測マーカー `comment-accuracy-mismatch`", r.stdout)
+        dev = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["comment_accuracy_deviation"]
+        self.assertEqual(dev, {"mismatch": 2, "judged": 5})
 
 
 class RetroMdPolishTest(RetroFixture):
