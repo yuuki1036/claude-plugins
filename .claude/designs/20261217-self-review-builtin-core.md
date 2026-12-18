@@ -81,6 +81,7 @@ minimal-changes。既存の部品（triage-signals・plan の spec_source・md-p
 - fork の meta.json は model `claude-sonnet-5-5`・`modelNotNamed: true`・spawnDepth 2 で、親は包む agent だった。fork の transcript の応答 12 件はどれも `claude-sonnet-5-5`、effort は high だった
 - PR1 以降の `review:completed` 4 件（2026-12-17）は、`builtin_run.model` と `builtin_run.wrapper.model` がどれも `claude-opus-5-5` だった
 - 結論: fork は包む側のモデルと effort を継ぐ。公開 docs（skills・sub-agents・code-review）は継承先を書いていないので、CC の版が変わったら `builtin_run.model` で見直す
+- 見直しの経路（2026-12-18 決定 / #706）: metrics-update が `builtin_run` を CC の版ごとに集計し、前回の記録以降に初めて現れた版を前の版と並べる。cc-catch-up の無人モード（`--unattended`）は、版が上がった日に CHANGELOG を読み、組み込みの `/code-review` について確かめる点をレポートに出す
 
 ## 未解決事項 (open)
 
