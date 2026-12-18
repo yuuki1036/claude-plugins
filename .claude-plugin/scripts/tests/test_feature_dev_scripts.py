@@ -169,9 +169,8 @@ class PluginEnabledTest(unittest.TestCase):
 class InitialSelfReviewScopeTest(unittest.TestCase):
     """Phase 6 の self-review に `--focus` を渡さない（GitHub issue #283 / #313）.
 
-    `--focus` を付けると self-review は反証レイヤーと skeptic を `scope` でスキップし、triage が出す観点
-    （`layer-responsibility` など）も起動しない。初回は観点選定を code-review の triage に任せ、G-V ループの
-    再レビューは `--since` / `--prior-findings` で範囲を delta に絞る（観点と体数は triage が delta で選び直す）。
+    `--focus` は組み込みのレビューには効かず、付けると `--focus` に含めなかった仕様整合・コメント推敲が外れる（GitHub issue #691）。
+    構成は self-review に任せ、G-V ループの再レビューは `--since` / `--prior-findings` で範囲を delta に絞る。
     """
 
     SKILL = REPO / "feature-dev" / "skills" / "feature-dev" / "SKILL.md"
@@ -1285,22 +1284,22 @@ class GvLoopTest(unittest.TestCase):
         return out
 
     @staticmethod
-    def findings(*items: tuple) -> str:
-        """items: (severity, confidence, file, line, focus)."""
+    def findings(*items: tuple, missing: tuple = ()) -> str:
+        """items: (severity, confidence, file, line, focus). missing: FINDINGS_JSON の `missing_coverage`."""
         return json.dumps({"schema_version": 1, "findings": [
             {"id": i, "severity": s, "confidence": c, "focus": fo, "file": f, "line": ln, "title": f"t{i}"}
-            for i, (s, c, f, ln, fo) in enumerate(items, 1)], "missing_coverage": []})
+            for i, (s, c, f, ln, fo) in enumerate(items, 1)], "missing_coverage": list(missing)})
 
-    def review(self, *items: tuple) -> dict:
-        return self.run_loop("review", stdin=self.findings(*items))
+    def review(self, *items: tuple, missing: tuple = ()) -> dict:
+        return self.run_loop("review", stdin=self.findings(*items, missing=missing))
 
     @staticmethod
     def rows(out: dict, kind: str) -> list[list[str]]:
         return [r for r in out["rows"] if r[0] == kind]
 
-    def start(self, max_iterations: int, *items: tuple) -> dict:
+    def start(self, max_iterations: int, *items: tuple, missing: tuple = ()) -> dict:
         self.assertEqual(self.run_loop("init", "--max", str(max_iterations))["loop"], "initialized")
-        return self.review(*items)
+        return self.review(*items, missing=missing)
 
     def test_initial_review_targets_blockers_and_confident_criticals(self):
         got = self.start(3, ("BLOCKER", 10, "a.txt", 5, "security"), ("CRITICAL", 90, "a.txt", 20, "bug-detection"),
@@ -1688,6 +1687,85 @@ class GvLoopTest(unittest.TestCase):
         self.assertEqual((got["action"], got["reason"], got["iteration"]), ("stop", "budget", "1/1"))
         self.assertEqual([r[1] for r in self.rows(got, "target")], ["a.txt:11:security"])
 
+    # 組み込みのレビューが失敗した回（GitHub issue #691）。self-review は FINDINGS_JSON の missing_coverage に
+    # builtin-review を入れる。対象 0 件を success と読むと、誰も見ていない diff のまま Step 4 を素通りする
+    FAILED = ("builtin-review",)
+
+    def test_failed_builtin_review_is_not_success(self):
+        got = self.start(3, missing=self.FAILED)
+        self.assertEqual((got["action"], got["reason"], got["iteration"]), ("stop", "builtin-failed", "0/3"))
+        self.assertEqual(self.rows(got, "target"), [])
+        summary = self.run_loop("summary")
+        self.assertEqual((summary["reason"], summary["remaining"]), ("builtin-failed", "0"))
+
+    def test_failed_builtin_review_keeps_the_unverified_fix_as_remaining(self):
+        """直前の回で直した対象は、組み込みが見ていないので確かめていない。remaining に残し、6.9 が前回の対象として拾う."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
+        self.edit(10)
+        got = self.review(missing=self.FAILED)
+        self.assertEqual((got["reason"], got["iteration"]), ("builtin-failed", "1/3"))
+        self.assertEqual(self.rows(got, "target"), [])
+        self.assertEqual([r[1] for r in self.rows(got, "unverified")], ["a.txt:10:bug-detection"])
+        summary = self.run_loop("summary")
+        self.assertEqual((summary["remaining"], summary["unverified"]), ("1", "1"))
+        self.assertEqual([r[1] for r in self.rows(summary, "unverified")], ["a.txt:10:bug-detection"])
+        got = self.run_loop("prior-findings", "--with-loop", stdin="")
+        self.assertEqual(self.prior_items(got), [(10, "bug-detection")])
+
+    def test_failed_builtin_review_moves_the_unverified_fix_to_its_new_line(self):
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
+        self.edit(10)
+        self.insert_lines(5, 3)
+        got = self.review(missing=self.FAILED)
+        self.assertEqual([r[1] for r in self.rows(got, "unverified")], ["a.txt:13:bug-detection"])
+
+    def test_failed_builtin_review_stops_a_round_that_would_go_on(self):
+        """続けると次の --since が新しい修正前の tree になり、組み込みが見損ねた delta を二度と見ない."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
+        self.edit(10)
+        got = self.review(("BLOCKER", 70, "a.txt", 11, "spec-compliance"), missing=self.FAILED)
+        self.assertEqual((got["action"], got["reason"]), ("stop", "builtin-failed"))
+        self.assertEqual([r[1] for r in self.rows(got, "target")], ["a.txt:11:spec-compliance"])
+        self.assertEqual([r[1] for r in self.rows(got, "unverified")], ["a.txt:10:bug-detection"])
+        self.assertNotIn("since", got)
+        self.assertEqual(self.run_loop("summary")["remaining"], "2")
+
+    def test_failed_builtin_review_wins_over_regression_and_budget(self):
+        with self.subTest(over="regression"):
+            self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
+            self.edit(10)
+            got = self.review(("BLOCKER", 70, "a.txt", 10, "bug-detection"), missing=self.FAILED)
+            self.assertEqual(got["reason"], "builtin-failed")
+            # また報告された対象は unverified ではなく target の行で出す
+            self.assertEqual([r[1] for r in self.rows(got, "target")], ["a.txt:10:bug-detection"])
+            self.assertEqual(self.rows(got, "unverified"), [])
+            self.assertNotIn("unverified", self.run_loop("summary"))
+        with self.subTest(over="budget"):
+            self.start(1, ("BLOCKER", 70, "a.txt", 20, "bug-detection"))
+            self.edit(20)
+            got = self.review(("BLOCKER", 70, "a.txt", 21, "spec-compliance"), missing=self.FAILED)
+            self.assertEqual(got["reason"], "builtin-failed")
+
+    def test_other_missing_coverage_does_not_stop_the_loop(self):
+        for missing in (("comment-accuracy", "spec-compliance", "md-polish"), ("builtin-reviewer",)):
+            with self.subTest(missing=missing):
+                got = self.start(3, missing=missing)
+                self.assertEqual(got["reason"], "success")
+
+    def test_failed_builtin_review_is_read_from_a_reasoned_entry(self):
+        """レポートの「⚠️ 欠損観点」の行を写した値（`builtin-review: <理由>`）も読む."""
+        for entry in (" builtin-review: unparsed", "builtin-review：unparsed", "builtin-review（unparsed）",
+                      "builtin-review unparsed"):
+            with self.subTest(entry=entry):
+                got = self.start(3, missing=(entry,))
+                self.assertEqual(got["reason"], "builtin-failed")
+
+    def test_empty_delta_without_builtin_review_is_success(self):
+        """delta が空で組み込みを起動しなかった回（no-delta）は missing_coverage に入らず、失敗ではない."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
+        self.edit(10)
+        self.assertEqual(self.review()["reason"], "success")
+
     def test_last_round_asks_only_after_the_first(self):
         self.assertEqual(self.start(2, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))["action"], "fix")
         self.edit(10)
@@ -1860,8 +1938,15 @@ class GvLoopProcedureTest(unittest.TestCase):
         for value in ("`action=fix`", "`action=ask`", "`action=stop`"):
             self.assertIn(value, loop)
         step4 = skill[skill.index("### Step 4: Consolidate and present"):skill.index("## Phase 6.7")]
-        for reason in ("`success`", "`regression`", "`budget`", "`deferred`", "`manual`"):
+        for reason in ("`success`", "`regression`", "`budget`", "`deferred`", "`manual`", "`builtin-failed`"):
             self.assertIn(reason, step4)
+
+    def test_markdown_fallback_carries_the_builtin_failure(self):
+        """JSON が無い回に組み立てる形にも missing_coverage を入れる。無いと組み込みの失敗を success と読む（#691）."""
+        loop = self.REVIEW_LOOP.read_text()
+        fallback = loop[loop.index("JSON ブロックが無い（markdown フォールバック）"):loop.index("`review` が決めること")]
+        self.assertIn('"missing_coverage"', fallback)
+        self.assertIn('`["builtin-review"]`', fallback)
 
     def test_step4_fixes_the_findings_the_loop_does_not_take(self):
         """ループに入れない指摘（CRITICAL < 90・MAJOR・MINOR）を Step 4 で直し、Phase 6.9 に渡す（#658）."""
@@ -1912,6 +1997,8 @@ class GvLoopProcedureTest(unittest.TestCase):
         # 失敗した回に save すると, レビューを通っていない差が次の check から消える
         self.assertIn("self-review が失敗した回（Step 6 の定型レポートが出なかった）は `save` しない", phase69)
         self.assertIn("回数だけ 1 足し", phase69)
+        # 組み込みだけが失敗した回も定型は出るので、上の条件に当たらない。差を未レビューのまま残す（#691）
+        self.assertIn("`missing_coverage` に `builtin-review`", phase69)
         # prior-findings はファイルを書き直すので, 前の回し直しの分を足さないと消える
         self.assertIn("それまでの回し直しで直すと決めた指摘と直した指摘も足し", phase69)
         self.assertIn("直近の回し直しの分を最後に置く", phase69)
