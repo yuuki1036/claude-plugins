@@ -4751,6 +4751,36 @@ class RetroTest(RetroFixture):
         self.assertIn("発火条件には使わない", out)
         self.assertNotIn("体数と fleet 時間の相関が tier 内で高い", self.signals(out))
 
+    def test_finding_ledger_rows_do_not_overwrite_the_unstratified_r(self):
+        """finding_ledger を持つ回があっても、層別なしの r が数値のまま出る（GitHub issue #702）.
+
+        retro の最上位のループの変数が `r` だと、ループの後に `r` が最後の ledger の行（dict）になり、
+        テキストは「層別なしの r」の行で TypeError で止まり、`--json` は `agents_fleet_r` に dict を黙って出す。
+        finding_ledger のテストは相関の表に届くログを持たず、相関のテストは finding_ledger を持たないので、
+        両方を持つログで見る。
+        """
+        rows = self._corr_rows("small", 2, 10) + self._corr_rows("large", 12, 100)
+        ledger_row = {"report": "body", "kind": "implementation", "element": "code", "focus": "bug-detection",
+                      "surface": "normal", "severity_declared": "MAJOR", "severity": "MAJOR",
+                      "confidence_declared": 85, "confidence": 85, "verification": "unverified", "agreement": 1,
+                      "evidence_declared": "traced", "evidence": "traced",
+                      "trigger_declared": "path-shown", "trigger": "path-shown"}
+        for row in rows[-2:]:
+            row["finding_ledger"] = [dict(ledger_row)]
+        self._events(rows)
+        proc = self.run_script(RETRO, env=self._env())
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("層別なしの r = 0.944", proc.stdout)
+        # テキストは、修正前に TypeError で止まっていた行より後の節も出す
+        self.assertIn("**区間の中央値**", proc.stdout)
+        # --json は終了コードでは落ちないので、値の型まで見る
+        self._events(rows)
+        proc = self.run_script(RETRO, "--json", env=self._env())
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        got = json.loads(proc.stdout)
+        self.assertEqual(round(got["agents_fleet_r"], 3), 0.944)
+        self.assertEqual(got["finding_ledger"]["runs"], 2)
+
     def test_strong_correlation_inside_a_tier_is_reported_but_never_warned(self):
         """層別で黙らせすぎない liveness — tier 内で高ければ**表と注記には出る**.
 
