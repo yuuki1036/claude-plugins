@@ -1,7 +1,7 @@
 {
   "name": "code-review",
-  "version": "2.185.0",
-  "description": "Phase 0 トリアージ + 動的エージェント構成のコードレビュー。confidence × severity の 2 軸で報告閾値を制御し、diff の性質と規模に応じて explorer → reviewer → 反証レイヤーを構成する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）に対応。",
+  "version": "2.186.0",
+  "description": "Phase 0 トリアージ + 動的エージェント構成のコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）は diff の性質と規模に応じて explorer → reviewer → 反証レイヤーを構成し、コミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）は組み込みの /code-review を中核に仕様整合と推敲を添える。",
   "author": {
     "name": "yuki"
   },
@@ -28,7 +28,7 @@
       "name": "kvault",
       "type": "cli_tool",
       "required": false,
-      "description": "knowledge vault CLI。self-review Step 1.5 / review Step 2.6 の Vault 照合で使用（MCP ツール search_knowledge があればそちらを優先）、どちらも無ければ skip（後方互換）"
+      "description": "knowledge vault CLI。review Step 2.6 の Vault 照合で使用（MCP ツール search_knowledge があればそちらを優先）、どちらも無ければ skip（後方互換）"
     },
     {
       "name": "writing-polish",

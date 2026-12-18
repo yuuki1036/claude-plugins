@@ -2602,6 +2602,8 @@ class ReviewerModelArgumentTest(unittest.TestCase):
 
     口はモデルが読む本文だけにあるので、本文の約束を見る。reviewer の起動行が引数を参照しないと
     Sonnet の腕が Opus のまま記録され、skeptic などの行が引数を参照すると比較の条件が崩れる。
+    self-review は組み込みの /code-review を中核にしてから、引数が効くのは spec-compliance の行だけで、
+    組み込みを包む agent は替えない（GitHub issue #691）。
     """
 
     SKILLS = ("self-review", "review")
@@ -2609,30 +2611,28 @@ class ReviewerModelArgumentTest(unittest.TestCase):
     def flow(self, skill: str) -> list[str]:
         return flow_text(PLUGIN / "skills" / skill / "SKILL.md").splitlines()
 
-    def launch_lines(self, skill: str) -> dict[str, str]:
-        lines = self.flow(skill)
-        reviewer = [ln for ln in lines if "各 reviewer を `model: opus` で並列起動する" in ln]
-        skeptic = [ln for ln in lines if "**冷や読み skeptic の相乗り**" in ln]
-        self.assertEqual(len(reviewer), 1, skill)
-        self.assertEqual(len(skeptic), 1, skill)
-        return {"reviewer": reviewer[0], "skeptic": skeptic[0]}
+    def only_line(self, skill: str, needle: str) -> str:
+        lines = [ln for ln in self.flow(skill) if needle in ln]
+        self.assertEqual(len(lines), 1, f"{skill}: {needle}")
+        return lines[0]
 
     def test_reviewer_launch_switches_only_on_sonnet(self):
-        for skill in self.SKILLS:
-            with self.subTest(skill=skill):
-                line = self.launch_lines(skill)["reviewer"]
-                self.assertIn("`--reviewer-model sonnet` があれば reviewer の行だけ `model: sonnet`", line)
+        line = self.only_line("review", "各 reviewer を `model: opus` で並列起動する")
+        self.assertIn("`--reviewer-model sonnet` があれば reviewer の行だけ `model: sonnet`", line)
+        line = self.only_line("self-review", "spec-compliance の reviewer を `model: opus` で起動する")
+        self.assertIn("`--reviewer-model sonnet` があれば spec-compliance の行だけ `model: sonnet`", line)
 
     def test_other_layers_do_not_follow_the_argument(self):
-        for skill in self.SKILLS:
-            with self.subTest(skill=skill):
-                line = self.launch_lines(skill)["skeptic"]
-                self.assertIn("`model: opus`", line)
-                self.assertNotIn("reviewer-model", line)
-        md_polish = [ln for ln in self.flow("self-review") if "**Markdown 推敲の相乗り**" in ln]
-        self.assertEqual(len(md_polish), 1)
-        self.assertIn("`model: opus`", md_polish[0])
-        self.assertNotIn("reviewer-model", md_polish[0])
+        others = {
+            "review": ["**冷や読み skeptic の相乗り**"],
+            "self-review": ["**組み込みを包む agent（必須）**", "**Markdown 推敲の相乗り**"],
+        }
+        for skill, needles in others.items():
+            for needle in needles:
+                with self.subTest(skill=skill, layer=needle):
+                    line = self.only_line(skill, needle)
+                    self.assertIn("`model: opus`", line)
+                    self.assertNotIn("reviewer-model", line)
 
     def test_definition_accepts_only_opus_and_sonnet(self):
         for skill in self.SKILLS:
@@ -2651,7 +2651,6 @@ class ReviewerModelArgumentTest(unittest.TestCase):
                 hint = next(ln for ln in text.splitlines() if ln.startswith("argument-hint:"))
                 self.assertIn("[--reviewer-model <opus|sonnet>]", hint)
                 self.assertIn("値が opus か sonnet でなければ、レビューを始めずに", text)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -224,6 +224,14 @@ for e in events:
                    and isinstance(v, int) and not isinstance(v, bool))
     declared += sum(1 for f in ("recall_skeptic", "meta_reviewer", "md_polish")
                     if isinstance(p.get(f), dict) and p[f].get("fired") is True)
+    # 組み込みを包む agent とコメント推敲の専任 agent（#691）。`builtin_review` を持つ回だけ足す
+    br = p.get("builtin_review")
+    if isinstance(br, dict):
+        launched = br.get("launched")
+        if isinstance(launched, int) and not isinstance(launched, bool) and launched > 0:
+            declared += launched
+        if isinstance(p.get("comment_polish"), dict) and p["comment_polish"].get("fired") is True:
+            declared += 1
 
     # 期待 wave 本数。**式の正本は `lib/wave_expect.py`**（publish / retro と共有する）。
     # 以前はここに publish の式の複製を置き、一致を回帰テストで縛っていた（`declared` を

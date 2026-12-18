@@ -1,30 +1,47 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-guide.md#0 @9188e5a6 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
 <!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
-### 3. 探索フェーズ（explorer 並列起動）
+### 3. 一括発行（組み込みを包む agent + 仕様整合 + 推敲）
 
-Phase 0 が explorer を 1 体以上配置した場合のみ実行。explorer が不要と判断された場合はスキップして Step 3.9 へ。
+**プロンプトテンプレートは Read しない。パスを渡して agent 自身に読ませる**（orchestration-guide.md `## 3.5`）。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）。`isolation: "worktree"` は使用しない。
 
-Phase 0 の構成テーブルに従い、各 explorer を `model: sonnet`・`effort: medium` で並列起動する（層ごとの effort の正本は orchestration-guide.md `## 5`）:
-- プロンプト冒頭で次の **2 パスを Read せよ**と指示する（本文は書かない。組み立て方の正本: `${CLAUDE_PLUGIN_ROOT}/references/explorer-prompts.md`。パスの渡し方は Step 4 の冒頭と同じ）:
-  - `${CLAUDE_PLUGIN_ROOT}/references/prompts/explorer-common.md`
-  - `${CLAUDE_PLUGIN_ROOT}/references/prompts/explorer/<focus>.md`
-- 可変部として Phase 0 が決定した focus・対象ファイル・関数、**プラグインの実パス**（explorer-common.md の `{{PLUGIN_ROOT}}` の読み替え先。explorer は共通ブロックを受け取らないので、ここで渡すのが唯一の経路）、および **Step 1 の `$DIFF_FILE` のパスと担当ファイル名**を渡す（`diff-slice.sh` で自分の担当ぶんを切り出せることも明記する。`--since` の回は `$DIFF_FILE` として `delta_file` を渡す）
-- `isolation: "worktree"` は使用しない（セルフレビューは未コミット変更を含むため）
-- **全 explorer の Agent call を同一メッセージ内で一括発行し、全体の結果が届くまで次へ進まない**（orchestration-guide.md `## 0`。起動は常に非同期で、結果は完了通知で届く）。**`mark t1` の応答で出す explorer を列挙してから発行に移る**（発行直前チェックポイント / `## 0`。実測の違反のうち 1 件は explorer を 1 体ずつ出した型 — #220）
+1. **共通ブロックを書く**（仕様整合・コメント推敲・Markdown 推敲のどれかを起動する回だけ）: Step 1 の `## meta` が出す `agent_ctx_file=` のパスに **Write で 1 回だけ**書き出し、各プロンプトには「まず `<agent_ctx_file>` を Read せよ」の 1 行だけを置く。**入れる項目・フォールバックの正本は orchestration-guide.md `## 3.5`「可変部の共通ブロックに入れるもの」**
+   - **self-review 固有**: **PR 番号・HEAD SHA・`{{MAIN_ROOT}}` は入れない**（PR を持たず worktree も使わないので、テンプレートの worktree セットアップ節は適用外である旨を共通ブロックに明記する）
+   - **`--since` の回は `delta_file=<## delta の delta_file>` を入れる**（diff 全体の `diff_file` はそのまま。読み方は reviewer-common.md「delta が主な対象」）
+   - `prior_fixes:` は入れない（下の仕様整合の行だけにインラインで渡す / #313）
+2. **列挙する**: 書き出した応答（書かない回は次の `mark t1` の応答）の中で、この wave に出す Agent call を列挙する（発行直前チェックポイント / orchestration-guide.md `## 0`。列挙より後に思いついた agent は後追いせず、列挙をやり直して 1 メッセージで出し直す — #220）
+3. **fleet 区間の開始マーカーを打つ**（orchestration-measurement.md `## 14`）:
 
-一括発行の**直前**に fleet 区間の開始マーカーを記録する（**agent wave はすべて fleet 側に入れる**。explorer を triage 区間に含めると `duration_triage_min` が「メイン思考の代理指標」でなくなる。orchestration-measurement.md `## 14`）:
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t1
+   ```
 
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t1
-```
+4. **1 つのメッセージで一括発行する**（orchestration-guide.md `## 0`。起動は常に非同期で、結果は完了通知で届く）:
+   - **組み込みを包む agent（必須）**: `model: opus`・`effort: high` で 1 体起動する。プロンプトは「`${CLAUDE_PLUGIN_ROOT}/references/prompts/builtin-review.md` を Read して従う」と `args: <Step 2.3 の builtin_args の値>` の 2 行だけで、diff・仕様・Issue・共通ブロックは渡さない（組み込みが自分で差分を読む）。Step 2.3 の `builtin_target_mode` が `none` の回は起動しない
+   - **仕様整合（Step 2.2 で起動すると決めた回）**: spec-compliance の reviewer を `model: opus` で起動する（引数に `--reviewer-model sonnet` があれば spec-compliance の行だけ `model: sonnet`）。effort は `high` を spawn ごとに渡す（実行時 `${CLAUDE_EFFORT}` には連動させない / orchestration-guide.md `## 5`）
+     - **Read させる**: `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/spec-compliance.md`、共通ブロック。セッションコンテキストが有効なときは `${CLAUDE_PLUGIN_ROOT}/references/prompts/session-context.md` も（confidence −30 の規約はここにある）。`pr-context-rules.md` は渡さない（self-review は PR を持たない）
+     - **仕様ファイル**: delta が空の回は plan を呼ばない（Step 2.1）ので、session-context の `issue_id` の Issue ファイルと `--spec` のファイルを同じ形で添える。それ以外の回は Step 2.1 の plan の `spec_source` 行のうち `spec`（`--spec`）/ `repo-spec-touched` / `repo-spec-ref` のパスを「仕様ファイル: `<path>`（`<label>`。Read して照合元にする）」で 1 行ずつ添える（本文は転記しない）。`repo-spec-touched` には「変更した行の節を節ごと読み、同じ節の古い説明も見る」を添える
+     - **担当ファイル**: diff の全ファイル（`--since` の回は delta のファイルを先に挙げる）
+     - **スコープの注入**（`md-polish` と `design-review` は観点ではないので `exclude` の値から外す）:
 
-全 explorer の完了を待ち、結果を収集する。**回収した直後**に explorer wave の終了マーカーを記録し（`t1`→ explorer 打点 = explorer wave の実時間。orchestration-measurement.md `## 14`。`TS_FILE` は Step 1 と同じ導出式）、各 explorer の `#### 確定事実` 欄を集約して **合計 10 行以内**にまとめておく（Step 4 で全 reviewer に注入する枠。無ければ no-op）:
+       ```
+       review focus: {{ focus or "全件" }}
+       already verified (do not re-report): {{ exclude or "none" }}
+       ```
 
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave --explorer   # 複数メッセージに分けてしまった場合も wave ごとに毎回打つ（行数が agents.explorer_waves になる・#122）
-```
+     - **前回の指摘への修正**: `## prior-fixes` の行のうち観点が `spec-compliance` の行だけを `prior_fixes:` としてインラインで並べる（読み方は reviewer-common.md「前回の指摘への修正」）
+   - <!-- COMMENT-POLISH: attach --> **コメント推敲（Step 2.2 で起動すると決めた回）**: 専任の agent を 1 体 `model: opus`・`effort: high` で起動し、`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` と共通ブロックを Read させる（B 系統は Focus テンプレートではないので、reviewer の起動とは別に渡す。渡し漏れは機能の silent な不発になるため、comment-polish 連結チェックが宣言とパスの両方を Critical で検証する）。severity を付けない別枠の `## コメント推敲提案` だけを返させる
+   - **Markdown 推敲の相乗り**: Step 2.2 で起動すると決めた回は、推敲 agent 1 体（`model: opus`, `effort: high`、プロンプトは `${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` をパス渡し）を **この一括発行に含める**。`agents` の内訳には数えない。組み立てと結果の扱いは `md-polish-guide.md` の 2・3 節
 
-**部分失敗耐性:** orchestration-guide.md `## 5` に従う（個別失敗で全体を中止せず `missing_coverage` に記録して続行）。
+**`--reviewer-model <opus|sonnet>` / `--reviewer-model=<opus|sonnet>`（仕様整合の reviewer のモデルの指定 / GitHub issue #674）:**
 
-**次は Step 3.9**（SKILL.md に戻り、その見出しを見る）
+spec-compliance の reviewer を起動するモデルを指定する。既定は `opus` で、指定しない回の挙動は変わらない。値は `opus` と `sonnet` だけを受け付け、それ以外（`haiku`・フルのモデル ID・空）は command の本文のとおりレビューを始める前に止まる（`opus` で続けると、比べるつもりの腕が Opus のまま記録される）。替わるのは spec-compliance の行だけで、組み込みを包む agent・コメント推敲・Markdown 推敲は `opus` のまま起動する。effort も今と同じく spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない）。
+
+recall fixture で Opus と Sonnet の見逃し・誤検知・費用を比べるための口で、既定を替えるものではない（2026-12-11 決定）。payload は reviewer のモデルを持たないので（sub のモデルは集合の `models.sub_distinct` だけ）、`sonnet` で回して publish した回は retro で Opus の回と分けられない。計測は `evals/fixtures/recall/README.md` の手順（plan mode で publish しない）で回す。**付けるのは利用者か呼び出し元 skill の手順だけ**で、モデルが自分の判断で足さない
+
+**回収**: 全員の結果が届くまで次へ進まない（一部の結果で写し替えを始めない／届いていない体の結果を推測で埋めない）。**回収した直後**に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave` を実行する（打点→`t2` = agent 非稼働が保証される synthesis 区間。後勝ちなので、下の起動し直しの後にも打つ / orchestration-measurement.md `## 14`）。
+
+**包む agent の起動し直し**: 包む agent の出力の `BUILTIN_REVIEW_STATUS:` が `ok` でない（`skill-error` / `unparsed`）、`<!-- BUILTIN_REVIEW_JSON_START -->` と `<!-- BUILTIN_REVIEW_JSON_END -->` の間の JSON 配列を読めない、または agent がエラーで終わった回は、**包む agent 1 体だけを 1 回だけ**起動し直し、回収した直後にもう一度 `mark wave` を打つ。`builtin_target_mode` が `paths` で `skill-error` だった回は、args から `builtin_target` の部分を除いた値で起動し直す（target を省いた既定の範囲に落とす。複数のパスを受け付けない版への備え）。この回の Step 6 の **範囲** の行と payload の `pushed_skipped` には、Step 2.3 が `paths` の回にも出した `pushed_skipped` / `default_base_differs`（既定に落としたときの値）を使う。起動し直しても `ok` にならなければ、Step 4 の失敗の扱いに進む。仕様整合と推敲の agent の失敗は起動し直さず、`missing_coverage` に記録して続行する（部分失敗耐性 / orchestration-guide.md `## 5`）
+
+**次は Step 4**（SKILL.md に戻り、その見出しを見る）

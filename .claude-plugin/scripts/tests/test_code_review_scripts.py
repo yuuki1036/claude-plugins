@@ -73,6 +73,12 @@ BASE_PAYLOAD = {
     "agents": {"explorer": 0, "reviewer": 2},
     # self-review だけの層（#243）。既定の publish は self-review なので、無いと `payload:md_polish` が立つ
     "md_polish": {"fired": False, "skip_reason": "no-md-prose", "suggested": 0},
+    # 同じく self-review だけの層（#691）。既定は「見る差分が無く組み込みを起動しなかった回」にして、
+    # 申告体数と `builtin-not-invoked` に効かせない（効かせるテストは `BuiltinLayerTest` が組む）
+    "builtin_review": {"fired": False, "skip_reason": "no-delta", "launched": 0, "target": "none",
+                       "pushed_skipped": 0,
+                       "returned": {"important": 0, "pre_existing": 0, "nit": 0},
+                       "excluded": 0, "demoted": 0},
 }
 
 
@@ -402,14 +408,15 @@ class SkipReasonValidationTest(ScriptTestBase):
         return p
 
     def test_canonical_vocabulary_passes(self):
-        """doc `## 16` が列挙する値は 3 層とも通る."""
+        """doc `## 16` が列挙する値は各層とも通る."""
         for field, allowed in (
                 ("adversarial_verify",
-                 ("effort", "config", "scope", "emergency", "no-eligible-findings")),
-                ("recall_skeptic", ("effort", "config", "no-surface", "emergency", "scope")),
+                 ("effort", "config", "scope", "emergency", "no-eligible-findings", "builtin")),
+                ("recall_skeptic", ("effort", "config", "no-surface", "emergency", "scope", "builtin")),
                 ("meta_reviewer", ("effort", "config", "no-high-severity", "size-tier",
-                                   "emergency", "scope")),
-                ("md_polish", ("no-md-prose", "embed", "scope", "not-installed"))):
+                                   "emergency", "scope", "builtin")),
+                ("md_polish", ("no-md-prose", "embed", "scope", "not-installed")),
+                ("builtin_review", ("skill-error", "unparsed", "wrapper-failed", "no-delta"))):
             for reason in allowed:
                 with self.subTest(field=field, reason=reason):
                     r = self.publish(self._payload(field, reason))
@@ -460,6 +467,15 @@ class SkipReasonValidationTest(ScriptTestBase):
         self.assertEqual(r.returncode, 1, "meta の語彙が skeptic で通っている")
         r = self.publish(self._payload("meta_reviewer", "no-surface"))
         self.assertEqual(r.returncode, 1, "skeptic の語彙が meta で通っている")
+
+    def test_builtin_review_has_its_own_vocabulary(self):
+        """組み込みを包む agent の層（#691）。`builtin` は self-review に無い 3 層の理由で、この層には無い."""
+        for bad in ("builtin", "effort", "no-md-prose"):
+            with self.subTest(bad=bad):
+                r = self.publish(self._payload("builtin_review", bad))
+                self.assertEqual(r.returncode, 1, "語彙外の %s が通っている" % bad)
+        r = self.publish(self._payload("md_polish", "no-delta"))
+        self.assertEqual(r.returncode, 1, "builtin_review の語彙が md_polish で通っている")
 
     def test_md_polish_has_its_own_vocabulary(self):
         """Markdown 推敲は effort を起動条件に使わないので `effort` を持たない（#243）."""
@@ -1217,7 +1233,11 @@ class AgentPromptTemplateTest(TranscriptFixture):
         focus_only = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/bug-detection.md` を Read せよ"
         skeptic_with_common = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
                                "`${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` を Read せよ")
-        for prompt, want in ((focus_only, 1), (skeptic_with_common, 0)):
+        # コメント推敲の専任 agent は comment-polish.md だけを読ませる（reviewer-common.md と組にしない / #691）。
+        # 組み込みを包む agent も単独のテンプレート
+        comment_only = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` を Read して従う"
+        wrapper = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/builtin-review.md` を Read して従う"
+        for prompt, want in ((focus_only, 1), (skeptic_with_common, 0), (comment_only, 0), (wrapper, 0)):
             with self.subTest(want=want):
                 self.write_transcript([[0]], prompts=[prompt])
                 r = subprocess.run(["bash", str(PLUGIN / "scripts" / "measure-tokens.sh"), "--json"],
@@ -1242,6 +1262,411 @@ class AgentPromptTemplateTest(TranscriptFixture):
                                    cwd=self.root, capture_output=True, text=True, env=self.env_home(), timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["agent_prompts"], {"total": 1, "handwritten": 0})
+
+
+class BuiltinLayerTest(TranscriptFixture):
+    """組み込みの `/code-review` を包む agent の層を計測に分ける（GitHub issue #691）.
+
+    fixture の形は 2026-12-17 の実測に揃える: fork の meta.json は `toolUseId` を持たず、`parentAgentId`
+    （包む agent のファイル名の id）と `spawnDepth: 2` を持つ。fork の各行は `version` を持つ。
+    組み込みの指示文は写さない（fork の本文は合成した文）。期待値はテスト内で手で数える。
+    """
+
+    WRAPPER = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/builtin-review.md` を Read して従う"
+    SPEC = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
+            "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/spec-compliance.md` を Read してから始める")
+    COMMENT = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` を Read して従う"
+    PLAIN = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
+             "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/bug-detection.md` を Read してから始める")
+    BASE = datetime(2026, 12, 17, 1, 0, 0)
+    #: 戻り値の本文（合成）。important 1 / nit 2
+    RESULT = ("レビューの結果:\n```json\n["
+              '{"file": "a.py", "line": 3, "summary": "s1", "failure_scenario": "f1", "severity": "important"},'
+              '{"file": "a.py", "line": 9, "summary": "s2", "failure_scenario": "f2", "severity": "nit"},'
+              '{"file": "b.py", "line": 1, "summary": "s3", "failure_scenario": "f3", "severity": "nit"}'
+              "]\n```")
+
+    def _ts(self, sec: int) -> str:
+        return (self.BASE + timedelta(seconds=sec)).isoformat() + "Z"
+
+    def _usage(self, sec: int, msg_id: str, out: int, *, cw: int = 0, cr: int = 0,
+               model: str = "claude-opus-5-5", version: str | None = None,
+               content: list | None = None) -> dict:
+        e: dict = {"type": "assistant", "timestamp": self._ts(sec),
+                   "message": {"id": msg_id, "model": model, "stop_reason": "end_turn",
+                               "content": content or [],
+                               "usage": {"output_tokens": out, "cache_creation_input_tokens": cw,
+                                         "cache_read_input_tokens": cr, "input_tokens": 1}}}
+        if version:
+            e.update(version=version, isSidechain=True, sessionId="s1")
+        return e
+
+    def _result(self, sec: int, tool_use_id: str, content, *, is_error: bool = False) -> dict:
+        blk: dict = {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
+        if is_error:
+            blk["is_error"] = True
+        return {"type": "user", "timestamp": self._ts(sec), "message": {"content": [blk]}}
+
+    def write_builtin(self, waves: list[list[tuple[str, str]]], *,
+                      forks: dict[str, list[str]] | None = None,
+                      skill_result: str | None = RESULT, skill_error: bool = False,
+                      grandchild: bool = True, copy_wrapper_message: bool = False,
+                      results: bool = True, abandoned: frozenset[str] = frozenset()) -> Path:
+        """main から `waves` を発行し、包む agent の fork（`forks`: 包む agent の key -> fork の版の並び）を置く.
+
+        `waves[i]` は同じメッセージから発行した `(key, 指示)` の並び。key は transcript のファイル名の id。
+        包む agent は Skill `code-review` を 1 回呼び、`skill_result` を受け取る。体の所要と usage:
+        包む agent は +2 秒（output 100）と +45 秒（output 50）、fork は +5 秒（output 200 / cache_write 1000 /
+        cache_read 3000）から 1 行ずつ 25 秒おき（output 300 ずつ）、孫は +20 秒（output 70）、
+        その他の体は +3 秒（output 40）。時刻は発行した wave の秒（10 秒おき）からの相対。
+        `results=False` なら main に Agent の結果を置かない。`abandoned` の key の体だけ結果を置かない（エラーで終わった体）。
+        `skill_result=None` なら Skill の結果の行を置かない
+        """
+        forks = forks or {}
+        d = self.home / ".claude" / "projects" / self.slug()
+        sub = d / "s1" / "subagents"
+        sub.mkdir(parents=True, exist_ok=True)
+        main = [self._usage(0, "m-0", 5)]
+
+        def put(key: str, rows: list[dict], meta: dict) -> None:
+            (sub / ("agent-%s.jsonl" % key)).write_text(
+                "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+            (sub / ("agent-%s.meta.json" % key)).write_text(json.dumps(meta), encoding="utf-8")
+
+        for n, wave in enumerate(waves):
+            t = 1 + 10 * n
+            main.append({"type": "assistant", "timestamp": self._ts(t), "message": {
+                "id": "msg-%d" % n, "content": [
+                    {"type": "tool_use", "id": "tu-%s" % key, "name": "Agent",
+                     "input": {"prompt": prompt}} for key, prompt in wave]}})
+            for key, prompt in wave:
+                meta = {"agentType": "general-purpose", "toolUseId": "tu-%s" % key, "spawnDepth": 1}
+                if results and key not in abandoned:
+                    main.append(self._result(t + 100, "tu-%s" % key, "done"))
+                if prompt != self.WRAPPER:
+                    put(key, [self._usage(t + 3, "%s-1" % key, 40)], meta)
+                    continue
+                skill = {"type": "tool_use", "id": "sk-%s" % key, "name": "Skill",
+                         "input": {"skill": "code-review", "args": "high --max-findings all"}}
+                rows = [self._usage(t + 2, "%s-1" % key, 100, content=[skill])]
+                if skill_result is not None:
+                    rows.append(self._result(t + 40, "sk-%s" % key, skill_result, is_error=skill_error))
+                put(key, rows + [self._usage(t + 45, "%s-2" % key, 50)], meta)
+                for i, versions in enumerate(forks.get(key, [])):
+                    fk = "f%s%d" % (key, i)
+                    rows: list[dict] = [{"type": "user", "timestamp": self._ts(t + 4), "version": versions[0],
+                                         "agentId": fk, "isSidechain": True, "sessionId": "s1",
+                                         "message": {"content": "合成した依頼文"}}]
+                    for j, ver in enumerate(versions):
+                        rows.append(self._usage(t + 5 + 25 * j, "%s-%d" % (fk, j), 200 if j == 0 else 300,
+                                                cw=1000 if j == 0 else 0, cr=3000 if j == 0 else 0,
+                                                version=ver))
+                    if copy_wrapper_message:
+                        # 親のメッセージの複製（同じ message.id）。外（包む agent）に帰属させる
+                        rows.append(self._usage(t + 6, "%s-1" % key, 100, version=versions[0]))
+                    if grandchild:
+                        rows.append(self._usage(t + 6, "%s-spawn" % fk, 0, version=versions[0], content=[
+                            {"type": "tool_use", "id": "tu-g%s" % fk, "name": "Agent",
+                             "input": {"prompt": "合成した孫への依頼"}}]))
+                        rows.append(self._result(t + 21, "tu-g%s" % fk, "done"))
+                        put("g%s" % fk, [self._usage(t + 20, "g%s-1" % fk, 70, version=versions[0])],
+                            {"agentType": "general-purpose", "toolUseId": "tu-g%s" % fk, "spawnDepth": 3})
+                    put(fk, rows, {"agentType": "general-purpose", "isBuiltIn": True,
+                                   "parentAgentId": key, "spawnDepth": 2, "requestShape": "foreground"})
+        path = d / "s1.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in main), encoding="utf-8")
+        return path
+
+    def measure(self, path: Path) -> dict:
+        r = self.run_script(MEASURE, "--session", str(path), "--json", env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def standard(self, **kw) -> Path:
+        """包む agent + spec-compliance を 1 通で発行し、fork 1 体（孫 1 体）が走った回."""
+        return self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)]],
+                                  forks={"w": [("2.1.351", "2.1.351")]}, **kw)
+
+    def builtin_payload(self, **builtin) -> dict:
+        p = json.loads(json.dumps(BASE_PAYLOAD))
+        p["agents"] = {"explorer": 0, "reviewer": 1}
+        p["builtin_review"] = dict({"fired": True, "skip_reason": None, "launched": 1, "target": "range",
+                                    "pushed_skipped": 0,
+                                    "returned": {"important": 1, "pre_existing": 0, "nit": 2},
+                                    "excluded": 0, "demoted": 0}, **builtin)
+        return p
+
+    def size_file(self) -> Path:
+        proc = subprocess.run(
+            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; '
+                           'review_path size', "_", str(PLUGIN)],
+            cwd=self.root, capture_output=True, text=True, env=self.env_home())
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return Path(proc.stdout.strip())
+
+    # ---- measure-tokens.sh --------------------------------------------------------
+
+    def test_the_fork_and_its_grandchild_form_the_builtin_subtree(self):
+        d = self.measure(self.standard())
+        disp, b = d["dispatch"], d["layers"]["builtin"]
+        # w / s / fork / 孫 の 4 体。fork と孫が部分木、w と s が結果の返った depth 1
+        self.assertEqual((disp["agents"], disp["agents_builtin"], disp["agents_completed"],
+                          disp["agents_nested"], disp["agents_abandoned"]), (4, 2, 2, 0, 0))
+        self.assertNotIn("unresolved", disp, "toolUseId の無い fork を引き当て失敗に数えている")
+        self.assertEqual((disp["verdict"], disp["waves"], disp["wave_sizes"]), ("batched", 1, [2]))
+        self.assertEqual((b["invoked"], b["forks"], b["agents"], b["skill_calls"]), (True, 1, 2, 1))
+
+    def test_layer_usage_and_duration(self):
+        layers = self.measure(self.standard())["layers"]
+        b, w, s = layers["builtin"], layers["wrapper"], layers["spec_compliance"]
+        # fork: 200 + 300 / 孫: 70 / fork が孫を起動した行: 0。fork の行の時刻は BASE から +6〜+31 秒（wave の発行は +1 秒）
+        self.assertEqual((b["turns"], b["output"], b["cache_write"], b["cache_read"]), (4, 570, 1000, 3000))
+        self.assertEqual(b["duration_sec"], 25)
+        self.assertEqual((b["cc_versions"], b["models"]), (["2.1.351"], ["claude-opus-5-5"]))
+        self.assertEqual((w["agents"], w["turns"], w["output"], w["duration_sec"], w["models"]),
+                         (1, 2, 150, 43, ["claude-opus-5-5"]))
+        self.assertEqual((s["agents"], s["turns"], s["output"]), (1, 1, 40))
+
+    def test_two_fork_versions_are_both_listed(self):
+        path = self.write_builtin([[("w", self.WRAPPER)]], forks={"w": [("2.1.350", "2.1.351")]})
+        self.assertEqual(self.measure(path)["layers"]["builtin"]["cc_versions"], ["2.1.350", "2.1.351"])
+
+    def test_a_message_in_the_subtree_and_outside_goes_outside(self):
+        """fork が親のメッセージを複製しても、部分木と sub の合計に二重に数えない."""
+        d = self.measure(self.standard(copy_wrapper_message=True))
+        self.assertEqual(d["layers"]["builtin"]["output"], 570, "複製を部分木に数えている")
+        self.assertEqual(d["layers"]["wrapper"]["output"], 150)
+        # sub: w 150 + s 40 + 部分木 570
+        self.assertEqual(d["sub"]["output"], 760)
+
+    def test_no_fork_means_not_invoked(self):
+        path = self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)]],
+                                  skill_result="Skill が失敗した", skill_error=True)
+        d = self.measure(path)
+        b = d["layers"]["builtin"]
+        self.assertEqual((b["invoked"], b["forks"], b["agents"], b["skill_calls"], b["returned"]),
+                         (False, 0, 0, 1, None))
+        self.assertEqual(d["dispatch"]["agents_builtin"], 0)
+
+    def test_returned_counts_from_the_skill_result(self):
+        self.assertEqual(self.measure(self.standard())["layers"]["builtin"]["returned"],
+                         {"important": 1, "pre_existing": 0, "nit": 2})
+
+    def test_returned_counts_need_a_readable_array(self):
+        for label, body, want in (
+                ("配列が無い", "指摘は見つからなかった", None),
+                ("語彙外の severity は important", '[{"file": "a", "severity": "major"}]',
+                 {"important": 1, "pre_existing": 0, "nit": 0}),
+                ("severity の無い配列", '[{"file": "a"}]', None),
+                ("空の配列", "結果: []", {"important": 0, "pre_existing": 0, "nit": 0}),
+                ("前置きの [] より後の配列", 'メモ [] の後に [{"severity": "pre_existing"}]',
+                 {"important": 0, "pre_existing": 1, "nit": 0}),
+                ("ブロックの配列", [{"type": "text", "text": '[{"severity": "nit"}]'}],
+                 {"important": 0, "pre_existing": 0, "nit": 1}),
+                ("公開 docs の表記", '[{"severity": "Important"}, {"severity": "Pre-existing"}, {"severity": "NIT"}]',
+                 {"important": 1, "pre_existing": 1, "nit": 1})):
+            with self.subTest(label):
+                shutil.rmtree(self.home / ".claude" / "projects", ignore_errors=True)
+                path = self.standard(skill_result=body)
+                self.assertEqual(self.measure(path)["layers"]["builtin"]["returned"], want)
+
+    # ---- publish-review-event.sh ---------------------------------------------------
+
+    def test_publish_carries_builtin_run_and_spec_run(self):
+        self.standard()
+        r = self.publish(self.builtin_payload(), env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        p = self.last_payload()
+        self.assertEqual(p["builtin_run"], {
+            "schema": 1, "invoked": True, "cc_version": "2.1.351", "cc_versions": ["2.1.351"],
+            "model": "claude-opus-5-5", "duration_sec": 25, "agents": 2, "turns": 4,
+            "output_k": 0.6, "cache_write_k": 1.0, "cache_read_k": 3.0,
+            "wrapper": {"agents": 1, "turns": 2, "output_k": 0.1, "cache_write_k": 0.0,
+                        "cache_read_k": 0.0, "duration_sec": 43, "model": "claude-opus-5-5"}})
+        self.assertEqual(p["spec_run"], {"schema": 1, "agents": 1, "turns": 1, "output_k": 0.0,
+                                         "cache_write_k": 0.0, "cache_read_k": 0.0, "duration_sec": 0})
+        self.assertEqual(p["builtin_review"]["gate_schema"], 1)
+        for gap in ("builtin-not-invoked", "builtin-relay-mismatch", "agents-mismatch"):
+            self.assertNotIn(gap, p["measurement_gaps"])
+
+    def test_mixed_versions_do_not_pick_one(self):
+        self.write_builtin([[("w", self.WRAPPER)]], forks={"w": [("2.1.350", "2.1.351")]})
+        self.publish(dict(self.builtin_payload(), agents={"explorer": 0, "reviewer": 0}), env=self.env_home())
+        run = self.last_payload()["builtin_run"]
+        self.assertEqual((run["cc_version"], run["cc_versions"]), (None, ["2.1.350", "2.1.351"]))
+
+    def test_caller_written_runs_are_dropped(self):
+        self.standard()
+        self.publish(dict(self.builtin_payload(), builtin_run={"invoked": False, "agents": 99},
+                          spec_run={"agents": 99}), env=self.env_home())
+        p = self.last_payload()
+        self.assertEqual((p["builtin_run"]["invoked"], p["builtin_run"]["agents"], p["spec_run"]["agents"]),
+                         (True, 2, 1))
+
+    def test_caller_written_runs_are_dropped_without_a_transcript(self):
+        self.publish(dict(BASE_PAYLOAD, builtin_run={"invoked": True}, spec_run={"agents": 1}),
+                     env=self.env_home())
+        p = self.last_payload()
+        self.assertNotIn("builtin_run", p)
+        self.assertNotIn("spec_run", p)
+
+    def test_a_run_without_a_fork_is_flagged(self):
+        """組み込みを動かしたと申告したのに fork が無い回は手順外."""
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)]], skill_error=True)
+        r = self.publish(self.builtin_payload(returned=None), env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        p = self.last_payload()
+        self.assertFalse(p["builtin_run"]["invoked"])
+        self.assertIn("builtin-not-invoked", p["measurement_gaps"])
+        self.assertIn("WARN: 組み込みのレビュー（/code-review）を起動していない（fork の transcript が窓に無い）", r.stderr)
+        self.assertIn("`⚠️ 計測: 組み込みのレビューを起動していない（手順外 / #691）`", r.stderr)
+
+    def test_no_delta_is_not_flagged(self):
+        """見る差分が無い回は起動しないのが正当（skip_reason か size ファイルの delta_files=0）."""
+        self.write_builtin([[("s", self.SPEC)]])
+        self.publish(self.builtin_payload(launched=0, returned=None), env=self.env_home())
+        self.assertIn("builtin-not-invoked", self.last_payload()["measurement_gaps"],
+                      "前提: 同じ transcript で差分がある回は立つ")
+        no_delta = self.builtin_payload(fired=False, skip_reason="no-delta", launched=0, returned=None)
+        self.size_file().write_text("scope_mode=full\n", encoding="utf-8")
+        self.publish(no_delta, env=self.env_home())
+        self.assertIn("builtin-not-invoked", self.last_payload()["measurement_gaps"],
+                      "delta の無い回の no-delta の申告は認めない")
+        self.size_file().write_text("scope_mode=delta\ndelta_files=2\n", encoding="utf-8")
+        self.publish(no_delta, env=self.env_home())
+        self.assertIn("builtin-not-invoked", self.last_payload()["measurement_gaps"],
+                      "delta がある回の no-delta の申告は認めない")
+        self.size_file().write_text("scope_mode=delta\ndelta_files=0\n", encoding="utf-8")
+        self.publish(no_delta, env=self.env_home())
+        p = self.last_payload()
+        self.assertFalse(p["builtin_run"]["invoked"], "前提: fork が無い")
+        self.assertNotIn("builtin-not-invoked", p["measurement_gaps"])
+        self.publish(self.builtin_payload(launched=0, returned=None), env=self.env_home())
+        self.assertIn("builtin-not-invoked", self.last_payload()["measurement_gaps"],
+                      "delta が空でも前回の対象があれば組み込みを呼ぶ回なので、申告の無い回は立つ")
+
+    def test_declared_failure_without_the_wrapper_is_flagged(self):
+        """包む agent を起動せずに失敗と申告した回は、#691 のとおり手順外に数える."""
+        self.write_builtin([[("s", self.SPEC)]])
+        for reason in ("skill-error", "wrapper-failed", "unparsed"):
+            with self.subTest(reason=reason):
+                self.publish(self.builtin_payload(fired=False, skip_reason=reason, launched=0, returned=None),
+                             env=self.env_home())
+                self.assertIn("builtin-not-invoked", self.last_payload()["measurement_gaps"])
+
+    def test_relay_is_not_compared_when_the_failure_is_declared(self):
+        """失敗を申告した回は payload の件数が ok の戻りの写しではないので、突合しない."""
+        self.standard()
+        self.publish(self.builtin_payload(fired=False, skip_reason="wrapper-failed",
+                                          returned={"important": 0, "pre_existing": 0, "nit": 0}),
+                     env=self.env_home())
+        self.assertNotIn("builtin-relay-mismatch", self.last_payload()["measurement_gaps"])
+
+    def test_builtin_skip_reason_is_rejected_for_review(self):
+        """`builtin` は self-review の 3 層だけの理由で、review の publish では語彙外."""
+        p = json.loads(json.dumps(BASE_PAYLOAD))
+        p.pop("builtin_review", None)
+        p.pop("md_polish", None)
+        p["adversarial_verify"] = dict(p["adversarial_verify"], fired=False, skip_reason="builtin")
+        r = self.publish(p, plugin="code-review:review", env=self.env_home())
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("adversarial_verify.skip_reason が語彙外", r.stderr)
+
+    def test_declared_failure_is_not_flagged(self):
+        """Step 4 の 4.3 どおり失敗を申告した回は、fork が無くても手順外に数えない."""
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)]], skill_error=True)
+        for reason in ("skill-error", "wrapper-failed", "unparsed"):
+            with self.subTest(reason=reason):
+                r = self.publish(self.builtin_payload(fired=False, skip_reason=reason, returned=None),
+                                 env=self.env_home())
+                self.assertEqual(r.returncode, 0, r.stderr)
+                p = self.last_payload()
+                self.assertFalse(p["builtin_run"]["invoked"], "前提: fork が無い")
+                self.assertNotIn("builtin-not-invoked", p["measurement_gaps"])
+                self.assertNotIn("組み込みのレビューを起動していない", r.stderr)
+
+    def test_relay_mismatch(self):
+        self.standard()
+        r = self.publish(self.builtin_payload(returned={"important": 1, "pre_existing": 0, "nit": 1}),
+                         env=self.env_home())
+        self.assertIn("builtin-relay-mismatch", self.last_payload()["measurement_gaps"])
+        self.assertIn("`⚠️ 計測: 組み込みの戻り値の件数が受け渡しで変わった（#691）`", r.stderr)
+
+    def test_relay_is_not_compared_when_either_side_is_unreadable(self):
+        self.standard(skill_result="読めない本文")
+        self.publish(self.builtin_payload(), env=self.env_home())
+        self.assertNotIn("builtin-relay-mismatch", self.last_payload()["measurement_gaps"])
+
+    def test_launched_and_comment_polish_are_declared(self):
+        """申告は reviewer（spec-compliance）+ 包む agent + コメント推敲の専任 agent。fork と孫は数えない."""
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC), ("c", self.COMMENT)]],
+                           forks={"w": [("2.1.351",)]})
+        for fired, want in ((True, False), (False, True)):
+            with self.subTest(comment_polish_fired=fired):
+                self.publish(dict(self.builtin_payload(), comment_polish={"fired": fired, "suggested": 0}),
+                             env=self.env_home())
+                p = self.last_payload()
+                self.assertEqual(p["dispatch"]["agents_completed"], 3, "前提: w / s / c が完了")
+                self.assertEqual("agents-mismatch" in p["measurement_gaps"], want)
+
+    def test_undecomposed_runs_compare_without_the_subtree(self):
+        """結果を引けず分解できない回も、総数から組み込みの部分木を引いて申告と比べる."""
+        # 結果の行が 1 つも無い回（Skill と孫の結果も置かない）
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)]], forks={"w": [("2.1.351",)]},
+                           results=False, skill_result=None, grandchild=False)
+        self.publish(self.builtin_payload(), env=self.env_home())
+        p = self.last_payload()
+        self.assertEqual((p["dispatch"]["agents"], p["dispatch"]["agents_completed"],
+                          p["dispatch"]["agents_builtin"]), (3, None, 1), "前提: 分解できない回")
+        self.assertNotIn("agents-mismatch", p["measurement_gaps"])
+        self.publish(self.builtin_payload(launched=2), env=self.env_home())
+        self.assertIn("agents-mismatch", self.last_payload()["measurement_gaps"])
+
+    def test_a_relaunch_after_an_abandoned_wrapper_is_not_a_mismatch(self):
+        """1 体目の包む agent がエラーで終わり（abandoned）、起動し直した回は、申告 launched=2 と completed がずれても一致とみなす."""
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)], [("v", self.WRAPPER)]],
+                           forks={"v": [("2.1.351",)]}, abandoned=frozenset({"w"}))
+        self.publish(self.builtin_payload(launched=2), env=self.env_home())
+        p = self.last_payload()
+        self.assertEqual((p["dispatch"]["agents_completed"], p["dispatch"]["agents_abandoned"]), (2, 1),
+                         "前提: 1 体目は abandoned")
+        self.assertNotIn("agents-mismatch", p["measurement_gaps"])
+        # 不足が abandoned（1 体）を超える申告（launched=3）は許さない
+        self.publish(self.builtin_payload(launched=3), env=self.env_home())
+        self.assertIn("agents-mismatch", self.last_payload()["measurement_gaps"])
+
+    def test_old_payload_does_not_add_comment_polish(self):
+        """`builtin_review` の無い旧形では `comment_polish.fired` は reviewer への連結で、体を増やさない."""
+        self.write_builtin([[("a", self.PLAIN), ("b", self.PLAIN)]])
+        for with_builtin, want in ((False, False), (True, True)):
+            with self.subTest(with_builtin=with_builtin):
+                p = dict(BASE_PAYLOAD, agents={"explorer": 0, "reviewer": 2},
+                         comment_polish={"fired": True, "suggested": 1})
+                if not with_builtin:
+                    del p["builtin_review"]
+                self.publish(p, env=self.env_home())
+                self.assertEqual("agents-mismatch" in self.last_payload()["measurement_gaps"], want)
+
+    def test_a_relaunch_is_not_a_wave_split(self):
+        """包む agent の起動し直しは前の体が返ってからしか出せないので、2 本目の wave を期待に入れる."""
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)], [("v", self.WRAPPER)]],
+                           forks={"v": [("2.1.351",)]})
+        self.publish(self.builtin_payload(launched=2), env=self.env_home())
+        p = self.last_payload()
+        self.assertNotIn("agents-mismatch", p["measurement_gaps"], "前提: 申告が揃っている")
+        self.assertEqual((p["dispatch"]["waves_effective"], p["dispatch"]["waves_expected"]), (2, 2))
+        self.assertNotIn("wave-split", p["measurement_gaps"])
+
+    def test_missing_fired_and_skip_reason_are_gaps(self):
+        for builtin, gap in (({"launched": 1}, "payload:builtin_review.fired"),
+                             ({"fired": False, "launched": 0}, "payload:builtin_review.skip_reason")):
+            with self.subTest(gap=gap):
+                self.publish(dict(BASE_PAYLOAD, builtin_review=builtin), env=self.env_home())
+                self.assertIn(gap, self.last_payload()["measurement_gaps"])
+        self.publish(env=self.env_home())
+        gaps = self.last_payload()["measurement_gaps"]
+        self.assertNotIn("payload:builtin_review.fired", gaps)
+        self.assertNotIn("payload:builtin_review.skip_reason", gaps)
 
 
 class TokenAndDispatchPayloadTest(TranscriptFixture):
@@ -3600,6 +4025,18 @@ class SchemaMarkerInjectionTest(ScriptTestBase):
         self.publish()
         self.assertEqual(self.last_payload()["md_polish"]["gate_schema"], 1)
 
+    def test_builtin_review_marker_is_injected_and_missing_is_a_self_review_gap(self):
+        """self-review だけの層（#691）。review の publish では不在が正常."""
+        self.publish(dict(BASE_PAYLOAD, builtin_review=dict(BASE_PAYLOAD["builtin_review"], gate_schema=9)))
+        self.assertEqual(self.last_payload()["builtin_review"]["gate_schema"], 1)
+        payload = {k: v for k, v in BASE_PAYLOAD.items() if k != "builtin_review"}
+        self.publish(payload)
+        self.assertIn("payload:builtin_review", self.last_payload()["measurement_gaps"])
+        self.publish(payload, "code-review:review")
+        p = self.last_payload()
+        self.assertNotIn("payload:builtin_review", p["measurement_gaps"])
+        self.assertNotIn("builtin_review", p, "無い層を捏造している")
+
     def test_missing_md_polish_is_a_gap_only_for_self_review(self):
         """self-review だけの層。review の publish で毎回 gap と WARN を出さない（#243）."""
         payload = {k: v for k, v in BASE_PAYLOAD.items() if k != "md_polish"}
@@ -5173,8 +5610,8 @@ class RetroWaveSplitDenominatorTest(RetroFixture):
 
     # ---- 上限超過は申告が壊れていても違反と確定する（GitHub issue #220） ------
     def test_a_mismatched_run_over_the_maximum_is_a_confirmed_violation(self):
-        """全層起動の上限（7 本）を超えた回は `agents-mismatch` でも抑止しない（実測 `[1×14]`）."""
-        self._events([self._run(8, 2, ["agents-mismatch"])]
+        """全層起動の上限（8 本）を超えた回は `agents-mismatch` でも抑止しない（実測 `[1×14]`）."""
+        self._events([self._run(9, 2, ["agents-mismatch"])]
                      + [self._run(2, 2, []) for _ in range(4)])
         out = self.run_script(RETRO, env=self._env()).stdout
         self.assertIn("判定できた 5 件中 1 件が規約違反", out)
@@ -5185,14 +5622,14 @@ class RetroWaveSplitDenominatorTest(RetroFixture):
         self.assertEqual(j["kinds"].get("over-max"), 1)
 
     def test_a_mismatched_run_at_the_maximum_stays_suppressed(self):
-        """ちょうど 7 本は正当な構成でも起こりうるので確定しない（境界を広げる変異を殺す）."""
-        self._events([self._run(7, 2, ["agents-mismatch"])])
+        """ちょうど 8 本は正当な構成でも起こりうるので確定しない（境界を広げる変異を殺す）."""
+        self._events([self._run(8, 2, ["agents-mismatch"])])
         j = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["wave_split"]
         self.assertEqual((j["judged"], j["n"], j["suppressed"]), (0, 0, 1))
 
     def test_the_maximum_is_compared_with_effective_waves(self):
         """捨てられた試行を除いた `waves_effective` で比べる（生の `waves` は再試行で膨らむ）."""
-        row = self._run(9, 2, ["agents-mismatch"])
+        row = self._run(10, 2, ["agents-mismatch"])
         row["dispatch"]["waves_effective"] = 3
         self._events([row])
         j = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["wave_split"]
@@ -7044,6 +7481,22 @@ class ReviewBackfillTest(TranscriptFixture):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["declared"], 2, "推敲 agent を足していない")
         self.assertEqual(rows[0]["agents_diff"], 0)
+
+    def test_declared_counts_the_builtin_wrapper_and_comment_polish(self):
+        """組み込みを包む agent（起動し直しを含む）とコメント推敲の専任 agent を publish と同じく足す（#691）."""
+        self.write_transcript([[60], [300]], ends={0: 180, 1: 420}, base=self.BASE)
+        p = self.payload(agents={"explorer": 0, "reviewer": 1},
+                         builtin_review={"fired": True, "launched": 2}, comment_polish={"fired": True})
+        rows = json.loads(self.backfill(self.write_events(p), "--json").stdout)["backfilled"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["declared"], 4, "包む agent かコメント推敲の agent を足していない")
+
+    def test_declared_ignores_comment_polish_without_builtin_review(self):
+        """旧形の payload の `comment_polish.fired` は reviewer に連結した B 系統で、体を増やさない."""
+        self.write_transcript([[60], [300]], ends={0: 180, 1: 420}, base=self.BASE)
+        p = self.payload(agents={"explorer": 1, "reviewer": 1}, comment_polish={"fired": True})
+        rows = json.loads(self.backfill(self.write_events(p), "--json").stdout)["backfilled"]
+        self.assertEqual(rows[0]["declared"], 2, "旧形のコメント推敲を体に足している")
 
     def test_agents_outside_the_window_exclude_the_run(self):
         """**窓の外にも同セッションの agent がいる回は使わない。** `measure-tokens.sh` の
@@ -9777,6 +10230,30 @@ class RetroMdPolishTest(RetroFixture):
                  for t in json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["tiers"]}
         self.assertEqual(tiers["high/small"], 3, "起動した推敲 agent を体数に足していない")
         self.assertEqual(tiers["high/large"], 2, "起動していない推敲 agent を足している")
+
+    def test_total_agents_counts_the_builtin_wrapper_and_comment_polish(self):
+        """組み込みを包む agent とコメント推敲の専任 agent を体数に足す。旧形の comment_polish は足さない（#691）."""
+        new = {"effort": "high", "measurement_gaps": [], "size_tier": "small", "duration_fleet_min": 10,
+               "agents": {"explorer": 0, "reviewer": 1},
+               "builtin_review": {"fired": True, "launched": 2}, "comment_polish": {"fired": True}}
+        old = {"effort": "high", "measurement_gaps": [], "size_tier": "large", "duration_fleet_min": 10,
+               "agents": {"explorer": 0, "reviewer": 2}, "comment_polish": {"fired": True}}
+        self._events([new, old])
+        tiers = {t["key"]: t["agents_median"]
+                 for t in json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["tiers"]}
+        self.assertEqual(tiers["high/small"], 4, "包む agent かコメント推敲の agent を体数に足していない")
+        self.assertEqual(tiers["high/large"], 2, "旧形のコメント推敲を体数に足している")
+
+    def test_builtin_skip_is_out_of_scope_for_the_layer_denominators(self):
+        """組み込みに置き換えた self-review の `builtin`（層が無い）は設計上の非該当。分母に入れない（#691）."""
+        fired = {"fired": True, "skip_reason": None, "gate_schema": 3, "calibration_schema": 3,
+                 "confirmed": 1, "refuted": 0, "uncertain": 0, "severity_inflated": 0, "contested": 0}
+        none = {"fired": False, "skip_reason": "builtin", "gate_schema": 3, "calibration_schema": 3}
+        base = {"effort": "high", "measurement_gaps": []}
+        self._events([dict(base, adversarial_verify=dict(fired)),
+                      dict(base, adversarial_verify=dict(none)), dict(base, adversarial_verify=dict(none))])
+        adv = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["adversarial_verify"]
+        self.assertEqual((adv["n"], adv["dropped_scope"], adv["skips"].get("builtin")), (1, 2, 2))
 
     def test_md_polish_gaps_use_the_self_review_denominator(self):
         """self-review でしか立たない gap。review の回で薄めない（`late-publish` と同じ扱い）."""

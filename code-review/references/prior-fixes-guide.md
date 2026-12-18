@@ -6,13 +6,13 @@
 
 - **なぜ要るか**: 指摘を受けた修正は、指摘されたケースだけに合わせた狭い直し方になりやすく、最も見直しが要る行になる。ところが `--focus` や共通ブロックのスコープで「前回以降」に絞ると、その修正も「前回以前」に入って検証済みになり、どのレビューにも見られなかった（実測: 5 回の self-review で報告 0 件にした PR が、外部レビューで、直したフラグが同じ形の別の 2 ケースを拾っていないと指摘された）
 
-## 1. `## prior-fixes` が出た回（Step 1 → Phase 0 → Step 4 → Step 6）
+## 1. `## prior-fixes` が出た回（Step 1 → Step 2 → Step 3 → Step 6）
 
-出力は、前回の Step 7 で直した指摘のうち、今回の diff が触ったファイルの分（`file:line<TAB>観点<TAB>要旨`。行番号は指摘した時点のもので、修正でずれていることがある）。次の 3 つを守る:
+出力は、前回の Step 7 で直した指摘のうち、今回の diff が触ったファイルの分（`file:line<TAB>観点<TAB>要旨`。行番号は指摘した時点のもので、修正でずれていることがある）。次を守る:
 
-- **絞り込みの例外**: `--focus` / `--exclude` や共通ブロックのスコープ（「前回以降」など）で範囲を絞った回でも、この行を検証済み（`already verified`）に入れない。各行の観点の reviewer を構成に入れ（`--focus` に無い観点でも入れる）、その reviewer の担当ファイルに当該ファイルを含める。実効上限に収まらなければ既存の reviewer に相乗りさせる — **ただし `--since` の回は triage-guide.md `### 6.5` に従い、固定上限の内側では相乗りにせず専任を起動する**
-- **観点のキーが reviewer の観点でない行**: `specialist-*` はその specialist を red-flag の有無によらず起動して割り当てる（修正が red-flag の形を消すと、delta では起動しなくなる）。`recall-skeptic` / `meta` / 語彙外のキーは reviewer-bugs に割り当てる（skeptic と meta は前回の対象を受け取らない層なので、確かめ役にならない）
-- Step 4 で、**reviewer と specialist のプロンプトにだけ** `prior_fixes:` として各行をそのまま並べる（読み方は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「前回の指摘への修正」）。共通ブロックには入れない — 共通ブロックは skeptic にも届き、前回の指摘が渡ると findings 非注入の独立性が崩れる（#313）
+- **絞り込みの例外**: `--focus` / `--exclude` や `--since` で範囲を絞った回でも、この行を検証済み（`already verified`）に入れない。**前回の対象のファイルは組み込みのレビューの target に入れる** — `--since` の回は Step 2 の `builtin-target.sh` に `--prior-files` で渡し、delta のパスに足す（`--since` の無い回は diff 全体が target なので、足さなくても入っている。ただし target を省いた回に組み込みが push 済みの commit を飛ばすと、そこにある前回の修正は見ない。その数は **範囲** の行に出る）
+- **観点が `spec-compliance` の行だけを仕様整合の reviewer に渡す**（`--focus` に無くても、仕様ソースがあればこの行のために起動する）。それ以外の観点（`builtin-review`・旧版の観点のキー・`specialist-*`・`recall-skeptic` / `meta`）の行は、組み込みのレビューが target のファイルとして見る（組み込みは前回の指摘を受け取らないので、行と要旨は渡さない）
+- Step 3 で、**仕様整合の reviewer のプロンプトにだけ** `prior_fixes:` として該当の行をそのまま並べる（読み方は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「前回の指摘への修正」）。共通ブロックには入れない — 共通ブロックは推敲の agent にも届き、前回の指摘は推敲に要らない（#313）
 - Step 6 のレポートの `**前回の指摘への修正**` の行に、確認対象に戻した件数と観点を出す
 
 ## 2. 記録する回（Step 7）

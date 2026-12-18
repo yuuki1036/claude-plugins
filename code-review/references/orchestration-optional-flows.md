@@ -5,7 +5,7 @@
 | 節 | フロー | 適用条件 |
 |---|---|---|
 | `## 2` | Issue ファイル必読フロー | review。plan が `spec_source	issue-file` の行を出した（issue-workflow 併用時）か、PR に紐づく GitHub Issue がある |
-| `## 11` | Vault 照合 | self-review Step 1.5 / review Step 2.6。MCP ツール `search_knowledge` か `kvault` が使える |
+| `## 11` | Vault 照合 | review Step 2.6（self-review は #691 で持たなくなった）。MCP ツール `search_knowledge` か `kvault` が使える |
 | `## 12` | 訂正の伝播前ガード | self-review Step 7。findings を本文へ反映する段 |
 | `## 15` | embed mode の構造化 findings JSON | self-review に `--embed` が指定された |
 
@@ -37,7 +37,7 @@ gh pr view <PR番号> --json closingIssuesReferences -q '.closingIssuesReference
 - 取得できない（gh 未認証・権限なし・紐づき無し）ときは黙ってスキップする
 - 保存したファイルは、plan を呼び終え、spec-compliance の prompt を組み終えたら `rm -f` で消す（`review_path` の外に作るので、publish の掃除では消えない。第三者が書いた本文を `$TMPDIR` に残さない）
 
-## 11. Vault 照合手順（self-review Step 1.5 / review Step 2.6 / 過去の指摘・落とし穴の retrieval）
+## 11. Vault 照合手順（review Step 2.6 / 過去の指摘・落とし穴の retrieval）
 
 **取得経路（上から順に、使えるものを 1 つ使う。どれも無ければ本ステップ全体を skip / 後方互換）**:
 
@@ -78,21 +78,20 @@ findings をコード/文書本文に**反映する前に**、その修正が依
 ```json
 {
   "schema_version": 1,
-  "summary": {"score": 7, "blocker": 1, "critical": 2, "major": 1, "minor": 0},
+  "summary": {"score": 7, "blocker": 0, "critical": 1, "major": 0, "minor": 0},
   "findings": [
     {
       "id": 1,
-      "severity": "BLOCKER",
-      "confidence": 70,
-      "focus": "security",
+      "severity": "CRITICAL",
+      "confidence": 90,
+      "focus": "builtin-review",
       "file": "src/config.ts",
       "line": 15,
       "title": "Hardcoded secret の疑い",
-      "impact": "コミット時にシークレット漏洩",
-      "suggested_fix": "process.env.X 経由に置換する"
+      "impact": "コミット時にシークレット漏洩"
     }
   ],
-  "missing_coverage": ["reviewer-security: timeout で未検査"]
+  "missing_coverage": []
 }
 ```
 <!-- FINDINGS_JSON_END -->
@@ -108,7 +107,7 @@ findings をコード/文書本文に**反映する前に**、その修正が依
 | `findings[].id` | int | yes | Step 6 の連番と一致させる |
 | `findings[].severity` | enum | yes | `BLOCKER` \| `CRITICAL` \| `MAJOR` \| `MINOR`（Step 5 でスコアリング後の最終値） |
 | `findings[].confidence` | int | yes | 0-100（Step 5 で加減算後の最終値） |
-| `findings[].focus` | string | yes | **発生元 reviewer の安定 focus キー**（`bug-detection` / `security` / `claude-md-compliance` / `error-handling` / `spec-compliance` / `performance` 等。triage-guide の focus 語彙）。表示用の日本語カテゴリ（`[セキュリティ]` 等）ではなく、**この英語キーを使う**。呼び出し元の fingerprint (`file:line:focus`) と `--focus` / `--exclude` の語彙に揃える |
+| `findings[].focus` | string | yes | **発生元 reviewer の安定 focus キー**（`builtin-review`（組み込みの /code-review の指摘 / GitHub issue #691）/ `spec-compliance`。旧版は `bug-detection` / `security` / `claude-md-compliance` 等の triage-guide の focus 語彙）。表示用の日本語カテゴリ（`[セキュリティ]` 等）ではなく、**この英語キーを使う**。呼び出し元の fingerprint (`file:line:focus`) と `--focus` / `--exclude` の語彙に揃える |
 | `findings[].file` | string | yes | リポジトリ相対パス |
 | `findings[].line` | int | yes | 主たる行番号（範囲なら開始行） |
 | `findings[].title` | string | yes | 1 行要約 |
@@ -118,7 +117,7 @@ findings をコード/文書本文に**反映する前に**、その修正が依
 
 - **findings は Step 6 で報告された指摘と 1:1**（報告マトリクスで skip されたものは含めない）。`id` は Step 6 のレポート連番に一致させる
 - **「✏️ コメント推敲」（B 系統）と「📝 Markdown 推敲」は findings に含めない**（v2.45.0・v2.131.0。Markdown 推敲は `--embed` では起動しないので通常は出ない）。severity / confidence を持たない別枠出力であり、呼び出し元（feature-dev Phase 6 等）の auto-fix は severity 駆動で動くため。推敲を当てるのは非 embed の self-review の Step 7 だけ（`skills/self-review/references/step-7.md`・md-polish-guide.md の 6 節）
-- **反証レイヤー（Phase 4.9）の効果は `severity` / `confidence` に反映済み**（Step 5 で verdict 反映を適用してから報告するため、JSON には最終値が入る）。`refuted` で取り下げた MAJOR/MINOR は findings に含まれない。**係争中の BLOCKER/CRITICAL は通常通り findings に残り、`title` または `impact` に `⚠️ 反証メモ:` を含める**（schema_version は据え置き 1。新フィールドは追加しない＝consumer 後方互換）
+- **組み込みの `pre_existing` は findings に含めない**（GitHub issue #691）。この diff より前からある問題で、Step 6 の「既存の問題」の節にだけ載る。呼び出し元の auto-fix の対象にしない。severity / confidence は Step 5 の最終値（組み込みの指摘は Step 4 の写し替えの値）
 - JSON として valid であること（末尾カンマ禁止、ダブルクオート、改行は文字列内で `\n`）
 - **`--since` で delta が空だった回も省かない**（前回の対象も無く agent を起動しなかった回は `findings: []`）。呼び出し元（feature-dev の G-V ループ）は findings の配列が無いと止まり方を決められない（GitHub issue #313）
 - このブロックの**後**に `[embed-mode: findings-only, no-prompt]` marker を置く。marker を置いてもターンを終えず、呼び出し元の次の手順へ戻る（self-review の Step 1 の `--embed` の節。`skills/self-review/references/step-1.md`）

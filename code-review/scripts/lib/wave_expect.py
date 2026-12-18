@@ -135,6 +135,8 @@ def expected_waves(payload, wave_sizes):
     - Round 2 は再起動なので 2 本（`triage-dynamic-gates.md ## 8`）
     - meta が指摘を足した回は追加の反証バッチで 1 本
     - skeptic の fallback 起動で 1 本（`recall_skeptic.launch` の自己申告 / 無ければ位置判定）
+    - 組み込みを包む agent を起動し直した回（`builtin_review.launched` が 2 以上）で 1 本（#691）。
+      起動し直しは前の体が失敗してからしか出せない
     """
     agents = payload.get("agents")
     if not isinstance(agents, dict):
@@ -143,11 +145,20 @@ def expected_waves(payload, wave_sizes):
             + (1 if _layer_n(agents, "verify") > 0 else 0)
             + (2 if _layer_n(agents, "round2") > 0 else 0)
             + (1 if meta_added_findings(payload) else 0)
-            + (1 if skeptic_fallback(payload, wave_sizes) else 0))
+            + (1 if skeptic_fallback(payload, wave_sizes) else 0)
+            + (1 if builtin_relaunched(payload) else 0))
+
+
+def builtin_relaunched(payload):
+    """組み込みを包む agent を起動し直した回か（`builtin_review.launched` が 2 以上 / GitHub issue #691）。"""
+    br = payload.get("builtin_review")
+    if not isinstance(br, dict):
+        return False
+    return _layer_n(br, "launched") > 1
 
 
 #: 全層が起動した場合の期待 wave 本数（explorer 1 + reviewer 1 + 反証 1 + Round 2 の 2 +
-#: meta 追加反証 1 + skeptic fallback 1）。**`expected_waves` に項を足したらここも上げる**。
-#: retro は `agents-mismatch`（申告が壊れて期待本数を作れない回）でも、これを超えた回だけは
+#: meta 追加反証 1 + skeptic fallback 1 + 包む agent の起動し直し 1）。**`expected_waves` に項を足したら
+#: ここも上げる**。retro は `agents-mismatch`（申告が壊れて期待本数を作れない回）でも、これを超えた回だけは
 #: 違反と確定する（GitHub issue #220）。上げ忘れると正当な構成を違反と数える
-MAX_EXPECTED_WAVES = 7
+MAX_EXPECTED_WAVES = 8

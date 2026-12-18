@@ -7,7 +7,7 @@ diff で追加・変更した Markdown の散文を writing-polish（別プラ�
 - **なぜ要るか**: 語句・トーン・冗長は writing-polish の領分と triage-guide が境界を引いている（`## 3` の doc-substance の境界）が、diff 内の md 散文をそこへ渡す経路が無かった。コメント推敲（B 系統）の対象はコード内コメントだけ、doc-substance は語句の指摘を低 confidence で申告して好みクランプに落とすので、md の文面はどの担当からも漏れていた
 - **なぜ別枠か**: B 系統と同じ理由。推敲は severity を持たず、報告マトリクス（MINOR は 95+）と好みクランプ 40 の 2 段を構造的に通らない
 - **なぜ self-review だけか**: 他人の PR に文面の推敲を投稿するのは越権になりやすい（B 系統を self-review 限定にした判断と同じ）
-- **なぜ独立の 1 体か**: reviewer に連結すると、writing-polish の手順と規約（tone-guide）が reviewer のコンテキストに入り本務を圧迫する。reviewer wave に相乗りさせるので壁時計は増えない
+- **なぜ独立の 1 体か**: 他の agent に連結すると、writing-polish の手順と規約（tone-guide）がその agent のコンテキストに入り本務を圧迫する。Step 3 の一括発行に相乗りさせるので壁時計は増えない
 
 ## 1. 起動条件と skip の理由
 
@@ -25,18 +25,18 @@ Step 1 のダイジェストの `## md-polish`（`md-prose-lines.sh --count` の
 - `--exclude md-polish` 単独は他の層にとってスコープの絞り込みではない（self-review の Step 1 の `--focus` / `--exclude` の節。`skills/self-review/references/step-1.md`）
 - **`--focus` では止めない**（GitHub issue #275）。Markdown 推敲は観点ではなく severity の外の別枠で、観点を絞っても読みやすさを見る係は要る。以前は `--focus` でも `scope` で止めており、docs の改訂で観点を絞ると読みやすさを誰も見なくなっていた。止めたいときは `--exclude md-polish`
 
-- **体数の上限（固定上限・規模キャップ）の外**。reviewer 枠にも specialist 枠にも数えず、最小保証の 2 体にも含めない。core が 0 行の doc だけの変更は small 帯になるが、そこでも起動する
-- Phase 0 の構成テーブルに `md-polish` の行を 1 行足す（起動するなら「reviewer wave に相乗り」、しないなら理由）。直列 wave の本数は増えない
+- **`agents` の内訳の外**（仕様整合の reviewer の数に入れない）。core が 0 行の doc だけの変更は small 帯になるが、そこでも起動する
+- Step 2 の構成表に `md-polish` の行を 1 行足す（起動するなら「Step 3 の一括発行に相乗り」、しないなら理由）。直列 wave の本数は増えない
 - 対象行の数え方（フェンス内・frontmatter・HTML コメント・見出し・表の区切り・リンクだけの行・未追跡のファイルを外す）の正本は `scripts/md-prose-lines.sh` の冒頭
 
-## 2. 起動（Step 4 の reviewer 一括発行に相乗り）
+## 2. 起動（Step 3 の一括発行に相乗り）
 
-- **発行直前チェックポイントの列挙に含め**、reviewer と**同じメッセージで**発行する（後から別メッセージで出すと `wave-split` が立つ）
+- **発行直前チェックポイントの列挙に含め**、組み込みを包む agent と**同じメッセージで**発行する（後から別メッセージで出すと `wave-split` が立つ）
 - `model: opus`、`effort: high`（**実行時 effort に連動させない**。推敲の厚みを effort で揺らさないため。agent 側でも writing-polish の effort 分岐を high として扱わせる）
-- プロンプトは 3 行だけ: 「まず `<agent_ctx_file>` を Read せよ」「`${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` を Read して従え」、`--staged` の回は「`--staged` の回である」。**確定事実・findings・Vault・AGENTS.md の注入は渡さない**（推敲に使わない）
+- プロンプトは 3 行だけ: 「まず `<agent_ctx_file>` を Read せよ」「`${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` を Read して従え」、`--staged` の回は「`--staged` の回である」。**findings と AGENTS.md の注入は渡さない**（推敲に使わない）
 - **`agents` の内訳に数えない**。publish は `md_polish.fired` を申告体数に足して transcript と突合する（`agents.reviewer` に含めると二重に数えて `agents-mismatch` が立つ）
 
-## 3. 結果の扱い（reviewer の回収後・Step 5 の手前）
+## 3. 結果の扱い（Step 3 の回収後・Step 5 の手前）
 
 - **出力の検証**: `## Markdown 推敲提案` の見出しがあり、提案が 1 件以上あるか `該当なし` と書いてあれば正常。**要約行の次の行が `推敲不能` で始まる回（writing-polish を 1 ファイルも呼べなかった）は失敗として扱う**（`該当なし` の成功に数えると、推敲して何も無かった回と区別できない）。reviewer 用の形式検証と auto-retry（orchestration-guide.md `## 5`）は**当てない**（この agent は `### レビュー結果` を出さない）
 - **失敗**（agent がエラーで終わった・見出しが無い）: retry しない。`missing_coverage` に `md-polish` を記録し、`md_polish.suggested` を `-1` にし、レポートの節に「失敗」と 1 行書く。レビュー本体は続行する

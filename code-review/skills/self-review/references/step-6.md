@@ -1,61 +1,47 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @5ed10955 -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f2edc478 -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @af3b4421 -->
-<!-- SSOT: code-review/references/triage-guide.md#5 @d5b88e31 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @10cda7d9 -->
 ### 6. レポート出力
 
 **他 skill からオーケストレーションされても定型と publish は省かない**（GitHub issue #232）: feature-dev 等の親 skill が self-review を呼び、手順を親のコンテキストで回す場合でも、**下のテンプレートどおりのレポート → `mark t2` → 6.4 の publish** は self-review の手順として踏む（`--embed` の有無を問わない）。親の集約・要約はこの定型レポートを**出した後に**足すもので、置き換えない。publish を踏まずに Edit / Write / Skill / Agent を呼ぶと publish-guard hook（PreToolUse）が鳴る。
 
 `missing_coverage` リストが空でない場合は「⚠️ 欠損観点」セクションを追加する（空なら省略）。**理由・補足はこのセクション本文に書き、payload の `missing_coverage` 配列には識別子のみを入れる**（語彙は orchestration-measurement.md `## 16`。自由文を入れると綴りが割れて集計不能になる）。
 
-**冷や読み skeptic の観測可能性（issue #85）**: high-risk surface を含む変更では、冷や読み skeptic（Phase 4.8）の起動有無を「動的ラウンド」行に **必ず** 出す（起動＝追加件数 / 未起動＝skip 理由）。surface HIT かつ未起動の silent skip を作らない。
-
-**skeptic 由来の帰属をレポートまで保つ（`findings_added` の計測妥当性）**: Phase 4.8 の skeptic 指摘に付いた由来タグは、**レポート本文の指摘行にもそのまま残す**（`[confidence][severity]` の後・カテゴリの前に置く）。タグを落とすと **Step 6.4** の publish 時点で由来を再構成できず、`findings_added` が記憶頼みになって系統的に 0 へ潰れる（＝ skeptic の価値率が実態より低く出る）。**由来タグはレポート契約の一部**であり、任意の装飾ではない。
-
-タグは 2 種（正本: orchestration-dynamic-rounds.md `## 9`）。**重複の有無で意味が正反対**になるため混ぜない:
-
-- `[recall-skeptic]` — skeptic 単独由来（reviewer 指摘と重複しなかった）。**fleet 共通盲点を実際に破った＝ skeptic の価値**
-- `[recall-skeptic:dup]` — 重複 survivor（reviewer も到達していた）。独立到達の記録としては残すが**盲点でなかった事例で recall の足し前はゼロ**
-
 ```
 ## セルフレビュー結果
 
 **総合判定**: {Approve | Approve with nits | Needs work}（scoring-guide.md「レビュー結論（総合判定）」の表に従う。コミット前ゲートとして「このままコミットしてよいか」の指針）
 **総合評価**: X/10 点
-**レビュー構成**: Phase 0 (triage) → 探索 (N 起動 / M 成功) → レビュー (N 起動 / M 成功)
-**範囲**: {`--since` を渡した回だけ: `delta（N ファイル・M 行 / 起点 <tree の先頭 8 桁>）` | `diff 全体（<縮退の理由>）`。渡していない回はこの行を省く}（GitHub issue #313。理由は `fallback=` の値を `--staged と併用` / `起点が tree の ID でない` / `起点の tree を引けない` / `--prior-findings を読めない` / `delta を取れない` / `PR のレビュー` と書く。呼び出し元はこの行の有無で code-review が `--since` を知る版かを見分ける）
-**実効上限**: explorer N / reviewer N / specialist N（Step 2.2 の plan の `explorer_cap` / `reviewer_cap` / `specialist_cap` を写す。効いた側は `cap_source` で、`fixed` = 固定上限（triage-guide.md `## 7`）/ `size` = 規模キャップ `{帯}`（core N files / N lines）/ `scope` = `--focus` / `--exclude`。語彙外の値だけの `--exclude` は `scope` にならない / GitHub issue #535）
-**動的ラウンド**: Meta-reviewer {実行（N 件追加）| スキップ理由（`no-high-severity` / `config` / `scope`）} / 冷や読み skeptic {実行（N 件追加）| skip（理由: config/scope）| 非該当（surface なし）**← payload の `recall_skeptic.skip_reason` は `"no-surface"`。`fired=false` なので `null` にしない**} / 反証 {対象 N 件（うち meta 由来の追加バッチ M 件）| スキップ理由}
+**レビュー構成**: 組み込みのレビュー（/code-review high・{range: <base>...HEAD | 既定 | パス N 件}）+ 仕様整合 {1 体|なし} + コメント推敲 {1 体|なし} + Markdown 推敲 {1 体|なし}{`--focus` / `--exclude` に組み込みに効かない語彙内の値があった回は末尾に `（--focus / --exclude の <値> は組み込みのレビューには効かない）`}
+**組み込みのレビュー**: {起動した回: `返った N 件（important a / pre_existing b / nit c）→ 外した x 件・下げた y 件`（仕様ソースが無い回は `→ スコープの判定: 仕様ソースなし`） | 起動しなかった回: `起動していない（<理由: delta が空 / 起動し直しても失敗（skill-error・unparsed・agent の失敗）>）`}（失敗した回は総合判定を Needs work にする。Step 4 の 4.3）
+**範囲**: {`--since` を渡した回: `delta（N ファイル・M 行 / 起点 <tree の先頭 8 桁>）` | `diff 全体（<縮退の理由>）`。`--since` が無く Step 2.3 の `pushed_skipped` が 1 以上（0 として扱った回を除く）か `default_base_differs` が `0` 以外の回か `--staged` の回: `diff 全体`。どれでもない回はこの行を省く}{target を省いて組み込みを起動した回（`builtin_target_mode=default` か、Step 3 で `paths` から既定に落とした回）だけ、`pushed_skipped` が 1 以上（Step 2 で 0 として扱った回を除く）なら `。組み込みのレビュー: push 済みの N commit は見ていない` を、`default_base_differs` が `1` なら `。組み込みのレビュー: origin の既定ブランチからの差を見た（base と起点が違う）` を、`unknown` なら `。組み込みのレビュー: origin/HEAD が無く、組み込みが見た起点を確かめられない` を後ろに足す。`--since` の回に Step 3 で `paths` から既定に落とした回は、delta の記述を残して `。組み込みのレビュー: パスを渡せず既定の範囲で見た` を後ろに足す。`--staged` の回は `。組み込みのレビュー: staged 以外（未ステージ・コミット済み）も見た` を後ろに足す}（GitHub issue #313・#691。縮退の理由は `fallback=` の値を `--staged と併用` / `起点が tree の ID でない` / `起点の tree を引けない` / `--prior-findings を読めない` / `delta を取れない` / `PR のレビュー` と書く。呼び出し元はこの行の有無で code-review が `--since` を知る版かを見分ける）
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
 **前回の指摘への修正**: {Step 1 で `## prior-fixes` が出た回: `N 箇所を確認対象に戻した（観点: <キー>, …）` | 出なかった回はこの行を省く}（GitHub issue #298。絞り込んだ回でも、前回の指摘で入れた修正を見たかが読み手に見えるように）
-**仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / `--spec` / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: Step 2.2 の plan から写す — `spec_source	none` なら `仕様ソースなし`、`dropped	spec-compliance	size-cap` なら `規模キャップで未起動`、`fixed-cap` なら `固定上限で未起動`、`excluded	spec-compliance` か `--focus` に無い回は `--focus / --exclude で対象外`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
-**反証**: 対象 N 件 / 係争 M 件（BLOCKER/CRITICAL、本文に反証メモ）/ 取り下げ K 件（MAJOR以下、付録に理由）{**スキップ時もこの行を出す**（書式の正本は orchestration-dynamic-rounds.md `## 10` 手順 4）。`no-eligible-findings` は `未実施（対象帯に該当なし。MAJOR 以下の severity は較正されていない）` と書く — 「対象 0 件」は「検証したが問題なし」と読まれる}
+**仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / `--spec` / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: Step 2.1 の plan から写す — `spec_source	none` なら `仕様ソースなし`、`--exclude` に `spec-compliance` がある回か `--focus` に無い回は `--focus / --exclude で対象外`、delta が空で前回の対象にも無い回は `delta が空・前回の対象なし`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
 
 ### 🚨 BLOCKER 指摘
 
-1. [confidence: 70][severity: BLOCKER][セキュリティ] Hardcoded secret の疑い
-   ファイル: src/config.ts:15
-   影響: コミット時にシークレット漏洩
+1. [confidence: 85][severity: BLOCKER][仕様整合] 受入条件「削除は管理者だけ」の権限チェックが無い
+   ファイル: src/routes/item.ts:30
+   影響: 一般ユーザーが他人の項目を消せる
 
 ### ⚠️ CRITICAL 指摘
 
-2. [confidence: 95][severity: CRITICAL][バグ] Missing null check
+2. [confidence: 90][severity: CRITICAL][組み込み] Missing null check
    ファイル: src/utils.ts:42
    影響: 特定入力で関数が落ちる
 
-3. [confidence: 85][severity: CRITICAL][recall-skeptic][バグ] 空文字の draft が numeric 列へ素通りする
+3. [confidence: 90][severity: CRITICAL][組み込み] 空文字の draft が numeric 列へ素通りする
    ファイル: src/repo.ts:88
    影響: 22P02 で INSERT が落ちる
-   {由来タグ: skeptic 単独由来は `[recall-skeptic]` / reviewer と重複した survivor は `[recall-skeptic:dup]`。Step 6.4 の publish で `findings_added` / `findings_overlap` を数える唯一の根拠なので落とさない。番号は他の指摘と通し連番にする}
+   {組み込みの指摘は Step 4 の 4.1 の形で写す。番号は他の指摘と通し連番にする}
 
 ### 📋 MAJOR 指摘
 
-4. [confidence: 95][severity: MAJOR][設計] ...
+4. [confidence: 95][severity: MAJOR][仕様整合] ...
 
 ### ✏️ コメント推敲（severity 対象外・Step 7 で comment-polish が全件適用する）
-{`comment-accuracy` が構成に入っていれば（**バンドル相乗りを含む**）必ず見出しを出す（0 件なら「該当なし」。省略すると silent skip と区別できない）。構成に無ければ見出しごと省略し、**diff にコメントの追加・変更があるのに未起動だった場合のみ** `comment-accuracy` を欠損観点に記録する（トリガ不成立の未起動は正常系。記録すると `missing_coverage` の偏り集計が潰れる）。掲載上限 10 件、超過分は末尾に「他 N 件」}
+{Step 2 でコメント推敲の agent を起動した回は必ず見出しを出す（0 件なら「該当なし」。省略すると silent skip と区別できない）。起動しなかった回は見出しごと省略し、**diff にコメントの追加・変更があるのに未起動だった場合のみ** `comment-accuracy` を欠損観点に記録する（トリガ不成立の未起動は正常系。記録すると `missing_coverage` の偏り集計が潰れる）。掲載上限 10 件、超過分は末尾に「他 N 件」}
 
 1. src/foo.ts:12 [不要]
    before: `// カウンタをインクリメント`
@@ -68,19 +54,27 @@
 
 {決定系 doc の design-review 委譲を起動した回は、「🧭 決定の品質」の節を Step 6.4 の publish の後に足す（この位置には書かない。書式の正本は `design-review-guide.md` の 4 節）}
 
+### 🗂 既存の問題（この diff より前からある問題・severity 対象外・Step 7 では直さない）
+{組み込みが `pre_existing` で返した指摘を 1 件 1 行で並べる（Step 4 の 4.1）。番号も `ファイル:` も書かない（指摘として集計され、feature-dev のパーサにも拾われる）。0 件なら見出しごと省く}
+- src/legacy.ts:120 タイムアウトの値を秒とミリ秒で取り違えている — 再試行が 1000 倍遅れる
+
+### 🚫 スコープで外した・下げた組み込みの指摘
+{Step 4 の 4.2 で外した・下げた指摘を 1 件 1 行で並べる。`[severity:` と `ファイル:` の字面を書かない。0 件なら見出しごと省く}
+- src/export.ts:44 CSV の列順が旧版と違う — 外した: Issue が CSV の互換を後の PR に回している（.claude/issues/x/ISSUE-12.md:31）
+
 ### ⚠️ 欠損観点（Agent 失敗による未カバー領域）
-- reviewer-security: ネットワーク I/O エラーで失敗 → 認証まわりの観点は未検査
-- explorer-<focus>: timeout → 依存していた reviewer-<focus> には探索結果なしで実行
+- builtin-review: 起動し直しても unparsed → 組み込みのレビューの指摘は 0 件ではなく未検査（総合判定は Needs work）
+- spec-compliance: agent がエラーで終了 → 仕様との食い違いは未検査
 
 ### 🔎 閾値未満の候補
 {**報告が 4 バケツすべて 0 件 かつ `below_threshold_counts` の合計が 1 件以上の回だけ出す**（それ以外は見出しごと省略）。件数だけ返った閾値未満は 🔁 付録に載らないので、この 1 行が無いと「何も見つからなかった回」と区別がつかない → scoring-guide.md `### 閾値未満の件数通知`}
 - 報告閾値 {実効 `review_severity_threshold`} 未満の候補が N 件あります（CRITICAL a / MAJOR b / MINOR c。本文は reviewer が書いていないため省略）。見る場合は `review_severity_threshold` を下げて再実行してください
 
 ### 🔁 報告閾値を割った指摘（参考・人間が覆せる）
-{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。**経路（反証 verdict / 加減算 / 最初から閾値未満）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
+{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。**経路（加減算 / 最初から閾値未満 / Step 4 の 4.2 でスコープにより下げた組み込みの nit）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
 - [調整前: confidence XX / severity MAJOR] xxx の指摘
   ファイル: path/to/file:行番号
-  脱落理由: <verdict: refuted | severity-inflated> — <軸>（反証根拠 file:line）／ <加減算: 規則名> — confidence XX → YY ／ <調整なし: reviewer の値のまま閾値未満>
+  脱落理由: <加減算: 規則名> — confidence XX → YY ／ <調整なし: reviewer の値のまま閾値未満> ／ <スコープ: Issue の決定と矛盾して起きない（Issue の file:line）>
   ※ 判断が誤りと思えばこの指摘は有効。再評価してよい
   ※ 推奨: <見送るのが惜しい理由。修正コストが小さい項目にだけ付ける。閾値を割った理由は上の欄にあるので繰り返さない>
 
@@ -96,6 +90,6 @@
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2
 ```
 
-> **「レポート出力 → `mark t2` → 6.4 の publish」は不可分の締めで、Step 6 はここまで**（GitHub issue #133）。番号は分かれているが 6.4 は独立した任意ステップではない。**publish を踏む前に Step 7（指摘の修正）へ進まないこと** — publish は副作用のみで標準出力に何も足さないため、**脱落しても実行中は誰も気づかない**（実測: MAJOR 4 件を報告して全件修正した回が丸ごと欠測になり、meta 起動サンプルを 1 件失った）。Step 7 は聞かずにすぐ修正へ入るので、どの回でも落ちやすい。
+> **「レポート出力 → `mark t2` → 6.4 の publish」は不可分の締めで、Step 6 はここまで**（GitHub issue #133）。番号は分かれているが 6.4 は独立した任意ステップではない。**publish を踏む前に Step 7（指摘の修正）へ進まないこと** — publish は副作用のみで標準出力に何も足さないため、**脱落しても実行中は誰も気づかない**（実測: MAJOR 4 件を報告して全件修正した回が丸ごと欠測になった）。Step 7 は聞かずにすぐ修正へ入るので、どの回でも落ちやすい。
 
 **次は Step 6.4**（SKILL.md に戻り、その見出しを見る）
