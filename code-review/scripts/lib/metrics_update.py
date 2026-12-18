@@ -391,6 +391,123 @@ def since_previous_comparison(rows, state, aliaser, split=None, generation=None)
     return {"first_run": False, "min_n": MIN_LAYER_N, "generation": generation, "rows": table}
 
 
+# ---- 組み込みの /code-review の CC の版（GitHub issue #706） ---------------------------------
+
+#: `builtin_run.cc_version` の形。`VERSION_RE` は plugin_version 用で `2` のような 1 段も通すので、CC の版には使わない
+CC_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+#: 報告件数の分布に使う `builtin_review.returned` のキー（契約は self-review の step-4.md）
+BUILTIN_RETURNED_KEYS = ("important", "nit", "pre_existing")
+#: 前の版と比べる指標。`total` は important と nit の和（pre_existing は G-V ループに入れないので別に並べる）
+BUILTIN_DIFF_METRICS = ("total",) + BUILTIN_RETURNED_KEYS
+BUILTIN_MIXED, BUILTIN_UNRECORDED = "混在", "未記録"
+
+
+def builtin_cc_group(run):
+    """`builtin_run` の版のグループ。版は fork の transcript から集めるので、組み込みを起動しなかった回は
+    `cc_versions` が空で「未記録」に入る（`measure-tokens.sh` の `cc_versions`）."""
+    v = run.get("cc_version")
+    if isinstance(v, str) and CC_VERSION_RE.fullmatch(v):
+        return v
+    vs = run.get("cc_versions")
+    if isinstance(vs, list) and len([x for x in vs if isinstance(x, str)]) > 1:
+        return BUILTIN_MIXED
+    return BUILTIN_UNRECORDED
+
+
+def builtin_seen_versions(run):
+    """その回で見えた CC の版（混在の回は中の版すべて）."""
+    vs = [run.get("cc_version")] + (run["cc_versions"] if isinstance(run.get("cc_versions"), list) else [])
+    return {v for v in vs if isinstance(v, str) and CC_VERSION_RE.fullmatch(v)}
+
+
+def builtin_returned(p):
+    """報告件数を読んでよい回の `builtin_review.returned`。組み込みが動かなかった回・再レビュー・
+    publish が戻り値の食い違いを見つけた回（`builtin-relay-mismatch`）は None."""
+    br = p.get("builtin_review")
+    if not isinstance(br, dict) or br.get("fired") is not True or is_rereview(p):
+        return None
+    gaps = p.get("measurement_gaps")
+    if isinstance(gaps, list) and "builtin-relay-mismatch" in gaps:
+        return None
+    ret = br.get("returned")
+    if not isinstance(ret, dict) or not all(type(ret.get(k)) is int and ret[k] >= 0 for k in BUILTIN_RETURNED_KEYS):
+        return None
+    return dict({k: ret[k] for k in BUILTIN_RETURNED_KEYS}, total=ret["important"] + ret["nit"])
+
+
+def builtin_stats(ps):
+    """1 つの版の集計。モデルの不一致は、fork（`builtin_run.model`）と包む agent（`wrapper.model`）が
+    どちらも 1 つに決まった回だけで数える."""
+    runs = [p["builtin_run"] for p in ps]
+    known = [(r["model"], r["wrapper"]["model"]) for r in runs
+             if isinstance(r.get("model"), str) and isinstance(r.get("wrapper"), dict)
+             and isinstance(r["wrapper"].get("model"), str)]
+    rets = [x for x in (builtin_returned(p) for p in ps) if x is not None]
+    out = {"n": len(ps), "invoked": sum(1 for r in runs if r.get("invoked") is True),
+           "model_known": len(known), "model_mismatch": sum(1 for f, w in known if f != w),
+           "returned_n": len(rets), "zero_runs": sum(1 for x in rets if x["total"] == 0)}
+    for m in BUILTIN_DIFF_METRICS:
+        out[m] = median([x[m] for x in rets])
+    return out
+
+
+def builtin_version_order(v):
+    if v == BUILTIN_MIXED:
+        return (1,)
+    if v == BUILTIN_UNRECORDED:
+        return (2,)
+    return (0,) + version_tuple(v)
+
+
+def builtin_versions(rows, state, aliaser, generation=None):
+    """self-review の `builtin_run` を CC の版ごとに集計し、前回の記録以降に初めて現れた版を前の版と比べる。
+
+    「初めて現れた」は前回の記録以降の回（混在の回は中の版も）にあり、前回以前の最新の版より新しい版（前回以前の版
+    には混在の回の中の版も含める。前回の前後は `since_previous_comparison` と同じく状態ファイルの last_ts_by_machine
+    で切り、状態ファイルに版は足さない）。`generation` で表と統計を 1 世代に絞る（上の比較表と同じ母集団にする）。
+    CC の版は世代によらないので、「初めて現れた版」と前の版は全世代の回から決め、`generation` の有無で変えない
+    （その世代に単一の版の回が無い版は統計を None にする）。起動しなかった回は版を持たないので、起動の割合は版ごとでなく
+    前回の前後の期間で並べる。報告件数の中央値は範囲（delta / full）と規模を混ぜた値で、差の当たりを付ける目安."""
+    every = [r for r in rows if isinstance(r["p"].get("builtin_run"), dict)]
+    rs = [r for r in every if generation is None or gen_of(r["p"]) == generation]
+    groups = {}
+    for r in rs:
+        groups.setdefault(builtin_cc_group(r["p"]["builtin_run"]), []).append(r["p"])
+    table = [dict(cc_version=v, **builtin_stats(groups[v])) for v in sorted(groups, key=builtin_version_order)]
+    if state is None:
+        return {"first_run": True, "min_n": MIN_LAYER_N, "generation": generation, "rows": table, "new_versions": [],
+                "invoked_by_period": {"before": None, "since": builtin_period(rs)}}
+    new = [r for r in rs if is_new(r, state, aliaser)]
+    old = [r for r in rs if not is_new(r, state, aliaser)]
+    real = {v for v in groups if CC_VERSION_RE.fullmatch(v)}
+    # 遅れて同期したマシンの古い版を、版が上がったと読ませない
+    old_top = max((version_tuple(v) for r in every if not is_new(r, state, aliaser)
+                   for v in builtin_seen_versions(r["p"]["builtin_run"])), default=None)
+    new_versions = []
+    seen_all = {v for r in every for v in builtin_seen_versions(r["p"]["builtin_run"])}
+    candidates = {v for r in every if is_new(r, state, aliaser) for v in builtin_seen_versions(r["p"]["builtin_run"])}
+    for v in sorted(candidates, key=version_tuple):
+        if old_top is not None and version_tuple(v) <= old_top:
+            continue
+        lower = [u for u in seen_all if version_tuple(u) < version_tuple(v)]
+        prev = max(lower, key=version_tuple) if lower else None
+        since = builtin_stats(groups[v]) if v in groups else None
+        before = builtin_stats(groups[prev]) if prev in groups else None
+        diff = {m: {"before": before[m] if before else None, "since": since[m] if since else None,
+                    "n_before": before["returned_n"] if before else 0, "n_since": since["returned_n"] if since else 0,
+                    "comparable": bool(before) and bool(since) and before["returned_n"] >= MIN_LAYER_N
+                    and since["returned_n"] >= MIN_LAYER_N}
+                for m in BUILTIN_DIFF_METRICS}
+        new_versions.append({"cc_version": v, "previous": prev, "stats": since, "diff": diff})
+    return {"first_run": False, "min_n": MIN_LAYER_N, "generation": generation, "rows": table,
+            "new_versions": new_versions,
+            "invoked_by_period": {"before": builtin_period(old), "since": builtin_period(new)}}
+
+
+def builtin_period(rs):
+    return {"n": len(rs), "invoked": sum(1 for r in rs if r["p"]["builtin_run"].get("invoked") is True)}
+
+
 def inversions(table_rows):
     """同じ世代・規模・範囲（・版）で effort を 1 段上げた層の中央値が、下の層より小さい指標（GitHub issue #644）。
 
@@ -601,6 +718,7 @@ def build(args, aliaser):
         "since_previous_comparison": since_previous_comparison(rows, state, aliaser, args.split_version,
                                                                args.generation),
         "inversions": inversions(comp["rows"]),
+        "builtin_versions": builtin_versions(rows, state, aliaser, args.generation),
         "baseline": baseline_due(rows, marker),
         "vocab_drops": {"local_only": True, "runs": drops},
         "_state": {
@@ -669,6 +787,53 @@ def render_inversions(inv, split):
     return out
 
 
+def render_builtin_versions(bv):
+    gen = "世代 %s・" % bv["generation"] if bv.get("generation") else ""
+    out = ["### 組み込みの /code-review の CC の版（%sself-review の builtin_run）" % gen]
+    if not bv["rows"]:
+        return out + ["- builtin_run を持つ回が無い", ""]
+    out.append("> 起動しなかった回は fork の transcript が無いので版を持たない（未記録に入る）。報告件数は "
+               "builtin_review.returned の中央値で、範囲と規模を混ぜた目安。n・起動・モデルの不一致は再レビューの回も数え、"
+               "報告件数と 0 件の回は再レビューを除く（母数の欄）")
+    head = ["版", "n", "起動", "モデルが包む側と違う回（判定できた回）",
+            "報告件数 important/nit/pre_existing（母数）", "0 件の回"]
+    out.append("| " + " | ".join(head) + " |")
+    out.append("|" + "---|" * len(head))
+    for r in bv["rows"]:
+        out.append("| " + " | ".join([
+            r["cc_version"], str(r["n"]), "%d/%d" % (r["invoked"], r["n"]),
+            "%d/%d" % (r["model_mismatch"], r["model_known"]),
+            "%s/%s/%s（%d）" % (fmt(r["important"]), fmt(r["nit"]), fmt(r["pre_existing"]), r["returned_n"]),
+            str(r["zero_runs"])]) + " |")
+    out.append("")
+    out.append("#### 前回の記録以降に初めて現れた版")
+    if bv["first_run"]:
+        return out + ["- 前回の記録が無いので新しい版は判定しない", ""]
+    # 版が上がって組み込みが起動しなくなった回は版を持たず新しい版に出ないので、起動の割合は新しい版の有無によらず出す
+    pb, ps = bv["invoked_by_period"]["before"], bv["invoked_by_period"]["since"]
+    out.append("- 起動の割合（前回以前 → 以降。版を問わない）: %d/%d → %d/%d"
+               % (pb["invoked"], pb["n"], ps["invoked"], ps["n"]))
+    if not bv["new_versions"]:
+        return out + ["- 新しい版: なし", ""]
+    starred = False
+    for nv in bv["new_versions"]:
+        st = nv["stats"]
+        out.append("- %s（前の版 %s）" % (nv["cc_version"], nv["previous"] or "なし"))
+        if st is None:
+            out.append("  - この表の回（世代・単一の版）に無い。混在の回か別の世代の回でだけ現れた")
+            continue
+        out.append("  - fork のモデルが包む agent と違う回: %d/%d" % (st["model_mismatch"], st["model_known"]))
+        d = nv["diff"]
+        starred = starred or not all(d[m]["comparable"] for m in BUILTIN_DIFF_METRICS)
+        out.append("  - 報告件数の中央値（前の版 → この版）: " + " / ".join(
+            "%s %s → %s%s" % (m, fmt(d[m]["before"]), fmt(d[m]["since"]), "" if d[m]["comparable"] else " *")
+            for m in BUILTIN_DIFF_METRICS))
+    if starred:
+        out.append("> * は前の版かこの版の母数が %d 未満で、比べる材料にしない" % bv["min_n"])
+    out.append("")
+    return out
+
+
 def render_text(res):
     sc, out = res["scope"], []
     out.append("## 計測の更新（metrics-update）")
@@ -723,6 +888,7 @@ def render_text(res):
     out.append("")
     out.extend(render_since_previous(res["since_previous_comparison"], cp["split_version"]))
     out.extend(render_inversions(res["inversions"], cp["split_version"]))
+    out.extend(render_builtin_versions(res["builtin_versions"]))
     bl = res["baseline"]
     out.append("### `## 15` の更新条件")
     mk = bl["marker"]
