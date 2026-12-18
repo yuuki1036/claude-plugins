@@ -107,7 +107,7 @@ findings をコード/文書本文に**反映する前に**、その修正が依
 | `findings[].id` | int | yes | Step 6 の連番と一致させる |
 | `findings[].severity` | enum | yes | `BLOCKER` \| `CRITICAL` \| `MAJOR` \| `MINOR`（Step 5 でスコアリング後の最終値） |
 | `findings[].confidence` | int | yes | 0-100（Step 5 で加減算後の最終値） |
-| `findings[].focus` | string | yes | **発生元 reviewer の安定 focus キー**（`builtin-review`（組み込みの /code-review の指摘 / GitHub issue #691）/ `spec-compliance`。旧版は `bug-detection` / `security` / `claude-md-compliance` 等の triage-guide の focus 語彙）。表示用の日本語カテゴリ（`[セキュリティ]` 等）ではなく、**この英語キーを使う**。呼び出し元の fingerprint (`file:line:focus`) と `--focus` / `--exclude` の語彙に揃える |
+| `findings[].focus` | string | yes | **発生元 reviewer の安定 focus キー**（`builtin-review`（組み込みの /code-review の指摘 / GitHub issue #691）/ `spec-compliance` / `comment-accuracy`（GitHub issue #701）。旧版は `bug-detection` / `security` / `claude-md-compliance` 等の triage-guide の focus 語彙）。表示用の日本語カテゴリ（`[セキュリティ]` 等）ではなく、**この英語キーを使う**。呼び出し元の fingerprint (`file:line:focus`) と `--focus` / `--exclude` の語彙に揃える |
 | `findings[].file` | string | yes | リポジトリ相対パス |
 | `findings[].line` | int | yes | 主たる行番号（範囲なら開始行） |
 | `findings[].title` | string | yes | 1 行要約 |

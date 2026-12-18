@@ -1,11 +1,11 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1d268df5 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @29140615 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#8a @8b3352a3 -->
 <!-- SSOT: code-review/references/triage-guide.md#2.5 @b0730968 -->
 <!-- SSOT: code-review/references/triage-guide.md#4 @af3b4421 -->
 <!-- SSOT: code-review/references/triage-guide.md#5 @d5b88e31 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.3 @d4950ada -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @0ae3f696 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @8467c7e6 -->
 <!-- SSOT: code-review/references/triage-guide.md#7 @cd61357c -->
 ### 3. Phase 0: トリアージ
 

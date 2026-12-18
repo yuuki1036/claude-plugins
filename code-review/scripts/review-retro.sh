@@ -739,8 +739,9 @@ def pct(part, whole):
 # `no-md-prose` / `embed` / `not-installed` は Markdown 推敲（`md_polish`）だけの値（#243）。
 # md の変更がある回にだけ意味を持つ層なので、対象が無い回も分母に入れない
 # `builtin` は中核を組み込みの /code-review に置き換えた self-review に、反証・skeptic・meta の層が無いこと（#691）
+# `no-signal` は comment-accuracy の reviewer（`comment_accuracy`）だけの値で、コメントの変更も挙動の変更も無い回（#701）
 OUT_OF_SCOPE_SKIPS = {"effort", "config", "emergency", "scope", "scope-rereview",
-                      "no-md-prose", "embed", "not-installed", "builtin"}
+                      "no-md-prose", "embed", "not-installed", "builtin", "no-signal"}
 
 report, signals = [], []
 
@@ -1437,7 +1438,7 @@ def effort_band(p):
     return "other"
 
 
-def layer_stats(field, schema_key, min_schema, value_of=None, major_only_of=None):
+def layer_stats(field, schema_key, min_schema, value_of=None, major_only_of=None, run_value_of=None):
     """版マーカーで濾し、設計上非該当のスキップと、再レビュー・delta の回を分母から外して集計する。
 
     `n_raw` は全サンプル、`n` は判定に使える母集団（層別後 × スコープ内 × 初回の diff 全体の回）。
@@ -1450,6 +1451,9 @@ def layer_stats(field, schema_key, min_schema, value_of=None, major_only_of=None
 
     `major_only_of` は発火した回の verdict を MAJOR のものとして取り出す関数（反証だけが渡す）。
     返した内訳を effort 帯ごとに `major_only` へ合算する。
+
+    `run_value_of` は層のオブジェクトの外（payload 全体）から価値を測る関数で、渡せば `value_of` の代わりに使う。
+    層のオブジェクトが件数を持たない層（comment-accuracy は `finding_ledger` で数える / #701）が渡す。
     """
     if value_of is None:
         value_of = lambda d: num(d.get("findings_added")) or 0  # noqa: E731
@@ -1519,7 +1523,7 @@ def layer_stats(field, schema_key, min_schema, value_of=None, major_only_of=None
                 acc["n"] += 1
                 for k, v in mo.items():
                     acc[k] += v
-            if value_of(d) > 0:
+            if (run_value_of(e["p"]) if run_value_of else value_of(d)) > 0:
                 st["valuable"] += 1
                 # **価値率も層別で判定する**（GitHub issue #209）。累計だけだと世代の
                 # 違う母集団を平均することになり、崩れている層が薄まって鳴らない
@@ -1624,6 +1628,13 @@ meta = layer_stats("meta_reviewer", "gate_schema", 4)
 # 測定不能なので価値に数えない）
 md_polish = layer_stats("md_polish", "gate_schema", 1,
                         value_of=lambda d: num(d.get("suggested")) or 0)
+# comment-accuracy の reviewer（self-review のみ / #701）。価値は「focus が comment-accuracy の指摘を報告した」。
+# 層のオブジェクトは件数を持たないので、`finding_ledger` の要素で数える（`report` が `body` のもの）
+comment_accuracy = layer_stats(
+    "comment_accuracy", "gate_schema", 1,
+    run_value_of=lambda p: sum(1 for r in (p.get("finding_ledger") or [])
+                               if isinstance(r, dict) and r.get("focus") == "comment-accuracy"
+                               and r.get("report") == "body"))
 # 反証も他 2 層と同じ流儀で絞る（issue #129）。**旧版は `fired` を持たない**ので
 # `gate_schema >= 2` で落ちる — 「起動しなかった」ではなく「発火を記録していない版」
 adversarial = layer_stats("adversarial_verify", "gate_schema", 2, value_of=verdict_total,
@@ -1664,6 +1675,8 @@ n_agents_nested_marker = gap_counts.pop("agents-nested", 0)
 # 組み込みの層の 2 つも欠測ではなく手順外（#691。中核の飛ばしと、戻り値の件数の書き換え）。
 # 外す理由は `agents-abandoned` と同じ 2 つ。シグナルは下の専用の判定が出し、生の件数は `--json` の `builtin_deviation` に残す
 n_builtin_deviation = {g: gap_counts.pop(g, 0) for g in ("builtin-not-invoked", "builtin-relay-mismatch")}
+# コメント整合の起動の申告の食い違い（#701）も同じ理由で外す（申告の誤りで、欠測ではない）
+n_ca_mismatch = gap_counts.pop("comment-accuracy-mismatch", 0)
 # **付録・報告件数の上限超え（#248）も欠測ではなく契約 (a) の違反**なので、同じ理由で外す
 # （「欠測が N%」という呼称が誤りになり、既存データの約半数で上位 2 件枠を占有する）。
 # 上限超えは「検出 → 報告の内訳」が payload から再計算して層ごとに出す（旧版の回にも効く）。
@@ -1790,6 +1803,22 @@ n_builtin_era = sum(1 for e in events
                     and (isinstance(e["p"].get("builtin_review"), dict) or isinstance(e["p"].get("builtin_run"), dict)
                          or any(str(g).startswith("payload:builtin_review")
                                 for g in (e["p"].get("measurement_gaps") or []))))
+# `payload:comment_accuracy*` の分母（#701）。#701 より前の self-review では立ちようがないので、
+# `comment_accuracy` か `comment_accuracy_run` を持つ回と、`comment_accuracy` を落とした gap を持つ回だけを数える
+n_comment_accuracy_era = sum(1 for e in events
+                             if str(e["plugin"]).endswith(":self-review")
+                             and (isinstance(e["p"].get("comment_accuracy"), dict)
+                                  or isinstance(e["p"].get("comment_accuracy_run"), dict)
+                                  or any(str(g).startswith("payload:comment_accuracy")
+                                         for g in (e["p"].get("measurement_gaps") or []))))
+# `comment-accuracy-mismatch` の分母。publish が突き合わせられた回（`comment_accuracy` の `fired` を読めて、
+# `comment_accuracy_run` があり、窓が `since-t0`）だけ。それ以外の回では gap が立ちようがない
+n_comment_accuracy_judged = sum(
+    1 for e in events
+    if str(e["plugin"]).endswith(":self-review")
+    and isinstance(e["p"].get("comment_accuracy_run"), dict)
+    and isinstance((e["p"].get("comment_accuracy") or {}).get("fired"), bool)
+    and isinstance(e["p"].get("tokens"), dict) and e["p"]["tokens"].get("window") == "since-t0")
 # `builtin-relay-mismatch` の分母。publish が突合した回（`builtin_run.relay_compared` が真）だけ。
 # `relay_compared` を持たない旧版の回は、包む agent が ok を返し（`fired` が真）、payload の
 # `returned` を読めた回で代える（transcript 側の件数を読めなかった回も入るので、率は低めに出る）
@@ -2209,6 +2238,10 @@ def gap_denom(g):
         return n_plan_judged
     if g.startswith("payload:md_polish"):  # self-review だけのフィールド（#243）
         return n_gapfield_selfreview
+    if g.startswith("payload:comment_accuracy"):  # #701 以降の self-review だけ
+        return n_comment_accuracy_era
+    if g == "comment-accuracy-mismatch":  # publish が突き合わせられた回だけ（#701）
+        return n_comment_accuracy_judged
     if g == "builtin-not-invoked":     # transcript を引けた #691 以降の self-review だけ
         return n_builtin_judged
     if g.startswith("payload:builtin_review"):  # #691 以降の self-review すべて
@@ -2283,6 +2316,12 @@ def gap_hint(g):
         return ("self-review の publish 節（Step 6.4）の `md_polish` の記述漏れ。**起動しなかった回も** "
                 "`fired: false` と `skip_reason` で入れる（md-polish-guide.md の 5 節 / #243）。"
                 "`missing_coverage` に `md-polish` がある回は記述漏れではなく `md-prose-lines.sh` の失敗")
+    if g.startswith("payload:comment_accuracy"):
+        return ("self-review の publish 節（Step 6.4）の `comment_accuracy` の記述漏れ。**起動しなかった回も** "
+                "`fired: false` と Step 2.2 の `skip_reason` で入れる（#701）")
+    if g == "comment-accuracy-mismatch":
+        return ("self-review の Step 6.4 で `comment_accuracy.fired` を、Step 3 で実際に起動したかに合わせて書く"
+                "（起動していないのに真、起動したのに偽 / #701）")
     if g.startswith("payload:builtin_review"):
         # self-review だけのフィールドなので、既定の「両 SKILL」に落ちると review 側を探させる（#691）
         return ("self-review の publish 節（Step 6.4）の `builtin_review` の記述漏れ。Step 4 の 4.4 で控えた"
@@ -2375,6 +2414,10 @@ for g, cnt in n_builtin_deviation.items():
     d = gap_denom(g)
     if d >= GAP_MIN_N and pct(cnt, d) >= GAP_RATIO:
         signals.append("組み込みの層の手順外 `%s` が %.0f%%（%d/%d）。%s" % (g, pct(cnt, d), cnt, d, gap_hint(g)))
+if n_comment_accuracy_judged >= GAP_MIN_N and pct(n_ca_mismatch, n_comment_accuracy_judged) >= GAP_RATIO:
+    signals.append("コメント整合の起動の申告の食い違い `comment-accuracy-mismatch` が %.0f%%（%d/%d）。%s"
+                   % (pct(n_ca_mismatch, n_comment_accuracy_judged), n_ca_mismatch, n_comment_accuracy_judged,
+                      gap_hint("comment-accuracy-mismatch")))
 # **一括発行の規約違反は欠測と別枠で出す**（#192）。`measurement_gaps` に積まれるだけで
 # 計測は取れており、「計測が取れなかった」と「規約が守られなかった」では読む人の次の一手が
 # 違う。**上の上位 2 件枠とも競合させない** — 枠から溢れると是正先ごと消える。
@@ -2632,7 +2675,7 @@ if as_json:
                            "verification": fl_verification, "agreement": fl_agreement},
         "recall_skeptic": skeptic, "meta_reviewer": meta,
         "adversarial_verify": adversarial,
-        "md_polish": md_polish,
+        "md_polish": md_polish, "comment_accuracy": comment_accuracy,
         "round2_fired": round2_fired, "round2_scope": len(round2_scope),
         "round2_dropped_rereview": round2_dropped_rereview,
         "tokens": {"n": len(tok_rows), "n_raw": len(tok_raw),
@@ -2662,6 +2705,7 @@ if as_json:
         "builtin_deviation": {"not_invoked": n_builtin_deviation["builtin-not-invoked"],
                               "relay_mismatch": n_builtin_deviation["builtin-relay-mismatch"],
                               "judged": n_builtin_judged, "relay_judged": n_builtin_relay_judged},
+        "comment_accuracy_deviation": {"mismatch": n_ca_mismatch, "judged": n_comment_accuracy_judged},
         # **判定できた回の数を出す**（#207）。分母が小さいうちは ⚠️ が出ないので、
         # 出ないことを「該当なし」と読ませないために母数そのものを見せる
         "fleet_span": {"judged": n_fleet_span_judged, "conflict": n_fleet_span_conflict},
@@ -3101,8 +3145,11 @@ print("**動的層の発火**（**層ごとに分母が違う** — 各層の版
 if md_polish["n_raw"]:   # review だけの母集団では出さない（self-review のみの層）
     print("  - Markdown 推敲（self-review のみ / #243）: 起動 %d 回（提案あり %d 回）"
           % (md_polish["fired"], md_polish["valuable"]))
+if comment_accuracy["n_raw"]:
+    print("  - コメント整合（self-review のみ / #701）: 起動 %d/%d 回（指摘を報告 %d 回）"
+          % (comment_accuracy["fired"], comment_accuracy["n"], comment_accuracy["valuable"]))
 for name, st in (("skeptic", skeptic), ("meta", meta), ("反証", adversarial),
-                 ("md 推敲", md_polish)):
+                 ("md 推敲", md_polish), ("コメント整合", comment_accuracy)):
     if st["dropped_schema"] or st["dropped_scope"] or st["dropped_unrecorded"] or st["dropped_rereview"]:
         print("  - %s 母集団: 全 %d 件 → 判定対象 %d 件（版マーカー %s>=%d で除外 %d / "
               "設計上非該当で除外 %d / 発火記録の欠落で除外 %d / 再レビュー・delta で除外 %d）"
@@ -3545,6 +3592,9 @@ else:
               "（突き合わせた %d 件中）（欠測ではない）"
               % (n_builtin_deviation["builtin-not-invoked"], n_builtin_judged,
                  n_builtin_deviation["builtin-relay-mismatch"], n_builtin_relay_judged))
+    if n_ca_mismatch:
+        print("  - コメント整合の起動の申告の食い違い: %d 件（突き合わせた %d 件中）（欠測ではない）"
+              % (n_ca_mismatch, n_comment_accuracy_judged))
     # **補完の待ち行を出し分ける**（issue #161）。「フィールドを持つ回が 0」（旧版のみ）と
     # 「持っているが 1 件も補完していない」（打点が守られた or 補完条件を満たさなかった）は
     # 別の状態で、潰すと「補完機構が入っているのに効いていない」を見逃す
