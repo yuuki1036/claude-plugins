@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.187.0] - 2026-12-18
+
+### Added
+
+- **self-review に、コードとコメントの食い違いを見る comment-accuracy の reviewer を戻した**（GitHub issue #701。2026-12-18 決定）。#691 で中核を組み込みの `/code-review` に置き換えた後、この食い違い（A 系統）を見る係がいなかった。起動の条件は置き換えの前と同じで、diff にコメントの追加・変更があるか、`## focus-signals` に `behavior-change` が出た回に 1 体起動する（`--focus` / `--exclude`・`--since`・`## prior-fixes` の扱いは仕様整合と同じ）。プロンプトは PR の review と同じ `focus/comment-accuracy.md` を `reviewer-common.md` と組で Read させる。出すのは食い違いだけで、文面の推敲は今の専任の agent のまま。指摘は仕様整合と同じく報告と FINDINGS_JSON（focus `comment-accuracy`）に載り、レポートに **コメント整合** の行が増える
+- 計測: payload に `comment_accuracy`（`fired` と、起動しなかった回の `skip_reason`: `no-signal` / `scope` / `no-delta`）を足した。体は `agents.reviewer` に数える。`measure-tokens.sh` が comment-accuracy の reviewer を層として分け、publish が `comment_accuracy_run` に載せる。`review-retro.sh` は発火の回数と、本文に指摘を載せた回数を出す（`no-signal` は発火率の分母から外す）。`comment_accuracy.fired` と transcript の起動体数が食い違う回は `comment-accuracy-mismatch` の gap を立てる（窓が `since-t0` の回だけ比べる）。retro はこの gap を欠測と分けて、突き合わせられた回で割った率を出す。`payload:comment_accuracy*` の欠測率は #701 以降の self-review の回で割る
+- 組み込みとコメント整合が同じ箇所を指摘したときは、組み込みの指摘を残す（仕様整合との重複は今までどおり仕様整合を残す）。組み込みの severity とスコープの判定がそのまま効き、feature-dev の G-V ループが同じ指摘を `file:line:focus` で見分けられる
+
 ## [2.186.2] - 2026-12-18
 
 ### Fixed

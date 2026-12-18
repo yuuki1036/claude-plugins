@@ -706,7 +706,9 @@ if isinstance(bt, dict) and isinstance(bt.get("demoted_types"), dict):
 #
 # `builtin` は self-review の 3 層の理由（この層は self-review に無い。中核は組み込みの `/code-review` / #691）。
 # `builtin_review` は組み込みを包む agent の層（`skill-error` = Skill が失敗した / `unparsed` = 戻り値の
-# JSON 配列を読めない / `wrapper-failed` = 包む agent が起動し直しても結果を返さない / `no-delta` = 見る差分が無い）
+# JSON 配列を読めない / `wrapper-failed` = 包む agent が起動し直しても結果を返さない / `no-delta` = 見る差分が無い）。
+# `comment_accuracy` は self-review の comment-accuracy の reviewer（#701。`no-signal` = コメントの変更も
+# behavior-change も無い / `scope` = `--focus` / `--exclude` で対象外 / `no-delta` = delta が空で前回の対象にも無い）
 SKIP_REASONS = {
     "adversarial_verify": ("effort", "config", "scope", "emergency", "no-eligible-findings", "builtin"),
     "recall_skeptic":     ("effort", "config", "no-surface", "emergency", "scope", "builtin"),
@@ -714,6 +716,7 @@ SKIP_REASONS = {
                            "emergency", "scope", "builtin"),
     "md_polish":          ("no-md-prose", "embed", "scope", "not-installed"),
     "builtin_review":     ("skill-error", "unparsed", "wrapper-failed", "no-delta"),
+    "comment_accuracy":   ("no-signal", "scope", "no-delta"),
 }
 #: 新しい回が出すはずのない skip_reason（#655）。publish は新しい回しか通さないので、ここで拾えば旧データを
 #: 巻き込まない。**fail-fast にしない** — 計測の 1 回分を丸ごと失うより、gap（`payload:<field>.skip_reason.retired`）
@@ -837,10 +840,11 @@ SCHEMA_MARKERS = {
     "meta_reviewer":      {"gate_schema": 4},
     "md_polish":          {"gate_schema": 1},
     "builtin_review":     {"gate_schema": 1},
+    "comment_accuracy":   {"gate_schema": 1},
 }
 #: self-review だけに載るフィールド。review の publish では不在が正常なので gap を立てない
 #: （立てると review の毎回に `payload:<field>` と欠測の WARN が出る）
-SELF_REVIEW_ONLY = ("md_polish", "builtin_review")
+SELF_REVIEW_ONLY = ("md_polish", "builtin_review", "comment_accuracy")
 is_self_review = os.environ.get("REVIEW_PLUGIN") == "code-review:self-review"
 for field, marks in SCHEMA_MARKERS.items():
     d = payload.get(field)
@@ -1121,7 +1125,7 @@ if not any(isinstance(agents.get(k), int) and not isinstance(agents.get(k), bool
 # 発火記録（`fired` / `skip_reason`）は実行時の事実なのでスクリプトからは注入できない。
 # **落ちたことだけは検知する** — `fired` が無いと retro は「走らなかった」と「走れる対象が
 # 無かった」を区別できず、ゲート設計の妥当性を計測で判断できなくなる（issue #129）
-for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polish"):
+for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polish", "comment_accuracy"):
     d = payload.get(field)
     if not isinstance(d, dict):
         continue
@@ -1562,12 +1566,13 @@ if os.environ.get("REVIEW_TOKENS_WANTED") == "1":
             }
         payload["tokens_live"] = _live
 
-# ---- 組み込みのレビュー（`builtin_run` / `spec_run` / GitHub issue #691）-----------------------------
+# ---- 組み込みのレビュー（`builtin_run` / `spec_run` / `comment_accuracy_run` / GitHub issue #691・#701）-------
 # self-review の中核は、Step 3 の包む agent が組み込みの `/code-review` を呼ぶ手順。値は `measure-tokens.sh` が
 # transcript の層（`layers`）から数え、呼び出し側が書いた値は捨てる（`models` と同じ fail-closed）。
 # `layers` を持たない回（transcript を引けない・旧版の measure-tokens.sh）は載せず、gap も立てない
 payload.pop("builtin_run", None)
 payload.pop("spec_run", None)
+payload.pop("comment_accuracy_run", None)
 _br = payload.get("builtin_review")
 if is_self_review and isinstance(_br, dict):
     # 発火記録の欠落（他の層の `payload:<field>.fired` / `.skip_reason` と同じ扱い）
@@ -1610,6 +1615,21 @@ if (is_self_review and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
         **_usage(_lb),
         wrapper=dict(_usage(_lw), model=_wmodels[0] if len(_wmodels) == 1 else None))
     payload["spec_run"] = dict({"schema": 1}, **_usage(_tok_layers.get("spec_compliance")))
+    payload["comment_accuracy_run"] = dict({"schema": 1}, **_usage(_tok_layers.get("comment_accuracy")))
+    # 申告（`comment_accuracy.fired`）と transcript の起動体数を突き合わせ、どちら向きの食い違いも拾う（#701）。
+    # どちらかが読めない回は比べない。窓が `since-t0` の回だけ比べる（`fleet-span-mismatch` と同じ理由。
+    # `session` の窓には同じセッションの前の self-review が起動した reviewer も入る）
+    _ca, _ca_agents = payload.get("comment_accuracy"), payload["comment_accuracy_run"]["agents"]
+    if os.environ.get("REVIEW_TOKENS_WINDOW") == "since-t0" \
+            and isinstance(_ca, dict) and isinstance(_ca.get("fired"), bool) and _ca_agents is not None \
+            and _ca["fired"] != (_ca_agents >= 1):
+        gaps.append("comment-accuracy-mismatch")
+        sys.stderr.write(
+            "WARN: comment-accuracy の reviewer の申告（fired=%s）と、transcript の起動体数（%d）が食い違う\n"
+            "  → **レポート末尾に 1 行追記すること**: "
+            "`⚠️ 計測: コメント整合の起動の申告が transcript と合わない（#701）`\n"
+            % (str(_ca["fired"]).lower(), _ca_agents)
+        )
     # 起動しなかったのが正当なのは、見る差分が無い回（none を出すのは delta の回で delta と前回の対象がどちらも 0 件のときだけ）と、
     # Step 4 の 4.3 どおり失敗として申告した回（Skill の呼び出し自体が失敗すると fork が作られない）。
     # 失敗の申告は包む agent が transcript にいる回だけ認め、いない回は手順外に数える（#691）

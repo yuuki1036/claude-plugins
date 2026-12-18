@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @d6a3bd92 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @0ae3f696 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @8467c7e6 -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 のスクリプトは 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。
@@ -48,7 +48,7 @@ else
 fi
 ```
 
-**`## prior-fixes` が出たら（前回の指摘への修正 / GitHub issue #298）** → Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 1 節。前回の対象のファイルは組み込みのレビューの範囲に入れ（Step 2）、観点が `spec-compliance` の行だけを仕様整合の reviewer に `prior_fixes:` としてインラインで渡す（共通ブロックに入れない / #313）。`--prior-findings` の分もこの節に合流している（出なければ読まない）
+**`## prior-fixes` が出たら（前回の指摘への修正 / GitHub issue #298）** → Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 1 節。前回の対象のファイルは組み込みのレビューの範囲に入れ（Step 2）、観点が `spec-compliance` の行は仕様整合の reviewer に、`comment-accuracy` の行はコメント整合の reviewer に `prior_fixes:` としてインラインで渡す（共通ブロックに入れない / #313）。`--prior-findings` の分もこの節に合流している（出なければ読まない）
 
 **`set -e` を張らないこと**、そして**分岐を `[ 条件 ] && コマンド` で書かないこと**（どちらも CLAUDE.md Gotchas の ERR trap family）。base が決まらないとき `base-branch.sh` は exit 2 を返すので、`set -e` 下では `BASE_OUT=$(...)` の行でシェルごと落ち、**以降の 4 本を実行せずに終わる**。`if` なら BASE が空でも 0 で終わり、`FATAL:` の 1 行が出力に残る。
 
@@ -58,13 +58,13 @@ fi
 
 **diff 全文をメインコンテキストに載せない。** `triage-signals.sh` が diff（コミット済み + 未コミット）をファイルへ保存し、構成の判定に必要な**事実だけ**を compact に出力する。diff は agent へ**パスで渡す**（本文を転記しない。orchestration-guide.md `## 3.5`）。
 
-出力セクション（`## meta` / `## size` / `## files` / `## hunks` / `## focus-signals` / `## red-flags` / `## surface` / `## explorer-signals` / `## agents-md` / `## issue-ids`）の意味の正本 → `${CLAUDE_PLUGIN_ROOT}/skills/review/references/step-2.md`。self-review では `## issue-ids` はブランチ名から抽出され、`## meta` の `base` は指定した base branch になる（ローカルの base が origin より遅れていれば `origin/<base>`）。あわせて出る **`diff_base=`**（diff の起点のコミット）を、共通ブロックの base ref と base 検算に使う（`git show <diff_base>:<path>` が diff の変更前と一致する / orchestration-guide.md `## 3.5`）。self-review が使うのは `## meta`・`## size`・`## files`・`## focus-signals`（コメント推敲の起動判定）・`## surface`（payload の記録）と、self-review だけにある **`## md-polish`**（`md_prose_lines=` / `writing_polish=`。Markdown 推敲の起動判定）・**`## decision-docs`**（決定系 doc の design-review 委譲の起動判定）・`## threshold`。**`## delta`** は `--since` の回だけに最後の節として出る（読み方は下の `--since` の節）。
+出力セクション（`## meta` / `## size` / `## files` / `## hunks` / `## focus-signals` / `## red-flags` / `## surface` / `## explorer-signals` / `## agents-md` / `## issue-ids`）の意味の正本 → `${CLAUDE_PLUGIN_ROOT}/skills/review/references/step-2.md`。self-review では `## issue-ids` はブランチ名から抽出され、`## meta` の `base` は指定した base branch になる（ローカルの base が origin より遅れていれば `origin/<base>`）。あわせて出る **`diff_base=`**（diff の起点のコミット）を、共通ブロックの base ref と base 検算に使う（`git show <diff_base>:<path>` が diff の変更前と一致する / orchestration-guide.md `## 3.5`）。self-review が使うのは `## meta`・`## size`・`## files`・`## focus-signals`（コメント整合とコメント推敲の起動判定）・`## surface`（payload の記録）と、self-review だけにある **`## md-polish`**（`md_prose_lines=` / `writing_polish=`。Markdown 推敲の起動判定）・**`## decision-docs`**（決定系 doc の design-review 委譲の起動判定）・`## threshold`。**`## delta`** は `--since` の回だけに最後の節として出る（読み方は下の `--since` の節）。
 
 - **`size_tier`** はスクリプトが triage-guide.md `### 6.2` の帯定義を機械適用した値をそのまま使う（core = lock・生成物・テスト・doc を除いた実質規模。GitHub issue #96）。Step 2 の構成表・Step 6 レポート・Step 6.4 の `size_tier` に記録する
 - **`diff_file=` と `agent_ctx_file=` と `ledger_file=` の値はパス文字列そのものを控えておく**（`agent_ctx_file` は Step 3 の共通ブロックの書き出し先。**slug は不透明な cksum 値なので、控え損ねると復元できない**）（シェル変数は Bash 呼び出し間で消えるため、`$DIFF_FILE` として引き回さず実パスを毎回書く）
 - **判断が付かない場合のみ** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/diff-slice.sh" "<diff_file の実パス>" <path>` で必要なファイルの diff だけを読む（全文 Read はしない）
 - **diff の起点は base branch の先端ではなく HEAD との分岐点**で、ローカルの base と `origin/<base>` のうち HEAD に近い方から取る（正本: `scripts/lib/diff-base.sh` / GitHub issue #253）。ローカルの base が遅れていて origin 側を使った回は stderr に `WARN: ⚠️ base:` が出る。止めずに続け、Step 2 の構成表にその 1 行を載せる
-- **スクリプトが失敗した場合**は `git diff "origin/${BASE}...HEAD" --name-only`（取れなければ `"${BASE}...HEAD"`）と `--stat` でファイル一覧と規模を取り、Step 2 では組み込みのレビューだけを起動する（仕様整合と推敲は diff ファイルが無いと渡せないので起動せず、そのことをレポートの「⚠️ 欠損観点」に書く）。**diff 全文の Read はこの経路でも行わない**
+- **スクリプトが失敗した場合**は `git diff "origin/${BASE}...HEAD" --name-only`（取れなければ `"${BASE}...HEAD"`）と `--stat` でファイル一覧と規模を取り、Step 2 では組み込みのレビューだけを起動する（仕様整合・コメント整合・推敲は diff ファイルが無いと渡せないので起動せず、そのことをレポートの「⚠️ 欠損観点」に書く。payload の `comment_accuracy` は `fired: false` にし、`skip_reason` は空のままにする（判定できていないので `no-signal` にしない。publish が `payload:comment_accuracy.skip_reason` を立てて可視化する。`md_polish` と同じ扱い））。**diff 全文の Read はこの経路でも行わない**
 
 `## size` の `total_files` が 0 なら変更なしとして終了。
 
@@ -98,10 +98,10 @@ return 仕様（**dual format**: 人間可読 markdown ＋ 機械可読 JSON、m
 - `--focus <観点>`: レビュー対象を特定の観点に絞る（例: `--focus "spec-compliance"`）。複数指定はカンマ区切り
 - `--exclude <観点1,観点2>`: 既に他 agent でカバー済みの観点をスキップする
 - **値は triage-guide.md `## 3` の観点判定表のキー（＝ `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/<key>.md` のファイル名）に限る**（例外は `--exclude md-polish` と `--exclude design-review` で、それぞれ Markdown 推敲と決定系 doc の design-review 委譲を止める。観点ではないので `--focus` には書けない）
-- **効くのは self-review が自分で起動する部分だけ**: 仕様整合（`spec-compliance`）・コメント推敲（`comment-accuracy`）・別枠（`md-polish` / `design-review`）。語彙内のそれ以外の値は組み込みのレビューには効かない（組み込みは引数で観点を絞れない）。効かなかった値は Step 6 の **レビュー構成** の行に注記する（`missing_coverage` には入れない — 組み込みが見ているので欠損ではない）
+- **効くのは self-review が自分で起動する部分だけ**: 仕様整合（`spec-compliance`）・コメント整合とコメント推敲（どちらも `comment-accuracy`）・別枠（`md-polish` / `design-review`）。語彙内のそれ以外の値は組み込みのレビューには効かない（組み込みは引数で観点を絞れない）。効かなかった値は Step 6 の **レビュー構成** の行に注記する（`missing_coverage` には入れない — 組み込みが見ているので欠損ではない）
 - 語彙外の値（例: `migration-safety`）は何も起動せず、レポートの「⚠️ 欠損観点」に `語彙外の focus: <値>` と書く（payload の `missing_coverage` には入れない。識別子の語彙検証で publish が落ちる）。黙って捨てると、呼び出し側の名前違いが「その観点は問題なし」に見える（GitHub issue #388・#535）
 
-注入先は仕様整合の reviewer だけ（Step 3 の `review focus` / `already verified`）。**例外は Step 1 の `## prior-fixes` の行**（前回の指摘への修正。`--prior-findings` の分を含む）で、絞り込みの外に置く。
+注入先は仕様整合とコメント整合の reviewer だけ（Step 3 の `review focus` / `already verified`）。**例外は Step 1 の `## prior-fixes` の行**（前回の指摘への修正。`--prior-findings` の分を含む）で、絞り込みの外に置く。
 
 **`--spec <path>` / `--spec=<path>`（仕様ファイルの明示 / 他 plugin からの呼び出し向け）:**
 

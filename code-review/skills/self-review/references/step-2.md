@@ -1,6 +1,8 @@
+<!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @8467c7e6 -->
 ### 2. 構成の判定（仕様ソース・推敲・design-review・組み込みの範囲 / メインコンテキスト）
 
-**メインコンテキストで決める（Agent ツールは使わない）。** 起動する agent は、組み込みを包む agent（必須）と、条件を満たしたときの仕様整合・コメント推敲・Markdown 推敲の 4 種だけ。体数の上限は無い（各 1 体）。
+**メインコンテキストで決める（Agent ツールは使わない）。** 起動する agent は、組み込みを包む agent（必須）と、条件を満たしたときの仕様整合・コメント整合・コメント推敲・Markdown 推敲の 5 種だけ。体数の上限は無い（各 1 体）。
 
 #### 2.1 仕様ソース
 
@@ -23,8 +25,11 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --size-tier <Step 1 
 |---|---|---|
 | 組み込みを包む agent | 2.3 の `builtin_target_mode` が `none` でない | `builtin_review.skip_reason="no-delta"` |
 | 仕様整合（spec-compliance） | delta が空（`delta_files=0`）の回は、`## prior-fixes` に観点 `spec-compliance` の行があるときだけ（plan を呼ばないので `spec_source` を見ない。2.1）。それ以外は `spec_source` が `none` でない、かつ「`--focus` が無いか `spec-compliance` を含み、`--exclude` に `spec-compliance` を含まない」か「`## prior-fixes` に観点 `spec-compliance` の行がある」（前回の対象は絞り込みの外 / prior-fixes-guide.md の 1 節） | Step 6 の **仕様整合** の行 |
+| コメント整合（comment-accuracy） | delta が空（`delta_files=0`）の回は、`## prior-fixes` に観点 `comment-accuracy` の行があるときだけ。それ以外は「`## focus-signals` に `comment-accuracy` か `behavior-change` の行が 1 件以上（`--since` の回は `## delta` の `### focus-signals` で見る）、かつ `--focus` が無いか `comment-accuracy` を含み、`--exclude` に `comment-accuracy` を含まない」か「`## prior-fixes` に観点 `comment-accuracy` の行がある」。条件は review の観点判定表（`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` `## 3` の comment-accuracy の行）と同じ。`--embed` でも起動する | `comment_accuracy.fired=false` と `skip_reason`（`no-signal` = シグナルが無い / `scope` = `--focus` / `--exclude` で対象外 / `no-delta` = delta が空で前回の対象にも無い）、Step 6 の **コメント整合** の行 |
 | コメント推敲 | `## focus-signals` に `comment-accuracy` の行が 1 件以上、かつ `## files` に md 以外のファイルがある、かつ `--exclude` に `comment-accuracy` を含まない。`--focus` を指定した回は `comment-accuracy` を含むときだけ。`--embed` でも起動する（feature-dev の Phase 6.7 が使う） | `comment_polish.fired=false` |
 | Markdown 推敲 | `## md-polish` と引数から決める。起動するなら `${CLAUDE_PLUGIN_ROOT}/references/md-polish-guide.md` を Read する（判定表と `skip_reason` の正本は同 guide の 1 節） | `md_polish.skip_reason` |
+
+コメント整合とコメント推敲は同じ観点のキー `comment-accuracy` を見るので、`--exclude comment-accuracy` は両方を止める（`--focus` も両方に効く）。
 
 **決定系 doc の design-review 委譲**: `## decision-docs` に doc の行（`<数>\t<path>`）があれば `${CLAUDE_PLUGIN_ROOT}/references/design-review-guide.md` を Read し、1 節で起動するかを決める（呼ぶのは Step 6.4 の後）。
 
@@ -55,6 +60,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/builtin-target.sh" --base "<## meta の base
 |---|---|
 | 組み込み | /code-review high・target {range: base...HEAD / 既定（Opus 5 なら push 済み N commit は見ない / base が既定ブランチでなければ origin の既定ブランチから見る）/ パス N 件 / なし（delta が空）} |
 | 仕様整合 | {spec-compliance 1 体（<仕様ソース>） / なし（<理由>）} |
+| コメント整合 | {comment-accuracy 1 体 / なし（<理由>）} |
 | コメント推敲 | {1 体 / なし（<理由>）} |
 | md-polish | {Step 3 の一括発行に相乗り / なし（<skip_reason>）} |
 | design-review | {Step 6.4 の後に N 件 / なし（<理由>）} |

@@ -19,7 +19,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 
 セルフレビュー。PR 不要でコミット前・PR 作成前に自分の変更をチェックする。base branch からの全差分（コミット済み + 未コミット）が対象。
 
-中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
+中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コードとコメントの食い違い（comment-accuracy の reviewer。コメントか挙動を変えた回だけ / GitHub issue #701）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
 
 組み込みの docs によれば、level を付けずに打った `/code-review` は利用者が最後に打った level を使い、`--max-findings` も利用者が打った値を覚える。`claude -p` で渡した値は覚えないとある。self-review のように Skill として呼んだときに渡した値を覚えるかは書いていない。2026-12-17 に m1 で確かめたのは、self-review の後に `--max-findings all` が残らないことだけで、level が残るかは確かめていない。
 
@@ -28,13 +28,13 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 **引数**:
 - `[base branch]` — 省略時は自動検出、不明なら確認
 - `--staged` — ステージ済みの変更（`git diff --cached`）のみを対象にする
-- `--focus <観点>` — 仕様整合・コメント推敲の起動を絞る（組み込みの /code-review には効かない。Markdown 推敲は止めない — 止めるのは `--exclude md-polish`。カンマ区切りで複数指定可）
+- `--focus <観点>` — 仕様整合・コメント整合・コメント推敲の起動を絞る（組み込みの /code-review には効かない。Markdown 推敲は止めない — 止めるのは `--exclude md-polish`。カンマ区切りで複数指定可）
 - `--exclude <観点1,観点2>` — 同一セッションで既に検証済みの観点をスキップする（組み込みの /code-review には効かない）
 - `--embed` — 他 plugin からの呼び出し用。終端の Step 7（指摘の修正と報告）を skip し、レポート + 機械可読 findings JSON を return する（feature-dev Phase 6 等で使用）
 - `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。組み込みの /code-review には delta のパスと前回の対象のファイルを渡す（feature-dev の G-V ループと Phase 6.9 が渡す）
 - `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する（構成は変わらない。計測で修正確認の回を見分けるために使う）
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
-- `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent と Markdown 推敲は替えない。recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない（evals/fixtures/recall/README.md）
+- `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent・comment-accuracy の reviewer・Markdown 推敲は替えない。recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない（evals/fixtures/recall/README.md）
 
 ### review-triage
 
