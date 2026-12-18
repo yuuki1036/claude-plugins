@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1d268df5 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @29140615 -->
 ### 4. 戻り値の写し替えとスコープの判定
 
-**メインコンテキストで行う（agent を起動しない）。** 包む agent の JSON 配列を self-review の指摘の形に写し（単位 1）、仕様ソースがある回は Issue に記録された決定に照らして外す・下げる（単位 2）。仕様整合の reviewer の出力は写さず、そのまま Step 5 へ渡す。
+**メインコンテキストで行う（agent を起動しない）。** 包む agent の JSON 配列を self-review の指摘の形に写し（単位 1）、仕様ソースがある回は Issue に記録された決定に照らして外す・下げる（単位 2）。仕様整合とコメント整合の reviewer の出力は写さず、そのまま Step 5 へ渡す。
 
 #### 4.1 写し替え（単位 1）
 
@@ -15,7 +15,7 @@
 | `pre_existing` | Step 6 の「既存の問題」の節 | なし | なし | なし |
 | 上のどれでもない・欠けている | 本文（安全側） | CRITICAL / 90 | `builtin-review` | `[組み込み]` |
 
-- **報告の形**（Step 6 の定型の 2 行形。番号は仕様整合の指摘と通し）:
+- **報告の形**（Step 6 の定型の 2 行形。番号は仕様整合・コメント整合の指摘と通し）:
 
   ```
   N. [confidence: 90][severity: CRITICAL][組み込み] <summary>
@@ -24,9 +24,9 @@
   ```
 
   `line` が無い要素は `ファイル: <file>` だけにする
-- **FINDINGS_JSON**（Step 6.5）: `title` ← `summary`、`impact` ← `failure_scenario`、`focus` ← `builtin-review`、`file` と `line`（無ければ `0`）。`suggested_fix` は省く。仕様整合の指摘は今のまま `focus` が `spec-compliance`
+- **FINDINGS_JSON**（Step 6.5）: `title` ← `summary`、`impact` ← `failure_scenario`、`focus` ← `builtin-review`、`file` と `line`（無ければ `0`）。`suggested_fix` は省く。仕様整合の指摘は今のまま `focus` が `spec-compliance`、コメント整合の指摘は `comment-accuracy`
 - **`pre_existing` は数えない**: 報告件数・`pre_adjust_counts`・FINDINGS_JSON・`finding_ledger` に入れない。payload の `builtin_review.returned.pre_existing` にだけ数える（この diff より前からある問題で、Step 7 で直す対象でも G-V ループの対象でもない）
-- **重複**: 同じ `file:line` で要旨が同じ指摘が仕様整合と組み込みの両方にあれば、仕様整合の方を残し、`finding_ledger` の `agreement` を 2 にする（仕様の典拠を持つ側を残す）
+- **重複**: 同じ `file:line` で要旨が同じ指摘が仕様整合と組み込みの両方にあれば、仕様整合の方を残し、`finding_ledger` の `agreement` を 2 にする（仕様の典拠を持つ側を残す）。コメント整合と組み込みの両方にあれば、**組み込みの方を残し**、`agreement` を 2 にする（GitHub issue #701）。コメント整合は仕様の典拠を持たないので、reviewer の方を残す理由が無い。組み込みの方を残せば、severity は組み込みから写した値のまま、4.2 のスコープの判定も通り、`focus` も回ごとに変わらない（feature-dev の G-V ループは `file:line:focus` で同じ指摘を見分ける）
 
 #### 4.2 スコープの判定（単位 2）
 

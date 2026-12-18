@@ -138,7 +138,7 @@ diff パターンマッチで各観点の必要性を判定する。
 | bug-detection | **常時必須** |
 | claude-md-compliance | **常時必須** |
 | error-handling | try-catch/catch ブロック/エラー処理の変更がある |
-| comment-accuracy | diff にコメント（`//`, `/*`, `#`, `<!--` 等）の追加・変更がある、**または** `## focus-signals` に `behavior-change` が出ている（既存の判定・戻り値を変えた = diff 外のコメント・文言が古くなりうる / GitHub issue #269。担当は `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-accuracy.md` の「挙動変更の波及」）。self-review は GitHub issue #691 から comment-accuracy を起動せず、コメント推敲（B 系統）は専任の agent 1 体で回す（self-review の Step 3。それより前は comment-accuracy の 1 体に相乗りさせていた） |
+| comment-accuracy | diff にコメント（`//`, `/*`, `#`, `<!--` 等）の追加・変更がある、**または** `## focus-signals` に `behavior-change` が出ている（既存の判定・戻り値を変えた = diff 外のコメント・文言が古くなりうる / GitHub issue #269。担当は `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-accuracy.md` の「挙動変更の波及」）。self-review も同じ条件で comment-accuracy の reviewer を起動し、コードとコメントの食い違い（A 系統）だけを見させる（`skills/self-review/references/step-2.md` の 2.2。GitHub issue #691 で外し、#701 で戻した）。コメント推敲（B 系統）は self-review の専任の agent 1 体が回す（self-review の Step 3。#691 より前は comment-accuracy の 1 体に相乗りさせていた） |
 | test-quality | テストファイル（`.test.`, `.spec.`, `__tests__/`）の変更がある、**または**テスト以外の新しいソースファイルが足されているのにテストファイルの変更が 0（severity 目安の「テスト欠如」を見るため。設定・ドキュメント・型定義だけの新規ファイルは数えない） |
 | type-design | 型定義（`type`, `interface`, `enum`）の追加・変更がある |
 | security | セキュリティ関連ファイル（`auth/`, `security/`, `crypto/`, `middleware/auth*`）の変更、または diff 内に `password`, `secret`, `token`, `api_key`, `eval(`, `innerHTML`, `dangerouslySetInnerHTML`, `` sql` ``, `query(` がある |

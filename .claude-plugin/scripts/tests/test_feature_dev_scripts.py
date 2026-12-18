@@ -169,7 +169,7 @@ class PluginEnabledTest(unittest.TestCase):
 class InitialSelfReviewScopeTest(unittest.TestCase):
     """Phase 6 の self-review に `--focus` を渡さない（GitHub issue #283 / #313）.
 
-    `--focus` は組み込みのレビューには効かず、付けると `--focus` に含めなかった仕様整合・コメント推敲が外れる（GitHub issue #691）。
+    `--focus` は組み込みのレビューには効かず、付けると `--focus` に含めなかった仕様整合・コメント整合・コメント推敲が外れる（GitHub issue #691）。
     構成は self-review に任せ、G-V ループの再レビューは `--since` / `--prior-findings` で範囲を delta に絞る。
     """
 
