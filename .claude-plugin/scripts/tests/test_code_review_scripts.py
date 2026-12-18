@@ -2098,6 +2098,26 @@ class InvocationPublishTest(TranscriptFixture):
         self.publish(env=self.env_home())
         self.assertIs(self.last_payload()["invocation"]["rereview"], True)
 
+    def test_a_rereview_run_does_not_derive_no_surface(self):
+        """再レビューの回は skeptic の skip_reason を `surface=false` から導出しない（#638）.
+
+        対照の通常の回は導出する。片方だけだと、`rereview` の判定を反転させた変異か、申告の読み出しを
+        空にした変異のどちらかが生き残る（GitHub issue #687）。
+        """
+        payload = {k: (dict(v) if isinstance(v, dict) else v) for k, v in BASE_PAYLOAD.items()}
+        payload["recall_skeptic"] = {"fired": False, "surface": False, "skip_reason": None}
+        for args, want in (("--rereview", None), ("--focus error-handling", "no-surface")):
+            with self.subTest(args=args):
+                self.write_transcript([[0, 5]])
+                self._append(self._tool("Skill", {"skill": "code-review:self-review", "args": args}),
+                             self._start())
+                r = self.publish(payload, env=self.env_home())
+                self.assertEqual(r.returncode, 0, r.stderr)
+                got = self.last_payload()
+                self.assertIs(got["invocation"]["rereview"], args == "--rereview", "前提の申告が読めていない")
+                self.assertEqual(got["recall_skeptic"]["skip_reason"], want)
+                self.assertIn("payload:recall_skeptic.skip_reason", got["measurement_gaps"])
+
     def test_a_route_written_by_the_caller_is_discarded(self):
         self.write_transcript([[0, 5]])
         self.publish(dict(BASE_PAYLOAD, invocation={"via": "slash", "parent": "x", "rereview": True}),
@@ -5889,6 +5909,19 @@ class RetroRerunTest(RetroFixture):
                       "直した行が次の回の見直しに数えられなかった回 2/4（50%）・判定できない 1 件", out)
         got = self.retro_json()
         self.assertEqual((got["left_unreviewed"], got["left_denom"], got["left_unknown"]), (2, 4, 1))
+
+    def test_either_value_unusable_is_unknown(self):
+        """`changed_lines` と `rereviewed` の片方だけが欠けた・型が違う回も「判定できない」に数える（GitHub issue #687）.
+
+        両方欠けた回（上の `old`）だけでは、2 つの判定の `or` を `and` にした変異が生き残る。
+        """
+        rows = [{"next": "stop", "changed_lines": 0},
+                {"next": "stop", "changed_lines": 0, "rereviewed": "no"},
+                {"next": "rerun", "rereviewed": False},
+                {"next": "rerun", "changed_lines": "3", "rereviewed": False}]
+        self._events([self._r(0, prev=p) for p in rows])
+        got = self.retro_json()
+        self.assertEqual((got["left_unreviewed"], got["left_denom"], got["left_unknown"]), (0, 0, 4))
 
     def test_the_correlation_table_does_not_clobber_the_rerun_counts(self):
         """相関の表と `rerun` の両方を持つ入力で、retro が最後まで出る（GitHub issue #660）.
