@@ -1,0 +1,96 @@
+---
+id: 20261217-self-review-builtin-core
+title: self-review の中核を組み込みの /code-review high に置き換える（#691 PR1）
+status: approved
+phase: current
+last-validated: 2026-12-17
+supersedes: []
+superseded-by: null
+issue: "#691"
+spec: null
+adrs: []
+tags: [code-review, self-review]
+---
+
+# self-review の中核を組み込みの /code-review high に置き換える（#691 PR1）
+
+## TL;DR
+
+self-review の指摘を探す部分（triage・explorer・観点別 reviewer・反証・meta・skeptic）を、subagent で包んだ Claude Code 組み込みの `/code-review high` の呼び出しに置き換える。仕様違反を探す spec-compliance の reviewer は包む側で 1 体残す。レポートの定型・FINDINGS_JSON・引数の約束は保ち、計測に組み込みの分を足す。
+
+## 背景 / 課題
+
+GitHub #691。main に入った後でバグが見つかった 3 つのコミットで比べると、組み込みの high は期待した指摘を self-review と同じだけ見つけ、費用は約 1/11、時間は約 1/7 だった。この結果から、中核を組み込みに置き換えると決めた（2026-12-15 決定）。組み込みには回ごとの文脈が届かないので、Issue の仕様に照らす spec-compliance の reviewer は包む側で 1 体残す（2026-12-17 決定）。
+
+## ゴール / 非ゴール
+
+- **ゴール**: PR1 として、#691 の単位 1〜3、コメントの 3 点（仕様違反を探す段・組み込みを呼ばずに終えた回の表示・包む指示の手書き判定）、spec-compliance の reviewer、#665 を入れる
+- **非ゴール**: 単位 4 の整理（review と共有の references・scripts・テスト・recall fixture）は PR2。単位 5（feature-dev）は PR3。PR の `/code-review:review` の中核は #693 で別に決める
+
+## 確定した前提
+
+- 組み込みを subagent から呼ぶと fork で動く。fork の meta.json は `parentAgentId`（包んだ subagent の agentId。ファイル名の id と一致）と `spawnDepth: 2` を持ち、`toolUseId` と forked-skill の sidecar は無い。各行に `version`（CC の版）と usage がある（2026-12-17 の実測）
+- target にブランチ名だけを渡すと、そのブランチと origin/HEAD の差だけを見る（同じ実測）
+- target 省略時は、現在のブランチの commit と未コミットの変更を見る。Opus 5 の medium / high では upstream と比べ、push 済みの commit を飛ばす。Opus 5.5 で max 未満は pre_existing と nit を既定で隠し、`--include-nits --include-pre-existing` で出す（https://code.claude.com/docs/en/code-review-local ）
+- 外向きの約束の読み手: Step 6 の定型は `evals/fixtures/recall/judge.py`・`code-review/scripts/lib/report_template.py`・`code-review/hooks/scripts/publish-guard.sh`・feature-dev（**範囲** 行）が、FINDINGS_JSON は `feature-dev/scripts/gv-loop.py` が読む。feature-dev は `step-1.md#1` と `step-6.md#6` を pin している
+- `measure-tokens.sh` の `_handwritten` は、`focus/` でも `specialist/` でもない prompts のテンプレートを渡した指示を手書きに数えない
+
+## 採用案
+
+minimal-changes。既存の部品（triage-signals・plan の spec_source・md-polish・design-review・機械層・Step 5〜8・publish・finding_ledger）をそのまま使い、指摘を探す部分だけを置き換える。
+
+- Step の並び: 1 → 1.7 → 2（構成の判定）→ 3（一括発行）→ 4（写し替えとスコープの判定）→ 5 → 6 → 6.4 → 6.5 → 7 → 8。step-1.4・1.5・3.9・4.5・4.6・4.7・4.8・4.9 を消す
+- 包む agent: `code-review/references/prompts/builtin-review.md`。opus・effort high。Skill `code-review` を args `high --include-nits --include-pre-existing --max-findings all [target]` で 1 回呼び、JSON 配列を改変せずに囲みで返す。Agent は起動しない
+- target: `code-review/scripts/builtin-target.sh` が git の状態から決める。未コミットが無ければ `<base>...HEAD`。あれば省略し、push 済みの commit を飛ばした数（組み込みを動かすモデルが Opus 5 の回だけ。公開 docs では Opus 5 の medium / high だけが upstream と比べる）と、base が origin の既定ブランチと違って起点がずれたこと（`default_base_differs`。origin/HEAD が無ければ `unknown`）を **範囲** 行に書く。`--since` の回は前回から変わったファイルのパスに、前回の指摘のファイル（`## prior-fixes`）を足して渡す（前回の修正を組み込みにも見せる）。削除したファイルは除き、全部が削除なら target を省く。paths で失敗して既定に落としたときのために同じ 2 つの値も出す。`--staged` は組み込みには同じ規則の範囲を渡し、自作の部分は staged の diff を見て、広く見たことを **範囲** 行に書く
+- 一括発行の wave: 包む agent（必須）・spec-compliance（仕様ソースがあるとき。`plan-reviewers.sh` の spec_source を流用）・コメント推敲の専任 agent（diff でコメントの行を変えたとき）・Markdown 推敲（今の条件）
+- 写し替え: important → CRITICAL / 90、nit → MINOR / 80、pre_existing → 「既存の問題」の節（番号なし・FINDINGS_JSON に入れない）。focus は `builtin-review`。組み込みの指摘はマトリクスと閾値だけを通す
+- 単位 2: オーケストレーターが、Issue の典拠（file:line）を示せた指摘だけを外す・下げる。理由はレポートの節に残し、finding_ledger には withdrawn で記録する
+- 引数: `--focus` / `--exclude` は spec-compliance と別枠にだけ効く（組み込みには効かないと引数の説明に書く）。`--reviewer-model` は spec-compliance のモデル
+- 計測: `measure-tokens.sh` に `layers`（builtin / wrapper / spec_compliance の usage・所要・CC の版・モデル）を足す。fork は `parentAgentId` で包む agent の部分木として数える。publish に `builtin_run` / `spec_run` を載せ、gap に `builtin-not-invoked`（レポート末尾に 1 行追記）と `builtin-relay-mismatch` を足す
+- #665: spec-compliance は仕様を全文読む。節を絞って読むときは、その節で使う語を定義している節も「定義のために足した」と示して読む
+
+## 検討した代替案
+
+| 観点 | 案 A（採用）: 1 PR | 案 B: 計測を先に別 PR | 案 C: 写し替えをスクリプトで |
+|------|------------|------|------|
+| PR の数 | 1 | 2 | 1 |
+| 後方互換 | 手順と計測を同時に変える | 計測だけで単独にマージできる | A と同じ |
+| 写し替えの正しさ | LLM が表に従って写し、publish が件数を突き合わせる | A と同じ | 機械で決まるが、spec-compliance と通し番号を混ぜられない |
+
+- 案 B は PR が増えるので採らなかった
+- 案 C は報告の通し番号の振り方が合わないので採らなかった
+- 包む agent を sonnet にする案は、fork が包む側のモデルを継ぐかが未確認なので採らなかった（計測で確かめてから PR2 で見直す）
+
+## 設計判断ログ
+
+- [local] 包む agent は opus。fork のモデル・effort が包む側に依るかを `builtin_run.model` と `builtin_run.wrapper.model` で記録する
+- [local] 包む agent が失敗したら 1 回だけ起動し直し、それでも失敗した回は総合判定を Needs work にする
+- [local] pre_existing は G-V ループに入れない（FINDINGS_JSON に入れない）
+
+## 確かめたこと（2026-12-17 の self-review の実行）
+
+- `review:completed` に `builtin_run.invoked=true` が載った。fork と包む agent のモデルはどちらも `claude-opus-5-5`（セッションも Opus 5.5）で、CC は 2.1.347
+- target に複数のパスを空白区切りで渡すと、組み込みはそのパスを見て ok を返した
+- 公開 docs の target の例に revision range（`main...my-feature`）がある
+- 組み込みの level は同じセッションの次の呼び出しに残る。self-review を回した後に level を付けずに `/code-review` を打つと high で動く（2026-12-17 に m1 で実測。`--max-findings all` は残らず、件数は既定の上限に戻った）。level を付けて打てば、その値で動く
+
+## 未解決事項 (open)
+
+- コードとコメントの食い違い（旧 comment-accuracy の A 系統）を見る係が無い。推敲の agent は正確性の指摘を出さず、組み込みは拾わないことがある。担当を仕様整合か推敲の agent に移すかを別の Issue で決める
+- SSoT pin だけを打ち直し、本文が古いままの消費サイトがある: feature-dev の phase-6.md・review-loop.md（PR3）、共有 references の design-review-guide.md・triage-guide.md・orchestration-rationale.md など（PR2）
+
+- fork のモデル・effort が包む側に依るか。(a) 依る → 包む agent は opus のまま (b) 依らない → sonnet に下げる。方向性: 計測を見て PR2 で決める
+- `--embed` で組み込みが失敗した回に、feature-dev の gv-loop が 0 件を成功と読む。確定タイミング: PR3
+
+## 実装ブリッジ (Implementation Bridge)
+
+1. 実装着手の単位: feature-dev の中で実装に継続する（PR1）。commit の順は、計測の下地 → `builtin-target.sh` → 新しい手順 → docs → 版上げ
+2. 検証方法: 回帰テスト（`builtin-target.sh`・measure-tokens の `layers`・publish の新しい gap）と、`/code-review:self-review` の実行で `review:completed` に `builtin_run.invoked=true` が載ること
+3. 実装完了時の doc 更新手順: frontmatter の `phase: target` を `current` に、`last-validated` を更新する。実装と乖離した箇所は追記し、方式ごと変わったなら supersede する
+
+## 関連
+
+- 関連 Issue: #691、#665、#667、#648、#693
+- 関連 spec: なし
+- 関連 ADR: なし
+- 関連 design doc: 20261210-confidence-calibration

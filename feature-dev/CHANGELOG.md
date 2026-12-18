@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.8] - 2026-12-17
+
+### Changed
+
+- code-review の self-review の Step 1 と Step 6 を指す SSoT pin を打ち直した（GitHub issue #691 で self-review の中核を組み込みの `/code-review` に置き換えた）。引数・**範囲** 行・定型・FINDINGS_JSON の約束は変わっていないので本文は変えていない。言い換えの見直しは feature-dev 側の次の変更で行う
+
 ## [2.33.7] - 2026-12-11
 
 ### Changed

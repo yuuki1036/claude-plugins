@@ -703,12 +703,17 @@ if isinstance(bt, dict) and isinstance(bt.get("demoted_types"), dict):
 # `effort`（3 層）と `size-tier`（meta）は**退役語彙**（2026-12-10 決定 / #655）。動的層の起動が実行時
 # effort と規模帯に依らなくなったので新しい回は出さないが、旧 payload の検証のために許容値には残す。
 # 新しい回が出したことは下の RETIRED_SKIP_REASONS で gap と WARN にする
+#
+# `builtin` は self-review の 3 層の理由（この層は self-review に無い。中核は組み込みの `/code-review` / #691）。
+# `builtin_review` は組み込みを包む agent の層（`skill-error` = Skill が失敗した / `unparsed` = 戻り値の
+# JSON 配列を読めない / `wrapper-failed` = 包む agent が起動し直しても結果を返さない / `no-delta` = 見る差分が無い）
 SKIP_REASONS = {
-    "adversarial_verify": ("effort", "config", "scope", "emergency", "no-eligible-findings"),
-    "recall_skeptic":     ("effort", "config", "no-surface", "emergency", "scope"),
+    "adversarial_verify": ("effort", "config", "scope", "emergency", "no-eligible-findings", "builtin"),
+    "recall_skeptic":     ("effort", "config", "no-surface", "emergency", "scope", "builtin"),
     "meta_reviewer":      ("effort", "config", "no-high-severity", "size-tier",
-                           "emergency", "scope"),
+                           "emergency", "scope", "builtin"),
     "md_polish":          ("no-md-prose", "embed", "scope", "not-installed"),
+    "builtin_review":     ("skill-error", "unparsed", "wrapper-failed", "no-delta"),
 }
 #: 新しい回が出すはずのない skip_reason（#655）。publish は新しい回しか通さないので、ここで拾えば旧データを
 #: 巻き込まない。**fail-fast にしない** — 計測の 1 回分を丸ごと失うより、gap（`payload:<field>.skip_reason.retired`）
@@ -725,6 +730,9 @@ for field, allowed in SKIP_REASONS.items():
     if not isinstance(d, dict) or d.get("fired") is not False:
         continue
     sr = d.get("skip_reason")
+    # `builtin` は self-review の 3 層だけの理由（review の publish では語彙外）
+    if sr == "builtin" and not (os.environ.get("REVIEW_PLUGIN") == "code-review:self-review"):
+        allowed = tuple(a for a in allowed if a != "builtin")
     if sr is not None and sr not in allowed:
         sys.stderr.write(
             "%s.skip_reason が語彙外: %s\n"
@@ -782,6 +790,15 @@ declared_agents = sum(v for k, v in agents.items()
                       and isinstance(v, int) and not isinstance(v, bool))
 declared_agents += sum(1 for f in ("recall_skeptic", "meta_reviewer", "md_polish")
                        if isinstance(payload.get(f), dict) and payload[f].get("fired") is True)
+# 組み込みを包む agent（起動し直した体を含む）とコメント推敲の専任 agent（#691）。`comment_polish.fired` は
+# 旧形の payload では「reviewer に B 系統を連結した」の意味で体を増やさないので、`builtin_review` を持つ回だけ足す
+_br_decl = payload.get("builtin_review")
+if isinstance(_br_decl, dict):
+    _launched = _br_decl.get("launched")
+    if isinstance(_launched, int) and not isinstance(_launched, bool) and _launched > 0:
+        declared_agents += _launched
+    if isinstance(payload.get("comment_polish"), dict) and payload["comment_polish"].get("fired") is True:
+        declared_agents += 1
 
 # 欠測マーカーの識別子。explorer wave の欠測だけは「起動したのに打点が無い」ときのみ
 # gap であり、explorer 未起動なら該当なしなので、体数を知っているここで足す
@@ -819,10 +836,11 @@ SCHEMA_MARKERS = {
     "recall_skeptic":     {"attribution_schema": 2, "gate_schema": 5},
     "meta_reviewer":      {"gate_schema": 4},
     "md_polish":          {"gate_schema": 1},
+    "builtin_review":     {"gate_schema": 1},
 }
 #: self-review だけに載るフィールド。review の publish では不在が正常なので gap を立てない
 #: （立てると review の毎回に `payload:<field>` と欠測の WARN が出る）
-SELF_REVIEW_ONLY = ("md_polish",)
+SELF_REVIEW_ONLY = ("md_polish", "builtin_review")
 is_self_review = os.environ.get("REVIEW_PLUGIN") == "code-review:self-review"
 for field, marks in SCHEMA_MARKERS.items():
     d = payload.get(field)
@@ -1384,9 +1402,23 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
         measured = disp.get("agents_completed")
         if measured is None:            # schema 3 以前は分解が無いので総数と比べる
             measured = disp.get("agents")
+            # 組み込みの部分木（fork とその孫 / #691）は申告しようがないので、分解できない回も総数から引く
+            _ab = disp.get("agents_builtin")
+            if (isinstance(measured, int) and not isinstance(measured, bool)
+                    and isinstance(_ab, int) and not isinstance(_ab, bool)):
+                measured -= _ab
         # **差の大きさは gap に載せない**（`measurement_gaps` は識別子の配列という契約）。
         # 両フィールドが payload に残っているので、下流はいつでも引き算し直せる
-        if isinstance(measured, int) and not isinstance(measured, bool) and measured != declared:
+        # 包む agent を起動し直した回は、エラーで終わった体が abandoned に回り completed に入らない（#691）。
+        # 申告は起動した数（launched）なので、起動し直した数と abandoned の小さい方までの不足は一致とみなす
+        _relaunched = 0
+        _br_l = payload.get("builtin_review")
+        if isinstance(_br_l, dict) and isinstance(_br_l.get("launched"), int) and not isinstance(_br_l.get("launched"), bool):
+            _ab_n = disp.get("agents_abandoned")
+            if isinstance(_ab_n, int) and not isinstance(_ab_n, bool):
+                _relaunched = max(0, min(_br_l["launched"] - 1, _ab_n))
+        if (isinstance(measured, int) and not isinstance(measured, bool)
+                and not (declared - _relaunched <= measured <= declared)):
             gaps.append("agents-mismatch")
         # 分解で説明が付いた分は**別識別子**で載せる。`agents-mismatch` と同じ語で
         # 呼ぶと「申告が壊れている」と読まれ、是正先（申告の直し方）を誤らせる
@@ -1529,6 +1561,86 @@ if os.environ.get("REVIEW_TOKENS_WANTED") == "1":
                                       if isinstance(_mo, (int, float)) and _mo > 0 else None),
             }
         payload["tokens_live"] = _live
+
+# ---- 組み込みのレビュー（`builtin_run` / `spec_run` / GitHub issue #691）-----------------------------
+# self-review の中核は、Step 3 の包む agent が組み込みの `/code-review` を呼ぶ手順。値は `measure-tokens.sh` が
+# transcript の層（`layers`）から数え、呼び出し側が書いた値は捨てる（`models` と同じ fail-closed）。
+# `layers` を持たない回（transcript を引けない・旧版の measure-tokens.sh）は載せず、gap も立てない
+payload.pop("builtin_run", None)
+payload.pop("spec_run", None)
+_br = payload.get("builtin_review")
+if is_self_review and isinstance(_br, dict):
+    # 発火記録の欠落（他の層の `payload:<field>.fired` / `.skip_reason` と同じ扱い）
+    if "fired" not in _br:
+        gaps.append("payload:builtin_review.fired")
+    elif _br.get("fired") is False and _br.get("skip_reason") is None:
+        gaps.append("payload:builtin_review.skip_reason")
+try:
+    _tok_layers = (json.loads(os.environ.get("REVIEW_TOKENS") or "") or {}).get("layers")
+except (ValueError, AttributeError):
+    _tok_layers = None
+if (is_self_review and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
+        and "session-unresolved" not in gaps and isinstance(_tok_layers, dict)
+        and isinstance(_tok_layers.get("builtin"), dict)):
+    def _num(d, key):
+        v = d.get(key) if isinstance(d, dict) else None
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    def _kilo(d, key):
+        v = _num(d, key)
+        return round(v / 1000.0, 1) if v is not None else None
+
+    def _strs(d, key):
+        v = d.get(key) if isinstance(d, dict) else None
+        return sorted({x for x in v if isinstance(x, str) and x}) if isinstance(v, list) else []
+
+    def _usage(d):
+        return {"agents": _num(d, "agents"), "turns": _num(d, "turns"),
+                "output_k": _kilo(d, "output"), "cache_write_k": _kilo(d, "cache_write"),
+                "cache_read_k": _kilo(d, "cache_read"), "duration_sec": _num(d, "duration_sec")}
+
+    _lb, _lw = _tok_layers["builtin"], _tok_layers.get("wrapper")
+    _versions, _bmodels, _wmodels = _strs(_lb, "cc_versions"), _strs(_lb, "models"), _strs(_lw, "models")
+    _invoked = _lb.get("invoked") is True
+    # 版とモデルは値が 1 つに決まる回だけ載せる（混在を代表値に潰さない）
+    payload["builtin_run"] = dict(
+        {"schema": 1, "invoked": _invoked,
+         "cc_version": _versions[0] if len(_versions) == 1 else None, "cc_versions": _versions,
+         "model": _bmodels[0] if len(_bmodels) == 1 else None},
+        **_usage(_lb),
+        wrapper=dict(_usage(_lw), model=_wmodels[0] if len(_wmodels) == 1 else None))
+    payload["spec_run"] = dict({"schema": 1}, **_usage(_tok_layers.get("spec_compliance")))
+    # 起動しなかったのが正当なのは、見る差分が無い回（none を出すのは delta の回で delta と前回の対象がどちらも 0 件のときだけ）と、
+    # Step 4 の 4.3 どおり失敗として申告した回（Skill の呼び出し自体が失敗すると fork が作られない）。
+    # 失敗の申告は包む agent が transcript にいる回だけ認め、いない回は手順外に数える（#691）
+    _wrapper_ran = isinstance(_lw, dict) and isinstance(_lw.get("agents"), int) and _lw["agents"] >= 1
+    _sr = _br.get("skip_reason") if isinstance(_br, dict) else None
+    _excused = (_sr == "no-delta" and _kv.get("scope_mode") == "delta" and _kv.get("delta_files") == "0") or (_wrapper_ran and _sr in ("skill-error", "wrapper-failed", "unparsed"))
+    if not _invoked and not _excused:
+        gaps.append("builtin-not-invoked")
+        sys.stderr.write(
+            "WARN: 組み込みのレビュー（/code-review）を起動していない（fork の transcript が窓に無い）。"
+            "self-review の中核は Step 3 の包む agent が組み込みを呼ぶ手順で、飛ばした回は手順外として数える\n"
+            "  → **レポート末尾に 1 行追記すること**: "
+            "`⚠️ 計測: 組み込みのレビューを起動していない（手順外 / #691）`\n"
+        )
+    # 包む agent の戻り値（transcript）と、オーケストレーターが写した件数（payload）の突合。
+    # どちらかが読めない回は比べない
+    _ret_t = _lb.get("returned")
+    _ret_p = _br.get("returned") if isinstance(_br, dict) else None
+    _sev_keys = ("important", "pre_existing", "nit")
+    # 失敗を申告した回（fired が偽）は payload の件数が ok の戻りを写したものではないので比べない
+    if (isinstance(_ret_t, dict) and isinstance(_ret_p, dict) and _br.get("fired") is True
+            and any(_ret_t.get(k) != _ret_p.get(k) for k in _sev_keys)):
+        gaps.append("builtin-relay-mismatch")
+        sys.stderr.write(
+            "WARN: 組み込みの戻り値の件数（transcript: %s）と builtin_review.returned（payload: %s）が"
+            "食い違う。包む agent の戻り値の件数をそのまま写す\n"
+            "  → **レポート末尾に 1 行追記すること**: "
+            "`⚠️ 計測: 組み込みの戻り値の件数が受け渡しで変わった（#691）`\n"
+            % (json.dumps({k: _ret_t.get(k) for k in _sev_keys}),
+               json.dumps({k: _ret_p.get(k) for k in _sev_keys}))
+        )
 
 digest = os.environ.get("REVIEW_DIFF_DIGEST") or ""
 files_key = os.environ.get("REVIEW_DIFF_FILES") or ""

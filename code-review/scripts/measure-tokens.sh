@@ -157,6 +157,23 @@ agent_dispatch = {}
 # main が発行した Agent の tool_use id → テンプレートを読ませずに指示を書き下ろしたか（判定は `_handwritten` /
 # GitHub issue #637）。書き下ろすと観点の手順・報告の形が agent に届かない（実測で 1 回）
 agent_prompts = {}
+# main が発行した Agent の tool_use id -> 層の役割（GitHub issue #691）。指示が読ませるテンプレートで決める
+agent_role = {}
+ROLE_TEMPLATES = (("/references/prompts/builtin-review.md", "builtin-wrapper"),
+                  ("/references/prompts/focus/spec-compliance.md", "spec-compliance"))
+# sub 側の Agent / Skill の tool_use id -> 発行した subagent transcript。組み込みの fork が起動した孫を
+# 部分木へ寄せるのに使う
+sub_tool_owner = {}
+# 組み込みのレビュー（Skill `code-review`）の呼び出し。skill_calls: id -> 呼び出した時刻 / skill_counts: id -> 戻り値から読めた severity ごとの件数
+skill_calls = {}
+skill_counts = {}
+SKILL_NAME = "code-review"
+SKILL_SEVERITIES = ("important", "pre_existing", "nit")
+# subagent transcript -> 行の `version`（CC の版）/ `message.model` の集合
+file_versions = {}
+file_models = {}
+#: 単独で使う観点のテンプレート（reviewer-common.md と組にしない）
+STANDALONE_FOCUS = ("focus/comment-polish.md",)
 
 
 def _handwritten(prompt):
@@ -165,11 +182,14 @@ def _handwritten(prompt):
     reviewer と specialist は共通指示（reviewer-common.md）と観点のテンプレート（focus/ か specialist/）の
     両方を読ませる。片方だけの指示は、もう片方を書き下ろしたものとして数える（#637 のセルフレビュー）。
     ほかのテンプレート（skeptic・反証・meta・explorer など）を渡した指示は書き下ろしに数えない。それらは
-    worktree の準備のために reviewer-common.md を並べることがある
+    worktree の準備のために reviewer-common.md を並べることがある。`STANDALONE_FOCUS` だけを読ませた指示も
+    書き下ろしに数えない（コメント推敲の専任 agent / #691）
     """
     names = re.findall(r"/references/prompts/([\w./-]+\.md)", prompt)
     if not names:
         return True
+    if all(n in STANDALONE_FOCUS for n in names):
+        return False
     if any(n != "reviewer-common.md" and not n.startswith(("focus/", "specialist/")) for n in names):
         return False
     common = "reviewer-common.md" in names
@@ -232,6 +252,42 @@ def _mark_async(blk):
 def _wave_key(entry):
     msg = entry.get("message") or {}
     return msg.get("id") or entry.get("requestId") or entry.get("uuid")
+
+
+def _skill_result_counts(body):
+    """Skill `code-review` の戻り値の本文から、指摘の JSON 配列の severity ごとの件数を読む（読めなければ None）。
+
+    本文は配列の前後に文を持ちうるので、`[` の位置ごとに JSON として読めるかを試す。要素がすべて文字列の
+    `severity` を持つ dict の配列だけを採り（語彙の外の値は Step 4 の 4.4 と同じく important に数える）、空でない配列を優先する（本文中の `[]` を戻り値と取り違えない）。
+    severity は self-review の Step 4 の 4.1 と同じく、大文字小文字と `-` / `_` の違いを同じ値とみなす
+    （公開 docs の表記は `Important` / `Pre-existing` / `Nit`）
+    """
+    if isinstance(body, list):
+        body = "\n".join(b.get("text") for b in body
+                         if isinstance(b, dict) and isinstance(b.get("text"), str))
+    if not isinstance(body, str):
+        return None
+    def _sev(x):
+        v = x.get("severity") if isinstance(x, dict) else None
+        return v.lower().replace("-", "_") if isinstance(v, str) else None
+
+    dec = json.JSONDecoder()
+    empty = None
+    i = body.find("[")
+    while i != -1:
+        try:
+            val, end = dec.raw_decode(body, i)
+        except ValueError:
+            val, end = None, i + 1
+        if isinstance(val, list) and all(isinstance(x, dict) and isinstance(x.get("severity"), str) for x in val):
+            if val:
+                # 語彙の外の severity は Step 4 の 4.4 と同じく important に数える
+                c = {s: sum(1 for x in val if _sev(x) == s) for s in SKILL_SEVERITIES}
+                c["important"] += sum(1 for x in val if _sev(x) not in SKILL_SEVERITIES)
+                return c
+            empty = {s: 0 for s in SKILL_SEVERITIES}
+        i = body.find("[", max(end, i + 1))
+    return empty
 # **usage は API メッセージ単位で 1 回だけ数える**（tokens.schema 3）。transcript は 1 メッセージを
 # content ブロックごとに別行へ分けて書き、main 側は全行が同じ usage を、sub 側は streaming 途中の
 # 行が途中までの output_tokens を持つ（cache / input は全行同じ）。行ごとに足すと main.output が
@@ -324,6 +380,11 @@ for fpath, side in targets:
                                 if isinstance(_prompt, str) and blk.get("id") and not (
                                         agents_until and ts and ts >= agents_until):
                                     agent_prompts.setdefault(blk.get("id"), _handwritten(_prompt))
+                                if isinstance(_prompt, str) and blk.get("id"):
+                                    for _tpl, _role in ROLE_TEMPLATES:
+                                        if _tpl in _prompt:
+                                            agent_role.setdefault(blk.get("id"), _role)
+                                            break
                                 # 最初に見た値を残す（#346）。blob は上で除いてあり、ここは発行元のキーを
                                 # 持たない行が同じ Agent 呼び出しを再掲したときの保険（上書きすると、その体が
                                 # `unresolved` に落ちる）
@@ -356,6 +417,12 @@ for fpath, side in targets:
                             continue
                         if blk.get("type") == "tool_use" and blk.get("name") == "Agent":
                             agent_dispatch[blk.get("id")] = (_wave_key(e), ts)
+                            sub_tool_owner.setdefault(blk.get("id"), fpath)
+                        elif blk.get("type") == "tool_use" and blk.get("name") == "Skill":
+                            sub_tool_owner.setdefault(blk.get("id"), fpath)
+                            _inp = blk.get("input")
+                            if isinstance(_inp, dict) and _inp.get("skill") == SKILL_NAME:
+                                skill_calls.setdefault(blk.get("id"), ts)
             elif (side and  # mutation-ok(1): ここに来るのは sub 側だけ（main は上の `if not side` が持つ）。or にすると user 以外の行も入るが、`tool_result` は user の行にしか載らないので拾う行は同じ
                   e.get("type") == "user"):
                 # **孫 agent の結果は親の sub transcript 側にある**ので、そこからも
@@ -371,6 +438,10 @@ for fpath, side in targets:
                                 # sub ではツール名を引いていない。Agent 以外の id が入っても、
                                 # 引くのは agent の toolUseId だけなので判定には効かない
                                 _mark_async(blk)
+                                # Skill の tool_use は同じ transcript のこれより前の行にあるので、ここで引き当たる
+                                if _rid in skill_calls:
+                                    skill_counts[_rid] = (None if blk.get("is_error")
+                                                          else _skill_result_counts(blk.get("content")))
             # **usage を持つ行に限らない**（起動直後のメタ行が先に来る）。窓の適用は
             # 上の `since` フィルタで済んでいるので、ここに来た時点で窓内
             if side and ts:
@@ -382,6 +453,8 @@ for fpath, side in targets:
                 prev = sub_last.get(fpath)
                 sub_last[fpath] = ts if prev is None else max(prev, ts)
                 sub_rows[fpath] = sub_rows.get(fpath, 0) + 1
+            if side and isinstance(e.get("version"), str) and e["version"].strip():
+                file_versions.setdefault(fpath, set()).add(e["version"].strip())
             # `message.model` は assistant 行にだけ載る素の文字列。**`<synthetic>` のような
             # プレースホルダが混ざる**ので（実測: 160 transcript を走査して 11 件）、
             # `<` 始まりは実モデルではないとして数えない。ここを素通しすると
@@ -391,6 +464,8 @@ for fpath, side in targets:
                 mdl = mdl.strip()
                 if mdl and not mdl.startswith("<"):
                     models[side].add(mdl)
+                    if side:
+                        file_models.setdefault(fpath, set()).add(mdl)
             u = (e.get("message") or {}).get("usage")
             if not u:
                 continue
@@ -404,8 +479,14 @@ for fpath, side in targets:
             agg = usage_by_msg.get(mkey)
             if agg is None:
                 agg = usage_by_msg[mkey] = {"side": side, "fpath": fpath, "rows": 0, "stop": False,
-                                            "out": 0, "cw": 0, "cr": 0, "inp": 0}
+                                            "out": 0, "cw": 0, "cr": 0, "inp": 0, "files": {}}
             agg["rows"] += 1
+            # 層（組み込みの部分木か外か）への帰属は部分木が決まる読み終わりの後なので、行を書いた
+            # ファイルごとに時刻の幅を残す（dict は最初に見た順を保つ）
+            _span = agg["files"].setdefault(fpath, [None, None])
+            if ts:
+                _span[0] = ts if _span[0] is None else min(_span[0], ts)
+                _span[1] = ts if _span[1] is None else max(_span[1], ts)
             # **stop_reason を持つ行＝確定値の行**。sub では 1 行も持たないメッセージがあり
             # （CC 版で 1〜85%）、その output は途中値＝下限にとどまる。件数を監査値で出す
             if msg.get("stop_reason"):
@@ -488,13 +569,68 @@ def _returned(tid):
 decomposable = bool(notified) if async_launched else bool(result_ok)
 
 
+# ---- 組み込みのレビューの部分木（GitHub issue #691）---------------------------------
+# 組み込みの `/code-review` を subagent から呼ぶと fork で動く。fork の meta.json は `toolUseId` を持たず、
+# `parentAgentId`（包んだ subagent の agentId。ファイル名 `agent-<id>.jsonl` の id）を持つ。親が包む agent
+# （`builtin-wrapper`）である fork と、部分木の中の transcript が起動した孫を部分木に入れる（不動点まで）。
+# 部分木は Agent の tool_use から起動していないので、wave の判定と `unresolved` に入れない
+_meta_cache = {}
+
+
+def _meta_of(fpath):
+    if fpath not in _meta_cache:
+        try:
+            with open(fpath[: -len(".jsonl")] + ".meta.json") as mfh:
+                m = json.load(mfh)
+        except (OSError, ValueError):
+            m = None
+        _meta_cache[fpath] = m if isinstance(m, dict) else {}
+    return _meta_cache[fpath]
+
+
+file_role = {}
+for _f in sub_files:
+    _tid = _meta_of(_f).get("toolUseId")
+    if isinstance(_tid, str) and _tid in agent_role:
+        file_role[_f] = agent_role[_tid]
+# 指示がテンプレートのパスを字面どおりに含まない回も、Skill `code-review` を呼んだ sub は包む agent とみなす
+for _sid in skill_calls:
+    _owner = sub_tool_owner.get(_sid)
+    if _owner in sub_files and _owner not in file_role:
+        file_role[_owner] = "builtin-wrapper"
+builtin_tree = set()
+fork_files = set()
+_grew = True
+while _grew:
+    _grew = False
+    for _f in sub_files:
+        if _f in builtin_tree:
+            continue
+        _m = _meta_of(_f)
+        _tid, _pid = _m.get("toolUseId"), _m.get("parentAgentId")
+        # fork の meta.json が toolUseId（包む agent の Skill 呼び出し）を持つ版でも fork として数える
+        if isinstance(_tid, str) and file_role.get(sub_tool_owner.get(_tid)) == "builtin-wrapper":
+            fork_files.add(_f)
+        elif not _tid and isinstance(_pid, str) and _pid:
+            _parent = os.path.join(os.path.dirname(_f), "agent-%s.jsonl" % _pid)
+            if file_role.get(_parent) == "builtin-wrapper":
+                fork_files.add(_f)
+            elif _parent not in builtin_tree:
+                continue
+        elif not (isinstance(_tid, str) and sub_tool_owner.get(_tid) in builtin_tree):
+            continue
+        builtin_tree.add(_f)
+        _grew = True
+outer_first = {f: t for f, t in sub_first.items() if f not in builtin_tree}
+
+
 # 窓内に起動した agent を「発行元メッセージ」へ寄せる。**引き当てられない agent が 1 体でも
 # あれば判定しない** — 一部だけで wave を組むと wave 数が実態より小さく出て、`batched` 寄りの
 # 誤判定になる。#142 が持っていた原則（「一括だった」に倒さない）を**両側**に効かせる
 waves_by_msg = {}
 waves_completed = {}
 unresolved = 0
-for fpath, ts in sub_first.items():
+for fpath, ts in outer_first.items():
     started = _epoch(ts)
     meta_path = fpath[:-len(".jsonl")] + ".meta.json" if fpath.endswith(".jsonl") else ""
     tool_use_id = None
@@ -541,8 +677,9 @@ for fpath, ts in sub_first.items():
 #   agents_completed … depth==1 かつ結果が返った体
 #   agents_abandoned … 結果が返っていない / `is_error` / 完了以外の通知だけの体（深さ不問）
 #   agents_nested    … depth>=2 かつ結果が返った体（オーケストレーターは申告しようがない）
+#   agents_builtin   … 組み込みのレビューの部分木（fork とその孫 / #691）。結果の有無も深さも問わない
 #
-# 不変条件: completed + abandoned + nested == agents
+# 不変条件: completed + abandoned + nested + builtin == agents
 # **判定の材料を 1 件も引けなかったら分解しない。** 引けない理由は「全部捨てられた」
 # ではなく「結果の所在が変わった / 窓の外にある」の可能性があり、0 と欠測を潰すと
 # **毎回 `agents_completed = 0` になって突合が常時ずれる**（＝ agents-mismatch が
@@ -551,7 +688,10 @@ for fpath, ts in sub_first.items():
 agents_completed = agents_abandoned = agents_nested = None
 if decomposable:
     agents_completed = agents_abandoned = agents_nested = 0
-for _f in (sub_first if decomposable else ()):
+# 組み込みの部分木の体数は結果の有無に依らず決まるので、分解できない回も出す（publish の突合の
+# フォールバックが `agents` から引く）
+agents_builtin = len(sub_first) - len(outer_first)
+for _f in (outer_first if decomposable else ()):
     # `_f` は `agent-*.jsonl` の glob 由来なので拡張子の分岐は要らない
     _mp = _f[: -len(".jsonl")] + ".meta.json"
     _tid = None
@@ -575,6 +715,7 @@ dispatch = {"schema": DISPATCH_SCHEMA, "agents": len(sub_first),
             "agents_completed": agents_completed,
             "agents_abandoned": agents_abandoned,
             "agents_nested": agents_nested,
+            "agents_builtin": agents_builtin,
             # **捨てられた試行・孫を除いた wave 本数**。一括発行の判定はこちらを使う。
             # `waves` / `wave_sizes` は据え置き（実際に走った本数として意味がある）
             # 分解が成立した回だけ出す（同上）
@@ -610,8 +751,8 @@ if unresolved:
     # 旧い transcript（meta.json が無い）・窓の外で発行された agent・入れ子起動の親を
     # 引けない回。**「一括だった」にも「逐次だった」にも倒さない**（#149）
     dispatch["unresolved"] = unresolved
-elif len(sub_first) == 1:
-    # 1 体では wave の概念が立たない
+elif len(outer_first) == 1:
+    # 1 体では wave の概念が立たない（組み込みの部分木は数えない）
     dispatch.update(waves=1, wave_sizes=[1], max_solo_run=1,
                     max_inter_wave_sec=0, inter_wave_agent_sec=0,
                     inter_wave_idle_sec=0, span_sec=0, verdict="single")
@@ -682,6 +823,69 @@ models_out = {
     "main": _main_models[0] if len(_main_models) == 1 else None,
     "main_distinct": _main_models,
     "sub_distinct": _sub_models,
+}
+
+# ---- 層ごとの内訳（`layers` / GitHub issue #691）-------------------------------------
+# self-review の中核は、包む agent（`builtin-wrapper`）が組み込みの `/code-review` を呼ぶ手順になった。
+# 組み込み（fork とその孫）・包む agent・spec-compliance の reviewer の usage と所要を分けて出す。
+# usage の重複除去は上と同じ message.id 単位で、同じキーが部分木と外の両方にあれば外（最初に見た外の
+# ファイル）に帰属させる。所要は層に帰属した usage 行の時刻の幅（外に帰属したキーは持ち主のファイルの行だけ）
+LAYERS_SCHEMA = 1
+_LAYER_OF_ROLE = {"builtin-wrapper": "wrapper", "spec-compliance": "spec_compliance"}
+_layer_use = {k: {"turns": 0, "out": 0, "cw": 0, "cr": 0, "inp": 0, "t0": None, "t1": None}
+              for k in ("builtin", "wrapper", "spec_compliance")}
+for agg in usage_by_msg.values():
+    if not agg["side"]:
+        continue
+    _outside = [f for f in agg["files"] if f not in builtin_tree]
+    if _outside:
+        _layer = _LAYER_OF_ROLE.get(file_role.get(_outside[0]))
+        _spans = [agg["files"][_outside[0]]]
+    else:
+        _layer = "builtin"
+        _spans = list(agg["files"].values())
+    if _layer is None:
+        continue
+    _lu = _layer_use[_layer]
+    _lu["turns"] += 1
+    for fld in ("out", "cw", "cr", "inp"):
+        _lu[fld] += agg[fld]
+    for _a, _b in _spans:
+        if _a is not None:
+            _lu["t0"] = _a if _lu["t0"] is None else min(_lu["t0"], _a)
+        if _b is not None:
+            _lu["t1"] = _b if _lu["t1"] is None else max(_lu["t1"], _b)
+
+
+def _layer_out(key, files):
+    lu = _layer_use[key]
+    a, b = _epoch(lu["t0"] or ""), _epoch(lu["t1"] or "")
+    return {"agents": len(files), "turns": lu["turns"], "output": lu["out"],
+            "cache_write": lu["cw"], "cache_read": lu["cr"], "input": lu["inp"],
+            "duration_sec": round(b - a) if a is not None and b is not None else None}
+
+
+def _union(table, files):
+    return sorted(set().union(*(table.get(f, set()) for f in files)))
+
+
+_builtin_files = [f for f in sub_first if f in builtin_tree]
+_wrapper_files = [f for f in sub_first if file_role.get(f) == "builtin-wrapper"]
+_spec_files = [f for f in sub_first if file_role.get(f) == "spec-compliance"]
+# 起動し直した回は、読めた戻り値のうち最後に呼んだものを採る（包む agent はそれを返している）
+_readable = sorted((ts or "", sid) for sid, ts in skill_calls.items() if skill_counts.get(sid) is not None)
+_returned_counts = skill_counts[_readable[-1][1]] if _readable else None
+_forks = sum(1 for f in sub_first if f in fork_files)
+layers_out = {
+    "schema": LAYERS_SCHEMA,
+    "builtin": dict(_layer_out("builtin", _builtin_files),
+                    invoked=_forks > 0, forks=_forks, skill_calls=len(skill_calls),
+                    cc_versions=_union(file_versions, _builtin_files),
+                    models=_union(file_models, _builtin_files),
+                    returned=_returned_counts),
+    "wrapper": dict(_layer_out("wrapper", _wrapper_files),
+                    models=_union(file_models, _wrapper_files)),
+    "spec_compliance": _layer_out("spec_compliance", _spec_files),
 }
 
 # **機械可読モード**（GitHub issue #126）: publish-review-event.sh が review の publish 時に
@@ -780,6 +984,9 @@ if os.environ.get("AS_JSON") == "1":
         # （`_handwritten`）。publish が payload の `agent_prompts` に載せ、1 体以上なら警告する
         "agent_prompts": {"total": len(agent_prompts),
                           "handwritten": sum(1 for v in agent_prompts.values() if v)},
+        # 層ごとの usage・所要・CC の版・モデル（issue #691）。publish が self-review の payload の
+        # `builtin_run` / `spec_run` に載せる
+        "layers": layers_out,
     }, ensure_ascii=False, separators=(",", ":")))
     sys.exit(0)
 

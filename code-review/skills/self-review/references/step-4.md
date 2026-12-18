@@ -1,52 +1,69 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#0 @9188e5a6 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
-<!-- SSOT: code-review/references/orchestration-guide.md#1 @87fb6a36 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @af3b4421 -->
-### 4. レビューフェーズ（reviewer 並列起動）
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @10cda7d9 -->
+### 4. 戻り値の写し替えとスコープの判定
 
-**プロンプトテンプレートは Read しない。パスを渡して agent 自身に読ませる**（組み立て方の正本: `${CLAUDE_PLUGIN_ROOT}/references/reviewer-prompts.md`。共通指示だけで約 7.3k tokens あり、体数ぶん転記すると出力トークンが `(N-1) × 本文長` 膨らむ — orchestration-guide.md `## 3.5`）。
+**メインコンテキストで行う（agent を起動しない）。** 包む agent の JSON 配列を self-review の指摘の形に写し（単位 1）、仕様ソースがある回は Issue に記録された決定に照らして外す・下げる（単位 2）。仕様整合の reviewer の出力は写さず、そのまま Step 5 へ渡す。
 
-Phase 0 の構成テーブルに従い、各 reviewer を `model: opus` で並列起動する（引数に `--reviewer-model sonnet` があれば reviewer の行だけ `model: sonnet`。値の扱いと替わらない層は下の「`--reviewer-model`」/ #674）。effort は `high` に固定する（実行時 `${CLAUDE_EFFORT}` には連動させない / 2026-12-10 決定・#655。設計意図は orchestration-guide.md `## 5`）。プロンプトは **Read させるパスの列挙 + 可変部**だけで構成する。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）:
+#### 4.1 写し替え（単位 1）
 
-- **必ず Read させる**:
-  - `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`
-  - `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/<focus>.md`
-- **渡さない**: `pr-context-rules.md`（self-review は PR を持たない）
-- **条件付きで加える**:
-  - 観点バンドル時 → `${CLAUDE_PLUGIN_ROOT}/references/prompts/bundle-rules.md` と束ねる focus ファイル群
-  - **ペア条件が成立したとき → `${CLAUDE_PLUGIN_ROOT}/references/prompts/angles.md`**（冗長ペアは起動しないので、**1 体への angle 内挿で渡す**）
-  - セッションコンテキストが有効なとき → `${CLAUDE_PLUGIN_ROOT}/references/prompts/session-context.md`（confidence −30 の規約はここにある）
-- <!-- COMMENT-POLISH: attach --> **`comment-accuracy` を担当する reviewer には `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` を Read 対象に追加する**（単独起動・バンドル相乗りのどちらでも追加。B 系統は Focus テンプレートではないので「必ず Read させる」の focus ファイルとしては拾われない。追加漏れは機能の silent な不発になるため、comment-polish 連結チェックが宣言とパスの両方を Critical で検証する）
-- **可変部の共通ブロック（全 agent 共通の実値集合）は 1 ファイルに落としてパス渡しする**: Step 1 の `## meta` が出す `agent_ctx_file=` のパスに **Write で 1 回だけ**書き出し、各プロンプトには「まず `<agent_ctx_file>` を Read せよ」の 1 行だけを置く。**入れる項目・残す項目・フォールバックの正本は orchestration-guide.md `## 3.5`「可変部の共通ブロックに入れるもの」**（`{{PLUGIN_ROOT}}` / `{{SEVERITY_THRESHOLD}}` / `$DIFF_FILE` / AGENTS.md パス / session-context パス / 確定事実 など。#124 (c)）。**書き出したら、その応答の中でこの wave に出す Agent call（reviewer 全行 + 相乗りする skeptic + specialist + Markdown 推敲）を列挙してから発行に移る**（発行直前チェックポイント / orchestration-guide.md `## 0`。列挙より後に思いついた観点は同じ層へ後追いせず、列挙をやり直して 1 メッセージで出し直す — #220）
-  - **self-review 固有**: **PR 番号・HEAD SHA・`{{MAIN_ROOT}}` は入れない**（PR を持たず worktree も使わないので、テンプレートの worktree セットアップ節は適用外である旨を共通ブロックに明記する）
-- **プロンプト側に残す可変部**: 担当 focus（冗長ペアなら angle）と担当ファイル、**explorer 結果の選択的注入**（構成テーブルの「explorer 依存」列。複製係数がほぼ 1 なのでインラインのまま）。plan の `spec_source` 行のうち `spec`（`--spec`）/ `repo-spec-touched` / `repo-spec-ref` のパスを、**spec-compliance 担当にだけ**「仕様ファイル: `<path>`（`<label>`。Read して照合元にする）」で 1 行ずつ添える（本文は転記しない）。`repo-spec-touched` には「変更した行の節を節ごと読み、同じ節の古い説明も見る」を添える
-- **`--since` の回は共通ブロックに `delta_file=<## delta の delta_file>` を入れる**（diff 全体の `diff_file` はそのまま。読み方は reviewer-common.md「delta が主な対象」）
-- **`prior_fixes:` も共通ブロックに入れず、reviewer と specialist（skeptic・meta・反証・explorer を除く）にだけインラインで注入する**（共通ブロックは skeptic にも届き、前回の指摘が渡ると findings 非注入の核が壊れる / #313）
-- **確定事実は共通ブロックに入れず、reviewer にだけインライン注入する**: Step 3 でまとめた `## 確定事実（explorer 共通・裏取り済み）` を**全 reviewer（specialist・skeptic を除く）**に合計 10 行以内で注入する。**skeptic に渡すと findings 非注入という層の設計核が壊れる**（triage-dynamic-gates.md `## 8.5`）。扱いの規約は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` 側（#122）
-- **Vault 注入**: Step 1.5 で関連ありと判断した知見があれば、各 reviewer プロンプトに `## Vault prior findings（過去の関連指摘・落とし穴）` セクションとして注入する。reviewer には「過去に同種コードで指摘された観点を優先的に確認せよ。ただし現在の diff に該当しなければ無視してよい」と添える
-- `isolation: "worktree"` は使用しない
-- **全 reviewer の Agent call を同一メッセージ内で一括発行し、全体の結果が届くまで次へ進まない**（orchestration-guide.md `## 0`）
-- **冷や読み skeptic の相乗り**: Step 2.4 で相乗りと決めた場合（Phase 4.8 のスキップ条件（config / scope）に当たらず、surface=true か `--since` / `--rereview` の回 / #638）、skeptic 1 体（`model: opus`, `effort: max`、プロンプトは `${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` をパス渡し。`--since` の回は `$DIFF_FILE` として `delta_file` を渡し、共通ブロックの `diff_file` は読まないと明記する。`--since` と `--rereview` の回は「修正を確かめる回」と 1 行書く — テンプレートの手順 6（消した・変えたものの役割）を必ず回させる / #637）を **この一括発行に含める**。skeptic は findings 非注入が設計の核で reviewer 出力に依存しないため、直列に置く理由がない（triage-dynamic-gates.md `## 8.5` 起動タイミング）。結果の統合は Phase 4.8 で行う。**publish の `recall_skeptic.launch` は `"rider"`**（起動経路の自己申告 / #216）
-- **Markdown 推敲の相乗り**: Step 2.1 で起動すると決めた回は、推敲 agent 1 体（`model: opus`, `effort: high`、プロンプトは `${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` をパス渡し）を **この一括発行に含める**。`agents` の内訳には数えない。組み立てと結果の扱いは `md-polish-guide.md` の 2・3 節
+包む agent の `<!-- BUILTIN_REVIEW_JSON_START -->` と `<!-- BUILTIN_REVIEW_JSON_END -->` の間の配列を読み、1 要素（`file` / `line` / `summary` / `failure_scenario` / `severity`）ずつ次の表で写す。`severity` は大文字小文字と `-` / `_` の違いを同じ値とみなす（`Pre-existing` は `pre_existing`）:
 
-**`--reviewer-model <opus|sonnet>` / `--reviewer-model=<opus|sonnet>`（reviewer のモデルの指定 / GitHub issue #674）:**
+| 組み込みの `severity` | 行き先 | severity / confidence | focus | 表示のカテゴリ |
+|---|---|---|---|---|
+| `important` | 本文 | CRITICAL / 90 | `builtin-review` | `[組み込み]` |
+| `nit` | 本文 | MINOR / 80 | `builtin-review` | `[組み込み]` |
+| `pre_existing` | Step 6 の「既存の問題」の節 | なし | なし | なし |
+| 上のどれでもない・欠けている | 本文（安全側） | CRITICAL / 90 | `builtin-review` | `[組み込み]` |
 
-この Step の reviewer（構成テーブルの reviewer の行）を起動するモデルを指定する。既定は `opus` で、指定しない回の挙動は変わらない。値は `opus` と `sonnet` だけを受け付け、それ以外（`haiku`・フルのモデル ID・空）は command の本文のとおりレビューを始める前に止まる（`opus` で続けると、比べるつもりの腕が Opus のまま記録される）。替わるのは reviewer の行だけで、explorer（`sonnet`）・skeptic・反証 verifier・meta-reviewer・specialist・Markdown 推敲は今のモデルのまま起動する。reviewer の effort も今と同じく spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない）。
+- **報告の形**（Step 6 の定型の 2 行形。番号は仕様整合の指摘と通し）:
 
-recall fixture で Opus と Sonnet の見逃し・誤検知・費用を比べるための口で、既定を替えるものではない（2026-12-11 決定）。payload は reviewer のモデルを持たないので（sub のモデルは集合の `models.sub_distinct` だけ）、`sonnet` で回して publish した回は retro で Opus の回と分けられない。計測は `evals/fixtures/recall/README.md` の手順（plan mode で publish しない）で回す。**付けるのは利用者か呼び出し元 skill の手順だけ**で、モデルが自分の判断で足さない
+  ```
+  N. [confidence: 90][severity: CRITICAL][組み込み] <summary>
+     ファイル: <file>:<line>
+     影響: <failure_scenario>
+  ```
 
-一括発行の**直前**に fleet 区間の開始マーカーを記録する（orchestration-measurement.md `## 14`。`TS_FILE` は Step 1 と同じ導出式で決める。Step 3 で explorer を起動していれば記録済みなので `grep` ガードで二重記録を防ぐ。`||` 形なのでガードが偽でもブロックは成功終了する）:
+  `line` が無い要素は `ファイル: <file>` だけにする
+- **FINDINGS_JSON**（Step 6.5）: `title` ← `summary`、`impact` ← `failure_scenario`、`focus` ← `builtin-review`、`file` と `line`（無ければ `0`）。`suggested_fix` は省く。仕様整合の指摘は今のまま `focus` が `spec-compliance`
+- **`pre_existing` は数えない**: 報告件数・`pre_adjust_counts`・FINDINGS_JSON・`finding_ledger` に入れない。payload の `builtin_review.returned.pre_existing` にだけ数える（この diff より前からある問題で、Step 7 で直す対象でも G-V ループの対象でもない）
+- **重複**: 同じ `file:line` で要旨が同じ指摘が仕様整合と組み込みの両方にあれば、仕様整合の方を残し、`finding_ledger` の `agreement` を 2 にする（仕様の典拠を持つ側を残す）
 
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t1
+#### 4.2 スコープの判定（単位 2）
+
+**仕様ソースがある回だけ**行う（Step 2.1 の `spec_source` が `none` の回は、Step 6 に「スコープの判定: 仕様ソースなし」と書いて飛ばす）。オーケストレーター自身が Issue・session-context のスコープ外の記述と、記録された決定を読み、組み込みの指摘（4.1 で本文に写したもの）を 1 件ずつ当てる:
+
+- **外す**: Issue・session-context が「スコープ外」「別 Issue」「後の PR」と**明記している**事柄を求める指摘（典拠として Issue の `file:line` を添える）。外した指摘は本文から抜き、`finding_ledger` に `report: "withdrawn"` で残す
+- **下げる**: diff の中の指摘でも、失敗の筋書きが Issue に記録された決定と矛盾して起きないことを Issue の `file:line` で示せるもの。`important` から写した指摘は MINOR / 80 に、`nit` から写した指摘は 🔁 付録へ移す
+- **典拠を示せない指摘は動かさない**（迷ったら残す）。推測で外すと、組み込みが見つけた本物のバグを報告から消す
+
+外した・下げた指摘は、Step 6 の節「### 🚫 スコープで外した・下げた組み込みの指摘」に 1 件 1 行で書く:
+
+```
+- <file>:<line> <summary> — 外した|下げた: <理由>（<Issue の file:line>）
 ```
 
-全 reviewer の完了を待ち、結果を収集する。**回収した直後**に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave` を実行する（打点→`t2` = agent 非稼働が保証される synthesis 区間。**動的ラウンドの各回収点でも毎回繰り返す** — 後勝ちなので最後の wave を判断しなくてよい。orchestration-measurement.md `## 14`）。
+この節に `[severity:` と `ファイル:` の字面を書かない（judge.py と feature-dev のパーサに指摘として拾われる。Step 7 の報告と同じ理由）。
 
-reviewer 起動の共通詳細（effort 設計意図・diff-first 原則・出力形式の検証と auto-retry・部分失敗耐性・最小保証の閾値）: → orchestration-guide.md `## 5`
+#### 4.3 組み込みのレビューが失敗した回
 
-**最小保証の閾値のみ抜粋**: Phase 0 の最小保証（reviewer-bugs と reviewer-claude-md）が **両方とも失敗** した場合のみレビュー中止とし、ユーザーに再実行を促す。それ以外は欠損観点を明示しつつ続行する（次は鎖どおり Step 4.5）。
+Step 3 で起動し直しても `BUILTIN_REVIEW_STATUS` が `ok` にならなかった回:
 
-**次は Step 4.5**（SKILL.md に戻り、その見出しを見る）
+- payload の `builtin_review` を `fired: false` にし、`skip_reason` に理由（`skill-error` / `unparsed` / agent がエラーで終わった回は `wrapper-failed`）を書く
+- `missing_coverage` に `builtin-review` を記録し、レポートの「⚠️ 欠損観点」に理由を書く
+- **総合判定は Needs work にする**（組み込みのレビューが失敗したので、指摘 0 件でも通してよいかを判定できない）
+
+#### 4.4 payload に書く `builtin_review`
+
+Step 6.4 の publish に渡す（意味の正本は orchestration-measurement.md `## 16`）:
+
+```json
+"builtin_review":{"fired":<bool>,"skip_reason":<"skill-error"|"unparsed"|"wrapper-failed"|"no-delta"|null>,
+  "launched":<n>,"target":<"range"|"default"|"paths"|"none">,"pushed_skipped":<n>,
+  "returned":{"important":<n>,"pre_existing":<n>,"nit":<n>},"excluded":<n>,"demoted":<n>}
+```
+
+- `launched` は包む agent を起動した回数（起動し直した回は 2。`no-delta` の回は 0）。`target` は最後に起動したときの mode（`paths` から既定に落とした回は `default`）。`pushed_skipped` は Step 2.3 で 0 として扱った回（組み込みを動かすモデルが Opus 5 でない回）と `range` / `paths` のまま終えた回は 0、それ以外は Step 2.3 の値
+- `returned` は最後の `ok` の戻りの件数（4.1 の表の語彙の外は `important` に数える）。`excluded` / `demoted` は 4.2 で外した・下げた件数
+- 版マーカー（`gate_schema`）は publish が注入するので書かない（Step 6.4）
+
+**次は Step 5**（SKILL.md に戻り、その見出しを見る）

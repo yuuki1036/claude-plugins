@@ -2,6 +2,26 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.186.0] - 2026-12-17
+
+### Changed
+
+- **self-review の中核を、subagent で包んだ組み込みの `/code-review high` に置き換えた**（GitHub issue #691。2026-12-15 決定）。main に入った後でバグが見つかった 3 つのコミットで比べると、組み込みは期待した指摘を同じだけ見つけ、費用は約 1/11・時間は約 1/7 だった
+  - triage・explorer・観点別 reviewer・反証・meta-reviewer・冷や読み skeptic・直近レビューとの重複検出・Vault 照合・過去 PR のレビューコメントの取得（GitHub issue #286）・AGENTS.md の階層選択をやめた。Step は 1 → 1.7 → 2（構成の判定）→ 3（一括発行）→ 4（写し替えとスコープの判定）→ 5 → 6 → 6.4 → 6.5 → 7 → 8
+  - 組み込みを包む agent（`references/prompts/builtin-review.md`）は、組み込みを `high --include-nits --include-pre-existing --max-findings all` で 1 回呼び、戻り値の JSON をそのまま返す。対象は新しい `scripts/builtin-target.sh` が git の状態から決める（未コミットの変更が無ければ `<base>...HEAD`、あれば省く。省いた回に組み込みが見ない push 済みの commit の数（Opus 5 の medium / high だけ）、base が origin の既定ブランチと違って起点がずれたこと、`--staged` で staged より広く見たことを **範囲** 行に書く。delta の回は削除したファイルを除いたパスを渡す）
+  - 組み込みの level は同じセッションの次の呼び出しに残る。self-review を回した後に level を付けずに `/code-review` を打つと high で動く（2026-12-17 に m1 で実測。`--max-findings all` は残らず、件数は既定の上限に戻った）。level を付けて打てば、その値で動く
+  - 戻り値は important を CRITICAL / 90、nit を MINOR / 80 に写す。pre_existing は新しい節「既存の問題」に分け、件数・FINDINGS_JSON・修正の対象に入れない
+  - 仕様整合（spec-compliance）の reviewer は包む側で 1 体残し、Issue の仕様はこの reviewer にだけ渡す（2026-12-17 決定）。仕様ソースがある回は、Issue がスコープ外・別の作業と明記した事柄を求める指摘を、典拠の行を添えて外すか下げる
+  - コメント推敲は、コードコメントを変えた回だけ起動する専任の agent にした。`--focus` / `--exclude` は仕様整合とコメント推敲に、`--reviewer-model` は仕様整合だけに効き、組み込みにはどれも効かない
+  - spec-compliance は仕様を全文読む。節を絞って読むときも、その節で使う語を定義している節を読み、定義のために足したと示す（GitHub issue #665）
+- Step 6 の定型を直した。**レビュー構成** 行を組み込みの書式にし、**組み込みのレビュー** 行を足した。**動的ラウンド**・**反証**・**実効上限** の行は消した。`## セルフレビュー結果`・**総合判定**・**指摘件数** の行と指摘の 2 行形・FINDINGS_JSON の形は変えていない
+
+### Added
+
+- `measure-tokens.sh` の `--json` に `layers`（組み込み・包む agent・仕様整合の usage・所要・CC の版・モデル）と `dispatch.agents_builtin` を足した。組み込みの fork は meta.json の `parentAgentId` で包む agent の部分木として数え、unresolved・wave・入れ子に入れない
+- `review:completed` に `builtin_review`（呼び出し側が書く）と `builtin_run` / `spec_run`（publish が transcript から書く）を載せる。組み込みを起動しなかった回は gap `builtin-not-invoked` を立て、レポートの末尾に 1 行足させる（見る差分が無い回と、包む agent を起動したうえで失敗を申告した回は除く）。包む agent が戻り値の件数を変えた回は `builtin-relay-mismatch` を立てる
+- 包む agent の指示はテンプレートで渡すので、手書きの指示に数えない。コメント推敲の専任 agent の `focus/comment-polish.md` も同じ
+
 ## [2.185.0] - 2026-12-13
 
 ### Added

@@ -37,9 +37,10 @@ class MaxExpectedWavesTest(unittest.TestCase):
     def test_every_layer_active_reaches_the_maximum(self):
         payload = {"agents": {"explorer": 2, "reviewer": 5, "verify": 2, "round2": 3},
                    "meta_reviewer": {"fired": True, "findings_added": 1},
-                   "recall_skeptic": {"fired": True, "launch": "fallback"}}
-        self.assertEqual(expected_waves(payload, [2, 5, 1, 2, 3, 1, 1]), 7)
-        self.assertEqual(MAX_EXPECTED_WAVES, 7)
+                   "recall_skeptic": {"fired": True, "launch": "fallback"},
+                   "builtin_review": {"fired": True, "launched": 2}}
+        self.assertEqual(expected_waves(payload, [2, 5, 1, 2, 3, 1, 1, 1]), 8)
+        self.assertEqual(MAX_EXPECTED_WAVES, 8)
 
 
 def _sk(fired: bool = True) -> dict:
@@ -228,6 +229,30 @@ class RealShapesTest(unittest.TestCase):
                          meta_reviewer={"fired": meta, "findings_added": 2 if meta else 0})
                 self.assertEqual(len(sizes) > expected_waves(p, sizes), violates,
                                  "期待本数 %d / 実 %d" % (expected_waves(p, sizes), len(sizes)))
+
+
+class BuiltinRelaunchTest(unittest.TestCase):
+    """組み込みを包む agent の起動し直しは 1 本足す（GitHub issue #691）.
+
+    起動し直しは前の体が失敗してからしか出せないので、同じ層でも別の wave になる。
+    """
+
+    def _p(self, launched) -> dict:
+        return {"agents": {"reviewer": 1}, "builtin_review": {"fired": True, "launched": launched}}
+
+    def test_a_relaunch_adds_one(self):
+        self.assertEqual(expected_waves(self._p(2), [2, 1]), 2)
+        self.assertEqual(expected_waves(self._p(3), [2, 1, 1]), 2, "起動し直しの回数ぶん足している")
+
+    def test_a_single_launch_does_not(self):
+        self.assertEqual(expected_waves(self._p(1), [2]), 1)
+        self.assertEqual(expected_waves(self._p(0), [1]), 1)
+
+    def test_a_missing_or_malformed_count_does_not(self):
+        self.assertEqual(expected_waves({"agents": {"reviewer": 1}}, [1]), 1)
+        self.assertEqual(expected_waves(self._p(True), [1]), 1, "bool を体数に読んでいる")
+        self.assertEqual(expected_waves(self._p("2"), [1]), 1)
+        self.assertEqual(expected_waves({"builtin_review": 2}, [1]), 1)
 
 
 class SkepticLaunchTest(unittest.TestCase):
