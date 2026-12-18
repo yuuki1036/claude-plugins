@@ -1482,7 +1482,8 @@ class BuiltinLayerTest(TranscriptFixture):
             "model": "claude-opus-5-5", "duration_sec": 25, "agents": 2, "turns": 4,
             "output_k": 0.6, "cache_write_k": 1.0, "cache_read_k": 3.0,
             "wrapper": {"agents": 1, "turns": 2, "output_k": 0.1, "cache_write_k": 0.0,
-                        "cache_read_k": 0.0, "duration_sec": 43, "model": "claude-opus-5-5"}})
+                        "cache_read_k": 0.0, "duration_sec": 43, "model": "claude-opus-5-5"},
+            "relay_compared": True})
         self.assertEqual(p["spec_run"], {"schema": 1, "agents": 1, "turns": 1, "output_k": 0.0,
                                          "cache_write_k": 0.0, "cache_read_k": 0.0, "duration_sec": 0})
         self.assertEqual(p["builtin_review"]["gate_schema"], 1)
@@ -1590,12 +1591,14 @@ class BuiltinLayerTest(TranscriptFixture):
         r = self.publish(self.builtin_payload(returned={"important": 1, "pre_existing": 0, "nit": 1}),
                          env=self.env_home())
         self.assertIn("builtin-relay-mismatch", self.last_payload()["measurement_gaps"])
+        self.assertIs(self.last_payload()["builtin_run"]["relay_compared"], True)
         self.assertIn("`⚠️ 計測: 組み込みの戻り値の件数が受け渡しで変わった（#691）`", r.stderr)
 
     def test_relay_is_not_compared_when_either_side_is_unreadable(self):
         self.standard(skill_result="読めない本文")
         self.publish(self.builtin_payload(), env=self.env_home())
         self.assertNotIn("builtin-relay-mismatch", self.last_payload()["measurement_gaps"])
+        self.assertIs(self.last_payload()["builtin_run"]["relay_compared"], False)
 
     def test_launched_and_comment_polish_are_declared(self):
         """申告は reviewer（spec-compliance）+ 包む agent + コメント推敲の専任 agent。fork と孫は数えない."""
@@ -6489,6 +6492,120 @@ class RetroProvenanceTest(ScriptTestBase):
                 + [{"measurement_gaps": []} for _ in range(20)])
         sig = self.signals(self._retro("--logs", str(self._log(rows))))
         self.assertIn("計測マーカー `plan` の欠測が 100%（5/5）", sig)
+
+    @staticmethod
+    def _builtin_row(gaps: list[str], fired: bool | None = True, run: bool = True) -> dict:
+        row = {"measurement_gaps": gaps}
+        if fired is not None:
+            row["builtin_review"] = {"fired": fired, "returned": {"important": 1, "pre_existing": 0, "nit": 0}}
+        if run:
+            row["builtin_run"] = {"schema": 1, "invoked": "builtin-not-invoked" not in gaps}
+        return row
+
+    def test_a_skipped_builtin_review_points_to_the_wrapper_not_the_markers(self):
+        """`builtin-not-invoked` は打点ではなく中核の飛ばしを指す（GitHub issue #691）."""
+        rows = [self._builtin_row(["builtin-not-invoked"]) for _ in range(5)]
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 100%（5/5）。self-review が組み込みの "
+                      "`/code-review` を起動せずに進めた", sig)
+        self.assertNotIn("計測マーカー `builtin-not-invoked`", sig)
+
+    def test_the_builtin_gaps_need_five_runs_since_the_builtin_core(self):
+        """分母は `builtin_run` を持つ self-review の回だけ。4 回では点かず、#691 より前の回で薄めない."""
+        rows = [self._builtin_row(["builtin-not-invoked"]) for _ in range(4)]
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertNotIn("`builtin-not-invoked`", sig)
+        rows = ([self._builtin_row(["builtin-not-invoked"]) for _ in range(5)]
+                + [{"measurement_gaps": []} for _ in range(30)])
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 100%（5/5）", sig)
+
+    def test_the_builtin_deviation_fires_at_twenty_percent(self):
+        """手順外のシグナルは 20% ちょうどで点く（1/5）."""
+        rows = [self._builtin_row(["builtin-not-invoked"])] + [self._builtin_row([]) for _ in range(4)]
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 20%（1/5）", sig)
+
+    def test_the_builtin_deviation_count_is_shown_below_the_threshold(self):
+        """分母が 5 回未満で ⚠️ に届かない回も、件数は「計測の健全性」に残る."""
+        rows = [self._builtin_row(["builtin-not-invoked"]) for _ in range(3)] + [self._builtin_row([])]
+        out = self._retro("--logs", str(self._log(rows)))
+        self.assertIn("組み込みの層の手順外: 未起動 3 件（判定できた 4 件中）", out)
+
+    def test_each_kind_of_run_since_the_builtin_core_counts_in_the_era(self):
+        """`builtin_review` だけ・`builtin_run` だけ・gap だけの回を、それぞれ `payload:builtin_review` の分母に数える."""
+        gap_only = [{"measurement_gaps": ["payload:builtin_review"]} for _ in range(2)]
+        review_only = [self._builtin_row([], run=False) for _ in range(4)]
+        run_only = [self._builtin_row([], fired=None) for _ in range(4)]
+        sig = self.signals(self._retro("--logs", str(self._log(gap_only + review_only + run_only))))
+        self.assertIn("計測マーカー `payload:builtin_review` の欠測が 20%（2/10）", sig)
+
+    def test_the_relay_mismatch_rate_leaves_out_runs_that_reported_a_failure(self):
+        """`builtin-relay-mismatch` は包む agent が ok を返した回（fired が真）だけを分母にする."""
+        rows = ([self._builtin_row(["builtin-relay-mismatch"]) for _ in range(5)]
+                + [self._builtin_row([], fired=False) for _ in range(30)])
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("組み込みの層の手順外 `builtin-relay-mismatch` が 100%（5/5）。包む agent の戻り値の件数と", sig)
+
+    def test_the_relay_mismatch_rate_leaves_out_runs_without_the_returned_counts(self):
+        """payload の `returned` が無い回は publish が突合しないので、分母に入れない."""
+        no_returned = [self._builtin_row([]) for _ in range(30)]
+        for row in no_returned:
+            del row["builtin_review"]["returned"]
+        rows = [self._builtin_row(["builtin-relay-mismatch"]) for _ in range(5)] + no_returned
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("組み込みの層の手順外 `builtin-relay-mismatch` が 100%（5/5）", sig)
+
+    def test_the_relay_mismatch_rate_uses_the_compared_flag_from_publish(self):
+        """publish が突合しなかった回（`relay_compared` が偽）と `builtin_run` の無い回は分母に入れない."""
+        not_compared = [self._builtin_row([]) for _ in range(30)]
+        for row in not_compared:
+            row["builtin_run"]["relay_compared"] = False
+        rows = ([self._builtin_row(["builtin-relay-mismatch"]) for _ in range(5)] + not_compared
+                + [self._builtin_row([], run=False) for _ in range(30)])
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("組み込みの層の手順外 `builtin-relay-mismatch` が 100%（5/5）", sig)
+
+    def test_the_builtin_deviations_do_not_take_the_gap_slots(self):
+        """手順外は欠測の上位 2 件枠に入らず、本物の欠測を締め出さない."""
+        rows = [self._builtin_row(["builtin-not-invoked", "builtin-relay-mismatch", "tokens-sub", "diff-digest"])
+                for _ in range(5)]
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("計測マーカー `tokens-sub` の欠測", sig)
+        self.assertIn("計測マーカー `diff-digest` の欠測", sig)
+        self.assertIn("組み込みの層の手順外 `builtin-not-invoked`", sig)
+
+    def test_review_runs_are_not_in_the_builtin_denominators(self):
+        """review の回は `builtin_run` を持っていても組み込みの層の分母に入れない."""
+        rows = ([self._builtin_row(["builtin-not-invoked"]) for _ in range(5)]
+                + [self._builtin_row([]) for _ in range(20)])
+        log = self._log(rows)
+        lines = log.read_text(encoding="utf-8").splitlines()
+        lines[5:] = [l.replace("code-review:self-review", "code-review:review") for l in lines[5:]]
+        log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        sig = self.signals(self._retro("--logs", str(log)))
+        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 100%（5/5）", sig)
+
+    def test_a_missing_builtin_review_points_to_the_self_review_publish(self):
+        """`payload:builtin_review` は self-review だけのフィールドなので、両 SKILL を指さない."""
+        rows = [self._builtin_row(["payload:builtin_review"], fired=None) for _ in range(5)]
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("self-review の publish 節（Step 6.4）の `builtin_review` の記述漏れ", sig)
+        self.assertNotIn("両 SKILL の publish 節", sig)
+
+    def test_a_missing_builtin_review_is_rated_over_runs_since_the_builtin_core(self):
+        """`payload:builtin_review` の分母も `builtin_run` を持つ回だけ（旧版の self-review の回で薄めない）."""
+        rows = ([self._builtin_row(["payload:builtin_review"], fired=None) for _ in range(5)]
+                + [{"measurement_gaps": []} for _ in range(30)])
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("計測マーカー `payload:builtin_review` の欠測が 100%（5/5）", sig)
+
+    def test_a_missing_builtin_review_counts_runs_without_builtin_run_on_both_sides(self):
+        """transcript を引けず `builtin_run` が無い回も、分子と同じく分母に入れる（率が 100% を超えない）."""
+        rows = ([self._builtin_row(["payload:builtin_review"], fired=None, run=False) for _ in range(5)]
+                + [self._builtin_row([]) for _ in range(5)])
+        sig = self.signals(self._retro("--logs", str(self._log(rows))))
+        self.assertIn("計測マーカー `payload:builtin_review` の欠測が 50%（5/10）", sig)
 
     def test_a_missing_review_mode_is_rated_over_review_runs_only(self):
         """`payload:review_mode` は #387 以降の review だけに立つので、self-review・旧版の review の回で薄めない."""
