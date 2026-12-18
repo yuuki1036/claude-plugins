@@ -580,12 +580,12 @@ class DetectRecentReviewTest(ScriptTestBase):
 
 
 class DuplicateReviewQuestionContractTest(unittest.TestCase):
-    """重複検出の質問文（review 2.4）が、スクリプトの出すラベルと呼び出し元の参照に合っている.
+    """重複検出の質問文（review 2.4）がスクリプトの出すラベルに合い、呼び出し元はこの質問を指さない.
 
     self-review は組み込みの /code-review を中核にしてから重複検出の質問を持たない（GitHub issue #691）。
     質問文は明細のラベルで書き分ける。ラベルの綴りがずれると、どちらの文を出すかを決められない。
     読み合わせの後に self-review を回す呼び出し元（issue-workflow の軽量フロー・feature-dev の Phase 7）は、
-    この質問を header「重複レビュー」で指して「続行してよい」と添えるので、header が変わると案内が外れる.
+    この質問（header「重複レビュー」）を指して案内しない.
     """
 
     REPO = PLUGIN.parent
@@ -637,10 +637,10 @@ class DuplicateReviewQuestionContractTest(unittest.TestCase):
             raise AssertionError(f"{path.name} の {start} の節の終わり（{end}）が無い")
         return text[m.start():n.start()]
 
-    def test_callers_point_at_the_header(self):
+    def test_callers_do_not_point_at_a_question_self_review_lacks(self):
         for path, (start, end) in self.CALLERS.items():
             with self.subTest(path=path.parent.name):
-                self.assertIn("header「重複レビュー」", self.caller_section(path, start, end))
+                self.assertNotIn("重複レビュー", self.caller_section(path, start, end))
 
 class TimingSessionSlugTest(WorktreeTestBase):
     """一時ファイルの識別子をセッション単位にする（GitHub issue #247）.
