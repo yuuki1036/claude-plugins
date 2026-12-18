@@ -109,7 +109,7 @@ GitHub #706。#691 で self-review の中核を組み込みの `/code-review` �
 1. 実装着手の単位: feature-dev の中で実装に続ける。commit の順は次のとおり
    1. code-review の metrics-update（テスト・版上げ）
    2. harness-keeper（スクリプト・references・SKILL.md・command・README・テスト・版上げ）
-   3. plugin eval の扱いを決める
+   3. plugin eval の扱いを決める。harness-keeper のケース（advisor-extend-existing）は cc-catch-up を測らないが、pre-commit の鮮度ゲートに従って回した（2026-12-18。with 0.89 / without 0.78 / Δ +0.11）
    4. 設計書 `20261217-self-review-builtin-core.md` の :83 に、見直しの経路を 1 行足す
 2. 検証方法:
    - `run-tests.py` の回帰テスト
