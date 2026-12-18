@@ -13,6 +13,7 @@ from __future__ import annotations
 import builtins
 import importlib.util
 import io
+import json
 import re
 import sys
 import tempfile
@@ -38,10 +39,14 @@ def _load():
 j = _load()
 
 
-def report(*findings: str, counts: str | None = None) -> str:
-    """self-review の定型レポート。findings は `### ` 見出しの下に並べる 1 件ぶんの文字列.
+BUILTIN_OK = "返った 2 件（important 1 / pre_existing 0 / nit 1）→ スコープの判定: 仕様ソースなし"
+
+
+def report(*findings: str, counts: str | None = None, builtin: str | None = BUILTIN_OK) -> str:
+    """self-review の定型レポート（#691 以降）。findings は `### ` 見出しの下に並べる 1 件ぶんの文字列.
 
     「指摘件数」の行は findings の severity から作る（counts を渡せばその値に差し替える）。
+    builtin に None を渡すと「組み込みのレビュー」の行を省く。
     """
     sev = [m for f in findings for m in re.findall(r"\[severity: (\w+)\]", f)]
     if counts is None:
@@ -50,8 +55,12 @@ def report(*findings: str, counts: str | None = None) -> str:
         [
             "## セルフレビュー結果",
             "",
+            "**総合判定**: Needs work",
+            "**レビュー構成**: 組み込みのレビュー（/code-review high・既定）+ 仕様整合 なし + コメント推敲 なし + Markdown 推敲 なし",
+            *([f"**組み込みのレビュー**: {builtin}"] if builtin is not None else []),
+            "**範囲**: diff 全体。組み込みのレビュー: origin/HEAD が無く、組み込みが見た起点を確かめられない",
             f"**指摘件数**: {counts}",
-            "**動的ラウンド**: Round 2 未実行 / Meta-reviewer スキップ / 冷や読み skeptic 実行（1 件追加） / 反証 対象 1 件",
+            "**仕様整合**: 仕様ソースなし",
             "",
             "### 📋 MAJOR 指摘",
             "",
@@ -64,7 +73,7 @@ def report(*findings: str, counts: str | None = None) -> str:
 
 
 def finding(n: int, severity: str, title: str, file: str, *body: str) -> str:
-    lines = [f"{n}. [confidence: 85][severity: {severity}][バグ] {title}", f"   ファイル: {file}"]
+    lines = [f"{n}. [confidence: 90][severity: {severity}][組み込み] {title}", f"   ファイル: {file}"]
     lines += [f"   {b}" for b in body]
     return "\n".join(lines) + "\n"
 
@@ -86,7 +95,7 @@ class ParseReport(unittest.TestCase):
         self.assertEqual((f.number, f.severity), (1, "MAJOR"))
         self.assertEqual(f.files, {TSX: {48}})
         self.assertIn("ダイアログが遷移先に残る", f.text)
-        self.assertEqual(r.skeptic, "実行（1 件追加）")
+        self.assertEqual(r.builtin, BUILTIN_OK)
 
     def test_body_excludes_the_finding_and_file_lines(self):
         # 指摘の行（`1. [..]`）・「ファイル:」行が本文に混ざると、タグやパスの字面がパターンに当たる
@@ -102,14 +111,16 @@ class ParseReport(unittest.TestCase):
         self.assertEqual(j.parse_file_field("src/a.ts L51"), {"src/a.ts": {51}})
         self.assertEqual(j.parse_file_field("src/a.ts（catch 節）"), {"src/a.ts": set()})
 
-    def test_skeptic_value_keeps_slashes_inside_the_item(self):
-        text = report().replace("冷や読み skeptic 実行（1 件追加）", "冷や読み skeptic skip（理由: effort/config/scope）")
-        self.assertEqual(j.parse_report(text).skeptic, "skip（理由: effort/config/scope）")
+    def test_builtin_line_is_read_only_at_line_start(self):
+        # **レビュー構成** の `組み込みのレビュー（…` と **範囲** の途中の `。組み込みのレビュー: …` は拾わない
+        self.assertIsNone(j.parse_report(report(builtin=None)).builtin)
+        bullet = report(builtin=None).replace("**仕様整合**", "- 組み込みのレビュー: 返った 0 件\n**仕様整合**")
+        self.assertEqual(j.parse_report(bullet).builtin, "返った 0 件")
 
     def test_lines_before_the_report_heading_are_ignored(self):
-        text = "冷や読み skeptic 前置き / x\n1. [confidence: 90][severity: MAJOR] 前置き\n" + report()
+        text = "**組み込みのレビュー**: 前置き\n1. [confidence: 90][severity: MAJOR] 前置き\n" + report()
         r = j.parse_report(text)
-        self.assertEqual((r.skeptic, r.findings), ("実行（1 件追加）", []))
+        self.assertEqual((r.builtin, r.findings), (BUILTIN_OK, []))
 
     def test_declared_counts_are_read(self):
         r = j.parse_report(report(HIT_08))
@@ -163,6 +174,163 @@ class ParseReport(unittest.TestCase):
 
     def test_text_without_report_heading_is_not_a_self_review(self):
         self.assertFalse(j.parse_report("plain transcript").is_self_review)
+
+    def test_new_sections_without_numbers_are_not_counted(self):
+        # 🗂 既存の問題・🚫 スコープで外した指摘は番号も [severity: も持たないので数えず、「指摘件数」の行とも食い違わない
+        text = report(HIT_08) + "\n".join(
+            [
+                "",
+                "### 🗂 既存の問題（この diff より前からある問題・severity 対象外・Step 7 では直さない）",
+                "- src/legacy.ts:120 タイムアウトの値を秒とミリ秒で取り違えている — 再試行が遅れる",
+                "",
+                "### 🚫 スコープで外した・下げた組み込みの指摘",
+                f"- {TSX}:51 InputError で閉じない — 外した: Issue が後の PR に回している",
+            ]
+        )
+        r = j.parse_report(text)
+        self.assertEqual([f.number for f in r.findings], [1])
+        self.assertIsNone(r.count_mismatch())
+
+    def test_step7_report_after_the_report_does_not_add_findings(self):
+        text = report(HIT_08) + "\n\n### 🔧 Step 7: 修正の結果\n\n- 指摘: 直した 1 件\n- 1. 投げ直しの経路を直した\n"
+        r = j.parse_report(text)
+        self.assertEqual(len(r.findings), 1)
+        self.assertIsNone(r.count_mismatch())
+
+
+class DeclaredCounts(unittest.TestCase):
+    """「指摘件数」の行の揺れ（太字・「件」・括弧内の注記・全角コロン・箇条の先頭・大文字小文字）."""
+
+    WANT = {"BLOCKER": 0, "CRITICAL": 1, "MAJOR": 2, "MINOR": 0}
+
+    def test_variants_read_the_same_counts(self):
+        variants = [
+            "**指摘件数**: BLOCKER 0 件 / CRITICAL 1 件 / MAJOR 2 件 / MINOR 0 件",
+            "指摘件数: BLOCKER 0 件 / CRITICAL 1 件 / MAJOR 2 件 / MINOR 0 件",
+            "**指摘件数:** BLOCKER 0 件 / CRITICAL 1 件 / MAJOR 2 件 / MINOR 0 件",
+            "**指摘件数**: BLOCKER 0 / CRITICAL 1 / MAJOR 2 / MINOR 0",
+            "**指摘件数**: BLOCKER: 0 / CRITICAL: 1 / MAJOR: 2 / MINOR: 0",
+            "**指摘件数**：BLOCKER 0件 / CRITICAL 1件 / MAJOR 2件 / MINOR 0件",
+            "- **指摘件数**: BLOCKER 0 件 / CRITICAL 1 件 / MAJOR 2 件 / MINOR 0 件",
+            "**指摘件数**: blocker 0 件 / critical 1 件 / major 2 件 / minor 0 件",
+            "**指摘件数**: BLOCKER 0 件 / CRITICAL 1 件 / MAJOR 2 件（うち仕様整合 1 件） / MINOR 0 件",
+            "**指摘件数**: BLOCKER 0 件 / CRITICAL 1 件（MAJOR から昇格） / MAJOR 2 件 / MINOR 0 件",
+        ]
+        for line in variants:
+            with self.subTest(line=line):
+                m = j.COUNTS_RE.search(line)
+                self.assertIsNotNone(m)
+                self.assertEqual(j.parse_declared_counts(m.group("v")), self.WANT)
+
+    def test_first_occurrence_wins(self):
+        self.assertEqual(j.parse_declared_counts("CRITICAL 1 件 / CRITICAL 3 件")["CRITICAL"], 1)
+
+
+def transcript(*rows: dict) -> list[str]:
+    return [json.dumps(r, ensure_ascii=False) for r in rows]
+
+
+def assistant(text: str, uuid: str, **extra) -> dict:
+    return {"type": "assistant", "uuid": uuid, "message": {"content": [{"type": "text", "text": text}]}, **extra}
+
+
+class ReportFromTranscript(unittest.TestCase):
+    def test_report_is_taken_from_the_heading_block_to_the_end(self):
+        lines = transcript(
+            {"type": "user", "message": {"content": "## セルフレビュー結果 を出して"}},
+            assistant("前置き: レビューを始める", "u1"),
+            {"type": "assistant", "uuid": "u2", "message": {"content": [{"type": "thinking", "thinking": "## セルフレビュー結果"},
+                                                                         {"type": "tool_use", "name": "Bash", "input": {}}]}},
+            assistant(report(HIT_08), "u3"),
+            assistant("### 🔧 Step 7: 修正の結果\n- 直した 1 件", "u4"),
+        )
+        text = j.report_from_transcript(lines + ["not json", "[]"])
+        self.assertTrue(text.startswith("## セルフレビュー結果"))
+        self.assertNotIn("前置き", text)
+        self.assertIn("Step 7", text)
+        self.assertEqual(len(j.parse_report(text).findings), 1)
+
+    def test_broken_lines_are_skipped_without_reusing_the_previous_row(self):
+        # 先頭の壊れた行で止まらず、uuid の無い行の直後の壊れた行でその行を 2 度読まない
+        no_uuid = {"type": "assistant", "message": {"content": [{"type": "text", "text": "後書き"}]}}
+        lines = ["not json"] + transcript(assistant(report(HIT_08), "u1"), no_uuid) + ["{broken"]
+        self.assertEqual(j._assistant_texts(lines), [report(HIT_08), "後書き"])
+
+    def test_sidechain_and_replayed_rows_are_skipped(self):
+        fake = report(HIT_08).replace("投げ直しの経路", "sidechain の偽")
+        base = [assistant(report(), "u1")]
+        # 対: sidechain の印が無ければ後ろの偽レポートが採られる（印で外していることを見る）
+        self.assertIn("sidechain の偽", j.report_from_transcript(transcript(*base, assistant(fake, "u2"))))
+        self.assertNotIn("sidechain の偽", j.report_from_transcript(transcript(*base, assistant(fake, "u2", isSidechain=True))))
+        # 対: uuid が違えば後ろが採られる。同じ uuid の再生行は読まない（#301）
+        self.assertIn("sidechain の偽", j.report_from_transcript(transcript(assistant(fake, "u1"), assistant(report(), "u9"), assistant(fake, "u2"))))
+        self.assertNotIn("sidechain の偽", j.report_from_transcript(transcript(assistant(report(), "u1"), assistant(fake, "u1"))))
+
+    def test_last_report_wins(self):
+        first = report(HIT_08)
+        second = report()
+        text = j.report_from_transcript(transcript(assistant(first, "u1"), assistant(second, "u2")))
+        self.assertEqual(j.parse_report(text).findings, [])
+
+    def test_falls_back_to_mark_without_heading_and_empty_without_mark(self):
+        text = j.report_from_transcript(transcript(assistant("前", "u0"), assistant("セルフレビュー結果\n本文", "u1"), assistant("後", "u2")))
+        self.assertEqual(text, "セルフレビュー結果\n本文\n" + j.BLOCK_SEP + "\n後")
+        self.assertEqual(j.report_from_transcript(transcript(assistant("無関係", "u1"))), "")
+
+    def test_text_after_the_report_is_not_read_as_a_finding_body(self):
+        # 指摘の本文はブロックをまたがない: 後ろの Step 7 の文の語で期待指摘に合致させない
+        other = finding(1, "MAJOR", "redirect の扱い", f"{TSX}:48")
+        # 指摘で終わるレポート（総括の見出しが無い）。見出しが本文を切る回と分ける
+        body = report(other).split("\n### 総括")[0]
+        text = j.report_from_transcript(transcript(assistant(body, "u1"),
+                                                   assistant("closeDialog を finally へ移して直します", "u2")))
+        self.assertIn("closeDialog", text)
+        self.assertEqual(j.judge_run(j.parse_report(text), fx08()).hits, [])
+
+    def test_a_heading_quoted_after_the_report_is_not_the_start(self):
+        text = j.report_from_transcript(transcript(assistant(report(HIT_08), "u1"),
+                                                   assistant("## セルフレビュー結果 の 1 を直しました", "u2")))
+        self.assertEqual(len(j.parse_report(text).findings), 1)
+
+    def test_fallback_takes_the_last_block_with_the_mark(self):
+        # 前置きの文が REPORT_MARK を含んでも、レポートを 2 本繋がない
+        text = j.report_from_transcript(transcript(assistant("セルフレビュー結果を出します", "u0"),
+                                                   assistant("セルフレビュー結果\n本文", "u1")))
+        self.assertEqual(text, "セルフレビュー結果\n本文")
+
+    def test_cli_keeps_a_line_with_a_line_separator(self):
+        # splitlines は U+2028 でも割り、JSON の行を 2 つに割って捨てる
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for i in range(3):
+                path = Path(d) / f"run{i}.jsonl"
+                path.write_text("\n".join(transcript(assistant(report(HIT_08) + "\n備考\u2028続き", "b"))),
+                                encoding="utf-8")
+                paths.append(str(path))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(j.main(["08", "--transcript", *paths]), 0)
+            self.assertIn("総合: 08 PASS", out.getvalue())
+
+    def test_string_content_is_read(self):
+        row = {"type": "assistant", "uuid": "u1", "message": {"content": report()}}
+        self.assertTrue(j.report_from_transcript(transcript(row)).startswith("## セルフレビュー結果"))
+
+    def test_cli_reads_transcripts(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for i, body in enumerate([report(HIT_08), report(HIT_08), report()], 1):
+                p = Path(d) / f"run{i}.jsonl"
+                p.write_text("\n".join(transcript(assistant("前置き", "a"), assistant(body, "b"))), encoding="utf-8")
+                paths.append(str(p))
+            empty = Path(d) / "empty.jsonl"
+            empty.write_text("\n".join(transcript(assistant("Step 7 だけ", "a"))), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(j.main(["08", "--transcript", *paths]), 0)
+            self.assertIn("総合: 08 PASS", out.getvalue())
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(j.main(["08", "--transcript", paths[0], paths[1], str(empty)]), 2)
 
 
 class Recall08(unittest.TestCase):
@@ -319,21 +487,35 @@ class Render(unittest.TestCase):
         self.assertIn("| ❌ FP #1 | MAJOR |", rows[0])
         self.assertIn("| ✅（FP なし） | - |", rows[1])
 
-    def test_skeptic_column_reads_the_report_line(self):
-        fx = j.load_fixture("01")
-        self.assertTrue(fx["skeptic_should_fire"])
-        skipped = report().replace("冷や読み skeptic 実行（1 件追加）", "冷や読み skeptic スキップ")
-        no_line = "\n".join(l for l in report().splitlines() if "動的ラウンド" not in l)
-        rows, _ = self.rows(fx, report(), skipped, no_line)
-        self.assertIn("| ✅ 実行（1 件追加） |", rows[0])
-        self.assertIn("| ❌ スキップ |", rows[1])
-        self.assertIn("| ❌ （行なし） |", rows[2])
+    def test_builtin_column_reads_the_report_line(self):
+        rows, out = self.rows(j.load_fixture("01"), report(), report(builtin=None), report())
+        self.assertIn(f"| ✅ {BUILTIN_OK} |", rows[0])
+        self.assertIn("| ❌ （行なし） |", rows[1])
+        # 行が無いだけの run は判定を止めない
+        self.assertNotIn("判定不能", out)
+
+    def test_builtin_not_invoked_makes_the_run_undecidable(self):
+        idle = report(builtin="起動していない（起動し直しても失敗（unparsed））")
+        rows, out = self.rows(j.load_fixture("01"), report(), idle, report())
+        self.assertIn("| ❌ 起動していない（起動し直しても失敗（unparsed）） |", rows[1])
+        v = j.judge(j.load_fixture("01"), [j.parse_report(r, f"run{i}") for i, r in enumerate([report(), idle, report()], 1)])
+        self.assertEqual((v.status, v.exit_code), ("判定不能", 2))
+        self.assertIn("run2", v.reasons[0])
+
+    def test_the_publish_idle_line_makes_the_run_undecidable(self):
+        # 「組み込みのレビュー」の行が ok でも、publish が追記させた未起動の行があれば判定不能
+        idle = report() + "\n⚠️ 計測: 組み込みのレビューを起動していない（手順外 / #691）"
+        rows, _ = self.rows(j.load_fixture("01"), report(), idle, report())
+        self.assertIn(f"| ❌ {BUILTIN_OK} |", rows[1])
+        v = j.judge(j.load_fixture("01"), [j.parse_report(r, f"run{i}") for i, r in enumerate([report(), idle, report()], 1)])
+        self.assertEqual((v.status, v.exit_code), ("判定不能", 2))
+        self.assertIn("run2: publish が", v.reasons[0])
 
     def test_contrast_column_is_dash_only_without_contrast(self):
         rows, _ = self.rows(fx08(), report(HIT_08), report(HIT_08), report(HIT_08))
         self.assertTrue(all("| ✅（指摘なし） |" in r for r in rows), rows)
         rows, _ = self.rows(j.load_fixture("90"), report(), report(), report())
-        self.assertTrue(all(r.endswith("| - | - | - | |") for r in rows), rows)
+        self.assertTrue(all(r.endswith("| - | - | |") for r in rows), rows)
 
     def test_review_detail_shows_patterns_only_when_matched(self):
         with_pat = finding(2, "MAJOR", "後片付け", f"{TSX}:57", "影響: InputError でも閉じるべき")
@@ -354,9 +536,10 @@ class Inputs(unittest.TestCase):
         self.assertIn("CRITICAL 0/1", v.reasons[0])
 
     def test_unreadable_counts_line_is_undecidable(self):
-        drifted = report(counts="BLOCKER: 0 / CRITICAL: 0 / MAJOR: 0 / MINOR: 0")
-        r = j.parse_report(drifted)
-        self.assertIn("4 つの severity", r.count_mismatch())
+        for counts in ("BLOCKER 0 件 / CRITICAL 0 件 / MAJOR 0 件", "0 件"):
+            with self.subTest(counts=counts):
+                r = j.parse_report(report(counts=counts))
+                self.assertIn("4 つの severity", r.count_mismatch())
 
     def test_missing_counts_line_is_undecidable(self):
         no_counts = "\n".join(l for l in report(HIT_08).splitlines() if "指摘件数" not in l)
@@ -456,7 +639,7 @@ class Inputs(unittest.TestCase):
             with redirect_stdout(out):
                 rc = j.main(["08", *paths])
         self.assertEqual(rc, 3)
-        self.assertIn("| 08 | 1/3 | ✅ #1 | MAJOR | - |", out.getvalue())
+        self.assertIn(f"| 08 | 1/3 | ✅ #1 | MAJOR | ✅ {BUILTIN_OK} |", out.getvalue())
         self.assertIn("総合: 08 要確認", out.getvalue())
 
     def test_cli_unknown_fixture_exits_2(self):
