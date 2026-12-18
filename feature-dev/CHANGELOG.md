@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.11] - 2026-12-18
+
+### Changed
+
+- Phase 6・triage-guide・review-loop・README の self-review の構成の記述に、コードとコメントの食い違いを見る comment-accuracy の reviewer（コメント整合）を足した（code-review の self-review に戻したため / GitHub issue #701）
+
 ## [2.33.10] - 2026-12-18
 
 ### Fixed
