@@ -3,7 +3,7 @@ id: 20261217-self-review-builtin-core
 title: self-review の中核を組み込みの /code-review high に置き換える（#691 PR1）
 status: approved
 phase: current
-last-validated: 2026-12-17
+last-validated: 2026-12-18
 supersedes: []
 superseded-by: null
 issue: "#691"
@@ -77,10 +77,10 @@ minimal-changes。既存の部品（triage-signals・plan の spec_source・md-p
 ## 未解決事項 (open)
 
 - コードとコメントの食い違い（旧 comment-accuracy の A 系統）を見る係が無い。推敲の agent は正確性の指摘を出さず、組み込みは拾わないことがある。担当を仕様整合か推敲の agent に移すかを別の Issue で決める
-- SSoT pin だけを打ち直し、本文が古いままの消費サイトがある: feature-dev の phase-6.md・review-loop.md（PR3）、共有 references の design-review-guide.md・triage-guide.md・orchestration-rationale.md など（PR2）
+- SSoT pin だけを打ち直し、本文が古いままの消費サイトがある: 共有 references の design-review-guide.md・triage-guide.md・orchestration-rationale.md など（PR2）。feature-dev の phase-6.md・review-loop.md ほかは PR3 で本文を合わせた（2026-12-18）
 
 - fork のモデル・effort が包む側に依るか。(a) 依る → 包む agent は opus のまま (b) 依らない → sonnet に下げる。方向性: 計測を見て PR2 で決める
-- `--embed` で組み込みが失敗した回に、feature-dev の gv-loop が 0 件を成功と読む。確定タイミング: PR3
+- ~~`--embed` で組み込みが失敗した回に、feature-dev の gv-loop が 0 件を成功と読む~~ → PR3 で解消（2026-12-18）。gv-loop は FINDINGS_JSON の `missing_coverage` の `builtin-review` を読み、`reason=builtin-failed` で止める。self-review の出力は変えていない
 
 ## 実装ブリッジ (Implementation Bridge)
 
