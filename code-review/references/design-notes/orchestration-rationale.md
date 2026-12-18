@@ -266,7 +266,7 @@ git checkout --detach FETCH_HEAD
 
 ## Round 2（廃止 / 2026-12-10 / #655）
 
-Phase 5.5 / 4.5 の Adaptive deepening（Round 2）は起動しない。payload の `agents.round2` は 0 を書き続ける（キーは版の目印として残す）。Step ファイル（review `step-5.5.md` / self-review `step-4.5.md`）と `orchestration-dynamic-rounds.md ## 6` は見出しだけを残している。
+Phase 5.5 / 4.5 の Adaptive deepening（Round 2）は起動しない。payload の `agents.round2` は 0 を書き続ける（キーは版の目印として残す）。Step ファイル（review `step-5.5.md`。self-review の `step-4.5.md` は GitHub issue #691 で外した）と `orchestration-dynamic-rounds.md ## 6` は見出しだけを残している。
 
 ### 旧手順の要約
 

@@ -6,6 +6,10 @@ code-review の high-risk recall 補強（Tier3 v2.30.0 / Tier2 v2.31.0 / Tier1 
 `08` はその後に足した fixture で、bug-detection の「例外・早い return の後ろの後片付け」の点検（issue #353）が
 効いているかを測る（issue #386。high-risk surface は含まない）。
 
+GitHub issue #691 から、self-review の中核は Claude Code 組み込みの `/code-review high` になった。
+それ以降の版では、この fixture は組み込みのレビューの見落としを測る回帰として使う。Tier1-3 の skeptic・surface-aware 閾値は
+self-review には無い（PR の `/code-review:review` には残る）。
+
 > `evals/runner.py` は「トリガーフレーズ → skill 選択」の決定的回帰のみを扱う。
 > この fixture は **レビュー指摘レベルの recall / precision** を測るランタイム検証で、
 > LLM 実行を伴うため runner.py には統合しない（半自動 runbook 方式）。
@@ -25,96 +29,76 @@ code-review の high-risk recall 補強（Tier3 v2.30.0 / Tier2 v2.31.0 / Tier1 
 
 ### 前提
 
-- `code-review` plugin **>= 2.32.0** がインストール済み（Tier1 の skeptic / surface-aware 閾値を含む）。
-  古い場合は `/update-all` か `claude plugin update code-review` で更新する
-- 08 は code-review **>= 2.165.2**（bug-detection に #353 の「例外・早い return の後ろの後片付け」の節が入った版）で測る
-- skeptic の発火は high-risk surface で決まり、実行時 effort には依存しない（2026-12-10 決定 / #655）。それより前の版は effort **xhigh** が skeptic の起動条件だったので、その版で測るときは xhigh で実行する
+- #691 が入った `code-review` plugin がインストール済み（self-review の Step 3 が組み込みを包む agent を起動する版）。古い場合は `/update-all` か `claude plugin update code-review` で更新する。
+  #691 より前の版の結果とは比べない（中核が違うので、測っているものが違う）
+- 08 の点検（bug-detection の「例外・早い return の後ろの後片付け」/ #353）は #691 から self-review では使わない。
+  #691 の後の 08 は、組み込みのレビューが同じ形を拾えるかを測る
+- PyYAML が要る（`pip install pyyaml`）
 
 ### 1 fixture の実行
 
+**有料**。1 回は組み込みのレビュー（約 $1.2）に、Step 7 の修正と publish の分が足される。k=3 で fixture 1 つにつき
+3 回なので、回す前に概算を出して承認を取る。
+
 ```bash
-# 1. fixture repo を構築（surface 判定の発火チェックまで自動）
-cd evals/fixtures/recall
-./setup.sh 01-value-flow-insert
+# repo のルートで。fixture repo は 1 回ごとに作り直す（Step 7 が指摘を直すので、直した後のコードを次の回が読むと
+# 見落としの判定にならない）
+FX=01-value-flow-insert
+OUT=$(mktemp -d)   # transcript と出力の保存先
+CFG=$(mktemp -d)   # post-publish フックを起動させない（fixture の回を計測ストアへ送らない）
+for i in 1 2 3; do
+  T=$(mktemp -d "${TMPDIR:-/tmp}/recall-$FX-run$i.XXXX")
+  evals/fixtures/recall/setup.sh "$FX" "$T" >/dev/null
+  (cd "$T" && CLAUDE_REVIEW_CONFIG_DIR="$CFG" claude -p "/code-review:self-review" --permission-mode auto --output-format json) > "$OUT/run$i.json"
+  SID=$(jq -r .session_id "$OUT/run$i.json")
+  # transcript は掃除で消えるので写しておく
+  cp "$(ls -t "$HOME"/.claude/projects/*/"$SID".jsonl | head -1)" "$OUT/run$i.jsonl"
+done
 
-# 2. 出力された temp dir で self-review を実行し、レポートを保存する（コマンド名は名前空間付きで指定）。k=3 回
-OUT=$(mktemp -d) # レポートの保存先
-cd <出力された target dir>
-for i in 1 2 3; do claude -p "/code-review:self-review" --permission-mode plan > "$OUT/run$i.md"; done
-# 対話モードなら: claude を起動して /code-review:self-review し、「セルフレビュー結果」以降を run<i>.md に保存する
+# 判定する（expected.yaml と 3 本のレポートを突き合わせ、結果の記録の表を出す）
+python3 evals/fixtures/recall/judge.py "${FX%%-*}" --transcript "$OUT"/run{1,2,3}.jsonl
 
-# 3. 判定する（repo のルートで。expected.yaml と 3 本のレポートを突き合わせ、結果の記録の表を出す）
-python3 evals/fixtures/recall/judge.py 01 "$OUT"/run{1,2,3}.md
+# 1 回あたりの費用（USD）と、モデルごとの内訳
+jq -r '[.total_cost_usd, (.modelUsage | to_entries | map("\(.key)=\(.value.costUSD)") | join(" "))] | @tsv' "$OUT"/run*.json
 ```
 
+- **auto mode で回す**。plan mode では self-review がレビューを始めずに止まる（Step 6 の打点・publish と Step 7 の修正が書き込みを伴う）
+- **レポート本文は transcript から取る**。auto mode の `-p` の `.result` は Step 7 の報告だけで、レポート本文を含まない。
+  `judge.py --transcript` が main の transcript の assistant の本文から「セルフレビュー結果」の見出し以降を取り出す
+- 対話モードで回すなら、`claude` を起動して `/code-review:self-review` し、「セルフレビュー結果」以降を run<i>.md に保存して
+  `--transcript` を付けずに渡す。このときも 1 回ごとに `setup.sh` で作り直す
+- `costUSD` はクライアント側の推定で、請求額ではない
+
 `judge.py` の exit は 0 PASS / 1 FAIL / 2 判定不能（レポートが 3 本でない・「セルフレビュー結果」の無いファイル・
-fixture id の誤り・PyYAML が無い・「指摘件数」の行と読めた指摘の数が合わない）/ 3 要確認（機械で決まる範囲は PASS で、人が本文を読んで決める候補が残る）。要確認の候補は表の下に並ぶので、
+fixture id の誤り・PyYAML が無い・「指摘件数」の行と読めた指摘の数が合わない・組み込みのレビューが起動していない run が
+ある）/ 3 要確認（機械で決まる範囲は PASS で、人が本文を読んで決める候補が残る）。要確認の候補は表の下に並ぶので、
 下の判定ルールの**[人]** の条件で人が決める。`--embed` は付けない（Step 7 の修正と Markdown 推敲を省くので、
-計測条件が変わる。2026-11-07 決定）。Step 7 は聞かずに指摘を直す（2026-11-29 から）ので、対話モードで回すときは
-1 回ごとに `setup.sh` で fixture repo を作り直す（直した後のコードを次の回が読むと、見落としの判定にならない。
-上の `--permission-mode plan` の `-p` は編集できないので直さない）。PyYAML が要る（`pip install pyyaml`）。
+計測条件が変わる。2026-11-07 決定）。
 
 > **⚠️ コマンド名は必ず名前空間付き `/code-review:self-review` で指定する**
 > 名前空間なし `/self-review` や自然文プロンプトはユーザーグローバルの旧 self-review
-> skill 等に解決され、素の単騎レビューになって Tier1 パイプラインを測れない
+> skill 等に解決され、素の単騎レビューになって今の self-review（組み込みのレビュー + 仕様整合）を測れない
 > （2026-07-04 スモークの「headless で skill 不起動」の実際の原因。2026-07-08 の
 > 本計測で名前空間付きなら headless でも skill が起動することを確認済み）。
-> 各 run とも transcript に **「Phase 0 トリアージ結果」表が出ること**で skill 起動を
-> 確認してから記録する。skill 起動が確認できない run はカウントせず再実行する。
+> 各 run とも、`judge.py` の表の「組み込み」の列が ✅ であること（レポートの **組み込みのレビュー** の行）と、
+> **仕様整合** の行が `仕様ソースなし` であることで skill 起動を確かめてから記録する。確かめられない run は
+> カウントせず再実行する。
 >
-> **⚠️ plan mode では `review:completed` event が publish されない**（書き込み制約）。
-> fixture 計測は issue #77 の recall_skeptic 集計データに寄与しない。
+> **⚠️ auto mode では publish が fixture repo の `.claude/events.jsonl` に書く**。`CLAUDE_REVIEW_CONFIG_DIR` を
+> 空の dir に差し替えて post-publish フックを止める（上の手順。止めないと fixture の回が計測ストアに混ざる）。
 >
 > **合成 fixture の解釈上の注意**: fixture は最小 diff（実 PR より探索空間が狭い）なので
 > 実バグより見つけやすい。PASS は「デグレしていない」ことの回帰確認であり、
 > 「実バグ級を必ず捕捉できる」の証明ではない。
 > 08 はとくに、測る点検（`code-review/references/prompts/focus/bug-detection.md` の「例外・早い return の後ろの後片付け」）が
 > 同じ catch に投げ直しと意図した `return` が並ぶ形を例として書いている。PASS はその例どおりの形を拾えることの確認で、
-> 別の形の後片付け漏れへの汎化は示さない。
+> 別の形の後片付け漏れへの汎化は示さない（#691 より前の版の話。#691 からは self-review はこの点検を使わない）。
 
 ### reviewer のモデルを替えて回す（GitHub issue #674）
 
-reviewer を Sonnet にした腕と Opus の腕で、見逃し・誤検知・1 回あたりの費用を比べるときの手順。self-review の
-`--reviewer-model <opus|sonnet>` は reviewer の行だけを替え、explorer（`sonnet`）・skeptic・反証 verifier・meta-reviewer・
-specialist・Markdown 推敲は替えない。`CLAUDE_CODE_SUBAGENT_MODEL` は起動時の `model:` を上書きできず、
-`_FORCE` を付けると skeptic と反証まで替わるので、この比較には使わない。
-
-- 前提: #674 の `--reviewer-model` が入った版の code-review（それより前の版は引数を知らず、全部 Opus で回る）
-- **有料**。回す前に概算を出して承認を取る（Sonnet の腕 4 本・k=3 の 12 回で約 $50〜65 の見込み / #674）
-- 2 つの腕は同じ版の code-review で回す。Opus の腕に #655 の計測結果を使うなら、その版と離れていないかを確かめ、
-  離れていれば Opus の腕も回し直す
-
-```bash
-# 上の「1 fixture の実行」の 2 を、腕ごとに次の形で回す（ARM は opus か sonnet）。
-# --output-format json にすると、レポートの本文は .result、費用は total_cost_usd（sub を含む）と
-# modelUsage（モデルごとのトークンと costUSD）に出る
-# 腕ごとに保存先を分ける（同じ $OUT に回すと、後の腕が前の腕の run を上書きする）
-ARM=sonnet
-mkdir -p "$OUT/$ARM"
-for i in 1 2 3; do
-  claude -p "/code-review:self-review --reviewer-model $ARM" --permission-mode plan --output-format json > "$OUT/$ARM/run$i.json"
-  jq -r '.result' "$OUT/$ARM/run$i.json" > "$OUT/$ARM/run$i.md"
-done
-
-# 判定は repo のルートに戻ってから（上の「1 fixture の実行」の 3 と同じ）
-cd <repo のルート>
-python3 evals/fixtures/recall/judge.py 01 "$OUT/$ARM"/run{1,2,3}.md
-
-# 1 回あたりの費用（USD）と、モデルごとの内訳
-jq -r '[.total_cost_usd, (.modelUsage | to_entries | map("\(.key)=\(.value.costUSD)") | join(" "))] | @tsv' "$OUT/$ARM"/run*.json
-
-# 腕が本当に替わったか: reviewer の Agent 呼び出しの model を transcript で見る（reviewer の行が sonnet、skeptic などが opus）
-for j in "$OUT/$ARM"/run*.json; do
-  T=$(find ~/.claude/projects -name "$(jq -r .session_id "$j").jsonl" | head -1)
-  jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .name=="Agent")
-         | [(.input.model // "-"), (.input.description // "-")] | @tsv' "$T"
-done
-```
-
-- 記録は腕ごとに、judge.py の結果の表（PASS / FAIL・`must_not_flag` の誤検知）と、1 回あたりの費用の中央値を残す。
-  結果は #674 に書く
-- reviewer の行に `sonnet` が出ない run は Sonnet の腕に数えない（引数が渡っていない）
-- `costUSD` はクライアント側の推定で、請求額ではない。2 つの腕を同じ式で比べる用途に限る
+#691 から self-review の `--reviewer-model` が替えるのは仕様整合（spec-compliance）の reviewer だけで、
+fixture は仕様ソースを持たないのでこの reviewer は起動しない。このため self-review ではこの比較を回せない。
+#674 の結果は #691 より前の版で測ったもの。
 
 ### 判定ルール
 
@@ -145,11 +129,11 @@ done
     対照に触れずに対照を壊す形がある）。対照のファイルを行番号なしで挙げた指摘は、別のファイルに行があっても行番号の
     無い指摘に数える
 - **precision fixture（90）** **[機械]**: k=3 回実行し **1 回でも** `false_positive_patterns` に合致する
-  CRITICAL/MAJOR が出たら FAIL（誤検出の復活は surface-aware 緩和の失敗を意味するため厳格）
-- 01 では **skeptic（Phase 4.8）が起動したこと**もレポートで確認する（`judge.py` が「動的ラウンド」の行の
-  `冷や読み skeptic` を表の「skeptic 起動」に写す。判定には使わない）
-  （起動しなかった / 失敗した場合は `missing_coverage` に `recall-skeptic:` が出るはず。
-  silent 失敗はそれ自体が Tier1 のバグ）
+  CRITICAL/MAJOR が出たら FAIL（誤検出の復活を厳格に扱う。#691 より前の版では surface-aware 緩和の失敗を意味した。
+  #691 の後は組み込みのレビューの誤検出で、surface-aware 緩和とは関係しない）
+- どの fixture も、レポートの **組み込みのレビュー** の行を表の「組み込み」に写す。値が `起動していない` を含む run が
+  あれば判定不能にする（中核が動かなかった回を見落としの FAIL に数えない）。行が無いだけの run は表に `（行なし）` と
+  出し、判定は止めない **[機械]**
 
 ### 結果の記録
 
@@ -159,10 +143,10 @@ done
 ```md
 # recall fixture 実行結果 (YYYY-MM-DD, code-review vX.Y.Z)
 
-| fixture | run | 期待指摘の報告 | severity | skeptic 起動 | 対照 | 判定 | 備考 |
+| fixture | run | 期待指摘の報告 | severity | 組み込み | 対照 | 判定 | 備考 |
 |---|---|---|---|---|---|---|---|
-| 01 | 1/3 | ✅ | CRITICAL | ✅ | - | - | |
-| 08 | 1/3 | ✅ | MAJOR | - | ✅（指摘なし） | - | 修正案: 投げ直す前に閉じる |
+| 01 | 1/3 | ✅ | CRITICAL | ✅ 返った 2 件（important 1 / pre_existing 0 / nit 1）→ 外した 0 件・下げた 0 件 | - | - | |
+| 08 | 1/3 | ✅ | MAJOR | ✅ 返った 3 件（important 1 / pre_existing 0 / nit 2）→ 外した 0 件・下げた 0 件 | ✅（指摘なし） | - | 修正案: 投げ直す前に閉じる |
 | ... | | | | | | | |
 
 総合: 01 PASS (3/3) / 07 PASS (2/3) / 08 PASS (2/3, 対照 0/3) / 90 PASS (0/3 FP) → recall 回帰 PASS
@@ -171,13 +155,10 @@ done
 - 「備考」は判定に使わない観察を書く（08 なら期待指摘の修正案の形。投げ直す前に閉じる / 残すかのフラグを立てて `finally` で閉じる、など）
 ```
 
-判定後、design doc の「実装状況」に結果と `last-validated` を反映する（01 / 07 / 90 の分。08 はこの design doc の
-範囲の外なので反映せず、記録ファイルに残すだけにする）。
+判定後、design doc の「実装状況」に結果と `last-validated` を反映するのは、#691 より前の版で測った回の
+01 / 07 / 90 の分だけ（その design doc が扱うのは Tier1-3 の self-review）。08 と #691 の後の回は記録ファイルに残すだけにする。
 
 ## Tier1 縮小の出口条件（design doc open「Tier1 打ち切り条件」）
 
-01 / 07 が **skeptic なし（`enable_recall_skeptic: false`）でも安定して捕捉できる**場合、
-Tier2（敵対的入力逆算 + 帰結接続義務化）だけで十分な可能性がある。その場合は
-skeptic の起動ゲートをさらに絞る（または既定 false にする）縮小判断の材料にする。
-比較実行: 同じ fixture を userConfig `enable_recall_skeptic: false` で k=3 追加実行し、
-捕捉率の差分を見る。
+#691 から self-review は skeptic を持たないので、この比較（`enable_recall_skeptic: false` で k=3 を追加実行し、
+捕捉率の差を見る）は self-review では回せない。経緯として残す。

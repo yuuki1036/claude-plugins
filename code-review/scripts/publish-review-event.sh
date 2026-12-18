@@ -1629,9 +1629,11 @@ if (is_self_review and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
     _ret_t = _lb.get("returned")
     _ret_p = _br.get("returned") if isinstance(_br, dict) else None
     _sev_keys = ("important", "pre_existing", "nit")
-    # 失敗を申告した回（fired が偽）は payload の件数が ok の戻りを写したものではないので比べない
-    if (isinstance(_ret_t, dict) and isinstance(_ret_p, dict) and _br.get("fired") is True
-            and any(_ret_t.get(k) != _ret_p.get(k) for k in _sev_keys)):
+    # 失敗を申告した回（fired が偽）は payload の件数が ok の戻りを写したものではないので比べない。
+    # 比べたかを残す（retro は比べた回だけを `builtin-relay-mismatch` の分母にする）
+    _compared = isinstance(_ret_t, dict) and isinstance(_ret_p, dict) and _br.get("fired") is True
+    payload["builtin_run"]["relay_compared"] = _compared
+    if _compared and any(_ret_t.get(k) != _ret_p.get(k) for k in _sev_keys):
         gaps.append("builtin-relay-mismatch")
         sys.stderr.write(
             "WARN: 組み込みの戻り値の件数（transcript: %s）と builtin_review.returned（payload: %s）が"

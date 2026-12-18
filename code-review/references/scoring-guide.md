@@ -188,7 +188,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 ### 適用順序
 
 1. reviewer が付与した base confidence を取得
-2. **反証 verdict の反映**（反証レイヤー = Phase 5.9/4.9 が動いた場合のみ。下記「反証レイヤーの verdict 反映」を参照）。**高 severity の `refuted` はここで delta を適用せず注記のみ付与**して以降に進む。verdict が無い指摘は no-op
+2. **反証 verdict の反映**（反証レイヤー = review の Phase 5.9 が動いた場合のみ。self-review の 4.9 は GitHub issue #691 で外した。下記「反証レイヤーの verdict 反映」を参照）。**高 severity の `refuted` はここで delta を適用せず注記のみ付与**して以降に進む。verdict が無い指摘は no-op
 3. 上記の加算・減算をすべて適用（独立に加算、最後に合算）
 4. **未検証クランプ**: `[unverified: ...]` タグ付きの指摘は confidence を `min(値, 75)` に制限
 5. **好みベース・拡張提案の上限クランプ**: 根拠が個人的好みのみの指摘と、`[extension: ...]` タグ付きの指摘は confidence を `min(値, 40)` に制限（未検証クランプと両方該当するときはこちらが優先）
@@ -217,9 +217,9 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 ---
 
-## 反証レイヤーの verdict 反映（Phase 5.9 / 4.9）
+## 反証レイヤーの verdict 反映（review の Phase 5.9）
 
-反証レイヤー（review=Phase 5.9 / self-review=Phase 4.9）が動いた場合、対象指摘には独立反証エージェントの **verdict** が付く。Step 6 オーケストレーターは適用順序の冒頭（手順 2）でこれを **機械適用** する（reviewer 判断は介入させない）。**プロンプトではなくこの手順で「高 severity を消さない」を構造的に保証する**のが本機構の核。
+反証レイヤー（review の Phase 5.9。self-review の Phase 4.9 は #691 で外した）が動いた場合、対象指摘には独立反証エージェントの **verdict** が付く。Step 6 オーケストレーターは適用順序の冒頭（手順 2）でこれを **機械適用** する（reviewer 判断は介入させない）。**プロンプトではなくこの手順で「高 severity を消さない」を構造的に保証する**のが本機構の核。
 
 ### verdict → 操作の対応
 
@@ -287,7 +287,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 - `review_confidence_threshold` (number, default: 80): CRITICAL 以下の最低 confidence（後方互換のため残置）
 - `review_severity_threshold` (string, 未設定時は review が "MAJOR"・self-review が "MINOR" / #297): 報告対象の最低 severity。`BLOCKER` / `CRITICAL` / `MAJOR` / `MINOR` のいずれか
-- `enable_recall_skeptic` (bool, default: true): 冷や読み skeptic ラウンド（Phase 5.8 / 4.8）の有効化。`false` で強制スキップ。high-risk surface でも起動しなくなり、surface-aware 閾値は据え置き（surface-aware 閾値自体はこの config で無効化しない＝閾値と skeptic 起動は別機構）
+- `enable_recall_skeptic` (bool, default: true): 冷や読み skeptic ラウンド（review の Phase 5.8。self-review の 4.8 は GitHub issue #691 で外した）の有効化。`false` で強制スキップ。high-risk surface でも起動しなくなり、surface-aware 閾値は据え置き（surface-aware 閾値自体はこの config で無効化しない＝閾値と skeptic 起動は別機構）
 
 `review_severity_threshold = "CRITICAL"` を設定すると MAJOR 以下を完全に除外（厳しめ運用）。`"MINOR"` にすると全 severity を報告対象にし、MINOR は confidence 80+ で報告する（緩め運用。上の「実効報告閾値が MINOR の回」）。review の既定の `"MAJOR"` は上記マトリクス通り（self-review の既定は `"MINOR"`）。
 

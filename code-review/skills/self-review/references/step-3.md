@@ -38,7 +38,7 @@
 
 spec-compliance の reviewer を起動するモデルを指定する。既定は `opus` で、指定しない回の挙動は変わらない。値は `opus` と `sonnet` だけを受け付け、それ以外（`haiku`・フルのモデル ID・空）は command の本文のとおりレビューを始める前に止まる（`opus` で続けると、比べるつもりの腕が Opus のまま記録される）。替わるのは spec-compliance の行だけで、組み込みを包む agent・コメント推敲・Markdown 推敲は `opus` のまま起動する。effort も今と同じく spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない）。
 
-recall fixture で Opus と Sonnet の見逃し・誤検知・費用を比べるための口で、既定を替えるものではない（2026-12-11 決定）。payload は reviewer のモデルを持たないので（sub のモデルは集合の `models.sub_distinct` だけ）、`sonnet` で回して publish した回は retro で Opus の回と分けられない。計測は `evals/fixtures/recall/README.md` の手順（plan mode で publish しない）で回す。**付けるのは利用者か呼び出し元 skill の手順だけ**で、モデルが自分の判断で足さない
+recall fixture で Opus と Sonnet の見逃し・誤検知・費用を比べるために足した口で、既定を替えるものではない（2026-12-11 決定）。GitHub issue #691 から替わるのは spec-compliance の行だけになり、recall fixture は仕様ソースを持たないので、fixture での比較には使えない。payload は reviewer のモデルを持たないので（sub のモデルは集合の `models.sub_distinct` だけ）、`sonnet` で回して publish した回は retro で Opus の回と分けられない。**付けるのは利用者か呼び出し元 skill の手順だけ**で、モデルが自分の判断で足さない
 
 **回収**: 全員の結果が届くまで次へ進まない（一部の結果で写し替えを始めない／届いていない体の結果を推測で埋めない）。**回収した直後**に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave` を実行する（打点→`t2` = agent 非稼働が保証される synthesis 区間。後勝ちなので、下の起動し直しの後にも打つ / orchestration-measurement.md `## 14`）。
 
