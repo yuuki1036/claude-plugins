@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.186.1] - 2026-12-18
+## [2.186.2] - 2026-12-18
 
 ### Fixed
 
@@ -15,6 +15,12 @@
 - 共有 references と README の self-review の記述のうち、Issue とセルフレビューが挙げた行（triage-guide・orchestration-rationale・design-review-guide・scoring-guide など）を、#691 の後の self-review に合わせた。self-review の節の多いファイル（orchestration-guide・orchestration-dynamic-rounds・triage-dynamic-gates）は、冒頭に「self-review の記述は #691 より前のもの」と注記した。meta-reviewer・反証・冷や読み skeptic の userConfig は review だけの層と書いた
 - `--reviewer-model` の説明を直した。替わるのは仕様整合の reviewer だけで、recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない
 - 組み込みを包む agent は opus のまま据え置く（2026-12-18 決定）。sonnet で包んだ計測で、組み込みの fork は包む側のモデルと effort を継いだ（`claude-sonnet-5-5`・effort high / m1・CC 2.1.347）
+
+## [2.186.1] - 2026-12-18
+
+### Fixed
+
+- **`review-retro.sh` が、`finding_ledger` を持つ回を含むログで集計の途中で止まらないようにした**（GitHub issue #702）。最上位のループの変数 `r` が層別なしの相関係数 `r` を上書きし、ループの後もその値が残っていた。テキストの出力は「層別なしの r」の行で TypeError になって exit 2 で止まり、それより後の節（区間の中央値など）が出ていなかった。`--json` は `agents_fleet_r` に指摘の記録の 1 行（dict）を出していた。相関係数の変数を `fleet_r` に、ループの変数を `fl_row` に改めた
 
 ## [2.186.0] - 2026-12-17
 

@@ -994,7 +994,7 @@ for e in events:
         tx, ty = tier_xy.setdefault(with_gen(p, str(p.get("size_tier", "?"))), ([], []))
         tx.append(ta)
         ty.append(fleet)
-r = pearson(xs, ys)
+fleet_r = pearson(xs, ys)
 R_MIN_N = 10          # これ未満では結論を書かない（標本が小さすぎる）
 R_FLAT = 0.3          # |r| < これ なら「レバーではない」を支持
 R_STRONG = 0.6        # |r| >= これ なら再監視条件に該当
@@ -2078,19 +2078,19 @@ def _fl_bump(d, k):
     d[k] = d.get(k, 0) + 1
 
 
-for r in fl_rows:
-    _fl_bump(fl_report, str(r.get("report")))
-    _fl_bump(fl_verification, str(r.get("verification")))
-    a = r.get("agreement")
+for fl_row in fl_rows:
+    _fl_bump(fl_report, str(fl_row.get("report")))
+    _fl_bump(fl_verification, str(fl_row.get("verification")))
+    a = fl_row.get("agreement")
     _fl_bump(fl_agreement, str(a) if isinstance(a, int) and not isinstance(a, bool) and a < 3 else "3+")
-    if r.get("report") in ("body", "appendix"):
-        _fl_bump(fl_kind_sev.setdefault(str(r.get("kind")), {}), str(r.get("severity")))
+    if fl_row.get("report") in ("body", "appendix"):
+        _fl_bump(fl_kind_sev.setdefault(str(fl_row.get("kind")), {}), str(fl_row.get("severity")))
     for axis, checked in FL_CHECKED.items():
-        declared = r.get(axis + "_declared")
+        declared = fl_row.get(axis + "_declared")
         if declared in checked:
             cell = fl_down[axis].setdefault(declared, [0, 0])
             cell[1] += 1
-            if r.get(axis) != declared:
+            if fl_row.get(axis) != declared:
                 cell[0] += 1
 
 
@@ -2615,7 +2615,7 @@ if as_json:
         "tiers": [{"key": k, "n": n, "fleet_median": f, "agents_median": a}
                   for k, n, f, a in tier_rows],
         # 層別なしは交絡を含む参考値（後方互換のため残す）。判定は by_tier 側で行う
-        "agents_fleet_r": r, "agents_fleet_n": len(xs),
+        "agents_fleet_r": fleet_r, "agents_fleet_n": len(xs),
         "agents_fleet_by_tier": [{"tier": t, "n": n_t, "r": rr}
                                  for t, n_t, rr in tier_r_rows],
         "spans": {k: {"median": m, "n": c} for k, m, c in spans},
@@ -2804,9 +2804,9 @@ if tier_r_rows:
               "体数を減らした A/B（#190 は回さずに決着した）。"
               % (R_STRONG, " / ".join("%s r=%.2f n=%d" % (t, rr, n_t)
                                       for t, n_t, rr in r_strong_tiers)))
-    if r is not None:
+    if fleet_r is not None:
         print("層別なしの r = %.3f（n=%d）は **tier 交絡を含むので発火条件には使わない**"
-              "（参考値）。" % (r, len(xs)))
+              "（参考値）。" % (fleet_r, len(xs)))
 
 print()
 print("**区間の中央値**: " + " / ".join(
