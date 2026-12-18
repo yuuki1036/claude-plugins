@@ -13,7 +13,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 **引数**:
 - `[PR番号]` — 省略時は現在のブランチに紐づく PR を自動取得
 - `--emergency` — 本番ホットフィックス向けの最小構成レビュー（reviewer-bugs + reviewer-security の 2 体のみ。explorer / 冗長ペア / 動的ラウンドをスキップ。レポート冒頭に「マージ後に通常の /review を実施」バナーを表示）
-- `--reviewer-model <opus|sonnet>` — reviewer の行だけを起動するモデル（既定は opus）。skeptic・反証・meta・specialist は替えない。recall fixture でモデルを比べる用（evals/fixtures/recall/README.md）
+- `--reviewer-model <opus|sonnet>` — reviewer の行だけを起動するモデル（既定は opus）。skeptic・反証・meta・specialist は替えない。recall fixture でモデルを比べるために足した口（GitHub issue #674）。recall fixture は self-review を回すので、#691 からは review の reviewer の比較には使えない
 
 ### self-review
 
@@ -21,7 +21,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 
 中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
 
-組み込みの level は同じセッションの次の呼び出しに残る。self-review を回した後に level を付けずに `/code-review` を打つと high で動く（2026-12-17 に m1 で実測。`--max-findings all` は残らず、件数は既定の上限に戻った）。level を付けて打てば、その値で動く。
+組み込みの docs によれば、level を付けずに打った `/code-review` は利用者が最後に打った level を使い、`--max-findings` も利用者が打った値を覚える。`claude -p` で渡した値は覚えないとある。self-review のように Skill として呼んだときに渡した値を覚えるかは書いていない。2026-12-17 に m1 で確かめたのは、self-review の後に `--max-findings all` が残らないことだけで、level が残るかは確かめていない。
 
 **トリガー**: 「セルフレビュー」「/self-review」「自分の変更を確認」「コミット前にチェック」
 
@@ -34,7 +34,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 - `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。組み込みの /code-review には delta のパスと前回の対象のファイルを渡す（feature-dev の G-V ループと Phase 6.9 が渡す）
 - `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する（構成は変わらない。計測で修正確認の回を見分けるために使う）
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
-- `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent と Markdown 推敲は替えない。recall fixture でモデルを比べる用（evals/fixtures/recall/README.md）
+- `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent と Markdown 推敲は替えない。recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない（evals/fixtures/recall/README.md）
 
 ### review-triage
 
@@ -210,7 +210,7 @@ React/Next.js プロジェクトでは ui-quality に modern-web-checklist の�
 - **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
 - **Phase 5.9 反証レイヤー**: reviewer の指摘を独立エージェントが 5 件ずつのバッチで反証し、偽陽性を先回りで摘出する（反証の対象（高 band と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）が 1 件以上あるとき / 2026-12-10 決定・#655）。**高 severity は消さず係争注記**にとどめ、MAJOR 以下のみ取り下げる
 
-いずれも `plugin.json` の userConfig（`enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic`）で無効化できる。
+いずれも `plugin.json` の userConfig（`enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic`）で無効化できる。どれも PR の review だけの層で、self-review は起動しない（GitHub issue #691）。
 
 ## severity × confidence の 2 軸スコアリング
 
@@ -245,9 +245,9 @@ confidence は explorer の裏付け（+10）・冗長ペア合意（+10）・CL
 |------|-----------|------|
 | `review_severity_threshold` | review は `MAJOR`・self-review は `MINOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR）。実効値は triage-signals.sh が決める（self-review は Step 1、review は Step 2） |
 | `review_confidence_threshold` | `80` | CRITICAL 以下の最低 confidence（後方互換のため残置） |
-| `enable_meta_reviewer` | `true` | Phase 5.6 meta-reviewer ラウンドの有効化 |
-| `enable_adversarial_verify` | `true` | Phase 5.9/4.9 反証レイヤーの有効化（反証の対象が 1 件以上あるときに動作） |
-| `enable_recall_skeptic` | `true` | Phase 5.8/4.8 冷や読み skeptic の有効化（high-risk surface を含む回で動作） |
+| `enable_meta_reviewer` | `true` | Phase 5.6 meta-reviewer ラウンドの有効化（review のみ） |
+| `enable_adversarial_verify` | `true` | Phase 5.9 反証レイヤーの有効化（review のみ。反証の対象が 1 件以上あるときに動作） |
+| `enable_recall_skeptic` | `true` | Phase 5.8 冷や読み skeptic の有効化（review のみ。high-risk surface を含む回で動作） |
 
 ## Event Bus 連携
 

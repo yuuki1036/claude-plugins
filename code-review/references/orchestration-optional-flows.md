@@ -49,7 +49,7 @@ gh pr view <PR番号> --json closingIssuesReferences -q '.closingIssuesReference
 
 1. Step 1 で収集した変更ファイルのパス・主要な識別子（関数名・型名・コンポーネント名）・技術語をクエリ語にする。クエリは 1〜3 個（キーワード列）
 2. 上の経路で引く。**関連判定は vault 側のコードで済んでいる**ので、`similarity` を見て判定し直さない（数値の尺度は vault 側のモデルで変わる）。例外は 1 つだけ: 関連ありでも excerpt が明らかに別ドメインなら外す
-3. 関連ありの知見（`title` + `excerpt` + `path`）を reviewer 起動 step（self-review Step 4 / review Step 5）の各 reviewer プロンプトに `## Vault prior findings（過去の関連指摘・落とし穴）` セクションとして注入する
+3. 関連ありの知見（`title` + `excerpt` + `path`）を reviewer 起動 step（review Step 5。GitHub issue #691 より前は self-review Step 4 も）の各 reviewer プロンプトに `## Vault prior findings（過去の関連指摘・落とし穴）` セクションとして注入する
 
 **注意**:
 - **vault の内容を公開先に書き写さない**。vault には別プロジェクト由来の知見が入っている。PR コメント・レポートの指摘本文には、知見の title・excerpt・path を引用しない（指摘はこの diff のコードで根拠を示す）。reviewer への注入セクションにもこの一文を添える

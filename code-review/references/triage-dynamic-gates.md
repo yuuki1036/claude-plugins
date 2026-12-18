@@ -15,6 +15,8 @@
 
 **surface 判定は Phase 0 で必要になるが、`scripts/triage-signals.sh` の `## surface` セクションが正規表現部分を機械適用済み**なので、Phase 0 の時点で本ファイルを読む必要はない（`## 8.5` は判定の定義と偽陰性の保険の正本）。
 
+> **self-review についての記述は GitHub issue #691 より前の self-review のもの**。#691 から self-review の中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる self-review の Step・Phase 4.x の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` にある。
+
 ## 8. 動的ラウンド（Phase 5.5 / 5.6 / v2.12.0 追加）
 
 ### Phase 5.5: Adaptive deepening（Round 2）— 起動しない

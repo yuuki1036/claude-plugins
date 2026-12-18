@@ -26,6 +26,8 @@
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave [--pr N]
 ```
 
+> **self-review についての記述は GitHub issue #691 より前の self-review のもの**。#691 から self-review の中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる self-review の Step・Phase 4.x の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` にある。
+
 ## 6. Adaptive deepening（Round 2 / review Phase 5.5・self-review Phase 4.5）— 起動しない
 
 起動しない（2026-12-10 決定 / #655）。payload の `agents.round2` には 0 を書き、この位置では agent を起動せず `mark wave` も打たない。reviewer の `unmet_information` を回収する経路は無い（`## 総括` の「未確認」の記載が唯一の可視化）。旧手順（unmet の 3 分類、1 段圧縮 / 2 段の経路、`re-explore` の追加 explorer）と廃止の理由は `design-notes/orchestration-rationale.md` の「Round 2（廃止）」。

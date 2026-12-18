@@ -21,7 +21,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 | self-review の `--embed`（feature-dev 等の呼び出し元に受け手が無い。G-V ループの度に回すと重い） | しない |
 | `--focus` を指定した / `--exclude` に `design-review` を含む | しない |
 | `--emergency`（review） | しない |
-| `design_doc=0`（design-doc が有効でない） | しない。doc-substance が決定の質の問いを持つ（doc-substance の B 軸「決定の質」。パスは `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/doc-substance.md`）ので、それで補う |
+| `design_doc=0`（design-doc が有効でない） | しない。review では doc-substance が決定の質の問いを持つ（doc-substance の B 軸「決定の質」。パスは `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/doc-substance.md`）ので、それで補う。self-review は GitHub issue #691 から doc-substance を起動しないので、補う係が無い |
 | 上のどれでもない | **する** |
 
 - 対象は `## decision-docs` の上から **2 件まで**（追加した語を持つ行が多い順に並んでいる）。3 件目以降はレポートの節に「対象外: <path> ほか N 件（`/design-doc:design-review --path <path>` で個別に回せる）」と 1 行書く。N は `decision_docs_total=` から 3 を引いた数（一覧は 10 件で切れているので、行を数えない）
@@ -40,7 +40,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 
 ## 3. 結果の扱い
 
-- **Step 5（self-review）/ Step 6（review）のスコアリングと反証レイヤーを通さない**（design-review が自分の Phase 4.5 で反証する。もう一度通すと severity が二重に較正される）
+- **Step 5（self-review）/ Step 6（review）のスコアリングと反証レイヤーを通さない**（self-review は #691 から反証レイヤーを持たない）（design-review が自分の Phase 4.5 で反証する。もう一度通すと severity が二重に較正される）
 - 報告件数・`findings_class`・`pre_adjust_counts`・付録・payload のどれにも数えない（self-review は publish の後なので、そもそも載らない。review は publish の前だが、本体のレポートの集計には足さない）
 - **二重掲載は除かない**。同じ箇所を doc-substance が整合性の観点で指摘していても、読み手の扱いが違う（整合性は著者が直すだけで済み、決定の質は採否の議論が要る）ので、両方の節に残す
 - self-review の Step 7 で直す対象に含めない（決定の質の指摘は採否の判断が要り、機械的に適用できない）

@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @d6a3bd92 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @50b65482 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @0ae3f696 -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 のスクリプトは 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。

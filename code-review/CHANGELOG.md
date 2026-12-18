@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.186.1] - 2026-12-18
+
+### Fixed
+
+- **2.186.0 の「組み込みの level は同じセッションの次の呼び出しに残る」を、確かめた範囲に直した**（README・設計書。GitHub issue #691）。組み込みの docs によれば、level と `--max-findings` は利用者が打った値を覚え、`claude -p` で渡した値は覚えない。Skill として呼んだときに渡した値を覚えるかは docs に無い。2026-12-17 に m1 で確かめたのは `--max-findings all` が残らないことだけで、level が残るかは確かめていない
+- **`review-retro.sh` が組み込みの層の 3 つの gap を正しい分母で読み、是正先を示すようにした**（#691）。`builtin-not-invoked` は `builtin_run` を持つ self-review の回で、`payload:builtin_review` は #691 以降の self-review の回すべてで、`builtin-relay-mismatch` は publish が件数を突き合わせた回（publish が新しく残す `builtin_run.relay_compared` が真の回）で割る。`builtin-not-invoked` と `builtin-relay-mismatch` は欠測ではなく手順外なので、欠測の上位 2 件の枠から外し、包む agent の手順と写し替えを指す別枠のシグナルで出す。`payload:builtin_review` は、review 側ではなく self-review の publish 節を指す
+- recall fixture（`evals/fixtures/recall/`）を今の self-review で回せるようにした。auto mode で回し、レポート本文を transcript から取る（`judge.py --transcript`）。plan mode ではレビューを始めずに止まり、auto mode の `.result` は Step 7 の報告だけになるため。`judge.py` は「組み込みのレビュー」の行を表に写し、起動していない回を判定不能にする。「指摘件数」の行は書き方が揺れても読む
+
+### Changed
+
+- 共有 references と README の self-review の記述のうち、Issue とセルフレビューが挙げた行（triage-guide・orchestration-rationale・design-review-guide・scoring-guide など）を、#691 の後の self-review に合わせた。self-review の節の多いファイル（orchestration-guide・orchestration-dynamic-rounds・triage-dynamic-gates）は、冒頭に「self-review の記述は #691 より前のもの」と注記した。meta-reviewer・反証・冷や読み skeptic の userConfig は review だけの層と書いた
+- `--reviewer-model` の説明を直した。替わるのは仕様整合の reviewer だけで、recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない
+- 組み込みを包む agent は opus のまま据え置く（2026-12-18 決定）。sonnet で包んだ計測で、組み込みの fork は包む側のモデルと effort を継いだ（`claude-sonnet-5-5`・effort high / m1・CC 2.1.347）
+
 ## [2.186.0] - 2026-12-17
 
 ### Changed

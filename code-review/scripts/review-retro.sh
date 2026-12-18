@@ -1661,6 +1661,9 @@ n_wave_split_marker = gap_counts.pop("wave-split", 0)
 # 立った回があれば「計測の健全性」に 1 行出す
 n_agents_abandoned_marker = gap_counts.pop("agents-abandoned", 0)
 n_agents_nested_marker = gap_counts.pop("agents-nested", 0)
+# 組み込みの層の 2 つも欠測ではなく手順外（#691。中核の飛ばしと、戻り値の件数の書き換え）。
+# 外す理由は `agents-abandoned` と同じ 2 つ。シグナルは下の専用の判定が出し、生の件数は `--json` の `builtin_deviation` に残す
+n_builtin_deviation = {g: gap_counts.pop(g, 0) for g in ("builtin-not-invoked", "builtin-relay-mismatch")}
 # **付録・報告件数の上限超え（#248）も欠測ではなく契約 (a) の違反**なので、同じ理由で外す
 # （「欠測が N%」という呼称が誤りになり、既存データの約半数で上位 2 件枠を占有する）。
 # 上限超えは「検出 → 報告の内訳」が payload から再計算して層ごとに出す（旧版の回にも効く）。
@@ -1776,6 +1779,31 @@ n_fleet_span_judged = sum(1 for e in events if _fleet_span_judgeable(e["p"]))
 # `plan` gap の分母（#387）。publish が「plan を呼ぶはずの回」と判定した回（`plan_expected` が true）だけ。
 # 呼ばない回（review の default 以外・delta が空）と判定できない回・#387 より前の回を入れると率が薄まる
 n_plan_judged = sum(1 for e in events if e["p"].get("plan_expected") is True)
+# 組み込みの層の gap の分母（#691）。#691 より前の回と review の回は立ちようがないので、入れると率が薄まる。
+# `builtin-not-invoked` は publish が `builtin_run` を注入した回（transcript を引けた回）にだけ立つ
+n_builtin_judged = sum(1 for e in events
+                       if str(e["plugin"]).endswith(":self-review") and isinstance(e["p"].get("builtin_run"), dict))
+# `payload:builtin_review*` は `builtin_run` の有無に関係なく立つので、#691 以降の self-review の回をすべて数える。
+# その回は `builtin_review` か `builtin_run` を持つか、`builtin_review` を落とした gap を持つ
+n_builtin_era = sum(1 for e in events
+                    if str(e["plugin"]).endswith(":self-review")
+                    and (isinstance(e["p"].get("builtin_review"), dict) or isinstance(e["p"].get("builtin_run"), dict)
+                         or any(str(g).startswith("payload:builtin_review")
+                                for g in (e["p"].get("measurement_gaps") or []))))
+# `builtin-relay-mismatch` の分母。publish が突合した回（`builtin_run.relay_compared` が真）だけ。
+# `relay_compared` を持たない旧版の回は、包む agent が ok を返し（`fired` が真）、payload の
+# `returned` を読めた回で代える（transcript 側の件数を読めなかった回も入るので、率は低めに出る）
+def _relay_judged(p):
+    run, br = p.get("builtin_run"), p.get("builtin_review")
+    if not isinstance(run, dict):
+        return False
+    if "relay_compared" in run:
+        return run["relay_compared"] is True
+    return isinstance(br, dict) and br.get("fired") is True and isinstance(br.get("returned"), dict)
+
+
+n_builtin_relay_judged = sum(1 for e in events
+                             if str(e["plugin"]).endswith(":self-review") and _relay_judged(e["p"]))
 # `payload:review_mode` の分母（#387）。review の回のうち `plan_expected` を持つ回（#387 以降の publish は
 # 全回で注入する）。#387 より前の review の回はこの gap が立ちようがないので、入れると率が薄まる
 n_review_mode_judged = sum(1 for e in events
@@ -2181,6 +2209,12 @@ def gap_denom(g):
         return n_plan_judged
     if g.startswith("payload:md_polish"):  # self-review だけのフィールド（#243）
         return n_gapfield_selfreview
+    if g == "builtin-not-invoked":     # transcript を引けた #691 以降の self-review だけ
+        return n_builtin_judged
+    if g.startswith("payload:builtin_review"):  # #691 以降の self-review すべて
+        return n_builtin_era
+    if g == "builtin-relay-mismatch":  # publish が突合した回だけ（#691）
+        return n_builtin_relay_judged
     if g == "payload:review_mode":     # review だけで、#387 以降の回にだけ立つ
         return n_review_mode_judged
     if g == "payload:finding_ledger":  # #677 以降の回にだけ立つ（旧版の回を入れると率が薄まる）
@@ -2249,6 +2283,10 @@ def gap_hint(g):
         return ("self-review の publish 節（Step 6.4）の `md_polish` の記述漏れ。**起動しなかった回も** "
                 "`fired: false` と `skip_reason` で入れる（md-polish-guide.md の 5 節 / #243）。"
                 "`missing_coverage` に `md-polish` がある回は記述漏れではなく `md-prose-lines.sh` の失敗")
+    if g.startswith("payload:builtin_review"):
+        # self-review だけのフィールドなので、既定の「両 SKILL」に落ちると review 側を探させる（#691）
+        return ("self-review の publish 節（Step 6.4）の `builtin_review` の記述漏れ。Step 4 の 4.4 で控えた"
+                "`fired` / `skip_reason` / `returned` を入れる（起動しなかった回も `fired: false` と `skip_reason`）")
     if g.startswith("payload:"):
         return "payload テンプレートの記述漏れ（両 SKILL の publish 節）を見直す"
     if g == "late-publish":
@@ -2307,6 +2345,14 @@ def gap_hint(g):
         return ("reviewer の構成を `plan-reviewers.sh plan` に決めさせずに進めた（self-review Step 2.2 / "
                 "review Step 3.2 の default-mode）。plan を飛ばして構成を自分で数えた回は、体数・束ね・"
                 "仕様照合の起動が契約から外れうる")
+    if g == "builtin-not-invoked":
+        # 打点ではなく中核の飛ばし（#691）。既定に落ちると誤った是正先を指す
+        return ("self-review が組み込みの `/code-review` を起動せずに進めた（Step 3 の包む agent が Skill を呼んでいない）。"
+                "中核の無い回の指摘は組み込みのレビューの結果ではない — 包む agent のプロンプト"
+                "（`references/prompts/builtin-review.md`）と Step 3 の起動・起動し直しの手順を見直す")
+    if g == "builtin-relay-mismatch":
+        return ("包む agent の戻り値の件数と、オーケストレーターが `builtin_review.returned` に写した件数が食い違う"
+                "（#691）。打点の問題ではなく受け渡しの問題 — Step 4 の写し替えが戻り値を数え直さずにそのまま写しているかを見直す")
     if g == "wave-split":
         # **打点とは無関係**。既定に落ちると確実に誤った是正先を指す（#192）
         return ("同一フェーズの agent を 1 メッセージで一括発行する"
@@ -2324,6 +2370,11 @@ for g, cnt in gap_counts.items():
 for ratio_g, g, cnt, d in sorted(gap_hits, reverse=True)[:2]:
     signals.append("計測マーカー `%s` の欠測が %.0f%%（%d/%d）。%s"
                    % (g, ratio_g, cnt, d, gap_hint(g)))
+# 組み込みの層の手順外も欠測と別枠で出す（#691）。上の上位 2 件枠と競合させない理由は下の一括発行と同じ
+for g, cnt in n_builtin_deviation.items():
+    d = gap_denom(g)
+    if d >= GAP_MIN_N and pct(cnt, d) >= GAP_RATIO:
+        signals.append("組み込みの層の手順外 `%s` が %.0f%%（%d/%d）。%s" % (g, pct(cnt, d), cnt, d, gap_hint(g)))
 # **一括発行の規約違反は欠測と別枠で出す**（#192）。`measurement_gaps` に積まれるだけで
 # 計測は取れており、「計測が取れなかった」と「規約が守られなかった」では読む人の次の一手が
 # 違う。**上の上位 2 件枠とも競合させない** — 枠から溢れると是正先ごと消える。
@@ -2607,6 +2658,10 @@ if as_json:
         # （#211）。**黙って捨てない** — 生のマーカー件数をここに残す
         "agents_decomposition": {"abandoned_marker": n_agents_abandoned_marker,
                                  "nested_marker": n_agents_nested_marker},
+        # 組み込みの層の手順外（#691）。欠測ではないので `measurement.gaps` から外してある
+        "builtin_deviation": {"not_invoked": n_builtin_deviation["builtin-not-invoked"],
+                              "relay_mismatch": n_builtin_deviation["builtin-relay-mismatch"],
+                              "judged": n_builtin_judged, "relay_judged": n_builtin_relay_judged},
         # **判定できた回の数を出す**（#207）。分母が小さいうちは ⚠️ が出ないので、
         # 出ないことを「該当なし」と読ませないために母数そのものを見せる
         "fleet_span": {"judged": n_fleet_span_judged, "conflict": n_fleet_span_conflict},
@@ -3484,6 +3539,12 @@ else:
         print("  - `agents` の分解: 捨てられた試行がある回 %d 件 / 孫 agent がある回 %d 件"
               "（**欠測ではない** — コスト集計は総数、突合は `agents_completed` を見る）"
               % (n_agents_abandoned_marker, n_agents_nested_marker))
+    # 組み込みの層の手順外も欠測内訳から外したので、分母が小さく ⚠️ に届かない回の件数をここに残す（#691）
+    if any(n_builtin_deviation.values()):
+        print("  - 組み込みの層の手順外: 未起動 %d 件（判定できた %d 件中）/ 戻り値の件数の書き換え %d 件"
+              "（突き合わせた %d 件中）（欠測ではない）"
+              % (n_builtin_deviation["builtin-not-invoked"], n_builtin_judged,
+                 n_builtin_deviation["builtin-relay-mismatch"], n_builtin_relay_judged))
     # **補完の待ち行を出し分ける**（issue #161）。「フィールドを持つ回が 0」（旧版のみ）と
     # 「持っているが 1 件も補完していない」（打点が守られた or 補完条件を満たさなかった）は
     # 別の状態で、潰すと「補完機構が入っているのに効いていない」を見逃す

@@ -4,6 +4,8 @@
 
 review / self-review SKILL.md の各フェーズから参照される実行詳細の正本。SKILL.md 本文は高レベルワークフロー（Phase 一覧・各 Phase の目的と入出力・分岐条件）を保持し、具体的な手順・bash・失敗時の扱いは本ファイル群に置く。review と self-review は Step ごとの本文を `skills/<skill>/references/step-<番号>.md` に分けており（GitHub issue #426 / #447）、その Step の流れは Step ファイルが、review と共有する実行の詳細は本ファイル群が持つ。エージェント構成の決定ロジック（起動条件・上限）は triage-guide.md、プロンプト本文は `${CLAUDE_PLUGIN_ROOT}/references/prompts/` を参照。
 
+> **self-review についての記述は GitHub issue #691 より前の self-review のもの**。#691 から self-review の中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる self-review の Step・Phase 4.x の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` にある。
+
 ## この分割の読み方（必要になった節だけ Read する）
 
 **本ファイルは「毎回必要になる中核」だけを持つ。** 条件付きのフェーズは別ファイルに切り出してあり、**そのフェーズが実際に走ると決まってから Read する**（読まなければトークンを払わない）。
