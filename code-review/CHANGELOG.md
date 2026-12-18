@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.186.1] - 2026-12-18
+
+### Fixed
+
+- **`review-retro.sh` が、`finding_ledger` を持つ回を含むログで集計の途中で止まらないようにした**（GitHub issue #702）。最上位のループの変数 `r` が層別なしの相関係数 `r` を上書きし、ループの後もその値が残っていた。テキストの出力は「層別なしの r」の行で TypeError になって exit 2 で止まり、それより後の節（区間の中央値など）が出ていなかった。`--json` は `agents_fleet_r` に指摘の記録の 1 行（dict）を出していた。相関係数の変数を `fleet_r` に、ループの変数を `fl_row` に改めた
+
 ## [2.186.0] - 2026-12-17
 
 ### Changed

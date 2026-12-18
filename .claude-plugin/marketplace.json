@@ -9,7 +9,7 @@
     {
       "name": "code-review",
       "description": "Phase 0 トリアージ + 動的エージェント構成のコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）は diff の性質と規模に応じて explorer → reviewer → 反証レイヤーを構成し、コミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）は組み込みの /code-review を中核に仕様整合と推敲を添える。",
-      "version": "2.186.0",
+      "version": "2.186.1",
       "author": {
         "name": "yuki"
       },
