@@ -1659,7 +1659,7 @@ class GvLoopTest(unittest.TestCase):
         self.assertEqual((got["action"], got["iteration"]), ("fix", "2/3"))
         self.assertEqual([r[1] for r in self.rows(got, "target")], ["a.txt:11:security"])
         self.assertEqual([r[1] for r in self.rows(got, "deferred")], ["a.txt:50:security"])
-        self.assertIn("delta の外へ回した指摘 1 件", got["notice"])
+        self.assertIn("ループの外へ回した指摘 1 件", got["notice"])
 
     def test_file_created_in_the_loop_is_in_the_delta(self):
         self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
@@ -1803,14 +1803,116 @@ class GvLoopTest(unittest.TestCase):
             "not json": "not json",
             "no end marker": "<!-- FINDINGS_JSON_START -->\n{}",
             "no findings": json.dumps({"schema_version": 1}),
-            "target without line": json.dumps({"findings": [{"severity": "BLOCKER", "confidence": 70,
-                                                             "focus": "security", "file": "a.txt"}]}),
+            "target without file": json.dumps({"findings": [{"severity": "BLOCKER", "confidence": 70,
+                                                             "focus": "security", "line": 3}]}),
+            # 行が無いのではなく形が違う line は、line 0 として deferred に回さず止める（GitHub issue #703）
+            "target with a malformed line": json.dumps({"findings": [{"severity": "BLOCKER", "confidence": 70,
+                                                                      "file": "a.txt", "focus": "security",
+                                                                      "line": "12-14"}]}),
+            # bool は int の部分型で、True が 1 行目の対象に化ける
+            "target with a boolean line": json.dumps({"findings": [{"severity": "BLOCKER", "confidence": 70,
+                                                                    "file": "a.txt", "focus": "security",
+                                                                    "line": True}]}),
         }
         for name, stdin in cases.items():
             with self.subTest(name):
                 res = self.raw("review", stdin=stdin)
                 self.assertEqual(res.returncode, 2, res.stdout)
                 self.assertIn("error=", res.stderr)
+
+    def test_a_target_without_a_line_is_deferred_from_the_first_round(self):
+        """self-review は行番号の無い組み込みの指摘を line 0 で渡す。exit 2 で止めず deferred に回す（#703）."""
+        no_line = json.dumps({"findings": [{"severity": "CRITICAL", "confidence": 90, "focus": "builtin-review",
+                                            "file": "a.txt", "title": "t1"}]})
+        for name, stdin in (("line 0", self.findings(("CRITICAL", 90, "a.txt", 0, "builtin-review"))),
+                            ("line null", self.findings(("CRITICAL", 90, "a.txt", None, "builtin-review"))),
+                            ("no line key", no_line),
+                            # 1 未満は fingerprint を `file:0:focus` に揃える（手順の文書の目印と合わせる）
+                            ("negative line", self.findings(("CRITICAL", 90, "a.txt", -1, "builtin-review"))),
+                            # 空文字は、FINDINGS_JSON が無い回に Claude が組み立てる JSON で行の無い指摘に入りうる
+                            ("empty line", self.findings(("CRITICAL", 90, "a.txt", "", "builtin-review")))):
+            with self.subTest(name):
+                self.run_loop("init", "--max", "3")
+                got = self.run_loop("review", stdin=stdin)
+                self.assertEqual((got["action"], got["reason"]), ("stop", "deferred"))
+                self.assertEqual(self.rows(got, "target"), [])
+                self.assertEqual([r[1] for r in self.rows(got, "deferred")], ["a.txt:0:builtin-review"])
+
+    def test_a_target_without_a_line_stays_out_of_the_loop_near_the_top(self):
+        """line 0 は先頭の近くの hunk と in_delta で重なる。ループにも前回の対象にも入れない."""
+        got = self.start(3, ("BLOCKER", 70, "a.txt", 3, "bug-detection"), ("CRITICAL", 90, "a.txt", 0, "builtin-review"))
+        self.assertEqual([r[1] for r in self.rows(got, "target")], ["a.txt:3:bug-detection"])
+        self.assertEqual([r[1] for r in self.rows(got, "deferred")], ["a.txt:0:builtin-review"])
+        # 初回に回した分は Step 4 まで見えないので、通知に件数を出す
+        self.assertEqual(got["notice"], "🔄 Iteration 1/3: auto-fix 1 件（ループの外へ回した指摘 1 件）")
+        self.assertEqual(self.prior_items(got), [(3, "bug-detection")])
+        self.edit(3)
+        # 初回と同じ要旨（t2）で出し直す。先頭の近くを直したので、line 0 のまま in_delta に掛ければ delta の中に入る位置
+        again = json.dumps({"findings": [{"severity": "CRITICAL", "confidence": 90, "focus": "builtin-review",
+                                          "file": "a.txt", "line": 0, "title": "t2"}]})
+        got = self.run_loop("review", stdin=again)
+        self.assertEqual((got["action"], got["reason"]), ("stop", "deferred"))
+        self.assertEqual([r[1] for r in self.rows(got, "deferred")], ["a.txt:0:builtin-review"])
+        self.assertIn((0, "builtin-review"), self.prior_items(self.run_loop("prior-findings", "--with-loop")))
+
+    def test_a_target_without_a_line_is_not_a_regression(self):
+        """前の回の対象と要旨が同じでも、行の無い指摘は直した行に掛からないので regression と読まない."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 3, "bug-detection"))
+        self.edit(3)
+        got = self.review(("BLOCKER", 70, "a.txt", 0, "bug-detection"))
+        self.assertEqual((got["action"], got["reason"]), ("stop", "deferred"))
+        self.assertEqual(self.rows(got, "target"), [])
+
+    def test_targets_without_a_line_are_told_apart_by_title(self):
+        """行の無い指摘は同じファイル・観点なら `file:0:focus` で重なる。別の指摘で前の回の deferred を捨てない."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"), ("CRITICAL", 90, "a.txt", 0, "builtin-review"),
+                   ("CRITICAL", 90, "a.txt", 0, "builtin-review"))
+        self.edit(10)
+        other = json.dumps({"findings": [{"severity": "CRITICAL", "confidence": 90, "focus": "builtin-review",
+                                          "file": "a.txt", "line": 0, "title": "t3"}]})
+        got = self.run_loop("review", stdin=other)
+        self.assertEqual(sorted(r[4] for r in self.rows(got, "deferred")), ["t2", "t3"])
+        # Phase 6.9 に渡す前回の対象でも 1 件に潰さない（利用者が直すと決めた行の無い指摘を含めて）
+        chosen = json.dumps({"findings": [{"severity": "CRITICAL", "confidence": 90, "focus": "builtin-review",
+                                           "file": "a.txt", "line": 0, "title": "t4"}]})
+        prior = self.run_loop("prior-findings", "--with-loop", stdin=chosen)
+        titles = [i["title"] for i in json.loads(Path(prior["prior_findings"]).read_text(encoding="utf-8"))]
+        self.assertEqual(sorted(titles), ["t2", "t3", "t4"])
+
+    def test_a_chosen_finding_without_a_line_matches_the_loop_fingerprint(self):
+        """利用者が直すと決めた指摘も、行の無いものは `file:0:focus` に揃え、ループの deferred と重ねる."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"), ("CRITICAL", 90, "a.txt", 0, "builtin-review"))
+        for name, line in (("negative line", -1), ("boolean line", True), ("empty line", "")):
+            with self.subTest(name):
+                chosen = json.dumps({"findings": [{"severity": "CRITICAL", "confidence": 90, "focus": "builtin-review",
+                                                   "file": "a.txt", "line": line, "title": "t2"}]})
+                prior = self.run_loop("prior-findings", "--with-loop", stdin=chosen)
+                items = json.loads(Path(prior["prior_findings"]).read_text(encoding="utf-8"))
+                self.assertEqual([(i["line"], i["title"]) for i in items if i["focus"] == "builtin-review"], [(0, "t2")])
+
+    def test_a_target_without_a_line_does_not_drop_a_located_deferred(self):
+        """前の回に行番号付きで deferred に回した指摘は、同じ要旨が line 0 で出直しても捨てない（直す場所を残す）."""
+        def item(line, title, severity="CRITICAL", focus="builtin-review"):
+            return {"severity": severity, "confidence": 90, "focus": focus, "file": "a.txt", "line": line, "title": title}
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
+        self.edit(10)
+        got = self.run_loop("review", stdin=json.dumps({"findings": [item(50, "T"), item(12, "u", "BLOCKER", "bug-detection")]}))
+        self.assertEqual(got["action"], "fix")
+        self.edit(12)
+        got = self.run_loop("review", stdin=json.dumps({"findings": [item(0, "T")]}))
+        self.assertEqual(sorted(r[1] for r in self.rows(got, "deferred")),
+                         ["a.txt:0:builtin-review", "a.txt:50:builtin-review"])
+
+    def test_targets_without_a_line_or_a_title_are_kept_apart(self):
+        """行も要旨も無い指摘は比べられないので、別の指摘として残す."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"))
+        self.edit(10)
+        blank = {"severity": "CRITICAL", "confidence": 90, "focus": "builtin-review", "file": "a.txt", "line": 0, "title": ""}
+        got = self.run_loop("review", stdin=json.dumps({"findings": [blank, dict(blank)]}))
+        self.assertEqual(len(self.rows(got, "deferred")), 2)
+        prior = self.run_loop("prior-findings", "--with-loop", stdin=json.dumps({"findings": []}))
+        items = json.loads(Path(prior["prior_findings"]).read_text(encoding="utf-8"))
+        self.assertEqual(sum(1 for i in items if i["line"] == 0), 2)
 
     def test_target_on_the_first_line_is_accepted(self):
         self.assertEqual(self.start(3, ("BLOCKER", 70, "a.txt", 1, "security"))["action"], "fix")
@@ -1940,6 +2042,14 @@ class GvLoopProcedureTest(unittest.TestCase):
         step4 = skill[skill.index("### Step 4: Consolidate and present"):skill.index("## Phase 6.7")]
         for reason in ("`success`", "`regression`", "`budget`", "`deferred`", "`manual`", "`builtin-failed`"):
             self.assertIn(reason, step4)
+
+    def test_step4_presents_deferred_on_every_reason(self):
+        """deferred は止まった理由によらず残りうる。`reason=deferred` の回だけ聞くと、ほかの回は直されずに残る（#703）."""
+        skill = flow_text(self.SKILL)
+        step4 = skill[skill.index("### Step 4: Consolidate and present"):skill.index("## Phase 6.7")]
+        ask = step4[step4.index("4. **Present findings and ask**"):step4.index("\n5. ")]
+        self.assertIn("どの分岐でも、summary の `deferred` が 1 件以上あれば", ask)
+        self.assertIn("`remaining` と deferred がどちらも 0 件なら手動修正を外す", ask)
 
     def test_markdown_fallback_carries_the_builtin_failure(self):
         """JSON が無い回に組み立てる形にも missing_coverage を入れる。無いと組み込みの失敗を success と読む（#691）."""

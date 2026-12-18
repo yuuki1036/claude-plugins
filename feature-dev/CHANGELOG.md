@@ -5,6 +5,13 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.10] - 2026-12-18
+
+### Fixed
+
+- Phase 6 の G-V ループが、行番号の無い auto-fix 対象（self-review が組み込みの important を `line: 0` で渡す）で `gv-loop.py review` を exit 2 で止めないようにした（GitHub issue #703）。行の無い対象は、初回を含むどの回もループと regression の判定に入れず `deferred` に回す。同じファイル・観点の行の無い対象どうしは、要旨が同じときだけ同じ指摘とみなす（別の指摘で前の回の deferred を捨てず、Phase 6.9 に渡す前回の対象でも 1 件に潰さない。要旨が空なら別の指摘とみなす）。`line` が無い・`null`・空文字・1 未満の対象を行の無い対象として扱う（fingerprint は `file:0:focus` に揃える。Phase 6.9 に渡す前回の対象も同じ）。`review` は、`"12-14"` のように整数として読めない `line` をこれまでどおり exit 2 で止め、真偽値の `line` も exit 2 で止めるようにした（これまでは `true` が 1 行目の対象になっていた）。Phase 6.9 に渡す前回の対象は、どちらも行の無い指摘として受ける（真偽値はこれまで 1 行目の指摘になっていた）。同じ要旨でも、片方だけ行の無い指摘どうしは別の指摘とみなす（行番号付きの deferred を残す）。行の無い対象を初回に回したときも、進み具合の通知にその件数を出す
+- Phase 6 Step 4 が、`reason=deferred` 以外で止まった回（`regression` / `budget` / `manual` / `builtin-failed`）の deferred を提示せず、利用者に聞かないまま残していたのを直した（GitHub issue #703）。Step 3 が走った回は、どの分岐でも deferred が 1 件以上あれば、その分岐で提示する対象と並べて同じ選択肢で聞く。Phase 7 のサマリも、終了理由によらず deferred の fingerprint を目立たせる
+
 ## [2.33.9] - 2026-12-18
 
 ### Fixed

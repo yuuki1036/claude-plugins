@@ -45,7 +45,7 @@ Determine `max_iterations` based on `${CLAUDE_EFFORT}`:
 | `xhigh` | 3 |
 | `max` | 3 |
 
-上限は往復（修正して再レビューする回数）に掛かり、対象の件数には掛からない。組み込みの important は、self-review が Issue の典拠で外した・下げたものを除いてループに入る（2 回目以降は delta の外の対象が `deferred` に回る）。1 回の再レビューの費用は、組み込みの `/code-review high` 1 回（GitHub issue #691 の比較で、組み込みを直接呼んだ回の平均約 1.2 USD。プラン枠で回したときの API 単価での換算）、それを包む agent（opus・high）1 体、仕様ソースがある回は仕様整合の reviewer 1 体、コメントを変えた回はコメント推敲の agent 1 体ぶん。上限は費用のためではなく、修正が次の指摘を生む連鎖を止めるためにある（GitHub issue #310）。値は旧構成（1 回 11〜13 USD）のときから変えていない。費用が下がっても連鎖の起きやすさは変わらない。2 回目以降で上限の回は `action=ask` で利用者に聞く。同じ表は Phase 6.9 の回し直しの上限も兼ねる。
+上限は往復（修正して再レビューする回数）に掛かり、対象の件数には掛からない。組み込みの important は、self-review が Issue の典拠で外した・下げたものを除いてループに入る（2 回目以降は delta の外の対象が、行番号の無い対象はどの回も `deferred` に回る）。1 回の再レビューの費用は、組み込みの `/code-review high` 1 回（GitHub issue #691 の比較で、組み込みを直接呼んだ回の平均約 1.2 USD。プラン枠で回したときの API 単価での換算）、それを包む agent（opus・high）1 体、仕様ソースがある回は仕様整合の reviewer 1 体、コメントを変えた回はコメント推敲の agent 1 体ぶん。上限は費用のためではなく、修正が次の指摘を生む連鎖を止めるためにある（GitHub issue #310）。値は旧構成（1 回 11〜13 USD）のときから変えていない。費用が下がっても連鎖の起きやすさは変わらない。2 回目以降で上限の回は `action=ask` で利用者に聞く。同じ表は Phase 6.9 の回し直しの上限も兼ねる。
 
 If `max_iterations == 0`, skip Step 3 and proceed to Step 4. Otherwise record the loop's starting point (the working tree right after the initial self-review):
 
@@ -71,10 +71,11 @@ Repeat the following until `action=stop`:
    FEATURE_DEV_FINDINGS_EOF
    ```
 
-   JSON ブロックが無い（markdown フォールバック）ときは、markdown から同じ形（`{"findings": [{"severity", "confidence", "focus", "file", "line", "title"}], "missing_coverage": [...]}`。`file` / `line` は `ファイル: path:line`、`focus` は `[カテゴリ]` から。`missing_coverage` は「⚠️ 欠損観点」に `builtin-review` の行があれば `["builtin-review"]`、無ければ空）の JSON を組み立てて渡す。exit 2 は入力の形が違う（stderr の `error=`）ので、直して渡し直す。
+   JSON ブロックが無い（markdown フォールバック）ときは、markdown から同じ形（`{"findings": [{"severity", "confidence", "focus", "file", "line", "title"}], "missing_coverage": [...]}`。`file` / `line` は `ファイル: path:line`（行が無ければ `line` は 0）、`focus` は `[カテゴリ]` から。`missing_coverage` は「⚠️ 欠損観点」に `builtin-review` の行があれば `["builtin-review"]`、無ければ空）の JSON を組み立てて渡す。exit 2 は入力の形が違う（stderr の `error=`）ので、直して渡し直す。
 
    `review` が決めること（Claude が判定し直さない）:
    - 上の表で auto-fix 対象を選ぶ。fingerprint は `file:line:focus`
+   - 行番号の無い対象（line が無い・1 未満。組み込みの important は self-review が `line: 0` で渡す）は、どの回（初回を含む）もループと regression の判定に入れず `deferred` に回す（前の回と同じ要旨でまた出ても regression で止めない）。直す行も delta との距離も決まらないため。同じファイル・観点の行の無い対象どうしは、要旨が同じときだけ同じ指摘とみなす（要旨が空なら別の指摘とみなす / #703）
    - 2 回目以降は、ループの起点からの差分（delta）で変えた行の 5 行以内にある対象だけをループに入れる。delta の外の対象は `deferred` に回し、ループを延ばさない（Step 4 に残る）。deferred は回をまたいで残す（直前の修正で動いた行へ写してから、今回の対象と突き合わせる）。再レビューは直前の修正からの delta を主に見る（#313）が、delta の外の指摘も出うる。以前は再レビューが diff 全体を見直し、修正と関係ない箇所の新しい指摘でループが延びていた（#310）
    - `action=fix` / `action=ask` の回は、再レビューに渡す `since=<直前の修正の前の tree>` と `prior_findings=<path>`（全回の対象を重複なく並べた JSON）も出す。どちらかを用意できない回は `since=unavailable`
    - 前の回（どの回でも）の対象と同じ fingerprint がまた出たら `regression`（delta の外でも。再レビューには全回の対象を渡すので、後の修正が先の修正を戻した回もここで止まる）
@@ -83,7 +84,7 @@ Repeat the following until `action=stop`:
    - `action=stop` → `reason=`（`success` / `regression` / `budget` / `deferred` / `builtin-failed`）を持って Step 4 へ。`builtin-failed` は組み込みのレビューが失敗した回で、対象の有無・regression・上限より先に判定される（remaining には、その回の対象と、直前の回で直したが組み込みで確かめていない対象が入る。後者は `target` ではなく `unverified` の行で出る。summary では `remaining` と `unverified` の両方に出る）
    - `action=fix` → `since=` / `prior_findings=` の行を控えて 3. へ
    - `action=ask` → 2 回目以降で上限の回（`since=` / `prior_findings=` も出る）。`notice=` の値と `target` / `deferred` / `out_of_scope` の行を示し、`AskUserQuestion` で「続ける」/「ここで止めて Step 4 へ」を聞く。続けるなら 3. へ。止めるなら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" finish --reason manual` を実行して Step 4 へ
-3. **Notify user**: `notice=` の値をそのまま 1 行で出す（`🔄 Iteration N/max: auto-fix K 件`。2 回目以降は前回の範囲外の変更と delta の外へ回した件数が付く）。省かない — 省くと、何回目か・なぜ続いているかが利用者に見えない（#310 の実測では出ていなかった）
+3. **Notify user**: `notice=` の値をそのまま 1 行で出す（`🔄 Iteration N/max: auto-fix K 件`。2 回目以降は前回の範囲外の変更とループの外へ回した件数（delta の外と行番号の無い対象）が付く。初回も行番号の無い対象を回したときはその件数が付く）。省かない — 省くと、何回目か・なぜ続いているかが利用者に見えない（#310 の実測では出ていなかった）
 4. **Fix** (Phase 5 Fix Mode): `target` の行だけを直す
    - 各 target の file:line を読み、JSON findings の `suggested_fix`（無ければ markdown の影響説明から推定）を Edit で適用
    - `deferred` の行と、対象外の指摘（MAJOR / MINOR・CRITICAL < 90）は、同じファイルの近くにあっても直さない（対象外の指摘はループの後に Phase 6 Step 4 の 6. で直す）
@@ -116,6 +117,6 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" summary
 | `out_of_scope=` | 範囲外の変更（hunk）の延べ件数。作業ツリーを比べられなかった回があれば `unavailable` |
 | `remaining=` と `remaining` の行 | 止めた時点で残った対象（`regression` / `budget` / `manual` / `builtin-failed`。`builtin-failed` では直前の回で直したが確かめていない対象を含む） |
 | `unverified=` と `unverified` の行 | `builtin-failed` の回だけ。`remaining` のうち、直前の回で直したが組み込みで確かめていない対象（その回に報告されていない） |
-| `deferred=` と `deferred` の行 | 全回で delta の外に回し、後の回の対象に出直していない対象（最後に報告された時点の状態。行番号は直前の修正で動いた分を写してある） |
+| `deferred=` と `deferred` の行 | 全回で delta の外に回した対象と行番号の無い対象のうち、後の回の対象に出直していないもの（最後に報告された時点の状態。行番号は直前の修正で動いた分を写してある） |
 | `out_of_scope` の行 | `<回>`・`<file>:<開始行>-<終了行>`（修正前の行番号）・`+追加 -削除` |
 
