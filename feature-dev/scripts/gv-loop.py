@@ -17,6 +17,8 @@
                  `target` ではなく `unverified` の行で出し、summary では `unverified` の行にも出す）。
                  delta が空で組み込みを起動しなかった回（`no-delta`）は `missing_coverage` に入らず、止めない
                  （GitHub issue #691）。
+                 行の無い対象（line が無い・1 未満。組み込みの important は line 0 で来る）は、どの回（初回を含む）も
+                 ループに入れず deferred に回す（GitHub issue #703）。
                  2 回目以降は、ループの起点からの差分（delta）の外にある対象をループに入れず deferred に回す。
                  deferred は回をまたいで残す（delta を主に見る再レビューは、前の回の deferred を出し直さない）。
                  前回の修正のうち、対象の行の周辺の外を変えた hunk を「範囲外の変更」として数える（止めはしない）。
@@ -197,17 +199,36 @@ def has_control(text: str) -> bool:
     return not text.isprintable()
 
 
+def line_of(raw) -> int | None:
+    """line の値を行番号にする。行が無い（無い・null・空文字・1 未満）は 0、整数として読めない形は None.
+
+    1 未満を 0 に揃えるのは、fingerprint を `file:0:focus` の 1 つの形にして手順の文書の目印と合わせるため。
+    空文字は、FINDINGS_JSON が無い回に Claude が組み立てる JSON で行の無い指摘に入りうる（GitHub issue #703）
+    """
+    # bool は int の部分型で、True が 1 行目に化ける
+    if isinstance(raw, bool):
+        return None
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return 0
+    try:
+        return max(int(raw), 0)
+    except (TypeError, ValueError):
+        return None
+
+
 def target(f: dict) -> dict:
     path = f.get("file")
     # 観点は空白を潰す。改行入りの file は止める — 1 行 1 項目の出力（target 行・prior_findings）に
     # 偽の `since=` / `prior_findings=` 行を差し込める
     focus = "".join(str(f.get("focus") or "").split())
-    try:
-        line = int(f.get("line"))
-    except (TypeError, ValueError):
-        line = 0
-    if not isinstance(path, str) or not path or line < 1:
-        raise InputError(f"auto-fix 対象に file / line が無い: {f.get('title', '')}")
+    raw = f.get("line")
+    line = line_of(raw)
+    if line is None:
+        # 行が無いのではなく形が違う（"12-14" 等）。line 0 として deferred に回すと場所が落ちる
+        raise InputError(f"line が整数でない: {raw!r}")
+    # 行の無い対象も止めずに返す。cmd_review が deferred に回す（GitHub issue #703）
+    if not isinstance(path, str) or not path:
+        raise InputError(f"auto-fix 対象に file が無い: {f.get('title', '')}")
     if has_control(path):
         raise InputError(f"file に制御文字がある: {path!r}")
     title = " ".join(str(f.get("title", "")).split())
@@ -300,8 +321,15 @@ def same_finding(t: dict, u: dict) -> bool:
     """写した後の行で同じ指摘か。行が同じか、行が近くて要旨も同じなら同じとみなす.
 
     近いだけで同じとみなすと、同じ観点で近くに出た別の指摘で前の回の deferred を捨て、`success` で止まりうる。
+    行の無い対象どうしは同じファイル・観点なら fingerprint（`file:0:focus`）が重なるので、要旨が同じときだけ同じとみなす
+    （要旨が空なら比べられないので別の指摘とみなす）。片方だけ行が無い組は別の指摘とみなす。同じとみなすと、
+    line 0 で出直した指摘が行番号付きの前の回の deferred を捨て、直す場所が落ちる。
     """
     if t["file"] != u["file"] or t["focus"] != u["focus"]:
+        return False
+    if t["line"] < 1 and u["line"] < 1:
+        return bool(t["title"]) and t["title"] == u["title"]
+    if t["line"] < 1 or u["line"] < 1:
         return False
     return t["line"] == u["line"] or (abs(t["line"] - u["line"]) <= DELTA_MARGIN and t["title"] == u["title"])
 
@@ -403,9 +431,11 @@ def drop_prior_findings(run_id: str) -> None:
 def unique_items(targets: list[dict]) -> list[dict]:
     seen, items = set(), []
     for t in targets:
-        if t["fingerprint"] in seen:
+        # 行の無い対象は fingerprint（`file:0:focus`）が重なるので要旨も鍵に入れる（same_finding と同じ / GitHub issue #703）
+        key = t["fingerprint"] if (t["line"] or 0) >= 1 else (t["fingerprint"], t["title"] or len(items))
+        if key in seen:
             continue
-        seen.add(t["fingerprint"])
+        seen.add(key)
         items.append({"file": t["file"], "line": t["line"], "focus": focus_of(t), "title": t["title"]})
     return items
 
@@ -452,16 +482,19 @@ def cmd_review(args: argparse.Namespace) -> int:
     tree = snapshot()
     closed, changes = close_round(state, tree)
     targets = [target(f) for f in findings if is_target(f)]
+    # 行の無い対象（組み込みの important は line 0 で来る）は、直す場所も delta との距離も決まらない。
+    # どの回もループと regression の判定に入れず、deferred に回す（GitHub issue #703）
+    located = [t for t in targets if t["line"] >= 1]
     n, limit = state["current_iteration"], state["max_iterations"]
 
-    loop, deferred, delta_state = targets, [], "n/a"
+    loop, deferred, delta_state = located, [], "n/a"
     if n >= 1:
         delta = hunks(state["start_tree"], tree) if tree else None
         if delta is None:
             delta_state = "unavailable"
         else:
             delta_state = "ok"
-            loop = [t for t in targets if in_delta(t, delta)]
+            loop = [t for t in located if in_delta(t, delta)]
     # 前の回の対象がまた出たら、delta の外でも残っている指摘として扱う（deferred に回すと regression を見逃す）。
     # 直前の回に限らない: 再レビューには全回の対象を渡すので、後の修正が先の修正を戻した回もここで止める。
     # 各回の対象は、その後の修正で動いた行へ毎回写して持つ（`seen`。無い状態は全回の対象から作る）
@@ -469,7 +502,7 @@ def cmd_review(args: argparse.Namespace) -> int:
     if seen is None:
         seen = [t for r in state["iterations"] for t in r["targets"]]
     seen = remap(seen, changes)
-    persisting = [t for t in targets if any(same_finding(t, u) for u in seen)]
+    persisting = [t for t in located if any(same_finding(t, u) for u in seen)]
     loop = loop + [t for t in persisting if t not in loop]
     deferred = [t for t in targets if t not in loop]
     # 前の回の deferred は、今回の対象に出直していなければ残す。delta を主に見る再レビューは delta の外の
@@ -519,7 +552,10 @@ def cmd_review(args: argparse.Namespace) -> int:
     if action != "stop":
         notice = f"🔄 Iteration {n + 1}/{limit}: auto-fix {len(loop)} 件"
         if closed:
-            notice += f"（前回の範囲外の変更 {scope_count(closed)} か所・delta の外へ回した指摘 {len(deferred)} 件）"
+            notice += f"（前回の範囲外の変更 {scope_count(closed)} か所・ループの外へ回した指摘 {len(deferred)} 件）"
+        elif deferred:
+            # 初回は行の無い対象だけが deferred に回る。Step 4 まで利用者に見えないので件数を出す
+            notice += f"（ループの外へ回した指摘 {len(deferred)} 件）"
         print(f"notice={notice}")
         prior = write_prior_findings(state) if tree else None
         if prior:
@@ -634,13 +670,11 @@ def chosen_item(f: dict) -> dict | None:
     if not isinstance(path, str) or not path or has_control(path):
         print(f"WARN: 前回の対象に使えない項目を捨てた: {f.get('title', '')}", file=sys.stderr)
         return None
-    try:
-        line = int(f.get("line"))
-    except (TypeError, ValueError):
-        line = 0
+    # 形の違う line も捨てずに行の無い指摘として受ける。fingerprint は auto-fix 対象と同じ `file:0:focus` に揃える
+    line = line_of(f.get("line")) or 0
     focus = "".join(str(f.get("focus") or "").split())
     title = " ".join(str(f.get("title", "")).split())
-    return {"fingerprint": f"{path}:{line}:{focus}", "file": path, "line": line if line >= 1 else None,
+    return {"fingerprint": f"{path}:{line}:{focus}", "file": path, "line": line or None,
             "focus": focus, "title": title}
 
 

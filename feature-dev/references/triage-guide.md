@@ -206,20 +206,20 @@ Phase 5 (Implementation) に自動差し戻して修正を試行する点は変�
 | `CRITICAL && confidence < 90` | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す（GitHub issue #658） |
 
-self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。`CRITICAL && confidence ≥ 90` の閾値で外れうるのは仕様整合の指摘だけ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたものを除いて auto-fix 対象になる（GitHub issue #691）。
+self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。`CRITICAL && confidence ≥ 90` の閾値で外れうるのは仕様整合の指摘だけ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたものを除いて auto-fix 対象になる（GitHub issue #691）。ただし行番号の無いものは、どの回もループに入れず `deferred` に回す（GitHub issue #703）。
 
 ### Regression 検知と delta
 
 ループの状態と判定は `scripts/gv-loop.py` が持つ（状態は作業ツリーごとの git dir。手順は `review-loop.md` Step 3）。fingerprint は `file:line:focus` のタプル。**前の回（どの回でも）の対象と同じ指摘がまた出た場合（行はその後の修正で動いた分を写して比べる）は「自動 fix 不能」と判定し、即座にループを break してユーザに提示**する（再帰的に同じ修正を試みても無駄なため）。
 
-2 回目以降は、ループの起点から変えた行の近く（delta）にある対象だけでループを続ける。delta の外の対象は `deferred` として Step 4 に回し、回をまたいで残す。再レビューは直前の修正からの delta を主に見る（`--since=<直前の修正の前の tree>` / GitHub issue #313）が、delta の外の指摘も出うるので、delta で絞らないと修正と関係ない箇所の新しい指摘でループが延び、収束しない（GitHub issue #310）。
+2 回目以降は、ループの起点から変えた行の近く（delta）にある対象だけでループを続ける。delta の外の対象と、行番号の無い対象（初回から）は `deferred` として Step 4 に回し、回をまたいで残す。再レビューは直前の修正からの delta を主に見る（`--since=<直前の修正の前の tree>` / GitHub issue #313）が、delta の外の指摘も出うるので、delta で絞らないと修正と関係ない箇所の新しい指摘でループが延び、収束しない（GitHub issue #310）。
 
 ### ループ終了条件
 
 以下のいずれかでループを終了し Step 4（Final consolidation）へ進む（`reason=`）:
 
 1. auto-fix 対象（`BLOCKER` または `CRITICAL && conf ≥ 90`）が 0 件になった（`success`）
-2. 2 回目以降、残った対象がすべて delta の外（`deferred`）
+2. 残った対象がすべて delta の外（2 回目以降）か行番号の無い対象（`deferred`）
 3. `current_iteration == max_iterations` に到達（`budget`）
 4. Regression 検知（前の回の対象と同じ指摘が残存。`regression`）
 5. メインスレッドが「修正不能」と判断した、または上限の回の確認で利用者が止めた（`manual`）
