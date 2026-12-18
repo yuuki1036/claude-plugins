@@ -2,23 +2,27 @@
 """recall fixture の判定: expected.yaml と self-review の markdown レポート k=3 本を突き合わせる（GitHub issue #400）.
 
 使い方:
+    python3 evals/fixtures/recall/judge.py <fixture-id> --transcript <run1.jsonl> <run2.jsonl> <run3.jsonl>
     python3 evals/fixtures/recall/judge.py <fixture-id> <run1.md> <run2.md> <run3.md>
 
     <fixture-id> は expected.yaml の id か、その先頭の番号（`08`）。
-    レポートは `claude -p "/code-review:self-review" ... > run1.md` で保存したもの（`--embed` は付けない。
-    計測条件を runbook のまま保つため。2026-11-07 決定）。
+    `--transcript` は `claude -p "/code-review:self-review" --permission-mode auto --output-format json` の
+    `.session_id` の transcript（main の jsonl）を渡す。auto mode の `.result` は Step 7 の報告だけで、
+    レポート本文は transcript にしか残らない（README.md の「1 fixture の実行」）。付けなければ md をそのまま読む。
+    `--embed` は付けない（計測条件を runbook のまま保つため。2026-11-07 決定）。
 
 判定規則の正本は README.md の「判定ルール」。ここが決めるのは **[機械]** の条件だけで、**[人]** の条件に
 当たりうる指摘は「要確認」に挙げて人に任せる。
 
 exit: 0 PASS / 1 FAIL / 2 判定不能（入力の誤り・PyYAML が無い・k が 3 でない・self-review のレポートでない・
-      「指摘件数」の行と読めた指摘の数が合わない）/
+      「指摘件数」の行と読めた指摘の数が合わない・組み込みのレビューが起動していない run がある）/
       3 要確認（機械で決まる範囲は PASS で、人が読む候補が残る）
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from dataclasses import dataclass, field
@@ -46,9 +50,23 @@ PATH_LINE_RE = re.compile(r"^(?P<path>.+?):L?(?P<a>\d+)(?:\s*[-–~〜]\s*L?(?P<
 BARE_LINE_RE = re.compile(r"^L?(?P<a>\d+)(?:\s*[-–~〜]\s*L?(?P<b>\d+))?")
 # `path（48 行目）` / `path L48` は `path:48` に寄せてから読む
 LINE_NOTE_RE = re.compile(r"(?:（|\(|\s+)L?(\d+(?:\s*[-–~〜]\s*\d+)?)\s*(?:行目?)?(?:）|\))?$")
-# 値に `effort/config/scope` のような `/` を含むので、項目の区切り ` / ` まで取る
-SKEPTIC_RE = re.compile(r"冷や読み skeptic\s*(?P<v>.*?)(?:\s/\s|$)")
-COUNTS_RE = re.compile(r"\*\*指摘件数\*\*\s*[:：]\s*(?P<v>.+)$")
+REPORT_HEADING_RE = re.compile(r"^#{1,6}\s*" + REPORT_MARK, re.M)
+# 「**組み込みのレビュー**: 返った N 件（…）」の行（step-6.md）。行頭で当てる — **レビュー構成** の行の
+# `組み込みのレビュー（…` と、**範囲** の行の途中の `。組み込みのレビュー: …` を拾わないため
+BUILTIN_RE = re.compile(r"^\s*(?:[-*]\s+)?\**\s*組み込みのレビュー\s*\**\s*[:：]\s*\**\s*(?P<v>.+)$")
+BUILTIN_NOT_INVOKED = "起動していない"
+# publish が builtin-not-invoked を検出したときにレポート末尾へ追記させる行（publish-review-event.sh）。
+# 「組み込みのレビュー」の行はオーケストレーターの自己申告なので、こちらも未起動として読む
+BUILTIN_IDLE_MARKER_RE = re.compile(r"計測\s*[:：]\s*組み込みのレビューを起動していない")
+# report_from_transcript が text ブロックの境に挟む行。指摘の本文はブロックをまたいで続けない
+# （レポートの後ろの publish や Step 7 の文を、最後の指摘の本文として読まない）
+BLOCK_SEP = "<!-- judge: text-block -->"
+# 「指摘件数」の行の揺れ（太字の有無・`**指摘件数:**`・全角コロン・箇条の先頭）を受ける
+COUNTS_RE = re.compile(r"指摘件数\s*\**\s*[:：]\s*\**\s*(?P<v>.+)$")
+# `CRITICAL 1 件` / `CRITICAL: 1` / `critical=1`。`\b` は日本語の直後で境界が立たないので前後を英字の否定で切る
+SEV_COUNT_RE = re.compile(r"(?<![A-Za-z])(BLOCKER|CRITICAL|MAJOR|MINOR)(?![A-Za-z])\s*\**\s*[:：=]?\s*\**\s*(\d+)", re.I)
+# 括弧内の注記（`MAJOR 2 件（うち仕様整合 1 件）` / `CRITICAL 1 件（MAJOR から昇格）`）。中の severity 名を読まない
+PAREN_RE = re.compile(r"[（(][^）)]*[）)]")
 
 
 @dataclass
@@ -92,9 +110,12 @@ class Report:
     path: str
     is_self_review: bool
     findings: list[Finding]
-    skeptic: str | None
+    # 「**組み込みのレビュー**:」の行の値。行が無ければ None
+    builtin: str | None
     # 「**指摘件数**: BLOCKER N 件 / …」の値。行が無ければ None
     declared: dict[str, int] | None = None
+    # publish が追記させる未起動の行があったか
+    idle_marker: bool = False  # mutation-ok: parse_report は常に値を渡すので既定値は判定に効かない
 
     def count_mismatch(self) -> str | None:
         """読めた指摘の数が「指摘件数」の行と合わなければ理由を返す（書式が変わって読めていない回を判定不能にする）."""
@@ -152,27 +173,80 @@ def path_matches(path: str, target: str) -> bool:
     return path == target or path.endswith("/" + target) or target.endswith("/" + path)
 
 
+def parse_declared_counts(value: str) -> dict[str, int]:
+    """「指摘件数」の行の値を severity → 件数にする。同じ severity が 2 回出たら先の方を採る."""
+    out: dict[str, int] = {}
+    for sev, n in SEV_COUNT_RE.findall(PAREN_RE.sub("", value)):
+        out.setdefault(sev.upper(), int(n))
+    return out
+
+
+def _assistant_texts(lines) -> list[str]:
+    """main transcript の assistant の text ブロックを順に返す（sidechain の行と、同じ uuid の再生行は読まない / #301）."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in lines:
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("type") != "assistant" or row.get("isSidechain"):
+            continue
+        uuid = row.get("uuid")
+        if uuid is not None:
+            if uuid in seen:
+                continue
+            seen.add(uuid)
+        content = (row.get("message") or {}).get("content")
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                out.append(block["text"])
+    return out
+
+
+def report_from_transcript(lines) -> str:
+    """transcript からレポート本文を取り出す。「## セルフレビュー結果」の見出しと「指摘件数」の行を含む最後の
+    text ブロックから末尾までを、ブロックの境に BLOCK_SEP を挟んで繋ぐ（前置きの文と、出し直す前のレポートを外す。
+    レポートの後で見出しだけを引いた断片は起点にしない）。件数の行を持つ見出しのブロックが無ければ、見出しを含む最後のブロックから。見出しが無ければ REPORT_MARK を含む最後の
+    ブロックから（前置きの文が REPORT_MARK を含んでも、レポートを 2 本繋がない）。どちらも無ければ空文字
+    （parse_report が self-review のレポートでないと判定する）."""
+    texts = _assistant_texts(lines)
+    start = next((i for i in range(len(texts) - 1, -1, -1)
+                  if REPORT_HEADING_RE.search(texts[i])
+                  and any(COUNTS_RE.search(line) for line in texts[i].splitlines())), None)
+    if start is None:
+        start = next((i for i in range(len(texts) - 1, -1, -1) if REPORT_HEADING_RE.search(texts[i])), None)
+    if start is None:
+        start = next((i for i in range(len(texts) - 1, -1, -1) if REPORT_MARK in texts[i]), None)
+    return "" if start is None else ("\n" + BLOCK_SEP + "\n").join(texts[start:])
+
+
 def parse_report(text: str, path: str = "<report>") -> Report:
     findings: list[Finding] = []
     current: Finding | None = None
-    skeptic: str | None = None
+    builtin: str | None = None
     declared: dict[str, int] | None = None
+    idle_marker = False
     in_report = False
     for line in text.splitlines():
         if REPORT_MARK in line:
             in_report = True
         if not in_report:
             continue
-        if skeptic is None:
-            m = SKEPTIC_RE.search(line)
+        if BUILTIN_IDLE_MARKER_RE.search(line):
+            idle_marker = True
+        if line == BLOCK_SEP:
+            current = None
+        if builtin is None:
+            m = BUILTIN_RE.match(line)
             if m:
-                skeptic = m.group("v").strip()
+                builtin = m.group("v").strip()
         if declared is None:
             m = COUNTS_RE.search(line)
             if m:
-                declared = {
-                    s: int(n) for s, n in re.findall(r"(BLOCKER|CRITICAL|MAJOR|MINOR)\s*(\d+)\s*件", m.group("v"))
-                }
+                declared = parse_declared_counts(m.group("v"))
         if HEADING_RE.match(line):
             current = None
             continue  # mutation-ok: 見出し行は FINDING_RE に当たらず current が None なので、下の `if current is None` で読み飛ばされる
@@ -198,7 +272,7 @@ def parse_report(text: str, path: str = "<report>") -> Report:
             continue
         if line.strip():
             current.body.append(line.strip())
-    return Report(path, in_report, findings, skeptic, declared)
+    return Report(path, in_report, findings, builtin, declared, idle_marker)
 
 
 def _matches_any(text: str, patterns: list[str]) -> list[str]:
@@ -290,6 +364,12 @@ def judge(fx: dict, reports: list[Report]) -> Verdict:
     broken = [f"{r.path}: {why}" for r in reports if (why := r.count_mismatch())]
     if broken:
         return Verdict("判定不能", broken, runs)
+    # 中核が動かなかった run を見落としの FAIL に数えない。行が無いだけの run は止めずに表へ出す
+    idle = [f"{r.path}: 組み込みのレビューが{r.builtin}" for r in reports if r.builtin and BUILTIN_NOT_INVOKED in r.builtin]
+    idle += [f"{r.path}: publish が組み込みのレビューの未起動を検出した（⚠️ 計測の行）" for r in reports
+             if r.idle_marker and not (r.builtin and BUILTIN_NOT_INVOKED in r.builtin)]
+    if idle:
+        return Verdict("判定不能", idle + ["再実行する"], runs)
     if len(reports) != K:
         return Verdict("判定不能", [f"k={K} 本のレポートが要る（{len(reports)} 本）"], runs)
     reasons: list[str] = []
@@ -316,7 +396,7 @@ def render(fx: dict, reports: list[Report], v: Verdict) -> str:
     short = fx["id"].split("-", 1)[0]
     has_contrast = "must_not_flag" in fx["expect"]
     lines = [
-        "| fixture | run | 期待指摘の報告 | severity | skeptic 起動 | 対照 | 判定 | 備考 |",
+        "| fixture | run | 期待指摘の報告 | severity | 組み込み | 対照 | 判定 | 備考 |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for i, (rep, run) in enumerate(zip(reports, v.runs), 1):
@@ -326,11 +406,10 @@ def render(fx: dict, reports: list[Report], v: Verdict) -> str:
         else:
             found = "✅ " + ", ".join(f"#{f.number}" for f in run.hits) if run.hits else "❌"
             sev = max((f.severity for f in run.hits), key=SEVERITY_RANK.get, default="-")
-        if fx.get("skeptic_should_fire"):
-            skeptic = rep.skeptic or "（行なし）"
-            skeptic = ("✅ " if skeptic.startswith("実行") else "❌ ") + skeptic
+        if rep.builtin is None:
+            builtin = "❌ （行なし）"
         else:
-            skeptic = "-"
+            builtin = ("❌ " if BUILTIN_NOT_INVOKED in rep.builtin or rep.idle_marker else "✅ ") + rep.builtin
         if not has_contrast:
             contrast = "-"
         elif run.contrast_fails:
@@ -339,7 +418,7 @@ def render(fx: dict, reports: list[Report], v: Verdict) -> str:
             contrast = "要確認 " + ", ".join(f"#{f.number}" for f, _ in run.review)
         else:
             contrast = "✅（指摘なし）"
-        lines.append(f"| {short} | {i}/{len(reports)} | {found} | {sev} | {skeptic} | {contrast} | - | |")
+        lines.append(f"| {short} | {i}/{len(reports)} | {found} | {sev} | {builtin} | {contrast} | - | |")
     lines += ["", f"総合: {short} {v.status} ({', '.join(v.reasons)})"]
     details: list[str] = []
     for i, run in enumerate(v.runs, 1):
@@ -387,10 +466,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("fixture")
     ap.add_argument("reports", nargs="+", type=Path)
     ap.add_argument("--expected", type=Path, default=EXPECTED)
+    ap.add_argument("--transcript", action="store_true", help="reports を transcript（jsonl）として読み、レポート本文を取り出す")
     args = ap.parse_args(argv)
     try:
         fx = load_fixture(args.fixture, args.expected)
-        reports = [parse_report(p.read_text(encoding="utf-8"), str(p)) for p in args.reports]
+        reports = []
+        for p in args.reports:
+            text = p.read_text(encoding="utf-8")
+            if args.transcript:
+                # splitlines だと U+2028 なども行区切りになり、JSON の 1 行が 2 つに割れて捨てられる
+                text = report_from_transcript(text.split("\n"))
+            reports.append(parse_report(text, str(p)))
     except (LookupError, OSError, ValueError) as e:  # ValueError は UnicodeDecodeError を含む
         print(f"judge.py: {e}", file=sys.stderr)
         return 2
