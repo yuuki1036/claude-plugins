@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.1.0] - 2026-12-18
+
+### Added
+
+- **cc-catch-up に無人モード（`--unattended`）を足した**（GitHub issue #706）。予定タスクから 1 日 1 回呼ぶ想定で、AskUserQuestion を出さずにレポートを出して終える。CC の版が前回の報告から上がった日だけ差分キャッチアップを回し、レポートを state file と同じ dir の `reports/` に保存する。比べる基準は、無人で報告した版と `lastCatchUpVersion` の新しい方にした（手動で当てた範囲を無人でまた報告しない）。版を戻した日は回さない。本体の state file（`lastCatchUpVersion`）は進めず、無人で報告した版を別ファイル `cc-catch-up-unattended.json` に書く（記録済みより古い版では書かない）。版の比較・記録は新しいスクリプト `cc-version-watch.py`（`check` / `record`）が受け持つ。予定タスクのプロンプトと設定は README に書いた
+- **cc-catch-up のレポートに「組み込みの /code-review」の節を足した**（#706）。作業 repo のスキル・コマンド・agent・references の md か、引数を組み立てるスクリプトが、組み込みの `/code-review` に固有のフラグを書いていれば（`cc-version-watch.py builtin-callers`。未追跡のファイルも見る）、対象の範囲の CHANGELOG から該当する項目を拾い、確かめる点（`references/builtin-code-review-checks.md`）と並べる。呼び出し元が無ければ節を出さない
+
 ## [2.0.5] - 2026-11-29
 
 ### Fixed

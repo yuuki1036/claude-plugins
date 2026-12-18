@@ -15,8 +15,11 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +31,7 @@ SCRIPTS = ROOT / "harness-keeper" / "skills" / "cc-catch-up" / "scripts"
 VALIDATE = SCRIPTS / "validate-state.py"
 SCAN = SCRIPTS / "scan-frontmatter.sh"
 INIT = SCRIPTS / "init-state-dir.sh"
+WATCH = SCRIPTS / "cc-version-watch.py"
 SCHEMA = ROOT / "harness-keeper" / "skills" / "cc-catch-up" / "references" / "state-schema.json"
 
 
@@ -256,6 +260,275 @@ class InitStateDirTest(unittest.TestCase):
         r = self._run(str(self.root))
         self.assertEqual(r.returncode, 1)
         self.assertIn("FATAL", r.stderr)
+
+
+class _WatchBase(unittest.TestCase):
+    """`cc-version-watch.py` の共通の土台（GitHub issue #706）. 実機の state dir と claude に当てない."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.state_dir = self.root / "state"
+        self.state_dir.mkdir()
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.addCleanup(self._tmp.cleanup)
+
+    def stub_claude(self, out: str = "2.1.348 (Claude Code)", rc: int = 0) -> None:
+        # bash builtin だけで書く（PATH を作った bin だけに絞る場面でも動く / testing-pitfalls ③）
+        p = self.bin / "claude"
+        p.write_text("#!/bin/bash\necho '%s'\nexit %d\n" % (out, rc), encoding="utf-8")
+        p.chmod(0o755)
+
+    def env(self, **extra: str) -> dict[str, str]:
+        env = {k: v for k, v in scrub().items() if k != "CLAUDE_PROJECT_DIR"}
+        env["HOME"] = str(self.root / "home")
+        env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "")
+        # 一時 dir が git の作業ツリーの中にあっても、上の repo を見に行かせない（testing-pitfalls の「環境の不在」）
+        env["GIT_CEILING_DIRECTORIES"] = str(self.root)
+        env.update(extra)
+        return env
+
+    def run_watch(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(WATCH), *args], capture_output=True, text=True,
+                              env=env if env is not None else self.env(), timeout=60)
+
+    @staticmethod
+    def kv(out: str) -> dict[str, str]:
+        return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+    def write(self, name: str, data: object, raw: str | None = None) -> Path:
+        p = self.state_dir / name
+        p.write_text(raw if raw is not None else json.dumps(data), encoding="utf-8")
+        return p
+
+    def check(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return self.run_watch("check", "--state-dir", str(self.state_dir), *args)
+
+
+class CcVersionWatchCheckTest(_WatchBase):
+    def test_same_as_the_unattended_record_is_unchanged_and_a_new_version_is_changed(self):
+        self.write("cc-catch-up-unattended.json", {"schema_version": 1, "lastReportedVersion": "2.1.348"})
+        r = self.check("--current", "2.1.348")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.kv(r.stdout), {"current": "2.1.348", "baseline": "2.1.348",
+                                             "baseline_source": "unattended", "status": "unchanged"})
+        r = self.check("--current", "2.1.349")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        kv = self.kv(r.stdout)
+        self.assertEqual(kv["status"], "changed")
+        # 日付はテスト側の today() と比べない（日付の変わり目で落ちる）
+        self.assertRegex(kv["report_path"], r"^%s%s\d{4}-\d{2}-\d{2}-2\.1\.349\.md$"
+                         % (re.escape(str(self.state_dir / "reports")), re.escape(os.sep)))
+        self.assertTrue((self.state_dir / "reports").is_dir(), "reports/ は check が作る")
+
+    def test_an_older_current_is_downgraded_without_a_report_path(self):
+        self.write("cc-catch-up-unattended.json", {"schema_version": 1, "lastReportedVersion": "2.1.350"})
+        r = self.check("--current", "2.1.349")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.kv(r.stdout), {"current": "2.1.349", "baseline": "2.1.350",
+                                             "baseline_source": "unattended", "status": "downgraded"})
+        # 大小は数で比べる（文字列なら 2.1.10 は 2.1.9 より小さい）
+        self.write("cc-catch-up-unattended.json", {"schema_version": 1, "lastReportedVersion": "2.1.9"})
+        self.assertEqual(self.kv(self.check("--current", "2.1.10").stdout)["status"], "changed")
+        # 同じかどうかも数で比べる
+        self.write("cc-catch-up-unattended.json", {"schema_version": 1, "lastReportedVersion": "2.1.0348"})
+        self.assertEqual(self.kv(self.check("--current", "2.1.348").stdout)["status"], "unchanged")
+
+    def test_without_the_unattended_record_the_catch_up_state_is_the_baseline(self):
+        self.write("cc-catch-up-state.json", _valid_state())
+        kv = self.kv(self.check("--current", "2.1.100").stdout)
+        self.assertEqual((kv["baseline"], kv["baseline_source"], kv["status"]), ("2.1.100", "catch-up", "unchanged"))
+
+    def test_the_newer_of_the_two_records_is_the_baseline(self):
+        self.write("cc-catch-up-state.json", _valid_state())
+        self.write("cc-catch-up-unattended.json", {"schema_version": 1, "lastReportedVersion": "2.1.348"})
+        kv = self.kv(self.check("--current", "2.1.348").stdout)
+        self.assertEqual((kv["baseline_source"], kv["status"]), ("unattended", "unchanged"))
+        # 手動の catch-up が無人の記録より先へ進んだら、当て済みの範囲を無人でまた報告しない
+        self.write("cc-catch-up-state.json", dict(_valid_state(), lastCatchUpVersion="2.1.350"))
+        kv = self.kv(self.check("--current", "2.1.350").stdout)
+        self.assertEqual((kv["baseline"], kv["baseline_source"], kv["status"]), ("2.1.350", "catch-up", "unchanged"))
+        # 同じ版なら無人の記録を出所にする
+        self.write("cc-catch-up-state.json", dict(_valid_state(), lastCatchUpVersion="2.1.348"))
+        self.assertEqual(self.kv(self.check("--current", "2.1.348").stdout)["baseline_source"], "unattended")
+
+    def test_no_record_at_all_is_the_first_run(self):
+        r = self.check("--current", "2.1.348")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        kv = self.kv(r.stdout)
+        self.assertEqual((kv["baseline"], kv["baseline_source"], kv["status"]), ("", "none", "first"))
+        self.assertTrue(kv["report_path"].endswith("-2.1.348.md"), "初回も基準の 1 行を書く先を出す")
+
+    def test_a_broken_unattended_record_is_undecidable_and_does_not_fall_back(self):
+        self.write("cc-catch-up-state.json", _valid_state())
+        self.write("cc-catch-up-unattended.json", None, raw="{not json")
+        r = self.check("--current", "2.1.100")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "", "判定できない回に status を出さない")
+        self.write("cc-catch-up-unattended.json", {"schema_version": 1, "lastReportedVersion": "latest"})
+        self.assertEqual(self.check("--current", "2.1.100").returncode, 2)
+
+    def test_an_unattended_record_of_another_schema_is_undecidable(self):
+        self.write("cc-catch-up-unattended.json", {"schema_version": 2, "lastReportedVersion": "2.1.348"})
+        self.assertEqual(self.check("--current", "2.1.348").returncode, 2)
+        self.write("cc-catch-up-unattended.json", {"lastReportedVersion": "2.1.348"})
+        self.assertEqual(self.check("--current", "2.1.348").returncode, 2)
+
+    def test_a_broken_catch_up_state_without_the_unattended_record_is_undecidable(self):
+        self.write("cc-catch-up-state.json", ["2.1.100"])
+        self.assertEqual(self.check("--current", "2.1.100").returncode, 2)
+
+    def test_a_malformed_current_is_undecidable(self):
+        self.assertEqual(self.check("--current", "2.1").returncode, 2)
+
+    def test_the_version_is_read_from_claude(self):
+        self.stub_claude("2.1.351 (Claude Code)")
+        kv = self.kv(self.check().stdout)
+        self.assertEqual(kv["current"], "2.1.351")
+
+    def test_without_claude_on_path_it_is_undecidable(self):
+        # 引ける側を作る: python だけを置いた bin に絞る（「無いはず」に頼らない / testing-pitfalls ①）
+        only = self.root / "only-python"
+        only.mkdir()
+        (only / "python3").symlink_to(sys.executable)
+        r = self.run_watch("check", "--state-dir", str(self.state_dir), env=self.env(PATH=str(only)))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("claude --version", r.stderr)
+        self.stub_claude("not a version")
+        self.assertEqual(self.check().returncode, 2, "版を読めない出力も判定できない")
+
+    def test_without_state_dir_it_uses_claude_project_dir(self):
+        proj = self.root / "proj"
+        d = proj / ".claude" / "harness-keeper"
+        d.mkdir(parents=True)
+        (d / "cc-catch-up-unattended.json").write_text(
+            json.dumps({"schema_version": 1, "lastReportedVersion": "2.1.348"}), encoding="utf-8")
+        r = self.run_watch("check", "--current", "2.1.348", env=self.env(CLAUDE_PROJECT_DIR=str(proj)))
+        self.assertEqual(self.kv(r.stdout)["baseline_source"], "unattended")
+
+
+class CcVersionWatchRecordTest(_WatchBase):
+    def test_it_writes_the_record_and_the_next_check_is_unchanged(self):
+        report = self.state_dir / "reports" / "r.md"
+        report.parent.mkdir()
+        report.write_text("# report\n", encoding="utf-8")
+        r = self.run_watch("record", "--state-dir", str(self.state_dir), "--version", "2.1.349",
+                           "--report", str(report))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads((self.state_dir / "cc-catch-up-unattended.json").read_text(encoding="utf-8"))
+        self.assertRegex(data.pop("lastReportedAt"), r"^\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(data, {"schema_version": 1, "lastReportedVersion": "2.1.349",
+                                "lastReportPath": os.path.join("reports", "r.md")})
+        self.assertEqual(self.kv(self.check("--current", "2.1.349").stdout)["status"], "unchanged")
+
+    def test_the_catch_up_state_is_left_byte_for_byte(self):
+        state = self.write("cc-catch-up-state.json", _valid_state())
+        before = state.read_bytes()
+        report = self.root / "r.md"
+        report.write_text("x", encoding="utf-8")
+        r = self.run_watch("record", "--state-dir", str(self.state_dir), "--version", "2.1.349",
+                           "--report", str(report))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(state.read_bytes(), before, "本体の state file（lastCatchUpVersion）は進めない")
+        self.assertTrue((self.state_dir / "cc-catch-up-unattended.json").is_file())
+
+    def test_a_missing_report_or_a_malformed_version_writes_nothing(self):
+        report = self.root / "r.md"
+        r = self.run_watch("record", "--state-dir", str(self.state_dir), "--version", "2.1.349",
+                           "--report", str(report))
+        self.assertEqual(r.returncode, 2)
+        report.write_text("x", encoding="utf-8")
+        r = self.run_watch("record", "--state-dir", str(self.state_dir), "--version", "v2",
+                           "--report", str(report))
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(list(self.state_dir.iterdir()), [])
+
+    def test_an_older_version_does_not_rewind_the_record(self):
+        report = self.root / "r.md"
+        report.write_text("x", encoding="utf-8")
+        args = ("record", "--state-dir", str(self.state_dir), "--report", str(report), "--version")
+        self.assertEqual(self.run_watch(*args, "2.1.350").returncode, 0)
+        before = (self.state_dir / "cc-catch-up-unattended.json").read_bytes()
+        self.assertEqual(self.run_watch(*args, "2.1.340").returncode, 2)
+        self.assertEqual((self.state_dir / "cc-catch-up-unattended.json").read_bytes(), before)
+        self.assertEqual(self.run_watch(*args, "2.1.350").returncode, 0, "同じ版の書き直しは通す")
+
+    def test_a_failed_write_leaves_no_temp_file(self):
+        # 置き換え先を dir にして os.replace を落とす
+        (self.state_dir / "cc-catch-up-unattended.json").mkdir()
+        report = self.root / "r.md"
+        report.write_text("x", encoding="utf-8")
+        r = self.run_watch("record", "--state-dir", str(self.state_dir), "--version", "2.1.349",
+                           "--report", str(report))
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(sorted(p.name for p in self.state_dir.iterdir()), ["cc-catch-up-unattended.json"])
+
+
+class BuiltinCallersTest(_WatchBase):
+    def callers(self) -> tuple[int, list[str]]:
+        r = self.run_watch("builtin-callers", "--repo", str(self.root / "repo"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines and lines[-1].startswith("callers="), r.stdout)
+        return int(lines[-1].split("=", 1)[1]), [x.split("=", 1)[1] for x in lines if x.startswith("caller=")]
+
+    def put(self, rel: str, text: str) -> None:
+        p = self.root / "repo" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def test_a_skill_that_passes_a_builtin_flag_is_a_caller(self):
+        self.put("p/skills/s/SKILL.md", "/code-review high --max-findings all\n")
+        self.assertEqual(self.callers(), (1, [os.path.join("p", "skills", "s", "SKILL.md")]))
+
+    def test_without_the_flag_there_is_no_caller(self):
+        self.put("p/skills/s/SKILL.md", "/code-review high\n")
+        self.assertEqual(self.callers(), (0, []))
+
+    def test_changelog_and_readme_are_not_callers(self):
+        self.put("p/CHANGELOG.md", "--max-findings all\n")
+        self.put("p/README.md", "--include-nits\n")
+        self.assertEqual(self.callers(), (0, []))
+        self.put("p/references/r.md", "--include-nits\n")
+        self.assertEqual(self.callers()[0], 1)
+
+    def test_harness_keeper_itself_is_not_a_caller(self):
+        self.put("hk/.claude-plugin/plugin.json", json.dumps({"name": "harness-keeper"}))
+        self.put("hk/skills/cc-catch-up/references/checks.md", "--max-findings\n")
+        self.assertEqual(self.callers(), (0, []))
+        self.put("hk/.claude-plugin/plugin.json", json.dumps({"name": "other"}))
+        self.assertEqual(self.callers()[0], 1)
+
+    def test_a_script_that_builds_the_args_is_a_caller_but_tests_are_not(self):
+        self.put("p/scripts/target.sh", 'ARGS="--max-findings all"\n')
+        self.put("p/scripts/tests/test_target.py", '"--max-findings"\n')
+        self.put("p/lib/other.py", '"--max-findings"\n')
+        self.assertEqual(self.callers(), (1, [os.path.join("p", "scripts", "target.sh")]))
+
+    def test_a_failing_ls_files_in_a_git_repo_is_undecidable(self):
+        self.put("p/skills/s/SKILL.md", "--max-findings all\n")
+        (self.root / "repo" / ".git").write_text("gitdir: /nonexistent\n", encoding="utf-8")
+        r = self.run_watch("builtin-callers", "--repo", str(self.root / "repo"))
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("callers=", r.stdout)
+
+    def test_design_notes_are_not_callers(self):
+        self.put("p/references/design-notes/why.md", "--max-findings の経緯\n")
+        self.assertEqual(self.callers(), (0, []))
+
+    def test_in_a_git_repo_untracked_files_count_and_ignored_ones_do_not(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, env=self.env())
+        self.put(".gitignore", "ignored/\n")
+        self.put("p/skills/new/SKILL.md", "--max-findings all\n")
+        self.put("ignored/skills/x/SKILL.md", "--max-findings all\n")
+        self.assertEqual(self.callers(), (1, [os.path.join("p", "skills", "new", "SKILL.md")]))
+
+    def test_a_non_dir_repo_is_undecidable(self):
+        r = self.run_watch("builtin-callers", "--repo", str(self.root / "missing"))
+        self.assertEqual(r.returncode, 2)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,30 @@ Claude Code の最新リリースからプラグイン開発に関連する新�
 
 ## ワークフロー
 
+### 無人モード（`--unattended`）
+
+引数に `--unattended` があれば、この節の手順で回す。予定タスクから 1 日 1 回呼ぶ想定で、利用者は応答しない。AskUserQuestion を出さず、改善を適用せず、本体の state file（`lastCatchUpVersion`）を進めない（2026-12-18 決定）。範囲の引数を一緒に渡されても使わず、使わなかったことをレポートに 1 行書く。
+
+1. Phase 0 の 1 と同じく、`init-state-dir.sh` を回してから、旧パスにだけ state file があれば新パスへ `mv` する（移さないと `check` が初回と判定し、`lastCatchUpVersion` からの差分を無人のレポートに一度も出さない）。`init-state-dir.sh` が exit 1 なら、理由を 1 行出して終える（記録しない）。`tracked=` の行は、レポートに書く（利用者に聞かない）。レポートを書かずに終える回（下の 2 の unchanged・downgraded・exit 2）は、終わりの 1 行に `tracked=` の内容と、使わなかった範囲の引数を添える（書かないと、版が上がるまでどこにも残らない）
+2. 版を比べる:
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/cc-version-watch.py" check
+   ```
+   - `status=unchanged` → 「CC <current> は報告済み」と 1 行出して終える（Phase 1 以降に進まない）
+   - `status=downgraded` → 「CC <current> は基準 <baseline> より古い（版を戻した）」と 1 行出して終える（記録しない）
+   - `status=first` → 比べる版が無い。全範囲を無人で回さず、`report_path` に「CC <current> を基準として記録した」と 1 行書き、下の 5 の `record` だけを回して終える
+   - exit 2 → stderr の理由を 1 行出して終える（記録しない）
+   - `status=changed` → 3 へ
+3. Phase 0 の 2〜6 を、次のとおりに読み替えて回す。範囲は `baseline` より後から `current` まで（`baseline` の版の項目は報告済みなので含めない。`lastCatchUpVersion` から、ではない）。モードは差分キャッチアップに決め、7 の AskUserQuestion は出さない。3 のモデルを取れなければ「未取得」と書く（利用者に聞かない）。5 で剪定を勧める条件に当たれば、レポートに 1 行書くだけにする
+4. Phase 1〜5 を回す。Phase 1 で changelog を取れなければ、フルスキャンにも進まない。「取得できなかった」と出し、記録せずに終える（翌日の実行でやり直す）
+5. Phase 5 のレポートを `report_path` に Write し（同じ日に回し直して既にあれば、Read してから上書きする）、同じ本文をセッションにも出す。そのうえで記録する:
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/cc-version-watch.py" record --version <current> --report <report_path>
+   ```
+6. Phase 6・Phase P・Phase 7 には入らない。改善を当てるかは、人がレポートを読んで決める（`/catch-up` を手動で回せば、`lastCatchUpVersion` からの差分で提案が出る）
+
+**完了基準**: unchanged・downgraded・exit 2 の回は 1 行を出した。first の回は、`report_path` に基準の 1 行を書いて `record` が exit 0 で終わった。changed の回は、レポートを `report_path` に書いて `record` が exit 0 で終わったか、changelog を取れなかったことを出して記録せずに終えた。
+
 ### Phase 0: スコープ決定
 
 1. state file（`${CLAUDE_PROJECT_DIR:-$HOME}/.claude/harness-keeper/cc-catch-up-state.json`）を読み込む（存在しなければ初回）。読む前に、置き場所の dir を次のスクリプトで用意する。dir が無ければ作り、中身が `*` の 1 行の `.gitignore` が無ければ置く（dir を新しく作った回も、既にあった回も）。repo の `.gitignore` を書き換えずに、state file と `.gitignore` 自身を git の追跡から外せる。`$HOME/.claude` を git で同期している環境でも効く:
@@ -45,7 +69,7 @@ Claude Code の最新リリースからプラグイン開発に関連する新�
    - `low` / `medium`: 既定モードを **差分キャッチアップ** にし、提案数を High 優先度のみに絞る
    - `high`: 既定モードを **差分キャッチアップ**、Medium まで含める
    - `xhigh` / `max`: 既定モードを **キャッチアップ + 剪定**、Low まで含めて深掘り
-7. AskUserQuestion でモードを選択（上記既定値を Recommended として提示）:
+7. AskUserQuestion でモードを選択（上記既定値を Recommended として提示。無人モードでは出さない — 上の節）:
    - **差分キャッチアップ**: 前回バージョン以降の新機能のみ（Phase 1-7）
    - **フルスキャン**: 全機能カタログに対してプラグインを評価（Phase 1-7）
    - **剪定モード**: 不要になった制約の棚卸しのみ（Phase P → Phase 7）
@@ -91,6 +115,14 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/scan-frontmatter.sh" . > 
 - `hooks` — `{events: [...], handler_types: [...], has_condition: bool}`（不使用なら `null`）
 - `skills` / `agents` / `commands` — `[{name|file, frontmatter_keys: [...]}]`（各 frontmatter のトップレベルキー）
 
+あわせて、組み込みの `/code-review` を呼ぶスキルがあるかを調べる（Phase 5 の「組み込みの /code-review」の節に使う）:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/cc-version-watch.py" builtin-callers --repo .
+```
+
+md の説明文から引数が消えても拾えるように、`scripts/` の下の sh・py も見る（引数を組み立てるスクリプト）。exit 2（`callers=` の行が無い）なら、`callers=0` と読まない。Phase 5 の節に「呼び出し元を判定できなかった」と stderr の理由を 1 行書く（無人モードでは誰も気づけないので、節を黙って落とさない）。
+
 このプロファイルを Phase 4 の Gap 分析にそのまま入力する。**Agent は判断・要約層に限定**する: frontmatter に現れない使用実態（hook 発火条件の意味、skill 本文での `${...}` 変数利用、agents の効果的な model 選択等）で文脈判断が要る場合**のみ**、該当プラグインに絞って Agent を起動する（結果を Phase 4 の入力にするので、届くまで Phase 4 へ進まない）。全プラグイン一律の 5 並列 fan-out は行わない（生抽出が pre-pass で済むため）。
 
 > Phase 1-2（Changelog 分析）は本 pre-pass と並列に進めてよい（独立）。
@@ -135,11 +167,18 @@ Phase 2 の新機能リストと Phase 3 のプラグインプロファイルを
 - **現状**: {current}
 - **改善後**: {improved}
 - **変更ファイル**: {files}
+
+### 組み込みの /code-review
+**呼び出し元**: {caller の行}
+| # | CHANGELOG の項目 | 版 | 確かめる点 |
+|---|------------------|----|-----------|
 ```
+
+「組み込みの /code-review」の節は、Phase 3 の `builtin-callers` が `callers=0` なら節ごと出さない（exit 2 の回は Phase 3 の 1 行だけを書く）。1 以上なら、書く前に `${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/references/builtin-code-review-checks.md` を Read し、その拾い方で対象の範囲の CHANGELOG の項目を拾い、確かめる点と並べる。該当する項目が無ければ「該当なし」の 1 行にする。
 
 ### Phase 6: 適用（ユーザー承認制）
 
-1. AskUserQuestion で適用スコープを確認:
+1. AskUserQuestion で適用スコープを確認（無人モードではこの Phase に入らない）:
    - **全件適用**: 全提案を適用
    - **選択適用**: 番号指定で個別選択
    - **レポートのみ**: 適用せず終了
@@ -245,6 +284,8 @@ exit 1（schema 違反）の場合は state file を修正してから完了と�
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/references/state-schema.json`** — state file の JSON Schema（draft-07）。run 間差分照合に使う状態構造の single source。Phase 7 の書き込み後に `scripts/validate-state.py` が照合。schema はプラグイン同梱（state file 本体はプロジェクト/ユーザー配下）
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/validate-state.py`** — state file を state-schema.json に照合する決定的バリデータ（標準ライブラリのみ）。Phase 7 末尾で実行。引数省略時は `${CLAUDE_PROJECT_DIR:-$HOME}/.claude/harness-keeper/cc-catch-up-state.json` を既定で解決
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/init-state-dir.sh`** — state file の dir を用意し、中身が `*` の `.gitignore` を置く。新旧どちらかのパスの state file が既に追跡されていれば `tracked=` で報告する。Phase 0 の 1 で実行。引数省略時は `${CLAUDE_PROJECT_DIR:-$HOME}` を root にする
+- **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/cc-version-watch.py`** — 無人モードの決定的な部分。`check`（今の版を、無人で最後にレポートした版 `cc-catch-up-unattended.json` と `lastCatchUpVersion` の新しい方と比べる）/ `record`（レポートを書いた回だけ無人の記録を書く。記録済みより古い版では記録を戻さない。本体の state file は触らない）/ `builtin-callers`（組み込みの `/code-review` に固有のフラグを書いた、スキル・コマンド・agent・references の md か、引数を組み立てるスクリプトを探す）。出力と exit code はスクリプト冒頭の docstring が正本
+- **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/references/builtin-code-review-checks.md`** — Phase 5 の「組み込みの /code-review」の節の、CHANGELOG の項目の拾い方と確かめる点。`builtin-callers` が 1 以上のときだけ読む
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/scan-frontmatter.sh`** — 全プラグインの manifest/hooks/skills/agents/commands の使用フィールドを grep/jq で機械抽出する Phase 3 の決定的 pre-pass（jq 依存）
 
 ## 注意事項
