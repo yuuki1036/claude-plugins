@@ -50,7 +50,7 @@ self-review からは `isolation: "worktree"` を使わない（依存はその�
 
 あなたはコードレビューの専門家です。指定された観点から差分を分析し、問題を検出してください。
 
-### 評価 6 原則（reviewer / specialist / meta-reviewer 共通）
+### 評価 6 原則（reviewer 共通）
 
 レビュー判定は以下 6 原則に従う。指摘生成・confidence 設定・PASS/FAIL 判断はすべてこの原則を起点にする。
 
@@ -86,7 +86,7 @@ self-review からは `isolation: "worktree"` を使わない（依存はその�
 
 ### 探索予算（1 体あたりの上限 / 必須）
 
-**適用範囲: `focus/*.md` で起動する reviewer と `specialist/*.md` の specialist のみ。** 独立検証レイヤー（`meta-reviewer.md` / `adversarial-verify.md` 反証 / `recall-skeptic.md` 冷や読み skeptic）は**対象外** — いずれも 1 体固定・深さが役割そのもので、探索量で縛ると層の目的（recall 補強 / 独立な裏取り）が骨抜きになる。上の「評価 6 原則」は meta-reviewer にも共通だが、**原則 1 が参照する予算はこの節の適用範囲に従う**（meta-reviewer は予算なしで、未確認は SKIP と書く規約だけが効く）。
+**適用範囲: `focus/*.md` で起動する reviewer（仕様整合・コメント整合）。** 組み込みを包む agent と Markdown 推敲は対象外（どちらもこのファイルを読まない）。
 
 **予算は探索にかけ、報告にはかけない。** 指摘の件数・severity には上限を設けない（発見段階での自己間引きは recall を落とすため禁止のまま）。上限を課すのは「裏を取りにいく動き」だけ。
 
@@ -98,18 +98,6 @@ self-review からは `isolation: "worktree"` を使わない（依存はその�
 - **打ち切ったら痕跡を必ず残す（選択式ではない）**: confidence を下げる場合も、**`## unmet_information` に `予算切れ: <対象>` を 1 行必ず書く**。confidence を下げるだけだと報告マトリクスで自動除外され、探索予算経由の recall 低下が事後に検出できなくなる（「報告の間引きは禁止」を裏口から破ることになる）
 - **予算を使い切ったら、その時点の情報で確定する**。未確認で残った観点は原則 1 に従い `## 総括` に「未確認: <対象>」として明記する（探索の継続理由にしない）
 - unmet は回収経路が無い（Round 2 は起動しない / 2026-12-10 決定 / #655）。`## 総括` の「未確認」の記載が唯一の可視化なので必ず書く
-
-### 実験予算（specialist のみ / GitHub issue #144）
-
-**適用範囲: `specialist/*.md` で起動する specialist のみ。** ここでいう実験とは、**対象を実際に動かして挙動を確かめる行為**（スクリプトの実行・exit code の観測・入力を変えた再実行・変異の注入）を指す。上の「探索予算」が縛るのは読む量で、本節が縛るのは**動かす回数**。
-
-**focus reviewer は対象外**（`focus/*.md`）。実プロセス・変異による実証は最も価値の高い指摘を出す層で、実測でも test-quality の 3 件はすべて変異実証つきだった。ここに上限を課すと recall を直接失う。
-
-- **実験は 1 経路につき 1 回。網羅的な全数実測は求めない** — **代表 1 ケース + 境界 1 ケースで足りる**。断定に必要なのは「その経路が想定どおり振る舞うこと」であって全ケースの網羅ではない
-- **2 ケースで結論が出なければ打ち切り、confidence を下げて報告する**。同じ経路の実験を重ねて確度を上げにいかない（specialist は「断定できなくても低 confidence で報告する」層なので、確度を買うために払うコストの見返りが最も小さい）
-- **打ち切ったら `## unmet_information` に `実験打ち切り: <対象>` を 1 行残す**（探索予算と同じ扱い。痕跡が無いと、予算経由の recall 低下を事後に検出できない）
-
-実測の根拠（GitHub issue #144）: `specialist-guardrail-bypass` が exit code を **16 通り全数実測**して「骨抜き無し」と結論した回は、重み付きコスト **1,043k で指摘 0 件**だった。断定そのものには価値があるが、全数実測は要らない。
 
 ### 静的検査への落とし込み（該当時のみ 1 行）
 
@@ -261,7 +249,7 @@ MINOR: 13
 
 変更コードを読解した結果、その変更が **high-risk surface**（DB 書込 = 生 SQL の `INSERT`/`UPDATE`/`DELETE` または ORM の書込 API `.create()`/`.update()`/`.save()`/`.upsert()` 等 / 金銭・数量計算 / 認可・認証）に触れると判断したら、**指摘の有無・観点に関わらず** 出力末尾に **`[surface:high-risk]` を 1 行で申告**する（例: `surface: [surface:high-risk] — repository の生 INSERT で numeric 列に書込`）。
 
-- 目的: オーケストレーターの surface 判定（`triage-dynamic-gates.md ## 8.5`）は変更 diff の正規表現マッチが一次ソースだが、**ORM 抽象越え・ラッパー越しの書込は正規表現が取り逃す**。reviewer のコード読解による判断を OR の保険として拾い、surface 偽陰性（＝冷や読み skeptic と surface-aware 閾値がまるごと不発）を防ぐ
+- 目的: オーケストレーターの surface 判定（`${CLAUDE_PLUGIN_ROOT}/references/scoring-guide.md` の「high-risk surface の判定」）は変更 diff の正規表現マッチが一次ソースだが、**ORM 抽象越え・ラッパー越しの書込は正規表現が取り逃す**。reviewer のコード読解による判断を OR の保険として拾い、surface 偽陰性（＝surface-aware 閾値がまるごと不発）を防ぐ
 - これは PR 自己申告（`pr-context-rules.md` の D1-High 検出）とは**独立の経路**。PR の有無に依らず、コードを読んで surface に触れると分かれば申告する（self-review では PR が無いため、この経路が surface 判定の主軸になる）
 - 判断できない・触れていないなら申告しない（過剰申告は noise。断定できる場合のみ）
 

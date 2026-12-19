@@ -1,11 +1,8 @@
 # 動的ラウンドの起動ゲート（triage-guide 分冊）
 
-<!-- 正本依存（SSoT pin）。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-dynamic-rounds.md#10 @e5b91198 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @d4950ada -->
+> 旧版の review・self-review の手順（観点ごとの reviewer と動的ラウンドを持っていた頃）。GitHub issue #691・#712 で両 skill の中核を組み込みの `/code-review` に替えて使わなくなり、`references/` から design-notes へ移した。実行時には読まない。review-retro.sh・publish-review-event.sh が旧版の記録を判定するときの根拠として指している
 
-**このファイルは、対応するフェーズの起動可否を判断する段になってから Read する。** Phase 0 のエージェント構成決定（Stage 0〜2）には不要 — そちらは `triage-guide.md` だけで完結する。実行手順は `orchestration-dynamic-rounds.md`。
+**旧版では、このファイルを対応するフェーズの起動可否を判断する段になってから Read していた。** Phase 0 のエージェント構成決定（Stage 0〜2）には不要 — そちらは `triage-guide.md` だけで完結する。実行手順は `orchestration-dynamic-rounds.md`。
 
 | 節 | 内容 | フェーズ |
 |---|---|---|
@@ -53,7 +50,7 @@ meta-reviewer（下の Phase 5.6）と反証レイヤー（`## 9`）の起動は
 - **代償と補償**: meta が足した指摘は同一 wave の反証を受けられない。反証ゲートに該当する `[meta]` タグ付き指摘が出た場合に限り、**追加バッチ 1 体（上限 5 件）を直列で走らせる**（`## 9`）。meta が 0 件 / ゲート非該当なら wave は増えない
 
 **動作**:
-1. meta-reviewer agent (`${CLAUDE_PLUGIN_ROOT}/references/prompts/meta-reviewer.md`) を 1 体起動（反証バッチと同一メッセージ）
+1. meta-reviewer agent (`meta-reviewer.md`（旧版の prompt）) を 1 体起動（反証バッチと同一メッセージ）
 2. 入力: 全 reviewer の指摘リスト（フィルタ前）、diff、explorer 結果
 3. 出力: 追加指摘（あれば。なくても OK）
 4. meta-reviewer の指摘も通常のスコアリング・フィルタリング対象に含める
@@ -77,6 +74,8 @@ high-risk surface を含む変更に限り、事前所見と無関係に **findi
 **例外（fallback / 従来どおり直列）**: surface 判定が **reviewer の `[surface:high-risk]` フラグ由来**で事後に true になった場合のみ、reviewer 完了後の 5.8 位置で単独起動する。この経路だけは reviewer 出力に依存するため同時発火できない（正規表現・PR 自己申告で事前に HIT していれば相乗り済みなので、fallback が走るのは正規表現が取り逃した ORM 抽象越えのケースに限られる）。**どちらの経路で起動したかは payload の `recall_skeptic.launch`（`rider` / `fallback`）に自己申告する**（orchestration-measurement.md `## 16` / #216。期待 wave 本数の skeptic 控除はこれで決まり、`wave_sizes` の位置からは推定しない）。
 
 ### high-risk surface 判定
+
+> 今の判定の正本は scoring-guide.md の「high-risk surface の判定」（surface-aware 閾値が使う）。以下は旧版の起動ゲートが使っていた頃の記述。
 
 以下のいずれかを含む変更を high-risk surface とみなす（事前所見・severity と無関係に判定）:
 
@@ -158,7 +157,7 @@ grep '"event":"review:completed"' .claude/events.jsonl | \
 | model | **opus**（独立検証は強モデル: ルーティング表） | opus |
 | 起動ゲート | high-risk surface（事前所見・severe 非依存） | 非対称ゾーン |
 
-skeptic テンプレートは `${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md`。findings / reviewer 推論は渡さず、diff と最小 focus のみ渡す。#1（層跨ぎ値フロー）を独立でも捕捉できるよう、敵対的入力逆算の核（受理入力の端点を末端の永続層制約まで前進させる）をテンプレートに内挿し、独立性に「破り方」を持たせる。
+skeptic テンプレートは `recall-skeptic.md`（旧版の prompt）。findings / reviewer 推論は渡さず、diff と最小 focus のみ渡す。#1（層跨ぎ値フロー）を独立でも捕捉できるよう、敵対的入力逆算の核（受理入力の端点を末端の永続層制約まで前進させる）をテンプレートに内挿し、独立性に「破り方」を持たせる。
 
 ### userConfig / 失敗時
 
@@ -186,7 +185,7 @@ reviewer の指摘を独立エージェントが反証し、過大な指摘の p
 
 **起動条件**（2026-12-10 決定 / #655 / `gate_schema: 3`）: 上表の対象が **1 件以上**あれば起動する。0 件なら `skip_reason: "no-eligible-findings"`。実行時 effort は見ない。対象の選定は meta-reviewer の `bc` と同じ時点（`## 8` の「判定の時点」）で行い、meta と同じメッセージで発行する。ほかに止めるのは `enable_adversarial_verify: false`（`config`）・self-review の `--focus` / `--exclude`（`scope`）・`--emergency` / `skip-mode`（`emergency`）だけ。旧版の effort 表（low / medium はスキップ、xhigh / max は 95+ と MAJOR まで拡大）は外した。
 
-**バッチ化（v2.41.0）**: 反証は **1 体あたり最大 5 件**をまとめて渡す（旧: 指摘ごと 1 体）。反証に必要な独立性は「指摘を出した reviewer と別コンテキスト」であって「指摘同士が別コンテキスト」ではないため、同一 diff の読み直しを N 体で重複させる意味がない。反証は**かつて指摘数に比例する唯一の変動費**（triage-guide.md `## 7` の体数表で reviewer / specialist は上限が効くのに対し、旧構成の反証だけは指摘が増えるほど体数が増えた）であり、既定パスのコストの主要項だった。**本節のバッチ化で上限 3 体・15 件に頭打ちになり、他層と同じく上限で止まる**（v2.61.0 以降は下記の meta 由来追加バッチ 1 体を含めて **4 体・20 件**が実効上限）。バッチ内の相互汚染（1 件の verdict を別件の根拠にする）は `${CLAUDE_PLUGIN_ROOT}/references/prompts/adversarial-verify.md` の鉄則で禁止する。
+**バッチ化（v2.41.0）**: 反証は **1 体あたり最大 5 件**をまとめて渡す（旧: 指摘ごと 1 体）。反証に必要な独立性は「指摘を出した reviewer と別コンテキスト」であって「指摘同士が別コンテキスト」ではないため、同一 diff の読み直しを N 体で重複させる意味がない。反証は**かつて指摘数に比例する唯一の変動費**（triage-guide.md `## 7` の体数表で reviewer / specialist は上限が効くのに対し、旧構成の反証だけは指摘が増えるほど体数が増えた）であり、既定パスのコストの主要項だった。**本節のバッチ化で上限 3 体・15 件に頭打ちになり、他層と同じく上限で止まる**（v2.61.0 以降は下記の meta 由来追加バッチ 1 体を含めて **4 体・20 件**が実効上限）。バッチ内の相互汚染（1 件の verdict を別件の根拠にする）は `adversarial-verify.md`（旧版の prompt） の鉄則で禁止する。
 
 **meta 由来指摘の追加バッチ（v2.61.0 / 同一 wave 化の補償）**: meta-reviewer と同一 wave で発行する以上、**`[meta]` タグ付きの追加指摘は本体バッチの対象に入らない**。統合後にゲート（上表）へ該当する `[meta]` 指摘があれば、**追加バッチ 1 体（上限 5 件）だけ**を直列で走らせる（本体の上限 3 体とは別枠で、`agents.verify` には加算する）。
 
@@ -221,7 +220,7 @@ reviewer の指摘を独立エージェントが反証し、過大な指摘の p
 | **`uncertain` 比率**（= 根拠を出せず判定できなかった割合） | **0 件 / 0%** | effort を `max` に戻す根拠なし |
 | **`refuted` 比率** | 4 件 / **6%** | バッチサイズを 5 → 3 に下げる根拠なし |
 
-`uncertain` が 0 なのは「反証エージェントが判定を避けている」のではなく**判定できている**と読んでよい（`${CLAUDE_PLUGIN_ROOT}/references/prompts/adversarial-verify.md` は根拠を出せない場合に `uncertain` を選ぶよう指示しており、実測 1 件では 9 件すべてに `file:line` 付きの根拠が返っていた）。→ 実測の詳細と `severity_inflated` 60% の扱い: `design-notes/scoring-rationale.md`
+`uncertain` が 0 なのは「反証エージェントが判定を避けている」のではなく**判定できている**と読んでよい（`adversarial-verify.md`（旧版の prompt） は根拠を出せない場合に `uncertain` を選ぶよう指示しており、実測 1 件では 9 件すべてに `file:line` 付きの根拠が返っていた）。→ 実測の詳細と `severity_inflated` 60% の扱い: `design-notes/scoring-rationale.md`
 
 - **再監視の条件**: 反証プロンプト・ゲート・バッチサイズを変更したときは、`uncertain` が 0 のままかを再確認する（この判定は現行の 3 つの組み合わせに対するもの）
 - **`orchestration-guide.md ## 5` の注記（不変条件を緩めるときは反証 effort を `max` に戻すか同時に判断する）は本判定で閉じない。** あちらは verdict 分布とは独立の条件で、scoring-guide の「高 severity 非削除」不変条件に依存している
@@ -244,7 +243,7 @@ reviewer の指摘を独立エージェントが反証し、過大な指摘の p
 
 **除外（常に）**:
 
-- **specialist 由来（specialist-injection / -secret-handling / -destructive-op / -input-validation / -guardrail-bypass）の指摘は反証対象外**。これらは「断定できなくても BLOCKER + 低 confidence で人間判断を促す」前提（`${CLAUDE_PLUGIN_ROOT}/references/prompts/specialist/<key>.md`）であり、誤反証で人間の警戒度を下げる代償が非対称に大きい
+- **specialist 由来（specialist-injection / -secret-handling / -destructive-op / -input-validation / -guardrail-bypass）の指摘は反証対象外**。これらは「断定できなくても BLOCKER + 低 confidence で人間判断を促す」前提（`<key>.md`（旧版の prompt））であり、誤反証で人間の警戒度を下げる代償が非対称に大きい
 - 95+ の高確証指摘は対象外（取り下がりにくい層）
 
 **high-risk surface 例外ゲート（surface-aware 閾値との吸収整合 / F4）**:
@@ -254,7 +253,7 @@ surface-aware 報告閾値（scoring-guide.md `## 報告マトリクス`）が h
 ### 動作
 
 1. 上表のゲートで対象指摘を選ぶ
-2. 対象指摘を 5 件ずつのバッチに分け、バッチごとに反証エージェント（`${CLAUDE_PLUGIN_ROOT}/references/prompts/adversarial-verify.md`）を `model: opus`, `effort: high` で起動。指摘の主張のみ渡し reviewer 推論は渡さない
+2. 対象指摘を 5 件ずつのバッチに分け、バッチごとに反証エージェント（`adversarial-verify.md`（旧版の prompt））を `model: opus`, `effort: high` で起動。指摘の主張のみ渡し reviewer 推論は渡さない
    - **effort は v2.41.0 で `max` → `high`**。effort 方針の正本は orchestration-guide.md `## 5`（「下げるのは『全レビューで走る』または『指摘数に比例する』レイヤー、据え置くのは 1 体固定の検証レイヤー」）。反証は誤判定コストの非対称性を **verdict の扱い側**（高 severity は `refuted` でも `severity-inflated` でも消さず係争注記 = scoring-guide の不変条件）で吸収しているため、effort での二重の保険は要らない
 3. `pre-existing` / `intended` の鮮度は、反証エージェント自身が `git show <base>:<file>` / `git blame` を実行して確かめる（実行の許可は orchestration-dynamic-rounds.md、手順は `adversarial-verify.md`）。反証の前段に決定的な判定は置いていない
 4. verdict を scoring（scoring-guide.md `## 反証レイヤーの verdict 反映`）に渡す。**高 severity は消さず注記**、MAJOR/MINOR のみ取り下げ可（理由は付録に記録）

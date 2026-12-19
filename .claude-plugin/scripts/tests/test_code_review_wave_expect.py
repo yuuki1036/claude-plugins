@@ -73,7 +73,7 @@ class LayerTermsTest(unittest.TestCase):
             expected_waves({"agents": {"explorer": 1, "reviewer": 3, "verify": 1}}, [1, 3, 1]), 3)
 
     def test_round_two_adds_two(self):
-        """Round 2 は再起動なので 2 本（`triage-dynamic-gates.md ## 8`）."""
+        """Round 2 は再起動なので 2 本（`design-notes/triage-dynamic-gates.md ## 8`）."""
         self.assertEqual(expected_waves({"agents": {"reviewer": 3, "round2": 2}}, [3, 2, 1]), 3)
 
     def test_a_zero_layer_does_not_add_a_wave(self):

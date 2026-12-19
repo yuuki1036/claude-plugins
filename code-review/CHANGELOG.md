@@ -2,6 +2,25 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.190.1] - 2026-12-19
+
+### Fixed
+
+- PR のレビューで見つかった、片付けの直し漏れを直した。high-risk surface の判定は今も surface-aware 閾値が使うので、scoring-guide の「high-risk surface の判定」へ戻した（triage-signals.sh と reviewer-common もそこを指す）。仕様整合のプロンプトは、節をまたぐ文書の矛盾も自分で拾う（doc-substance は起動しない）。ほかに、消した索引を指していた orchestration-guide `## 3.5`、self-review の Step 1 の観点の語彙の説明、comment-polish の例示、reviewer-common の見出しを今の構成に直した。design-notes に移した 2 件は README の索引に足し、「実行時に読む」とした記述を旧版の扱いに直した
+
+## [2.190.0] - 2026-12-19
+
+### Removed
+
+- **review と self-review が起動しなくなった agent のプロンプトを削除した**（GitHub issue #712 の片付け）。explorer（6 件）・specialist（5 件）・使わなくなった観点の focus（16 件）・反証・meta-reviewer・冷や読み skeptic・angles・bundle-rules と、その索引の `reviewer-prompts.md`・`explorer-prompts.md`、ui-quality が読んでいた `modern-web-checklist.md`。残した focus は、今も起動する仕様整合・コメント整合・コメント推敲の 3 件
+- **userConfig の `enable_meta_reviewer`・`enable_adversarial_verify`・`enable_recall_skeptic` を削除した**。どれも #691・#712 で層を外した後は効いていなかった
+
+### Changed
+
+- `orchestration-dynamic-rounds.md` と `triage-dynamic-gates.md` を `references/design-notes/` へ移した。実行時には読まず、review-retro.sh・publish-review-event.sh が旧版の記録を判定するときの根拠として指す。SSoT pin は外した
+- 消したプロンプトを指していた記述（triage-guide・scoring-guide・orchestration-guide・reviewer-common の適用範囲・publish と retro の案内文）を、旧版のものと分かる書き方に直した。reviewer-common から specialist だけに効く「実験予算」の節を外した
+- triage-guide の旧構成の節（Stage 0〜2・`### 6.5` など）は残した。仕様ソースを探す `plan-reviewers.sh plan` の reviewer_plan.py と、その回帰テストが今も読むため
+
 ## [2.189.0] - 2026-12-18
 
 ### Changed

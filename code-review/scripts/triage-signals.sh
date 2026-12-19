@@ -6,7 +6,7 @@
 # モード決定・体数決定は triage-guide.md が行う。**ただし `size_tier` の帯境界だけは
 # 本スクリプトに複製されている**（正本は triage-guide.md `### 6.2`。変更時は両方直すこと）。
 # 語彙は triage-guide.md `## 3`（観点判定表 / red-flag）と
-# triage-dynamic-gates.md `## 8.5`（surface 判定）に一致させること。
+# references/scoring-guide.md の「high-risk surface の判定」に一致させること。
 # 一時ファイルのパス導出は lib/review-paths.sh が正本（式をここに複製しない）。
 #
 # 使い方:
@@ -718,7 +718,7 @@ echo "$h red-flags"
 } | merge_sig
 
 echo "$h surface"
-# triage-dynamic-gates.md `## 8.5` の high-risk surface 判定（正規表現部分のみ。PR 自己申告は別経路）
+# references/scoring-guide.md の「high-risk surface の判定」（正規表現部分のみ。PR 自己申告は別経路）
 {
   sig db-write     'INSERT |UPDATE |DELETE |\.create\(|\.update\(|\.save\(|\.insert\(|\.upsert\('
   sig money-numeric 'amount|price|balance|quantity|stock|currency|round\(|toFixed\('

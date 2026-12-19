@@ -45,7 +45,6 @@ Recovery: 外部 SDK の型定義が v3.0 で改善予定。upstream 修正が
 
 AI agent は「テストを通すために lint rule を緩める」「hook がうるさいから --no-verify する」逃げ道を選びがち。明文化 + hook 強制の二段構えで:
 
-- AI が骨抜き diff を生成した場合、code-review の `specialist-guardrail-bypass` で検出される
 - `git commit --no-verify` は PreToolUse hook で即座にブロックされる
 - 保護対象 lint 設定の編集は PreToolUse hook で即座にブロックされる
 - 人間レビューでも「justify を見せて」と差し戻せる
@@ -53,5 +52,4 @@ AI agent は「テストを通すために lint rule を緩める」「hook が�
 ## 関連
 
 - 三段防御パターン: `harness-keeper/skills/claude-md-improver/references/three-tier-defense.md`
-- code-review の specialist-guardrail-bypass: `code-review/references/prompts/specialist/guardrail-bypass.md`
 - CLAUDE.md のルール配置の意思決定: リポジトリルートの CLAUDE.md §「ルール配置の意思決定」

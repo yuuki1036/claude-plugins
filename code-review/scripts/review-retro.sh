@@ -1615,7 +1615,7 @@ def layered_signal(st, numer_of, denom_of, min_n, is_hot, render, pending=None, 
     return [render("累計", numer, total, note)]
 
 
-# ロールバック条件の層別要件の正本: triage-dynamic-gates.md `## 8`（meta） / `## 8.5`（skeptic）
+# ロールバック条件の層別要件の正本: design-notes/triage-dynamic-gates.md `## 8`（meta） / `## 8.5`（skeptic）
 # / `## 9`（反証）
 skeptic = layer_stats("recall_skeptic", "attribution_schema", 2)
 # 撤去条件は surface 起点に変えた後（`gate_schema` 5 / #655）の層だけで判定する。xhigh/max 起点の時期
@@ -2165,7 +2165,7 @@ _latest_known = [k for k, v in verdict_layers.items()
 newest_layer = (max(_latest_known, key=lambda k: (verdict_layers[k]["total"], k))
                 if _latest_known else None)
 # 上流較正（`references/prompts/reviewer-common.md` の「降格される典型パターン」= v2.62.0）の効果は
-# **対策後のサンプルでしか測れない**（orchestration-measurement.md `## 16` / triage-dynamic-gates.md
+# **対策後のサンプルでしか測れない**（orchestration-measurement.md `## 16` / design-notes/triage-dynamic-gates.md
 # `## 9`「この 52% を上流対策の効果測定に使わないこと」）。`calibration_schema` が未注入だった
 # v2.64.x 以前のサンプルは全部 layer 1 に落ちるため、**対策前の累計値でシグナルが発火し続けて
 # いた**（issue #131）。層 1 しか無いうちは黙る
@@ -2193,7 +2193,7 @@ for _lk in sorted(verdict_layers):
     # 窓の中に回の無い層は ⚠️ にせず、過去の層として控える（#302 / `layered_signal` と同じ扱い）
     for _name, _key, _hot_pct, _txt in (
             ("反証の uncertain 率", "uncertain", 15,
-             "uncertain が %.0f%%。反証 effort を max に戻す条件（triage-dynamic-gates.md `## 9`）に該当"),
+             "uncertain が %.0f%%。反証 effort を max に戻す条件（design-notes/triage-dynamic-gates.md `## 9`）に該当"),
             ("反証の refuted 率", "refuted", 20, "refuted が %.0f%%。反証バッチサイズ 5 → 3 の再検討条件に該当")):
         if L["total"] < VERDICT_MIN or pct(L[_key], L["total"]) < _hot_pct:
             continue
@@ -2374,7 +2374,7 @@ def gap_hint(g):
                 "欠測にしてある — Claude Code が env を渡しているか、transcript の置き場所が"
                 "変わっていないかを見る（lib/review-paths.sh の `review_session_transcript`）")
     if g == "axis-unknown":
-        return "反証 agent の axis 語彙（references/prompts/adversarial-verify.md）と両 SKILL Step 6 の対応表を見直す"
+        return "反証 agent の axis 語彙（旧版の references/prompts/adversarial-verify.md。反証の層は #712 で外した）と、旧版の両 SKILL Step 6 の対応表を見直す"
     if g == "demoted-unknown":
         return "reviewer の降格型名（references/prompts/reviewer-common.md の 4 型）と両 SKILL Step 6 の対応表を見直す"
     if g == "fleet-span-mismatch":
@@ -2467,7 +2467,7 @@ signals.extend(layered_signal(
     lambda label, v, f, note:
         "冷や読み skeptic の価値率が %.0f%%（%s / fired %d 件 / gate_schema 5 以上 = surface 起点（effort 非依存 / #655））。"
         "層の撤去を検討する撤去条件"
-        "（triage-dynamic-gates.md `## 8.5`）に該当%s" % (pct(v, f), label, f, note),
+        "（design-notes/triage-dynamic-gates.md `## 8.5`）に該当%s" % (pct(v, f), label, f, note),
     pending=layer_pending.setdefault("skeptic 価値率", []),
     past=layer_past.setdefault("skeptic 価値率", [])))
 # 反証レイヤーの不発（`no-eligible-findings`）は **⚠️ にしない**（GitHub issue #249）。以前は世代別に
@@ -2496,7 +2496,7 @@ else:
         lambda v, f: pct(v, f) < 20,
         lambda label, v, f, note:
             "meta-reviewer の価値率が %.0f%%（%s / fired %d 件 / gate_schema 4 以上）。"
-            "層を畳むロールバック条件（triage-dynamic-gates.md `## 8`）に該当%s"
+            "層を畳むロールバック条件（design-notes/triage-dynamic-gates.md `## 8`）に該当%s"
             % (pct(v, f), label, f, note),
         pending=layer_pending.setdefault("meta 価値率", []),
         past=layer_past.setdefault("meta 価値率", [])))
@@ -3084,13 +3084,13 @@ if verdict_layers:
         print()
         print("上流較正（v2.62.0）の効果判定は **`calibration_schema >= %d` のサンプル待ち**"
               "（現在は層 %s のみ = 対策前）。累計の severity_inflated 比率を効果測定に使わない"
-              " — triage-dynamic-gates.md `## 9`" % (CALIB_MIN, newest_layer or latest_calib))
+              " — design-notes/triage-dynamic-gates.md `## 9`" % (CALIB_MIN, newest_layer or latest_calib))
     elif newest_layer is None and latest_calib is not None:
         # **原因は言い切らない**（#251 のセルフレビュー）。世代不明の回が発火して verdict を出して
         # いることも、既知世代が 1 回も走っていないこともある。事実（走行・発火・verdict）は下の行に出す
         print()
         print("上流較正（v2.62.0）の効果判定は **層 %d で世代を記録できた verdict が 0 件**"
-              "（効果判定には世代の分かる verdict が要る）— triage-dynamic-gates.md `## 9`"
+              "（効果判定には世代の分かる verdict が要る）— design-notes/triage-dynamic-gates.md `## 9`"
               % latest_calib)
         if not _zero_gens:
             print("  - 層 %d を走った回のうち世代を記録できたものは 0 件" % latest_calib)
@@ -3098,7 +3098,7 @@ if verdict_layers:
     elif newest_layer is not None and verdict_layers[newest_layer]["total"] < VERDICT_MIN:
         print()
         print("上流較正（v2.62.0）の効果判定は **層 %s を蓄積中**（%d/%d verdict）。"
-              "この件数では比率を解釈しない — triage-dynamic-gates.md `## 9`"
+              "この件数では比率を解釈しない — design-notes/triage-dynamic-gates.md `## 9`"
               % (newest_layer, verdict_layers[newest_layer]["total"], VERDICT_MIN))
         # **「待てば貯まる」とは限らない**（GitHub issue #191）。対策後の層が特定の世代に
         # 偏っていると、比率が下がっても打ち手の効果か世代の副作用かを分離できない。

@@ -8,12 +8,12 @@ review / self-review SKILL.md の各フェーズから参照される実行詳�
 
 ## この分割の読み方（必要になった節だけ Read する）
 
-**本ファイルは「毎回必要になる中核」だけを持つ。** 条件付きのフェーズは別ファイルに切り出してあり、**そのフェーズが実際に走ると決まってから Read する**（読まなければトークンを払わない）。
+**本ファイルは「毎回必要になる中核」だけを持つ。** 条件付きのフローは別ファイルに切り出してあり、**そのフローが実際に走ると決まってから Read する**（読まなければトークンを払わない）。
 
 | ファイル | 内容 | 読むタイミング |
 |---|---|---|
 | **orchestration-guide.md**（本ファイル） | `## 0` skill 差分 / `## 1` HEAD SHA 注入 / `## 3.5` ファイル経由渡し / `## 4` AGENTS.md / `## 5` reviewer 起動 / `## 8` 観点カバレッジ検算 | **常時**（実行手順の冒頭で 1 回） |
-| `orchestration-dynamic-rounds.md` | `## 6` Round 2（起動しない）/ `## 7` meta-reviewer / `## 9` 冷や読み skeptic / `## 10` 反証レイヤー | 各フェーズのスキップ条件を評価し、**実行すると決まったとき**。全スキップなら読まない |
+| `design-notes/orchestration-dynamic-rounds.md` | `## 6` Round 2（起動しない）/ `## 7` meta-reviewer / `## 9` 冷や読み skeptic / `## 10` 反証レイヤー | **実行時には読まない**（旧版の手順。review-retro.sh・publish-review-event.sh が旧版の記録を判定する根拠） |
 | `orchestration-measurement.md` | `## 13` publish 先固定 / `## 13.1` `TS_FILE` パス / `## 14` 区間分割計測 / `## 16` payload 契約 / `## 17` トークン計測 / `## 18` 振り返り集計 / `## 19` 重複検出 | **publish 手前**（review 締めフロー 4 / self-review Step 6.4）。`## 17` は publish と独立で任意、`## 19` だけは重複検出（Step 2.4 / 1.4）の背景を引くときに読む |
 | `orchestration-optional-flows.md` | `## 2` Issue 必読 / `## 11` Vault 照合 / `## 12` 訂正の伝播前ガード / `## 15` embed mode JSON | 各フローの適用条件を満たしたときだけ |
 | `design-notes/` | 設計判断・実測値・失敗の履歴 | **実行時には読まない**（本ファイル群を編集するときに読む） |
@@ -33,9 +33,9 @@ review / self-review SKILL.md の各フェーズから参照される実行詳�
 | 動的ラウンドの Phase 番号 | 5.5 / 5.6 / 5.7 / 5.8 / 5.9 | 4.5 / 4.6 / 4.7 / 4.8 / 4.9 |
 | Markdown 推敲 agent | 起動しない | 条件を満たせば reviewer wave に 1 体相乗り（体数の上限の外。正本は `md-polish-guide.md`） |
 
-**完了を待つ（両 skill・全 agent 起動に適用）**: explorer / reviewer / meta-reviewer / 冷や読み skeptic / 反証エージェント / Markdown 推敲 agent（self-review のみ）のすべてで、**その wave で起動した全 agent の結果が届くまで次のフェーズへ進まない**。メイン会話から起動した Agent は background で走り（CC 2.1.302 から terminal・デスクトップアプリ・VS Code のどれでも常に。`run_in_background` を指定しても変わらない）、Agent の tool_result は起動の受付（`Async agent launched successfully.`）しか返さない。結果は体ごとの完了通知で後から届くので、**一部の体の結果だけで統合・反証・報告を始めない／届いていない体の結果を推測で埋めない**。待つ間はターンを終えてよい（届いた通知で再開する）。`run_in_background` は書かない（効かないうえ、Agent tool の引数に持たない環境がある）。`orchestration-dynamic-rounds.md` の各起動手順にもこのルールが適用される。
+**完了を待つ（両 skill・全 agent 起動に適用）**: explorer / reviewer / meta-reviewer / 冷や読み skeptic / 反証エージェント / Markdown 推敲 agent（self-review のみ）のすべてで、**その wave で起動した全 agent の結果が届くまで次のフェーズへ進まない**。メイン会話から起動した Agent は background で走り（CC 2.1.302 から terminal・デスクトップアプリ・VS Code のどれでも常に。`run_in_background` を指定しても変わらない）、Agent の tool_result は起動の受付（`Async agent launched successfully.`）しか返さない。結果は体ごとの完了通知で後から届くので、**一部の体の結果だけで統合・反証・報告を始めない／届いていない体の結果を推測で埋めない**。待つ間はターンを終えてよい（届いた通知で再開する）。`run_in_background` は書かない（効かないうえ、Agent tool の引数に持たない環境がある）。`design-notes/orchestration-dynamic-rounds.md` の各起動手順にもこのルールが適用される。
 
-**並列発行の明示（複数体を起動する全フェーズに適用）**: 複数体を起動するフェーズでは、**同一アシスタントメッセージ内に対象フェーズの全 Agent call を並べて一括発行する**。非同期起動では別メッセージで出しても agent 同士は並行して走る（起動の遅れは 1 往復ぶん）が、main の往復が体数ぶん増え（往復ごとに会話全体を読み直す）、下の事後計測が同じ層を別 wave と数える。**1 体しか起動しないフェーズも「他フェーズと同一 wave」なら適用対象**である（冷や読み skeptic と Markdown 推敲 agent は reviewer wave に相乗り / **meta-reviewer は反証バッチと同一メッセージ** — v2.61.0。起動タイミングの正本は triage-dynamic-gates.md `## 8` / `## 8.5`）。真に単独 wave になるのは skeptic の fallback 起動だけ。**守られたかは publish 時に事後計測される** — `meta.json` の `toolUseId` から wave を復元し、**単独 wave が 3 連続以上**なら payload の `dispatch.verdict` が `serial` になり WARN が出る（orchestration-measurement.md `## 16` / GitHub issue #142・#149）。層ごとに wave が分かれること自体（explorer → reviewer → 反証）は `layered` で、違反ではない。**ただし `serial` は 3 連続を要求するので「reviewer 5 体のうち 1 体だけ先に出した」型を取り逃す**（実測: fleet span の 20% ＝ 9 分を失った回が `layered` 判定だった）。`agents.explorer_waves` も explorer 層しか数えない。**全層を見るのは `measurement_gaps` の `wave-split`**（v2.85.1 / 期待 wave 本数との突合 / `## 16`）で、**v2.91.0 から WARN を出す**（偽陽性 2 型が同定できたので測定段階を抜けた / #172。実測では判定可能な直近 5 レビュー中 4 件が本物の違反で、既存 2 経路は 4 件とも取り逃していた）。**3 経路とも事後計測で、実行中には止まらない**（実行中の歯止めは下の発行直前チェックポイント）。→ 根拠と実測: `design-notes/orchestration-rationale.md`
+**並列発行の明示（複数体を起動する全フェーズに適用）**: 複数体を起動するフェーズでは、**同一アシスタントメッセージ内に対象フェーズの全 Agent call を並べて一括発行する**。非同期起動では別メッセージで出しても agent 同士は並行して走る（起動の遅れは 1 往復ぶん）が、main の往復が体数ぶん増え（往復ごとに会話全体を読み直す）、下の事後計測が同じ層を別 wave と数える。**1 体しか起動しないフェーズも「他フェーズと同一 wave」なら適用対象**である（冷や読み skeptic と Markdown 推敲 agent は reviewer wave に相乗り / **meta-reviewer は反証バッチと同一メッセージ** — v2.61.0。起動タイミングの正本は design-notes/triage-dynamic-gates.md `## 8` / `## 8.5`）。真に単独 wave になるのは skeptic の fallback 起動だけ。**守られたかは publish 時に事後計測される** — `meta.json` の `toolUseId` から wave を復元し、**単独 wave が 3 連続以上**なら payload の `dispatch.verdict` が `serial` になり WARN が出る（orchestration-measurement.md `## 16` / GitHub issue #142・#149）。層ごとに wave が分かれること自体（explorer → reviewer → 反証）は `layered` で、違反ではない。**ただし `serial` は 3 連続を要求するので「reviewer 5 体のうち 1 体だけ先に出した」型を取り逃す**（実測: fleet span の 20% ＝ 9 分を失った回が `layered` 判定だった）。`agents.explorer_waves` も explorer 層しか数えない。**全層を見るのは `measurement_gaps` の `wave-split`**（v2.85.1 / 期待 wave 本数との突合 / `## 16`）で、**v2.91.0 から WARN を出す**（偽陽性 2 型が同定できたので測定段階を抜けた / #172。実測では判定可能な直近 5 レビュー中 4 件が本物の違反で、既存 2 経路は 4 件とも取り逃していた）。**3 経路とも事後計測で、実行中には止まらない**（実行中の歯止めは下の発行直前チェックポイント）。→ 根拠と実測: `design-notes/orchestration-rationale.md`
 
 **発行直前チェックポイント（複数体を起動する全フェーズ / GitHub issue #220）**: 一括発行の**直前には必ず単独のステップがある**（reviewer 層は `agent_ctx_file` の書き出し ＝ `## 3.5` / 他の層は `review-timing.sh mark` の打点）。**そのステップの応答でこの wave に出す Agent call を列挙し、次の応答で列挙どおりに発行する。** 列挙するのは Phase 0 で確定済みの構成（reviewer 全行 + 相乗りする skeptic + specialist。self-review では Markdown 推敲 agent も）であって、**wave 本数の自己申告ではない**（申告は破った自覚を前提にするので系統的に「1」へ潰れる / #135）。**列挙より後に足したくなった観点は、同じ層へ後追いで発行しない** — 列挙をやり直して 1 メッセージで出し直す。実測の違反 7 件は 1 件を除いて全部「同一層が複数 wave に割れた」型で、`[2,3]`（先に 2 体出してから残りを次のメッセージ）が典型。→ 判定基準・撤去条件・却下した代替: `design-notes/orchestration-rationale.md`
 
@@ -102,14 +102,14 @@ HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid 2>/dev/null)
 
 | 対象 | 渡し方 | 備考 |
 |---|---|---|
-| **プロンプトテンプレート**（reviewer / explorer / specialist / meta / 反証 / skeptic / Markdown 推敲） | `${CLAUDE_PLUGIN_ROOT}/references/prompts/` 配下の**パスのみ**注入し、agent 自身に Read させる。**オーケストレーターは Read しない**。**パスは SKILL.md / 本ファイル群に書かれたフルパスを、`${CLAUDE_PLUGIN_ROOT}` の部分だけプラグインの実パスに置き換えて渡す**（`references/` を省いて短く書き直さない。agent の Read は変数を展開しない） | 複製係数が最大（同一の共通指示が全 agent に付く）。共通指示だけで約 7.3k tokens あり、6 体構成では約 44k tokens の出力複製になっていた。索引は reviewer-prompts.md / explorer-prompts.md。**フルパスの理由**（GitHub issue #282）: 短い形に `${CLAUDE_PLUGIN_ROOT}/` だけを足すと `references/` が落ち、agent は最初の Read に失敗して 2〜4 往復をプロンプト探しに使う（reviewer 665 体中 39 体。往復は 1 体あたりの cache_read を決める唯一のレバー / #190）。短い形は `validate_plugin_quality.py` の prompt-path 検査が止める |
+| **プロンプトテンプレート**（組み込みを包む agent / 仕様整合・コメント整合の reviewer / Markdown 推敲） | `${CLAUDE_PLUGIN_ROOT}/references/prompts/` 配下の**パスのみ**注入し、agent 自身に Read させる。**オーケストレーターは Read しない**。**パスは SKILL.md / 本ファイル群に書かれたフルパスを、`${CLAUDE_PLUGIN_ROOT}` の部分だけプラグインの実パスに置き換えて渡す**（`references/` を省いて短く書き直さない。agent の Read は変数を展開しない） | 複製係数が最大（同一の共通指示が全 agent に付く）。共通指示だけで約 7.3k tokens あり、6 体構成では約 44k tokens の出力複製になっていた。どの agent にどのプロンプトを渡すかは、各 skill の Step ファイルが書く。**フルパスの理由**（GitHub issue #282）: 短い形に `${CLAUDE_PLUGIN_ROOT}/` だけを足すと `references/` が落ち、agent は最初の Read に失敗して 2〜4 往復をプロンプト探しに使う（reviewer 665 体中 39 体。往復は 1 体あたりの cache_read を決める唯一のレバー / #190）。短い形は `validate_plugin_quality.py` の prompt-path 検査が止める |
 | **diff**（`gh pr diff` / `git diff`） | `triage-signals.sh` が `$DIFF_FILE` に保存し、**パス + 担当ファイル名**を注入。agent は `diff-slice.sh` で担当ぶんを切り出す | メインコンテキストは diff 全文を**一度も読まない**（Phase 0 はシグナルダイジェストで回す）。large PR ほど効く |
 | PR コンテキストブロック | `fetch-pr-context.sh` の出力を `$PR_CTX_FILE` に保存し、**パスのみ**注入 | メインコンテキストは Phase 0 のタイプ判定のために 1 回だけ Read する |
 | AGENTS.md / CLAUDE.md（`## 4`） | **元ファイルのパスをそのまま**注入（コピーを作らない） | 既にディスク上にあるので追加コストゼロ。パスは `triage-signals.sh` の `## agents-md` が出す |
 | explorer 結果（review Step 5 / self-review Step 4 の選択的注入） | **従来どおりインラインで注入する** | 選択的注入なので複製係数がほぼ 1（1 explorer → 依存する 1〜2 reviewer）。ファイル化すると explorer 体数ぶんの Write が増えて逆効果 |
 | **可変部の共通ブロック**（全 agent 共通の実値集合 / v2.63.0） | `triage-signals.sh` の `## meta` が出す `agent_ctx_file=` のパスに**オーケストレーターが 1 回だけ書き出し**、各プロンプトには**パスと focus 固有の差分だけ**を書く | 複製係数 = 体数で表中最大級。実測（issue #124）では reviewer 5 + skeptic 1 + meta 1 + 反証 3 の**計 10 本に同一ブロックを手書き**しており、wave 間のメイン時間 ≈16.1 分（fleet の 26%）がここに効いていた。中身は下記 |
 | **前回の指摘への修正**（`prior_fixes:` / self-review のみ / GitHub issue #298・#313） | **共通ブロックには入れず、reviewer と specialist にだけインラインで注入する**（skeptic・meta・反証・explorer には渡さない） | 確定事実と同じ理由。前回の指摘の場所と要旨は findings そのものなので、共通ブロックに入れると skeptic の独立性が壊れる。#313 で G-V ループの再レビューに skeptic が乗るようになり、この経路が常態になった。specialist には渡す — G-V ループの auto-fix 対象で多いのは specialist の BLOCKER で、その修正を確かめるのは同じ specialist |
-| **explorer の「確定事実」**（`## 確定事実（explorer 共通・裏取り済み）`） | **共通ブロックには入れず、reviewer にだけインライン注入する**（**specialist・skeptic には渡さない**）。**合計 10 行以内** | **意図的にファイル化しないインラインの枠（ほかに前回の指摘への修正）。** 共通ブロックに同梱すると skeptic にも届き、`triage-dynamic-gates.md ## 8.5` の「findings 非注入がこのレイヤーの設計の核」が壊れる（false-negative hunter が fleet の所見を前提にしてしまう）。10 行上限で複製コストは既に抑えられており、**独立性と引き換えにする価値がない** |
+| **explorer の「確定事実」**（`## 確定事実（explorer 共通・裏取り済み）`） | **共通ブロックには入れず、reviewer にだけインライン注入する**（**specialist・skeptic には渡さない**）。**合計 10 行以内** | **意図的にファイル化しないインラインの枠（ほかに前回の指摘への修正）。** 共通ブロックに同梱すると skeptic にも届き、`design-notes/triage-dynamic-gates.md ## 8.5` の「findings 非注入がこのレイヤーの設計の核」が壊れる（false-negative hunter が fleet の所見を前提にしてしまう）。10 行上限で複製コストは既に抑えられており、**独立性と引き換えにする価値がない** |
 
 > **判断基準は「複製係数」**（= その内容が何体のプロンプトに現れるか）。係数が 1 に近いものはインラインの方が安い（Write / Read の往復が増えるだけ）。係数が体数ぶん立つものは必ずパス渡しにする。**同一内容を 2 体以上に書くと分かった時点でパス渡しを検討する。**
 
@@ -167,12 +167,12 @@ reviewer / specialist の effort は **`high` に固定する**（2026-12-10 決
 |---|---|---|---|
 | explorer | 構成テーブルどおり | `medium`（**実行時 effort に連動させない**。収集の層。frontmatter を持たない起動なので spawn ごとに渡さないと、main と別のモデルの回に session の effort を継がない / CC 2.1.317・GitHub issue #483） | 構成テーブルどおり |
 | reviewer / specialist | 構成テーブルどおり（固定上限は triage-guide.md `## 7`） | `high` | 構成テーブルどおり |
-| meta-reviewer | 1 体・1 round（triage-dynamic-gates.md `## 8`） | `max` | フィルタ前の BLOCKER / CRITICAL が 1 件以上 |
-| 冷や読み skeptic | PR あたり 1 体・1 round（triage-dynamic-gates.md `## 8.5`） | `max` | high-risk surface を含む回（self-review の `--since` と `--rereview` の回は surface を問わない / #638）。v2.52.0 で high 起点に昇格し、v2.136.0 で xhigh/max 起点に戻し（#264）、#655 で effort を問わなくした |
-| 反証エージェント | **5 件ごと 1 体・本体上限 3 体 ＋ meta 由来の追加バッチ 1 体**（計 4 体 20 件 / v2.61.0。triage-dynamic-gates.md `## 9`）＝唯一の変動費 | **`high`**（v2.41.0 で `max` から引き下げ） | 対象（高 band BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）が 1 件以上 |
+| meta-reviewer | 1 体・1 round（design-notes/triage-dynamic-gates.md `## 8`） | `max` | フィルタ前の BLOCKER / CRITICAL が 1 件以上 |
+| 冷や読み skeptic | PR あたり 1 体・1 round（design-notes/triage-dynamic-gates.md `## 8.5`） | `max` | high-risk surface を含む回（self-review の `--since` と `--rereview` の回は surface を問わない / #638）。v2.52.0 で high 起点に昇格し、v2.136.0 で xhigh/max 起点に戻し（#264）、#655 で effort を問わなくした |
+| 反証エージェント | **5 件ごと 1 体・本体上限 3 体 ＋ meta 由来の追加バッチ 1 体**（計 4 体 20 件 / v2.61.0。design-notes/triage-dynamic-gates.md `## 9`）＝唯一の変動費 | **`high`**（v2.41.0 で `max` から引き下げ） | 対象（高 band BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）が 1 件以上 |
 | Markdown 推敲（self-review のみ / v2.131.0） | 1 体（reviewer wave に相乗り。体数の上限の外） | `high`（**実行時 effort に連動させない**。推敲の厚みを揺らさない） | md の散文の追加・変更があり writing-polish が有効なとき（`md-polish-guide.md`） |
 
-Round 2（追加 explorer・再起動 reviewer）は起動しない（2026-12-10 決定 / #655。triage-dynamic-gates.md `## 8`）。
+Round 2（追加 explorer・再起動 reviewer）は起動しない（2026-12-10 決定 / #655。design-notes/triage-dynamic-gates.md `## 8`）。
 
 > **反証 effort の引き下げは scoring-guide の不変条件に依存している**（BLOCKER / CRITICAL は `refuted` でも `severity-inflated` でも報告から消さず係争注記を付ける）。**不変条件を緩める変更をするときは、反証 effort を `max` に戻すかどうかを同時に判断すること。**
 
@@ -243,7 +243,7 @@ git show "origin/<base>:<path>" || git show "<base>:<path>"
 - **どちらのコマンドも解決できない場合は検算不能**として理由欄に `base 検算: 未実行（base ref 未解決）` を残す（silent に飛ばさない）
 - **確認できたら理由欄に `base 検算: <結果>（git show <base>:<path>）` と残す**（reviewer 側の申告と二重に降格しないため。判別規約は `scoring-guide.md`）
 
-**なぜオーケストレーター側にも要るか**: reviewer は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」で縛られているが、**冷や読み skeptic はこの規約を継承していない**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` が `reviewer-common.md` を参照するのは worktree セットアップと出力フォーマットの 2 点だけ）。実測（issue #124）では skeptic が「0 行取込でグリッドが全消えするのは本 diff 由来の退行」と主張し、オーケストレーターがそれを支持してユーザーに伝えたあと、反証レイヤーが `refuted`(axis: pre-existing) で覆した — **`git show <base>:<file>` 1 コマンドで決まる事実**だった。
+**なぜオーケストレーター側にも要るか**: reviewer は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」で縛られているが、**冷や読み skeptic はこの規約を継承していない**（旧版の skeptic のプロンプトが `reviewer-common.md` を参照したのは worktree セットアップと出力フォーマットの 2 点だけ。skeptic は GitHub issue #712 で外した）。実測（issue #124）では skeptic が「0 行取込でグリッドが全消えするのは本 diff 由来の退行」と主張し、オーケストレーターがそれを支持してユーザーに伝えたあと、反証レイヤーが `refuted`(axis: pre-existing) で覆した — **`git show <base>:<file>` 1 コマンドで決まる事実**だった。
 
 **影響の非対称**: 反証レイヤーは BLOCKER / CRITICAL（と high-risk surface の緩和帯）の指摘がある回にしか走らないので、**MAJOR だけの回では誰も検算せず誤帰属がそのまま報告される**。本検算は指摘の重さに依存しない決定的な手順なので、その穴を塞ぐ位置にある。
 

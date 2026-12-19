@@ -4,7 +4,7 @@ Phase 0 はレビュー実行前にメインコンテキストで diff を分析
 
 > **review の Phase 0（Stage 0〜2）は GitHub issue #712 で起動しなくなった**（self-review は #691）。どちらの skill も中核は組み込みの `/code-review high` で、観点別の構成を決めない。今の手順が引くのは `## 3` の観点判定表の comment-accuracy の行（コメント整合の起動条件）と、`### 6.2` の規模帯（payload の `size_tier`）、`## 2.6` の review の種類（payload の `review_kinds`）だけ。残りの節は `scripts/plan-reviewers.sh`（今は仕様ソースを探すのに使う）と `scripts/lib/reviewer_plan.py` が複製している表の正本として残している。
 
-**本ファイルは Phase 0（Stage 0〜2 のエージェント構成決定）で必要な範囲だけを持つ。** 動的ラウンド（meta-reviewer / 冷や読み skeptic / 反証レイヤー。Round 2 は起動しない / #655）の起動ゲートは `triage-dynamic-gates.md` に切り出してあり、**そのフェーズの起動可否を判断する段になってから Read する**。実行手順は `orchestration-dynamic-rounds.md`、設計判断の履歴は `design-notes/`。節番号は分割前のものを維持している。
+**本ファイルは Phase 0（Stage 0〜2 のエージェント構成決定）で必要な範囲だけを持つ。** 動的ラウンド（meta-reviewer / 冷や読み skeptic / 反証レイヤー。Round 2 は起動しない / #655）の起動ゲートは `design-notes/triage-dynamic-gates.md` に切り出してあり、**そのフェーズの起動可否を判断する段になってから Read する**。実行手順は `design-notes/orchestration-dynamic-rounds.md`、設計判断の履歴は `design-notes/`。節番号は分割前のものを維持している。
 
 ## 1. Phase 0 概要
 
@@ -151,7 +151,7 @@ diff パターンマッチで各観点の必要性を判定する。
 | config | `.env*`, `*.config.*`, `Dockerfile`, `docker-compose.*`, `.github/workflows/**` の変更 |
 | cross-cutting | 共通モジュール（`utils/`, `helpers/`, `shared/`, `common/`, `lib/`）の変更 |
 | layer-responsibility | `## focus-signals` に `layer-responsibility` が出ている（注入対象の AGENTS.md / CLAUDE.md が、ディレクトリ名と役割語を同じ行に持つ = 層の役割を文書化している、かつ core の変更がある）。シグナルが出ていなくても、Phase 0 で読んだ規約に層の役割が書かれていれば起動してよい。**束ねず単独で起動する**（`## 7`。**ただし設計バンドルに入る**） |
-| pattern-consistency | コードの変更ファイル数 >= 10（core と test を数え、doc・生成物は数えない。`## focus-signals` の `pattern-consistency` が件数を出す。閾値は `triage-signals.sh` の `PATTERN_MIN_FILES` に複製してあり、テストが突き合わせる / GitHub issue #295）、**または** `## focus-signals` に `import-added` が出ている（core のファイルに import / from-import / export-from / use / using / require / include の行を足した。足した依存の向きが同じ層の既存ファイルと揃っているかは、変更ファイルが少なくても diff の中だけでは分からない。テスト・doc・生成物の行は数えない / GitHub issue #606。担当は `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/pattern-consistency.md` の「新しく足した import・依存の向き」） |
+| pattern-consistency | コードの変更ファイル数 >= 10（core と test を数え、doc・生成物は数えない。`## focus-signals` の `pattern-consistency` が件数を出す。閾値は `triage-signals.sh` の `PATTERN_MIN_FILES` に複製してあり、テストが突き合わせる / GitHub issue #295）、**または** `## focus-signals` に `import-added` が出ている（core のファイルに import / from-import / export-from / use / using / require / include の行を足した。足した依存の向きが同じ層の既存ファイルと揃っているかは、変更ファイルが少なくても diff の中だけでは分からない。テスト・doc・生成物の行は数えない / GitHub issue #606。担当は 旧版の `pattern-consistency.md`（GitHub issue #712 で削除） の「新しく足した import・依存の向き」） |
 | spec-compliance | `session-context.md`（branch が今のブランチと一致し、`issue_id` か本文があるもの）/ Issue ファイル / knowledge ファイルが存在する、self-review に `--spec` で仕様ファイルが渡された、review で PR に紐づく Issue（`closingIssuesReferences`）がある、または repo の仕様書がある（diff が触った・session-context / Issue ファイル / PR 本文 / PR に紐づく GitHub Issue の本文が言及した。パスの要素に `docs` / `spec` / `adr` / `designs` / `features` などを持つ文書。plan が `doc_locate.py` で探す / GitHub issue #352） |
 | ui-quality | フロントエンド変更（`.tsx`/`.jsx`/`.vue`/`.svelte`/`components/`/`pages/`/`app/`）・翻訳 / 文言ファイル（`locales/`/`locale/`/`i18n/`/`messages/`。文言の短縮で落ちた情報を見る / GitHub issue #272）、または diff に `aria-`/`role=`/`<img`/`<button`/`tabindex`/`onClick`/`onKeyDown` 等のアクセシビリティ・インタラクション関連の変更がある |
 | doc-substance | **高価値 doc**（`CLAUDE.md` / `AGENTS.md` / `CONTRIBUTING*` / `README*` / `.claude/adr/**` / `.claude/designs/**` / 決定系 doc（`## decision-docs` に挙がるもの。`## focus-signals` の `doc-substance` にも数えてある））の prose 変更を含む、**または** 任意 `*.md` で実質 prose 変更（frontmatter / list マーカー / link-only 行を除いた追加・変更 prose 行が概ね 10 行以上）、**または** 既存の節の書き換え（`## focus-signals` の `doc-rewritten-lines` が 3 以上 = 消えた側の語を持つ行。変えた節と変えていない節の矛盾を照合する / GitHub issue #269）。混在 PR（`*.md` < 80%）で doc 内容が無観点で素通りするのを防ぐ。詳細・起動の絞り込みは下記「doc-substance の起動（重要度ゲート）」 |
@@ -163,7 +163,7 @@ doc の内容妥当性を **2 軸**（A 主張の真偽: コード整合・論�
 **起動条件（経路によらず共通）**: 次のいずれかを満たすとき起動する。満たさない doc 変更（typo 修正・整形・frontmatter のみ・link-only）には付けない。
 - **高価値 doc**（`CLAUDE.md` / `AGENTS.md` / `CONTRIBUTING*` / `README*` / `.claude/adr/**` / `.claude/designs/**` / 決定系 doc（`## decision-docs` に挙がるもの。`## focus-signals` の `doc-substance` にも数えてある））の prose 変更を含む
 - **または** 任意 `*.md` で実質 prose 変更（frontmatter / list マーカー / link-only 行を除いた追加・変更 prose 行が概ね 10 行以上）
-- **または** 既存の doc の節の書き換え（`## focus-signals` の `doc-rewritten-lines` が 3 以上）。短い書き換えでも、変えた節が同じ文書の変えていない節と矛盾しうる（GitHub issue #269 / `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/doc-substance.md` の「変えた節と変えていない節の照合」）。消した規範の適用範囲が狭まる・旧前提の理由の文が残る、も書き換えで起きる（GitHub issue #279）。2 行以下は typo・言い回しの修正とみなして数えない
+- **または** 既存の doc の節の書き換え（`## focus-signals` の `doc-rewritten-lines` が 3 以上）。短い書き換えでも、変えた節が同じ文書の変えていない節と矛盾しうる（GitHub issue #269 / 旧版の `doc-substance.md`（GitHub issue #712 で削除） の「変えた節と変えていない節の照合」）。消した規範の適用範囲が狭まる・旧前提の理由の文が残る、も書き換えで起きる（GitHub issue #279）。2 行以下は typo・言い回しの修正とみなして数えない
 
 この条件を 2 つの起動経路の両方に適用する:
 
@@ -183,7 +183,7 @@ doc の内容妥当性を **2 軸**（A 主張の真偽: コード整合・論�
 ### React/Next.js 判定
 
 `package.json` に `react` / `next` が含まれる場合、bug-detection に **vercel-best-practices** 観点を追加する。
-さらに UI 変更を検出した場合は ui-quality 観点も併用し、内部で同梱 reference `${CLAUDE_PLUGIN_ROOT}/references/modern-web-checklist.md`（Chrome Modern Web Guidance を Baseline ベースで照合可能にしたチェックリスト）に準拠させる。
+さらに UI 変更を検出した場合は ui-quality 観点も併用し、内部で同梱 reference 旧版の `modern-web-checklist.md`（GitHub issue #712 で削除）（Chrome Modern Web Guidance を Baseline ベースで照合可能にしたチェックリスト）に準拠させる。
 
 ### 外部ライブラリ最新仕様の参照
 
@@ -203,9 +203,9 @@ diff に以下の **危険パターン** が検出された場合、対応する
 
 **判定の原則**:
 - 文字列マッチは false positive を伴うが、specialist の役割は「人間判断を促す」ことなので積極的に起動して問題ない。**トリガー感度（検出正規表現）は effort に関わらず変更しない**（recall 直撃のため）
-- specialist には `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と、対応する Focus テンプレート `${CLAUDE_PLUGIN_ROOT}/references/prompts/specialist/<key>.md` を Read させる（reviewer の Focus テンプレートの位置に specialist のテンプレートが入る。渡し方は orchestration-guide.md `## 3.5`）
+- specialist には `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と、対応する Focus テンプレート 旧版の `<key>.md`（GitHub issue #712 で削除） を Read させる（reviewer の Focus テンプレートの位置に specialist のテンプレートが入る。渡し方は orchestration-guide.md `## 3.5`）
 - specialist の指摘は **大半が BLOCKER または CRITICAL** になるため、低 confidence でも報告マトリクスで人間に届く
-- specialist は reviewer 枠とは別カウント（specialist 起動で reviewer 枠を圧迫しない）。**体数は `## 7` の固定上限（3 体）と `### 6.2` の規模キャップの min**（規模側は small 1 体 / medium 2 体。`--focus` の回と、語彙内の観点が残る `--exclude` の回と、self-review の `--since`（delta）と `--rereview` の回は固定上限だけ）: 複数 red-flag ヒット時は常に束ねて該当テンプレートを連結注入する（specialist-guardrail-bypass のみ単独 1 体を維持。個別起動はしない / 2026-12-10 決定・#655）。束ね時の出力規約は `${CLAUDE_PLUGIN_ROOT}/references/prompts/bundle-rules.md` を参照
+- specialist は reviewer 枠とは別カウント（specialist 起動で reviewer 枠を圧迫しない）。**体数は `## 7` の固定上限（3 体）と `### 6.2` の規模キャップの min**（規模側は small 1 体 / medium 2 体。`--focus` の回と、語彙内の観点が残る `--exclude` の回と、self-review の `--since`（delta）と `--rereview` の回は固定上限だけ）: 複数 red-flag ヒット時は常に束ねて該当テンプレートを連結注入する（specialist-guardrail-bypass のみ単独 1 体を維持。個別起動はしない / 2026-12-10 決定・#655）。束ね時の出力規約は 旧版の `bundle-rules.md`（GitHub issue #712 で削除） を参照
 
 ### PR コンテキストによる観点追加（review skill のみ）
 
@@ -242,7 +242,7 @@ review の Step 1（`skills/review/references/step-1.md`）が保存した PR �
 - 複数モジュール間のデータフローに影響
 - explorer が「複雑」と報告した領域
 
-**冗長ペア（x2）は起動しない**（`## 7` / 2026-12-10 決定・#655）。上記条件を満たしても 1 体で起動し、Angle A / B を両方その 1 体のプロンプトに内挿する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/angles.md`）。条件判定は行う（angle 内挿の要否を決めるため）。
+**冗長ペア（x2）は起動しない**（`## 7` / 2026-12-10 決定・#655）。上記条件を満たしても 1 体で起動し、Angle A / B を両方その 1 体のプロンプトに内挿する（旧版の `angles.md`（GitHub issue #712 で削除））。条件判定は行う（angle 内挿の要否を決めるため）。
 
 ### 冗長ペアの angle（分析の切り口）
 
@@ -308,16 +308,16 @@ Phase 0 の出力はエージェント構成テーブルとして表示する。
 | wave | 条件 | 本数 |
 |---|---|:---:|
 | explorer | explorer を 1 体以上配置した場合 | 0 / 1 |
-| reviewer（+ 冷や読み skeptic の相乗り・triage-dynamic-gates.md `## 8.5` / self-review は + Markdown 推敲 agent の相乗り・`md-polish-guide.md`） | 常時 | 1 |
-| **meta-reviewer + 反証（Phase 5.6 / 5.9 を同一 wave で一括発行**・v2.61.0） | いずれかが起動条件を満たす（meta: BLOCKER/CRITICAL が 1 件以上／反証: 対象指摘が 1 件以上 — 高 band の BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94。triage-dynamic-gates.md `## 8` / `## 9`） | 0 / 1 |
-| 追加反証バッチ（meta 由来指摘が反証ゲートに該当したときのみ・triage-dynamic-gates.md `## 9`） | meta が起動し、かつ meta 単独由来の指摘が反証ゲートに該当 | 0 / 1 |
+| reviewer（+ 冷や読み skeptic の相乗り・design-notes/triage-dynamic-gates.md `## 8.5` / self-review は + Markdown 推敲 agent の相乗り・`md-polish-guide.md`） | 常時 | 1 |
+| **meta-reviewer + 反証（Phase 5.6 / 5.9 を同一 wave で一括発行**・v2.61.0） | いずれかが起動条件を満たす（meta: BLOCKER/CRITICAL が 1 件以上／反証: 対象指摘が 1 件以上 — 高 band の BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94。design-notes/triage-dynamic-gates.md `## 8` / `## 9`） | 0 / 1 |
+| 追加反証バッチ（meta 由来指摘が反証ゲートに該当したときのみ・design-notes/triage-dynamic-gates.md `## 9`） | meta が起動し、かつ meta 単独由来の指摘が反証ゲートに該当 | 0 / 1 |
 
 - **下限 = Phase 0 で確定している wave**（explorer の有無 + reviewer の 1 本）。**上限 = 上表の各行の最大値の総和**（例に依存せずこの算式で出す）
 - Round 2（Phase 5.5）は起動しないので wave に数えない（2026-12-10 決定 / #655）
 - 例（large 帯 / explorer 2 体配置）: 下限 = 1（explorer）+ 1（reviewer）= 2、上限 = 2 + 1（meta+反証）+ 1（追加反証）= 4 なので `直列 wave: 2〜4（explorer → reviewer+skeptic → [meta+反証] → [追加反証]）`。small 帯は explorer の規模キャップが 0 体なので、下限 1・上限 3 になる
 - **括弧内の列挙と上限の数を必ず突き合わせる**。ここがズレると wave 可視化の唯一の出力が誤った目安を提示する
 - **wave 単価は medium / high の値で出す**（explorer wave 約 2 min・以降の wave 約 2〜5 min）。構成は実行時 effort で変わらないので effort で分けない（xhigh / max で回した旧データの値は orchestration-measurement.md `## 15` に残る）。**実測値の正本は orchestration-measurement.md `## 15`** で、本節と Phase 0 出力は提示に留める（数値を両方に書かない）。「以降の wave」の値は agent 実行時間とオーケストレーターの統合作業の**合算**で、内訳は分離済み（`orchestration-measurement.md ## 15` の 2 行。medium / high では統合作業の約 1 分が 4 割を占める）
-- 実測が上限に張り付くようなら、削る候補は wave であって体数ではない（triage-dynamic-gates.md `## 8.5` の相乗り）
+- 実測が上限に張り付くようなら、削る候補は wave であって体数ではない（design-notes/triage-dynamic-gates.md `## 8.5` の相乗り）
 
 ### 5.2 `models=`（実行世代の表示 / v2.108.0 / GitHub issue #210）
 
@@ -402,7 +402,7 @@ core が 0（テスト・doc のみの PR）の場合は `## 2.5` のモード�
 - **削る**: explorer / reviewer / specialist の体数
   - 規模キャップを掛けるか（`--focus` の回・語彙内の観点が残る `--exclude` の回・帯が `unknown` の回・self-review の `--since`（delta）と `--rereview` の回は掛けない）は plan だけが判定し、オーケストレーターは帯を手で当てない
 - **削らない**: reviewer 個々の effort（固定 `high`。orchestration-guide.md `## 5`）、冷や読み skeptic（5.8）、meta-reviewer（5.6）、反証レイヤー（5.9）、self-review の Markdown 推敲 agent（体数の上限の外。core が 0 行の doc だけの変更でも起動する）。いずれも 1〜数体で、小さな diff ほど 1 体あたりの費用対効果が高い
-- 動的層の起動は帯ではなく変更の中身で決める（2026-12-10 決定 / #655。起動条件の正本は triage-dynamic-gates.md）: skeptic は high-risk surface があるとき（`--since` / `--rereview` は surface を問わない）、meta-reviewer は BLOCKER/CRITICAL が 1 件以上のとき、反証は対象が 1 件以上のとき（高 band の BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）。Round 2 は起動しない。**以前あった meta-reviewer の `small` 帯の例外（BLOCKER 不在ならスキップ）と、`cap_source=size` の回の Round 2 の 1 段圧縮は廃止した**（同じ決定。経緯は `design-notes/triage-rationale.md` と `design-notes/orchestration-rationale.md`）
+- 動的層の起動は帯ではなく変更の中身で決める（2026-12-10 決定 / #655。起動条件の正本は design-notes/triage-dynamic-gates.md）: skeptic は high-risk surface があるとき（`--since` / `--rereview` は surface を問わない）、meta-reviewer は BLOCKER/CRITICAL が 1 件以上のとき、反証は対象が 1 件以上のとき（高 band の BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）。Round 2 は起動しない。**以前あった meta-reviewer の `small` 帯の例外（BLOCKER 不在ならスキップ）と、`cap_source=size` の回の Round 2 の 1 段圧縮は廃止した**（同じ決定。経緯は `design-notes/triage-rationale.md` と `design-notes/orchestration-rationale.md`）
 
 ### 6.4 Phase 0 が判断できない場合のフォールバック構成
 
@@ -425,7 +425,7 @@ self-review に `--since=<tree>` が渡され、`## delta` が `scope_mode=delta
   - Stage 1 の型判定（spec-compliance・Markdown 推敲）は従来どおり行う。`--spec` や session-context（`issue_id` か本文があるもの）があれば spec-compliance は起動する
 - **体数**: 前回の対象の観点は `--focus` と同じく**規模キャップの外**に置き、専任の reviewer を起動する（相乗りにすると、修正の確認が他の観点の片手間になる）。ただし `## 7` の固定上限は超えない — 超える分の観点だけを近い観点の reviewer に相乗りさせる。観点のキーが specialist や `recall-skeptic` / `meta` の行の割り当ては prior-fixes-guide.md の 1 節。残りの観点と explorer には `## 7` の固定上限だけを掛け、`delta_size_tier` の規模キャップは掛けない（2026-12-09 決定 / GitHub issue #638。指摘に応じた直後の差分は小さいことが多く、規模で体数を下げると見落としが残る）
 - **担当ファイル**: delta のファイル一覧を `diff-slice.sh <delta_file> --list` で取り、`## files` と合わせて割り当てる。delta には、base の状態へ戻して diff 全体から外れたファイルも入る（`## files` には出ない）。漏らすと、戻したことで壊れた呼び出し側を誰も見ない
-- **run の中のゲート**: 冷や読み skeptic は surface を問わず起動する（triage-dynamic-gates.md `## 8.5` の「修正を確かめる回の例外」/ #638）。meta-reviewer と反証は通常の回と同じ条件（`### 6.3`）で起動し、帯では判定しない
+- **run の中のゲート**: 冷や読み skeptic は surface を問わず起動する（design-notes/triage-dynamic-gates.md `## 8.5` の「修正を確かめる回の例外」/ #638）。meta-reviewer と反証は通常の回と同じ条件（`### 6.3`）で起動し、帯では判定しない
 - **payload の `size_tier` は diff 全体の帯のまま**（`### 6.2` の「payload の `size_tier` に出す」の例外）。delta の帯は publish が `review_scope.delta_size_tier` に載せる。retro は delta の回を `size_tier` で層別する表から外す
 - **delta が空**（`delta_files=0`。修正が何も変えなかった回と、変更が未追跡ファイルだけの回。delta は追跡しているファイルに限る）: 前回の対象があれば、その観点の reviewer だけで直ったかを確かめる（plan は呼ばない。plan は最小保証と仕様ソースの spec-compliance を必ず足すので、この回の構成は表せない）。冷や読み skeptic も上の「run の中のゲート」のとおり起動する。前回の対象も無ければ skeptic を含めて agent を起動せず指摘 0 件で終え（`recall_skeptic.skip_reason` は `no-surface`。読む差分も前回の対象も無いので、修正を確かめる回の例外の外とする）、`mark t1` と `mark wave` を続けて打つ。`--embed` なら `findings: []` の FINDINGS_JSON と marker を返し、publish する（空の delta を返さずに止めると、呼び出し元が止まり方を決められない）
 - **`--focus` / `--exclude` と一緒のとき**（読む範囲は delta のまま。skeptic と反証は `scope` でスキップする。`--exclude` の値が語彙外だけの回は絞り込みに数えず、`--exclude` が無い回と同じに扱う — skeptic と反証も動かし、規模キャップも掛ける / GitHub issue #535）:
@@ -447,10 +447,10 @@ self-review に `--since=<tree>` が渡され、`## delta` が `scope_mode=delta
 - **設計バンドルは常時使う**（下の観点バンドルの項）
 - **self-review の Markdown 推敲 agent はこの表の枠の外**（reviewer にも specialist にも数えない。条件を満たせば 1 体。起動条件の正本は `md-polish-guide.md` の 1 節）。観点バンドルにも入らない
 
-- **冗長ペアは起動しない**（2026-12-10 決定 / #655。以前は xhigh / max 専用だった）。ペア条件（`## 4` の冗長度判定）成立時も 1 体とし、Angle A / B を両方その 1 体のプロンプトに内挿する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/angles.md`）
-  - **補償の実態を正確に**: 反証レイヤーの `confirmed` は「複数エージェント検出 +15」と同じ発火源だが（scoring-guide.md）、反証対象は**報告マトリクス通過見込みの指摘に限られる**（triage-dynamic-gates.md `## 9`）。つまり **閾値直下の指摘（通常 surface の CRITICAL 70 台・MAJOR 80-94）をペアの +15 が報告側へ押し上げていた効果は補償されない**。この帯の recall 低下は縮小のコストとして許容し、severity 別件数（下記ロールバック条件）で監視する
+- **冗長ペアは起動しない**（2026-12-10 決定 / #655。以前は xhigh / max 専用だった）。ペア条件（`## 4` の冗長度判定）成立時も 1 体とし、Angle A / B を両方その 1 体のプロンプトに内挿する（旧版の `angles.md`（GitHub issue #712 で削除））
+  - **補償の実態を正確に**: 反証レイヤーの `confirmed` は「複数エージェント検出 +15」と同じ発火源だが（scoring-guide.md）、反証対象は**報告マトリクス通過見込みの指摘に限られる**（design-notes/triage-dynamic-gates.md `## 9`）。つまり **閾値直下の指摘（通常 surface の CRITICAL 70 台・MAJOR 80-94）をペアの +15 が報告側へ押し上げていた効果は補償されない**。この帯の recall 低下は縮小のコストとして許容し、severity 別件数（下記ロールバック条件）で監視する
   - **angle 内挿時の scoring**: 1 体内で両 angle が同一問題に到達しても「ペア合意 +10」は付けず、「片方のみ検出 -5」も適用しない（独立性が担保されないため。scoring-guide.md の両項は冗長ペアが実際に起動した回だけ発火するので、今の構成では発火しない）
-- **観点バンドル**: 起動条件を満たした観点数が reviewer 上限を超える場合、近接観点を 1 体に束ねて**可能な限り**吸収する（例: error-handling + comment-accuracy + type-design / config + dependency）。1 体あたり 3 観点まで。**bug-detection / security / spec-compliance / claude-md-compliance / layer-responsibility は束ねず単独を維持**する（指摘密度が高く attention 希釈の代償が大きい観点。layer-responsibility は探索量が結果を決める観点で、claude-md-compliance に同居させた版は 6 回とも層の指摘を本文に出せず、専任の reviewer だけが拾えた / GitHub issue #261）。束ね時の出力規約（focus キーは原観点・観点ごとに独立列挙・自己フィルタ禁止）は `${CLAUDE_PLUGIN_ROOT}/references/prompts/bundle-rules.md`を参照
+- **観点バンドル**: 起動条件を満たした観点数が reviewer 上限を超える場合、近接観点を 1 体に束ねて**可能な限り**吸収する（例: error-handling + comment-accuracy + type-design / config + dependency）。1 体あたり 3 観点まで。**bug-detection / security / spec-compliance / claude-md-compliance / layer-responsibility は束ねず単独を維持**する（指摘密度が高く attention 希釈の代償が大きい観点。layer-responsibility は探索量が結果を決める観点で、claude-md-compliance に同居させた版は 6 回とも層の指摘を本文に出せず、専任の reviewer だけが拾えた / GitHub issue #261）。束ね時の出力規約（focus キーは原観点・観点ごとに独立列挙・自己フィルタ禁止）は 旧版の `bundle-rules.md`（GitHub issue #712 で削除）を参照
   - **`comment-accuracy` が束ねられた場合も、self-review のコメント推敲（B 系統）の `## コメント推敲提案` ブロックは省略しない**（v2.45.0）。束ねは attention の配分の話であって出力契約の削減ではない。該当なしなら「該当なし」と明記する（Step 6 の見出しが silent に消えると、推敲ゼロが「提案が無かった」のか「観点が薄まって見なかった」のか区別できなくなる）。**バンドル相乗りでも `comment_polish.fired` は `true`** — 専任 reviewer の有無で切ると束ねる回で常に false になる（orchestration-measurement.md `## 16`）
   - **設計バンドル（常時）**: `layer-responsibility` / `cross-cutting` / `type-design` / `pattern-consistency` のうち起動条件を満たしたものを、**1 体にまとめて先に枠を取る**（1 つだけなら単独、2 つ以上なら束ねる。この束ねだけは 4 観点まで）。置き場所・層の責務・型・命名は同じ「設計」の角度で 1 回読めば足り、別々の束ねに散らすより attention が揃う。medium の reviewer 上限 4 体では、最小保証の 2 体と単独の layer-responsibility で 3 枠が埋まり、残り 1 枠を test-quality / error-handling / comment-accuracy と取り合って設計系が落ちていた（opus-5-5・medium の 32 回で cross-cutting 6 回・type-design 4 回が欠損）。**この束ねでは layer-responsibility の単独維持を外す** — claude-md-compliance に同居させた版は層の指摘を出せなかった（#261）が、ここは規約照合ではなく設計の観点どうしの束ねなので別に扱う。効果は `missing_coverage` から設計系が消えるか、層の指摘が本文・付録に出続けるかで見る。以前は low / medium だけで、high 以上は layer-responsibility を単独で起動していた（2026-12-10 決定 / #655 で常時にした）
   - **容量と超過時の扱い**: 吸収容量は、起動した単独維持の観点数を S として「S +（reviewer 上限 − S）× 3」（上限 4 で単独 2 観点なら 8 観点、security も起動して 3 観点なら 6 観点。設計バンドルは 1 枠で 4 観点まで）。観点判定表は 18 観点あるため、フルスタックな大型 PR では超過しうる。**超過分は `missing_coverage` に「観点未起動: <focus>（reviewer 上限超過）」として必ず記録**し、レポートの欠損観点セクションに明示する（脱落を silent にしない）。超過が常態化する PR は、`--focus` で観点を分けた回し直しを促す。どの観点をどの体に束ねるかは plan が決める（`reviewer_plan.py` の `ADJACENCY` の順に並べ、空いている枠へ均等に割る。あふれたものは後ろから落ち、`dropped` 行の理由は `overflow`）

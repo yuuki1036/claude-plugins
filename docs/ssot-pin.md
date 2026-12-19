@@ -61,7 +61,7 @@ pin が守るのは**正本の節の中身を自分の文で書いている箇�
 - **置かない**: 節を指しているだけで中身を書いていない（「→ `## 4`」「正本: `## 13.1`」「`## 6` の手順に従う」）。
   正本が変わっても、指す先が残っている限りその文は古くならない
 - **その節の pin は置かない**: 書いている規則の正本が別の doc にある。同じ語が出てきても、その節の言い換えとは数えない。
-  例: 動的ラウンドの meta-reviewer と反証を同じメッセージで発行する手順は、`orchestration-dynamic-rounds.md` と `triage-dynamic-gates.md` が正本。一括発行の一般則（`orchestration-guide.md` の `## 0`）の言い換えではない。
+  例: 動的ラウンドの meta-reviewer と反証を同じメッセージで発行する手順は、`design-notes/orchestration-dynamic-rounds.md` と `design-notes/triage-dynamic-gates.md` が正本。一括発行の一般則（`orchestration-guide.md` の `## 0`）の言い換えではない。
   別の doc の節を言い換えているなら、その節の pin を検討する
 - **言い換えていても置かない（2026-11-28 決定 / GitHub #565）**: `orchestration-guide.md` の `## 0` にある、一括発行と完了待ちの一般則を code-review の外で言い換えている箇所。決めた時点で当たるのは、issue-workflow の start の F3.5・discover・doc-sync、feature-dev の Phase 2、design-doc の design-review、failure-journal の retro（SKILL.md と transcript-salvage.md）、harness-keeper の cc-catch-up。
   `## 0` の大半は review / self-review 専用の取り決め（skill 間の差分の表・wave の事後計測・発行直前チェックポイント）で、よく変わる。pin を置くと、review だけの変更のたびに外のプラグインで打ち直しが要る。

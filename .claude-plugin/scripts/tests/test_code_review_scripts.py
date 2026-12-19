@@ -7168,7 +7168,7 @@ class WaveSplitTest(TranscriptFixture):
     def test_skeptic_fallback_tail_solo_wave_is_deducted(self):
         """skeptic の fallback は**末尾の単独 wave**なので偽陽性（実測 08-24T05:40 / `[2,5,1]`）.
 
-        `triage-dynamic-gates.md ## 8.5` で reviewer 完了後の単独 1 体と規約で決まっている。
+        `design-notes/triage-dynamic-gates.md ## 8.5` で reviewer 完了後の単独 1 体と規約で決まっている。
         """
         self.write_transcript([[0, 10], [100, 110, 120, 130, 140], [200]], base=self.BASE)
         p = dict(self.agents(explorer=2, reviewer=5, verify=0),

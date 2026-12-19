@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @1b8745f4 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @d6a3bd92 -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @8467c7e6 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @f7ee5c1f -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 のスクリプトは 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。
@@ -97,7 +97,7 @@ return 仕様（**dual format**: 人間可読 markdown ＋ 機械可読 JSON、m
 
 - `--focus <観点>`: レビュー対象を特定の観点に絞る（例: `--focus "spec-compliance"`）。複数指定はカンマ区切り
 - `--exclude <観点1,観点2>`: 既に他 agent でカバー済みの観点をスキップする
-- **値は triage-guide.md `## 3` の観点判定表のキー（＝ `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/<key>.md` のファイル名）に限る**（例外は `--exclude md-polish` と `--exclude design-review` で、それぞれ Markdown 推敲と決定系 doc の design-review 委譲を止める。観点ではないので `--focus` には書けない）
+- **値は triage-guide.md `## 3` の観点判定表のキー（＝ `scripts/lib/reviewer_plan.py` の `FOCUS_KEYS`）に限る**（例外は `--exclude md-polish` と `--exclude design-review` で、それぞれ Markdown 推敲と決定系 doc の design-review 委譲を止める。観点ではないので `--focus` には書けない）
 - **効くのは self-review が自分で起動する部分だけ**: 仕様整合（`spec-compliance`）・コメント整合とコメント推敲（どちらも `comment-accuracy`）・別枠（`md-polish` / `design-review`）。語彙内のそれ以外の値は組み込みのレビューには効かない（組み込みは引数で観点を絞れない）。効かなかった値は Step 6 の **レビュー構成** の行に注記する（`missing_coverage` には入れない — 組み込みが見ているので欠損ではない）
 - 語彙外の値（例: `migration-safety`）は何も起動せず、レポートの「⚠️ 欠損観点」に `語彙外の focus: <値>` と書く（payload の `missing_coverage` には入れない。識別子の語彙検証で publish が落ちる）。黙って捨てると、呼び出し側の名前違いが「その観点は問題なし」に見える（GitHub issue #388・#535）
 
