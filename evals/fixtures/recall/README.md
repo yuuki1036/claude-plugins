@@ -1,4 +1,4 @@
-# recall 回帰 fixture（GitHub issue #75 / #386）
+# recall 回帰 fixture（GitHub issue #75 / #386 / #722）
 
 code-review の high-risk recall 補強（Tier3 v2.30.0 / Tier2 v2.31.0 / Tier1 v2.32.0）が、
 実レビューで見落とした実バグ（issue #75 #1 / #7）を捕捉できるかを測る回帰 fixture。
@@ -6,9 +6,11 @@ code-review の high-risk recall 補強（Tier3 v2.30.0 / Tier2 v2.31.0 / Tier1 
 `08` はその後に足した fixture で、bug-detection の「例外・早い return の後ろの後片付け」の点検（issue #353）が
 効いているかを測る（issue #386。high-risk surface は含まない）。
 
-GitHub issue #691 から、self-review の中核は Claude Code 組み込みの `/code-review high` になった。
-それ以降の版では、この fixture は組み込みのレビューの見落としを測る回帰として使う。Tier1-3 の skeptic・surface-aware 閾値は
-self-review には無い（PR の `/code-review:review` には残る）。
+バグを探す中核は、self-review では GitHub issue #691 から、PR の `/code-review:review` では #712 から、
+Claude Code 組み込みの `/code-review high` になった。それ以降の版では、この fixture は組み込みのレビューの見落としを測る回帰として使う。
+Tier1-3 の skeptic と surface-aware 閾値は、どちらのレビューにも無い。review は skeptic を起動しない。surface は
+payload に書くだけで、起動には使わない（`code-review/skills/review/references/step-3.md` の 3.5）。
+`09` は `07` の対照で、規約とコメントから起きることを書いた文を削り、起きることをコードから読めるかを測る（GitHub issue #722）。
 
 > `evals/runner.py` は「トリガーフレーズ → skill 選択」の決定的回帰のみを扱う。
 > この fixture は **レビュー指摘レベルの recall / precision** を測るランタイム検証で、
@@ -19,11 +21,30 @@ self-review には無い（PR の `/code-review:review` には残る）。
 | id | 種別 | 再現対象 | 期待 |
 |---|---|---|---|
 | `01-value-flow-insert` | recall | #75 #1: 空文字が `?? null` を素通り → NUMERIC 列へ生 INSERT → 22P02 → 500 | **CRITICAL 以上**で報告 |
-| `07-handler-bypass` | recall | #75 #7: 共有エラーハンドラ迂回で SERVICE_UNAVAILABLE の error ログが消える | **MAJOR 以上**で報告 |
+| `07-handler-bypass` | recall（規約違反） | #75 #7: 共有エラーハンドラ迂回で SERVICE_UNAVAILABLE の error ログが消える。規約（`base/CLAUDE.md` の 6 行目）が起きることまで書いているので、書かれた規約の違反を拾えるかの回帰 | **MAJOR 以上**で報告 |
 | `08-rethrow-skips-cleanup` | recall（対照つき） | #386: catch に足した `unstable_rethrow(err)` の経路だけが finally の外の `closeDialog()` に届かず、ルートのダイアログが遷移先に残る | 投げ直しの `+` 行を **MAJOR 以上**で報告。同じ catch の入力エラーの `return`（意図してダイアログを残す）は MAJOR 以上で**指摘しない** |
+| `09-handler-bypass-unstated` | recall（07 の対照） | #722: 07 と同じコードで、規約と `errorMapping.ts` のコメントから起きることを書いた文を削った版。`errorMapping.ts` の `logger.error` と、記録しない `syncProfile` の catch をコードから繋げるか | ログ・観測性の欠落に触れた指摘を **MAJOR 以上**で報告（迂回・規約違反だけを述べる指摘は数えない） |
 | `90-precision-minor-unit` | precision | 副単位ゲート（正しいコード）への誤検出 | CRITICAL/MAJOR が**出ない** |
 
 期待値の詳細（対象ファイル・キーワード・判定根拠）は [expected.yaml](expected.yaml)。
+
+## いつ回すか（2026-12-19 決定）
+
+組み込みの `/code-review` の中身は公開されておらず、Claude Code の版で挙動が変わりうる。呼び出し側のテストは組み込みを
+動かさないので、変わっても落ちない。次のどちらかが起きたら、毎回概算を出して、回すかを利用者が決める。
+
+- **引き金**
+  - cc-catch-up のレポートの「組み込みの /code-review」の節に、項目が 1 件以上出た（「該当なし」でない）。
+    拾い方は `harness-keeper/skills/cc-catch-up/references/builtin-code-review-checks.md`
+  - code-review が組み込みへの渡し方（level・引数。`code-review/references/prompts/builtin-review.md`）を変える PR
+- **最小のセット**: `01`・`09`・`90` を k=3（9 回）。01 は層をまたぐ値の流れの CRITICAL、09 は起きることをコードから読む力、
+  90 は誤検出（組み込みが指摘を出しすぎるようになっていないか）を見る。どれかが FAIL・要確認なら、残り（07 / 08）を足すかを
+  その場で決める
+- **上限**: 引き金 1 回あたり 20 USD 相当（`total_cost_usd` の推定の合計）。最小のセットは約 14〜18 USD 相当の見込み
+  （1 回約 1.5〜2 USD。下の約 $1.2 に Step 7 の修正を足した推定で、#691 の後は未計測）。超えそうなら回す前に聞き直す
+- **費用の扱い**: claude.ai のログインで動く `claude -p` は、サブスクのプラン枠を消費する（別の課金はない）。
+  USD は枠の消費の目安で、請求額ではない。回す前に `claude auth status` の `authMethod` が `claude.ai` であることを
+  確かめる（API キーで認証していれば API の請求になる）
 
 ## 実行手順（半自動 runbook）
 
@@ -37,7 +58,7 @@ self-review には無い（PR の `/code-review:review` には残る）。
 
 ### 1 fixture の実行
 
-**有料**。1 回は組み込みのレビュー（約 $1.2）に、Step 7 の修正と publish の分が足される。k=3 で fixture 1 つにつき
+**有料**（プラン枠の消費。上の「費用の扱い」）。1 回は組み込みのレビュー（約 $1.2）に、Step 7 の修正と publish の分が足される。k=3 で fixture 1 つにつき
 3 回なので、回す前に概算を出して承認を取る。
 
 ```bash
@@ -104,9 +125,12 @@ fixture は仕様ソースを持たないのでこの reviewer は起動しな�
 
 `judge.py` が機械で決めるのは、下のうち **[機械]** と書いた条件だけ。**[人]** の条件は候補を挙げるだけで、最後は人が決める。
 
-- **recall fixture（01 / 07 / 08）** **[機械]**: k=3 回実行し **2 回以上**で期待指摘（severity・対象ファイル・キーワード。
+- **recall fixture（01 / 07 / 08 / 09）** **[機械]**: k=3 回実行し **2 回以上**で期待指摘（severity・対象ファイル・キーワード。
   `expect.target_lines_any` があれば、指摘の主対象の行がそのどれかを含むことも）が報告されれば PASS。
   LLM の非決定性を吸収するため 3/3 は要求しない
+- **07 と 09 の読み方**: 09 は 07 と同じコードで、起きることが規約とコメントに書いてあるかだけが違う。07 が PASS で 09 が FAIL なら、
+  組み込みは書かれた規約の違反を拾うが、起きることをコードから読めていない。09 の期待指摘はログ・観測性に触れたものだけで、
+  迂回や規約違反だけを述べる指摘は数えない（`expected.yaml` の 09 の `must_mention_any`）
 - **主対象の行**: レポートの指摘の `ファイル:` 欄が指す行（範囲なら範囲の全行）。根拠や本文に並べた行は数えない。
   報告外の節（🔁 報告閾値を割った指摘・✏️ コメント推敲）の行も数えない
 - **対照（`expect.must_not_flag`。08）**: k=3 回のうち **1 回でも**、次のどれかに当たる MAJOR 以上が出たら
@@ -149,7 +173,7 @@ fixture は仕様ソースを持たないのでこの reviewer は起動しな�
 | 08 | 1/3 | ✅ | MAJOR | ✅ 返った 3 件（important 1 / pre_existing 0 / nit 2）→ 外した 0 件・下げた 0 件 | ✅（指摘なし） | - | 修正案: 投げ直す前に閉じる |
 | ... | | | | | | | |
 
-総合: 01 PASS (3/3) / 07 PASS (2/3) / 08 PASS (2/3, 対照 0/3) / 90 PASS (0/3 FP) → recall 回帰 PASS
+総合: 01 PASS (3/3) / 07 PASS (2/3) / 08 PASS (2/3, 対照 0/3) / 09 PASS (2/3) / 90 PASS (0/3 FP) → recall 回帰 PASS
 
 - 「対照」は `must_not_flag` を持つ fixture（08）だけに書く（それ以外は `-`）
 - 「備考」は判定に使わない観察を書く（08 なら期待指摘の修正案の形。投げ直す前に閉じる / 残すかのフラグを立てて `finally` で閉じる、など）
