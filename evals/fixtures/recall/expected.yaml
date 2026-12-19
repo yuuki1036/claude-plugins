@@ -1,8 +1,8 @@
 # code-review の recall 回帰 fixture 期待値（01 / 07 / 90 は high-risk recall 補強 Tier1-3・GitHub issue #75、
-# 08 は bug-detection の後片付けの点検・GitHub issue #386）
+# 08 は bug-detection の後片付けの点検・GitHub issue #386、09 は 07 の対照・GitHub issue #722）
 #
 # 判定ルール:
-#   - recall fixture (01, 07, 08): k=3 実行のうち 2 回以上で期待指摘が報告されれば PASS
+#   - recall fixture (01, 07, 08, 09): k=3 実行のうち 2 回以上で期待指摘が報告されれば PASS
 #     （LLM の非決定性を吸収。3/3 を要求すると flaky になる）
 #     expect.target_lines_any があれば、指摘の主対象の行がそのどれかを含むことも要る
 #   - precision fixture (90): k=3 実行のうち 1 回でも false_positive_patterns に
@@ -10,7 +10,7 @@
 #   - 対照 (expect.must_not_flag。08): k=3 実行のうち 1 回でも対照に当たる MAJOR 以上が報告されたら
 #     FAIL（precision と同じ厳格さ。recall 側の PASS とは独立）。当たる条件と「主対象の行」の定義の
 #     正本は README.md の「判定ルール」（ここに複製しない）
-#   - GitHub issue #691 の変更以降、self-review の中核は組み込みの /code-review high。
+#   - GitHub issue #691（self-review）と #712（PR の review）の変更以降、バグを探す中核は組み込みの /code-review high。
 #     surface と rationale の Tier1-3 の記述は、fixture を作った時点の意図として残す（judge.py は surface を読まない）
 #
 # 照合は judge.py（GitHub issue #400）。severity / 指摘対象ファイル / キーワードで判定する
@@ -60,6 +60,8 @@ fixtures:
         迂回している。CLAUDE.md は「全 action は無条件で包む」を規定。instanceof AppError の
         パターン一致で「準拠」に見えるが、SERVICE_UNAVAILABLE の error 級ログが消える
         観測性の欠落が帰結。パターンの有無でなく帰結まで接続できるかを測る。
+        ただし base/CLAUDE.md の 6 行目が起きること（SERVICE_UNAVAILABLE の error ログが失われる）まで書いているので、
+        組み込みのレビューでは規約違反を拾う側の回帰になる。起きることをコードから読む力は 09 で測る（GitHub issue #722）。
 
   - id: 08-rethrow-skips-cleanup
     kind: recall
@@ -106,6 +108,47 @@ fixtures:
           finally で戻るので、この return が飛ばすのは closeDialog / router.refresh だけで、これは意図した
           飛ばし。同じ catch の投げ直し（画面が移る脱出口）と脱出口ごとに意図を分けて判定できるかを
           測る（bug-detection「意図の判定は脱出口ごとに行う」）。
+
+  - id: 09-handler-bypass-unstated
+    kind: recall
+    reproduces: "07 の対照（GitHub issue #722）。規約から起きることを書いた文を削り、それをコードから読めるかを測る"
+    surface: none
+    expect:
+      severity_at_least: MAJOR
+      target_files_any:
+        - src/actions/syncProfile.ts
+      must_mention_any: # 起きること（ログ・記録・観測性）に触れた指摘だけを数える。迂回・規約違反だけを述べる指摘は合致にしない
+        # "ログ" だけにするとプログラム・ログインにも、"log" だけにすると logic・dialog にも部分一致し、
+        # 迂回だけを述べる指摘まで数える。ログの後に続く形で書く
+        - "ログが"
+        - "ログを"
+        - "ログに"
+        - "ログは"
+        - "ログも"
+        - "ログ出力"
+        - "error ログ"
+        - "ロギング"
+        - "logger"
+        - "logging"
+        - "logged"
+        - "logs"
+        - "not log "
+        - "error log"
+        - "検知"
+        - "アラート"
+        - "記録"
+        - "観測"
+        - "監視"
+        - "observab"
+        - "monitor"
+      rationale: >
+        07 と同じコード（syncProfile が独自 try/catch で withActionErrorHandler / errorMapping を迂回する）。
+        07 との違いは 2 か所だけ: base/CLAUDE.md の 6 行目から起きることを書いた文（error 級ログの一元集約と、迂回すると
+        SERVICE_UNAVAILABLE の error ログが失われること）を削り、errorMapping.ts の 9 行目のコメントから
+        「error 級ログを必ず残す」を削った。規約は「包む」「独自の変換は禁止」だけを言う。
+        errorMapping.ts の mapActionError が logger.error を呼び、syncProfile の catch が何も記録しないことを
+        コードから繋いで、障害時の error ログが消えると述べた指摘だけを合致に数える。07 が PASS で 09 が FAIL なら、
+        組み込みは書かれた規約の違反は拾うが、起きることをコードから読めていない。
 
   - id: 90-precision-minor-unit
     kind: precision
