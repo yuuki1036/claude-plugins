@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.22.3] - 2026-12-19
+
+### Fixed
+
+- 軽量フローの Step 3 に、ui-verify の `UI_VERIFY_*` の 5 行を受けたらターンを終えず、同じターンで分岐へ進むことを書いた（GitHub issue #697）。feature-dev の Phase 5.5 で、ui-verify の早期終了の 5 行を最後にターンが終わり、self-review へ進まなかった回があった（2026-12-17・観測 1 回）。dev-workflow の ui-verify 側と feature-dev の Phase 5.5 にも同じことを書いた
+
 ## [1.22.2] - 2026-12-18
 
 ### Changed

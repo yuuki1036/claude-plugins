@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.12] - 2026-12-19
+
+### Fixed
+
+- Phase 5.5 の Step 3 に、ui-verify の `UI_VERIFY_*` の 5 行を受けたらターンを終えず、同じターンで Step 4 へ進むことを書いた（GitHub issue #697）。2026-12-17 に、UI に影響しない変更で ui-verify が早期終了の 5 行を返したところでターンが終わり、Phase 6（self-review）へ進まなかった（観測 1 回）。README の Phase 5.5 の Step 3 と、dev-workflow の ui-verify 側にも同じことを書いた。手動確認（Step 3 の 3.）に当たる回はそちらへ進み、利用者の結果を待つためにターンを終えてよい
+
 ## [2.33.11] - 2026-12-18
 
 ### Changed

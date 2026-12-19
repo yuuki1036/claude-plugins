@@ -76,7 +76,8 @@ F7 が進め方を Issue から決めた回の「変えるなら返信で」も�
 - `DW=1`: `Skill` tool で `dev-workflow:ui-verify` を `verify --caller=lightweight-flow` で起動する。Issue や依頼が
   証跡・スクショの添付を求めるときだけ `--screenshot=need` を足す。ui-verify 内の確認（dev server の起動許可・
   ケース表・既存ブラウザの停止）は ui-verify の手順のまま通す（`--caller` は確認を省かない）。応答の最後の
-  `UI_VERIFY_RESULT=` の行で分岐する:
+  `UI_VERIFY_RESULT=` の行で分岐する。5 行は ui-verify の結果であってターンの終わりではないので、受けたらターンを終えず、
+  同じターンで分岐へ進む（5 行で止まると Step 4 以降が実行されない / GitHub issue #697）:
   - `pass` → Step 4 へ（`UI_VERIFY_UNCOVERED=` が `none` 以外なら報告に残す）
   - `fail` → fail したケース（`UI_VERIFY_REASON=`）を示し、直すか承知で進めるかを利用者に決めてもらう（直す → 修正して
     Step 2 から。承知 → fail したケースを報告に残して Step 4 へ）

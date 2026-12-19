@@ -55,7 +55,7 @@ chrome-devtools MCP を使って Web UI の動作確認・スタイル調整・�
 - `snap`: スクリーンショット収集（デフォルト desktop 1 枚、`--viewports=...` で複数 viewport 撮影）
 - dev server はセッション中保持し、タスク完了ごとの再起動を避ける
 - 複数ステップの E2E が必要な場合は公式 skill `webapp-testing` へ委譲
-- `--caller=<feature-dev|lightweight-flow>`: feature-dev の Phase 5.5 / issue-workflow の軽量フローから呼ぶ口。UI に影響する変更か（`scripts/ui-impact.sh`。未コミットの変更と未追跡のファイルを見る）を先に判定し、該当しなければブラウザを開かず skipped を返す。結果は応答の最後の `UI_VERIFY_*` の 5 行。確認（dev server の起動許可・ケース表など）は省かない。無操作の自動続行（askUserQuestionTimeout）の回答は許可・確認とみなさない（起動しない・実行しない）
+- `--caller=<feature-dev|lightweight-flow>`: feature-dev の Phase 5.5 / issue-workflow の軽量フローから呼ぶ口。UI に影響する変更か（`scripts/ui-impact.sh`。未コミットの変更と未追跡のファイルを見る）を先に判定し、該当しなければブラウザを開かず skipped を返す。結果は応答の最後の `UI_VERIFY_*` の 5 行で返す。出した後もターンを終えず呼び出し元の手順へ戻る（直接呼んだ回は 5 行で終えてよい）。確認（dev server の起動許可・ケース表など）は省かない。無操作の自動続行（askUserQuestionTimeout）の回答は許可・確認とみなさない（起動しない・実行しない）
 - verify・tune・snap のブラウザ基盤は chrome-devtools。`browser_connect` が既定（default）なら起動ラッパがいつも `--isolated` を付け、起動のたびに一時プロファイルを作るので、別のセッションと取り合わない。認証が要る画面は毎回ログインを頼む（パスワードは入力しない）。Claude in Chrome は利用者が名指ししたときだけ使う。chrome-devtools を起動できなければ blocked にして理由を残す
 - `browser_connect` を `userDataDir=<path>` にした回は、そのプロファイルを別のブラウザ（別セッションの MCP が開いたもの等）が掴んでいれば、`scripts/chrome-profile-lock.sh` で検知し、利用者が「止めて続行」を選んだときだけ止める。起動前の検知には、ui-verify の command の本文に置き換わった userConfig の値を渡す（SKILL.md だけを読んだ回は `.claude/dev-workflow.json` の `browser_connect` だけを読む）。`userDataDir=<path>` の path は絶対パスで書く（相対・`~` は MCP の cwd を起点に解決されるので照合できず、`LOCK=unknown` として chrome-devtools を基盤から外す）
 
