@@ -1,6 +1,6 @@
 # code-review
 
-Phase 0 トリアージ + 動的エージェント構成のコードレビュープラグイン。diff を分析して explorer（探索）→ reviewer（レビュー）を動的に構成する。explorer: sonnet、reviewer: opus。各指摘に severity × confidence の 2 軸スコアを付与し、報告マトリクスでフィルタする。
+Claude Code 組み込みの `/code-review` を中核にしたコードレビュープラグイン。組み込みの指摘を severity × confidence の 2 軸スコアに写し、Issue・仕様との照合（spec-compliance）とコードとコメントの食い違い（comment-accuracy）を足して、報告マトリクスでフィルタする。
 
 ## 含まれるスキル
 
@@ -8,12 +8,14 @@ Phase 0 トリアージ + 動的エージェント構成のコードレビュー
 
 PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を取得）。
 
+中核は self-review と同じく組み込みの `/code-review`（effort high・target は PR 番号）で、subagent が呼び出して指摘を JSON で返す（GitHub issue #712）。review はその指摘を self-review と同じ表で写し、仕様整合とコメント整合の reviewer（条件を満たした回だけ）を足す。組み込みに届かない PR の会話（行単位のコメント・返信の同意・PR 本文の意図とスコープ）は、オーケストレーターが組み込みの指摘に `[re-flag]` / `[resolved]` / `[intent-conflict]` / `[scope:out]` のタグを付けて confidence と severity に反映する。組み込みの `--comment` は使わず、PR への投稿は利用者が返答のドラフトから行う。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は起動しない
+
 **トリガー**: 「レビューして」「/review」「コードレビュー」
 
 **引数**:
 - `[PR番号]` — 省略時は現在のブランチに紐づく PR を自動取得
-- `--emergency` — 本番ホットフィックス向けの最小構成レビュー（reviewer-bugs + reviewer-security の 2 体のみ。explorer / 冗長ペア / 動的ラウンドをスキップ。レポート冒頭に「マージ後に通常の /review を実施」バナーを表示）
-- `--reviewer-model <opus|sonnet>` — reviewer の行だけを起動するモデル（既定は opus）。skeptic・反証・meta・specialist は替えない。recall fixture でモデルを比べるために足した口（GitHub issue #674）。recall fixture は self-review を回すので、#691 からは review の reviewer の比較には使えない
+- `--emergency` — 本番ホットフィックス向けの最小構成レビュー（組み込みを包む agent だけ。仕様整合・コメント整合・締めの精査と解説をスキップ。レポート冒頭に「マージ後に通常の /review を実施」バナーを表示）
+- `--reviewer-model <opus|sonnet>` — 仕様整合（spec-compliance）の reviewer を起動するモデル（既定は opus）。組み込みを包む agent とコメント整合の reviewer は替えない。recall fixture でモデルを比べるために足した口（GitHub issue #674）。recall fixture は仕様ソースを持たないので、#712 からは比較には使えない
 
 ### self-review
 
@@ -55,7 +57,7 @@ PR に既に付いているレビューコメント（AI レビュー bot・人�
 
 code-review の計測結果（`review:completed` の蓄積）を更新し、関連 issue へのコメントと改善案の起票までを固定の手順で回す。集計は `scripts/metrics-update.sh` が出し、skill はどの issue にコメントするか・起票するか・`orchestration-measurement.md ## 15` のベースラインを取り直すかを決める。
 
-- 集計（`metrics-update.sh`）: 見た範囲（計測ストアと手元のログの件数・main の commit・版）、前回の記録からの差分（マシン別・plugin 別・版別の新しい回と、`code-review/` を触った commit）、世代 × effort × size_tier × delta / full で割った比較表（区間・トークン・報告件数・dispatch の欠測率。再レビューを除く。`--split-version` で版の前後に割る）、前回の記録以降の層（前回以前の回との中央値の比較）、層どうしの食い違い（effort を上げた層で下がる指標）、self-review の組み込みの `/code-review` を CC の版ごとに分けた集計（起動・fork と包む agent のモデルの不一致・報告件数）と前回の記録以降に初めて現れた版（前回以前の最新の版より新しいものだけ）、`## 15` の更新条件、計測ストアの同期で落とした語彙
+- 集計（`metrics-update.sh`）: 見た範囲（計測ストアと手元のログの件数・main の commit・版）、前回の記録からの差分（マシン別・plugin 別・版別の新しい回と、`code-review/` を触った commit）、世代 × effort × size_tier × delta / full で割った比較表（区間・トークン・報告件数・dispatch の欠測率。再レビューを除く。`--split-version` で版の前後に割る）、前回の記録以降の層（前回以前の回との中央値の比較）、層どうしの食い違い（effort を上げた層で下がる指標）、self-review と review の組み込みの `/code-review` を CC の版ごとに分けた集計（起動・fork と包む agent のモデルの不一致・報告件数）と前回の記録以降に初めて現れた版（前回以前の最新の版より新しいものだけ）、`## 15` の更新条件、計測ストアの同期で落とした語彙
 - 計測ストア（`REVIEW_METRICS_DIR`、既定 `~/.claude/review-metrics`）は任意。無ければ手元の `events.jsonl` だけで回す
 - 既定は読むだけで、`--record` を付けたときだけ前回の実行時点を `~/.claude/code-review/metrics-update-state.json` に書く
 - コメントと起票は、本文ファイルを書いてから承認を得て投稿する。本文には retro の「集計」行と「マシン / 版」行を付け、業務情報を置き換える
@@ -148,69 +150,18 @@ exec python3 scripts/mutate_changed.py "$@"
 
 ## レビュー構成
 
-### Phase 0: トリアージ（メインコンテキスト）
+review と self-review は同じ形で動く（self-review は GitHub issue #691、review は #712）:
 
-diff の特性を分析し、エージェント構成を動的に決定する。
+| 層 | 起動 | モデル |
+|---|---|---|
+| 組み込みを包む agent | 常に 1 体。Skill tool で組み込みの `/code-review high` を 1 回呼び、指摘の JSON 配列をそのまま返す | opus |
+| 仕様整合（spec-compliance） | Issue・session-context・PR に紐づく Issue・knowledge・repo の仕様書のどれかがある回 | opus（`--reviewer-model` で sonnet） |
+| コメント整合（comment-accuracy） | コメントの追加・変更か、挙動の変更がある回 | opus |
+| コメント推敲・Markdown 推敲 | self-review だけ | opus |
 
-- **Stage 0**: PR 種別分岐（doc-only / migration / lockfile / generated code 等の特殊 PR を先に判定）
-- **Stage 1**: タイプ判定（explorer が必要か、どの reviewer 観点が必要か）
-- **Stage 2**: 体数・フォーカス決定（体数上限は固定で explorer 2 / reviewer 4 / specialist 3 と規模キャップの小さい方。冗長ペアは起動せず、specialist は束ねて起動し、収まらない観点は欠損観点としてレポートに明示 / 2026-12-10 決定・#655）
+組み込みの指摘は important → CRITICAL / 90、nit → MINOR / 80 に写し、pre-existing は「既存の問題」の節に分けて件数に入れない。実効の報告閾値が MINOR より上の回（review の既定の `MAJOR`）は、nit を本文ではなく 🔁 付録に並べる（self-review の既定は `MINOR` なので本文に出る）。仕様ソースがある回は、Issue に記録されたスコープと決定に照らして外す・下げる（典拠の `file:line` を示せる指摘だけ）。
 
-危険パターン（インジェクション・破壊的操作・シークレット漏洩・信頼境界・ガードレール骨抜き）を検出すると、対応する specialist reviewer を自動起動する。
-
-### 探索フェーズ: explorer（0-2 体）
-
-事実収集に特化。問題の判定は行わず、コードフロー・依存関係・副作用を構造化サマリとして収集する。
-
-| focus | 役割 |
-|-------|------|
-| function-flow | 関数の全フロー追跡（分岐・副作用含む） |
-| dependency-trace | import/依存関係の追跡 |
-| branch-impact | 条件分岐の既存動作と新条件の影響調査 |
-| history-context | git blame/履歴による文脈収集 |
-| shared-module-impact | 共通モジュールの影響範囲調査 |
-| value-flow-trace | 層をまたぐ値の流れ追跡（cross-layer。triage-guide が最優先とする一級 focus） |
-
-### レビューフェーズ: reviewer（2-4 体・冗長ペアなし）
-
-問題検出 + 2 軸スコアリング。explorer 結果を入力として活用する。
-
-| focus | 条件 |
-|-------|------|
-| bug-detection | 常時必須 |
-| claude-md-compliance | 常時必須 |
-| error-handling | エラー処理の変更時 |
-| comment-accuracy | コメント変更時 |
-| test-quality | テストファイル変更時 |
-| type-design | 型定義変更時 |
-| security | セキュリティ関連の変更時 |
-| performance | DB/ループ/キャッシュ関連の変更時 |
-| api-design | API/ルート変更時 |
-| dependency | 依存関係ファイルの変更時 |
-| migration | マイグレーションファイルの変更時 |
-| config | 設定ファイルの変更時 |
-| cross-cutting | 共通モジュールの変更時 |
-| layer-responsibility | AGENTS.md / CLAUDE.md が層（ディレクトリ）の役割を文書化しているとき。置き場所・判断の持ち場・層をまたぐ重複を見る |
-| pattern-consistency | 変更ファイル数 ≥ 10、またはコードのファイルに import を足したとき（足した依存の向きが同じ層の既存ファイルと揃っているかを見る） |
-| spec-compliance | Issue/knowledge が存在する時、または diff が触った・Issue や PR 本文が言及した repo の仕様書（`docs/` `adr/` `designs/` `features/` など）がある時。決定が仕様書に反映されているか・同じ節に古い説明が残っていないかも見る |
-| ui-quality | UI/フロントエンドの変更時 |
-| doc-substance | 高価値 doc（CLAUDE.md / ADR / design doc / README）の prose 変更、または実質 prose 変更が概ね 10 行以上のとき |
-
-React/Next.js プロジェクトでは ui-quality に modern-web-checklist の観点が自動追加される。
-
-### 冗長化（同一観点の複数体起動）
-
-同一観点の reviewer を異なる angle（分析の切り口）で複数体起動する冗長ペアは、起動しない（2026-12-10 決定 / #655）。切り口は 1 体の reviewer のプロンプトに内挿する。
-
-### 動的ラウンド
-
-- **Phase 5.5 Adaptive deepening**: 廃止（Round 2 は起動しない / 2026-12-10 決定・#655）。番号は残している
-- **Phase 5.6 Meta-reviewer**: BLOCKER / CRITICAL が 1 件以上あるときに、他 reviewer の見落とし観点を探すメタレビューを 1 ラウンド実行する（2026-12-10 決定 / #655 で effort の条件と MAJOR 3 件の経路を外した）。**反証レイヤー (Phase 5.9) と同一 wave で発行**し、meta が足した指摘だけを上限 5 件の追加反証バッチに回す（v2.61.0）
-
-- **Phase 5.8 冷や読み skeptic**: high-risk surface（DB 書込 / 金銭・数量 / 認可）を含む変更に限り、findings を渡さない独立 reviewer を 1 体起動して fleet 共通の盲点を探す。reviewer wave に相乗りで発火する（findings 非注入なので reviewer 出力に依存しない）
-- **Phase 5.9 反証レイヤー**: reviewer の指摘を独立エージェントが 5 件ずつのバッチで反証し、偽陽性を先回りで摘出する（反証の対象（高 band と、high-risk surface の緩和帯 CRITICAL 70-79 / MAJOR 85-94）が 1 件以上あるとき / 2026-12-10 決定・#655）。**高 severity は消さず係争注記**にとどめ、MAJOR 以下のみ取り下げる
-
-いずれも `plugin.json` の userConfig（`enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic`）で無効化できる。どれも PR の review だけの層で、self-review は起動しない（GitHub issue #691）。
+旧版の Phase 0 トリアージ（explorer・観点別 reviewer・specialist）と動的ラウンド（meta-reviewer・冷や読み skeptic・反証レイヤー）は、どちらの skill も起動しない。userConfig の `enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic` は今は効かない。payload の `adversarial_verify` / `recall_skeptic` / `meta_reviewer` は `skip_reason: "builtin"` で記録を続ける。
 
 ## severity × confidence の 2 軸スコアリング
 
@@ -233,7 +184,7 @@ React/Next.js プロジェクトでは ui-quality に modern-web-checklist の�
 - BLOCKER は confidence 60+ で報告（見落としの代償が大きいため不確実でも人間判断を促す）
 - MAJOR / MINOR は confidence 95+ のみ報告（根拠の薄い nitpick を自動除外）。報告閾値を `MINOR` に下げた回は MINOR を 80+ で報告する
 
-confidence は explorer の裏付け（+10）・冗長ペア合意（+10）・CLAUDE.md 記載（+20）等で加減算する。根拠が個人的好みのみの指摘は 40 で、repo で検証できない外部状態に依拠する指摘は 75 で上限クランプする。詳細は `references/scoring-guide.md` を参照。
+仕様整合・コメント整合の指摘の confidence は複数エージェント検出・CLAUDE.md 記載（+20）等で加減算する（explorer の裏付け・冗長ペア合意は GitHub issue #712 より前の review の規則）。組み込みの指摘は写し替えの値に、review では PR の会話のタグの加減算と降格、仕様ソースによる外し・下げだけを掛ける（self-review はスコープの判定だけ）。根拠が個人的好みのみの指摘は 40 で、repo で検証できない外部状態に依拠する指摘は 75 で上限クランプする。詳細は `references/scoring-guide.md` を参照。
 
 ### 総合判定
 
@@ -245,9 +196,9 @@ confidence は explorer の裏付け（+10）・冗長ペア合意（+10）・CL
 |------|-----------|------|
 | `review_severity_threshold` | review は `MAJOR`・self-review は `MINOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR）。実効値は triage-signals.sh が決める（self-review は Step 1、review は Step 2） |
 | `review_confidence_threshold` | `80` | CRITICAL 以下の最低 confidence（後方互換のため残置） |
-| `enable_meta_reviewer` | `true` | Phase 5.6 meta-reviewer ラウンドの有効化（review のみ） |
-| `enable_adversarial_verify` | `true` | Phase 5.9 反証レイヤーの有効化（review のみ。反証の対象が 1 件以上あるときに動作） |
-| `enable_recall_skeptic` | `true` | Phase 5.8 冷や読み skeptic の有効化（review のみ。high-risk surface を含む回で動作） |
+| `enable_meta_reviewer` | `true` | 今は効かない（GitHub issue #712 より前の review の Phase 5.6 meta-reviewer ラウンドの有効化。キーは次の変更で消す） |
+| `enable_adversarial_verify` | `true` | 今は効かない（#712 より前の review の Phase 5.9 反証レイヤーの有効化。キーは次の変更で消す） |
+| `enable_recall_skeptic` | `true` | 今は効かない（#712 より前の review の Phase 5.8 冷や読み skeptic の有効化。キーは次の変更で消す） |
 
 ## Event Bus 連携
 

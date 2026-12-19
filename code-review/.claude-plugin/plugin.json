@@ -1,7 +1,7 @@
 {
   "name": "code-review",
-  "version": "2.188.0",
-  "description": "Phase 0 トリアージ + 動的エージェント構成のコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）は diff の性質と規模に応じて explorer → reviewer → 反証レイヤーを構成し、コミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）は組み込みの /code-review を中核に仕様整合と推敲を添える。",
+  "version": "2.189.0",
+  "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合とコメント整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
   "author": {
     "name": "yuki"
   },
@@ -25,12 +25,6 @@
       "description": "payload の整形・検証（publish-review-event.sh）とトークン集計（measure-tokens.sh）で使用"
     },
     {
-      "name": "kvault",
-      "type": "cli_tool",
-      "required": false,
-      "description": "knowledge vault CLI。review Step 2.6 の Vault 照合で使用（MCP ツール search_knowledge があればそちらを優先）、どちらも無ければ skip（後方互換）"
-    },
-    {
       "name": "writing-polish",
       "type": "plugin",
       "required": false,
@@ -40,7 +34,7 @@
       "name": "design-doc",
       "type": "plugin",
       "required": false,
-      "description": "review / self-review の決定系 doc（RFC / ADR / design doc）の決定の質を design-review（--path --embed）に見させ、「決定の品質」の節に出す。インストール時のみ soft 委譲し、未導入時は doc-substance の B 軸「決定の質」で補う（dormant・後方互換）"
+      "description": "review / self-review の決定系 doc（RFC / ADR / design doc）の決定の質を design-review（--path --embed）に見させ、「決定の品質」の節に出す。インストール時のみ soft 委譲する。未導入時は決定の質を見る係が無く、構成表の design-review 行に理由を出す（dormant・後方互換）"
     },
     {
       "name": "dev-workflow",
@@ -64,19 +58,19 @@
     },
     "enable_meta_reviewer": {
       "title": "Enable Meta-reviewer Round",
-      "description": "BLOCKER / CRITICAL が 1 件以上あるときに meta-reviewer ラウンドを実行するか (デフォルト: true)",
+      "description": "今は効かない（review・self-review ともこの層を起動しない。GitHub issue #691・#712）。旧版の説明: BLOCKER / CRITICAL が 1 件以上あるときに meta-reviewer ラウンドを実行するか (デフォルト: true)",
       "type": "boolean",
       "sensitive": false
     },
     "enable_adversarial_verify": {
       "title": "Enable Adversarial Verification Layer",
-      "description": "reviewer の指摘を独立エージェントが反証する反証レイヤー (Phase 5.9/4.9) を実行するか (デフォルト: true、反証の対象 (高 band と high-risk surface の緩和帯) が 1 件以上あるときに動作)。高 severity は消さず係争注記、MAJOR以下のみ取り下げ。false にするとトークンコストを抑制",
+      "description": "今は効かない（review・self-review ともこの層を起動しない。GitHub issue #691・#712）。旧版の説明: reviewer の指摘を独立エージェントが反証する反証レイヤー (Phase 5.9/4.9) を実行するか (デフォルト: true、反証の対象 (高 band と high-risk surface の緩和帯) が 1 件以上あるときに動作)。高 severity は消さず係争注記、MAJOR以下のみ取り下げ。false にするとトークンコストを抑制",
       "type": "boolean",
       "sensitive": false
     },
     "enable_recall_skeptic": {
       "title": "Enable Cold-read Skeptic Round",
-      "description": "high-risk surface (DB 書込 / 金銭・数量 / 認可) を含む変更で findings 非注入の独立 skeptic を 1 体起動し fleet 共通盲点を破る recall 補強レイヤー (Phase 5.8/4.8) を実行するか (デフォルト: true)。false にすると high-risk surface でも起動せずトークンコストを抑制 (surface-aware 報告閾値は別機構で無効化されない)",
+      "description": "今は効かない（review・self-review ともこの層を起動しない。GitHub issue #691・#712）。旧版の説明: high-risk surface (DB 書込 / 金銭・数量 / 認可) を含む変更で findings 非注入の独立 skeptic を 1 体起動し fleet 共通盲点を破る recall 補強レイヤー (Phase 5.8/4.8) を実行するか (デフォルト: true)。false にすると high-risk surface でも起動せずトークンコストを抑制 (surface-aware 報告閾値は別機構で無効化されない)",
       "type": "boolean",
       "sensitive": false
     }

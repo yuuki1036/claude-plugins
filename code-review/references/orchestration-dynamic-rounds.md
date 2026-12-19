@@ -26,7 +26,7 @@
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave [--pr N]
 ```
 
-> **self-review についての記述は GitHub issue #691 より前の self-review のもの**。#691 から self-review の中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる self-review の Step・Phase 4.x の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` にある。
+> **self-review についての記述は GitHub issue #691 より前、review についての記述は #712 より前のもの**。どちらも中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。このファイルの手順は今はどちらの skill からも読まれない。今の手順は `skills/self-review/SKILL.md` と `skills/review/SKILL.md` にある。
 
 ## 6. Adaptive deepening（Round 2 / review Phase 5.5・self-review Phase 4.5）— 起動しない
 

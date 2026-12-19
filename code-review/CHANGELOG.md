@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.189.0] - 2026-12-18
+
+### Changed
+
+- **PR の review（`/code-review:review`）の中核を、Claude Code 組み込みの `/code-review high` に置き換えた**（GitHub issue #712。2026-12-18 決定）。形は self-review（#691）に揃えた。subagent が組み込みを target の PR 番号で 1 回呼び、指摘を self-review と同じ表で写す（important → CRITICAL / 90、nit → MINOR / 80、pre-existing は「既存の問題」の節）。実効の報告閾値が MINOR より上の回（review の既定の `MAJOR`）は、組み込みの nit を本文ではなく 🔁 付録に並べ、PR の会話のタグで閾値を割った組み込みの指摘も付録に残す。新しい回が旧モード（`doc-review` / `dba` / `supply-chain` / `skip`）を書いたら、publish が `payload:review_mode.retired` の gap と WARN を出す。Phase 0 のトリアージ・explorer・観点別 reviewer・specialist・反証・meta-reviewer・冷や読み skeptic は起動しない。Issue などの仕様に照らす spec-compliance の reviewer と、コードとコメントの食い違いを見る comment-accuracy の reviewer は、条件を満たした回に 1 体ずつ起動する
+- 組み込みに届かない PR の会話は、オーケストレーターが組み込みの指摘と照らして `[re-flag]` / `[resolved]` / `[intent-conflict]` / `[scope:out]` を付ける（diff で修正済みの既指摘は抜く）。過去の merged PR のレビューコメントは、仕様整合・コメント整合の reviewer に渡し、総括に 1 行添える。組み込みの `--comment` は使わず、投稿は今までどおり利用者が返答のドラフトから行う
+- モードは `default` と `emergency` だけにした。`--emergency` は包む agent 1 体だけで、仕様整合・コメント整合と締めの精査・解説を飛ばす（バナーは残す）。Vault 照合（旧 Step 2.6）は外し、使わなくなった kvault を任意の依存と SessionStart の確認から外した。`--reviewer-model` が替えるのは仕様整合の reviewer だけになった
+- 計測: review の payload も `builtin_review`（`target` は `pr`）と `comment_accuracy`（`skip_reason` に `emergency` を足し、publish は理由を skill ごとに絞る）を持ち、動的 3 層は `skip_reason: "builtin"` を書く。publish は review でも組み込みの起動（`builtin-not-invoked`）と件数の受け渡しを見て、`builtin_run` / `spec_run` / `comment_accuracy_run` を注入する。`review-retro.sh` と metrics-update は組み込みの層を self-review と review の両方で数える
+- README・`## 16`・包む agent のプロンプト・共有 references の冒頭の注記を、review の中核が組み込みになった形に合わせた。userConfig の `enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic` は効かないと説明に書いた。使われなくなった共有のファイルと userConfig のキーの片付けは次の変更で行う
+
 ## [2.188.0] - 2026-12-18
 
 ### Added

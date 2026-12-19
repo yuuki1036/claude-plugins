@@ -73,13 +73,13 @@ BASE_PAYLOAD = {
     "agents": {"explorer": 0, "reviewer": 2},
     # self-review だけの層（#243）。既定の publish は self-review なので、無いと `payload:md_polish` が立つ
     "md_polish": {"fired": False, "skip_reason": "no-md-prose", "suggested": 0},
-    # 同じく self-review だけの層（#691）。既定は「見る差分が無く組み込みを起動しなかった回」にして、
+    # 中核が組み込みの skill（self-review と review）の層（#691・#712）。既定は「見る差分が無く組み込みを起動しなかった回」にして、
     # 申告体数と `builtin-not-invoked` に効かせない（効かせるテストは `BuiltinLayerTest` が組む）
     "builtin_review": {"fired": False, "skip_reason": "no-delta", "launched": 0, "target": "none",
                        "pushed_skipped": 0,
                        "returned": {"important": 0, "pre_existing": 0, "nit": 0},
                        "excluded": 0, "demoted": 0},
-    # 同じく self-review だけの層（#701）。既定はシグナルが無く comment-accuracy の reviewer を起動しなかった回
+    # 同じく両 skill の層（#701・#712）。既定はシグナルが無く comment-accuracy の reviewer を起動しなかった回
     "comment_accuracy": {"fired": False, "skip_reason": "no-signal"},
 }
 
@@ -419,6 +419,8 @@ class SkipReasonValidationTest(ScriptTestBase):
                                    "emergency", "scope", "builtin")),
                 ("md_polish", ("no-md-prose", "embed", "scope", "not-installed")),
                 ("builtin_review", ("skill-error", "unparsed", "wrapper-failed", "no-delta")),
+                # 既定の publish は self-review なので、review だけの `emergency` は
+                # test_comment_accuracy_reasons_are_narrowed_per_skill が見る
                 ("comment_accuracy", ("no-signal", "scope", "no-delta"))):
             for reason in allowed:
                 with self.subTest(field=field, reason=reason):
@@ -1580,14 +1582,33 @@ class BuiltinLayerTest(TranscriptFixture):
                     else:
                         self.assertNotIn("comment-accuracy-mismatch", got["measurement_gaps"])
 
-    def test_comment_accuracy_object_missing_is_a_gap_on_self_review_only(self):
+    def test_comment_accuracy_object_missing_is_a_gap_on_both_builtin_core_skills(self):
+        """self-review（#701）と review（#712）の層。どちらの publish でも欠落は gap."""
         p = json.loads(json.dumps(BASE_PAYLOAD))
         del p["comment_accuracy"]
         self.assertEqual(self.publish(p).returncode, 0)
         self.assertIn("payload:comment_accuracy", self.last_payload()["measurement_gaps"])
-        r = self.publish(dict(p, pr="12"), "code-review:review", "--pr", "12")
+        r = self.publish(dict(p, pr="12", review_mode="default"), "code-review:review", "--pr", "12")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn("payload:comment_accuracy", self.last_payload()["measurement_gaps"])
+        self.assertIn("payload:comment_accuracy", self.last_payload()["measurement_gaps"])
+
+    def test_comment_accuracy_reasons_are_narrowed_per_skill(self):
+        """`scope` / `no-delta` は self-review だけ、`emergency` は review だけの理由（#712）."""
+        rv = dict(BASE_PAYLOAD, pr="12", review_mode="default")
+        for reason in ("scope", "no-delta"):
+            with self.subTest(skill="review", reason=reason):
+                r = self.publish(dict(rv, comment_accuracy={"fired": False, "skip_reason": reason}),
+                                 "code-review:review", "--pr", "12")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("comment_accuracy.skip_reason が語彙外", r.stderr)
+        r = self.publish(dict(BASE_PAYLOAD, comment_accuracy={"fired": False, "skip_reason": "emergency"}))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("comment_accuracy.skip_reason が語彙外", r.stderr)
+        r = self.publish(dict(rv, review_mode="emergency", comment_accuracy={"fired": False, "skip_reason": "emergency"}),
+                         "code-review:review", "--pr", "12")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.publish(dict(BASE_PAYLOAD, comment_accuracy={"fired": False, "skip_reason": "no-delta"}))
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_comment_accuracy_without_reason_is_a_gap(self):
         self.publish(dict(BASE_PAYLOAD, comment_accuracy={"fired": False}))
@@ -1637,6 +1658,20 @@ class BuiltinLayerTest(TranscriptFixture):
                              env=self.env_home())
                 self.assertIn("builtin-not-invoked", self.last_payload()["measurement_gaps"])
 
+    def test_review_is_judged_like_self_review(self):
+        """review の中核も組み込みになったので（#712）、同じ transcript の判定で gap を立てる."""
+        self.write_builtin([[("s", self.SPEC)]])
+        r = self.publish(dict(self.builtin_payload(launched=0, returned=None), review_mode="default"),
+                         plugin="code-review:review", env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("builtin-not-invoked", self.last_payload()["measurement_gaps"])
+        self.standard()
+        self.publish(dict(self.builtin_payload(), review_mode="default"), plugin="code-review:review",
+                     env=self.env_home())
+        p = self.last_payload()
+        self.assertTrue(p["builtin_run"]["invoked"])
+        self.assertNotIn("builtin-not-invoked", p["measurement_gaps"])
+
     def test_relay_is_not_compared_when_the_failure_is_declared(self):
         """失敗を申告した回は payload の件数が ok の戻りの写しではないので、突合しない."""
         self.standard()
@@ -1645,13 +1680,14 @@ class BuiltinLayerTest(TranscriptFixture):
                      env=self.env_home())
         self.assertNotIn("builtin-relay-mismatch", self.last_payload()["measurement_gaps"])
 
-    def test_builtin_skip_reason_is_rejected_for_review(self):
-        """`builtin` は self-review の 3 層だけの理由で、review の publish では語彙外."""
+    def test_builtin_skip_reason_is_only_for_the_builtin_core_skills(self):
+        """`builtin` は中核が組み込みの skill（self-review と review / #712）の 3 層だけの理由."""
         p = json.loads(json.dumps(BASE_PAYLOAD))
-        p.pop("builtin_review", None)
         p.pop("md_polish", None)
         p["adversarial_verify"] = dict(p["adversarial_verify"], fired=False, skip_reason="builtin")
-        r = self.publish(p, plugin="code-review:review", env=self.env_home())
+        r = self.publish(dict(p, review_mode="default"), plugin="code-review:review", env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.publish(p, plugin="code-review:other", env=self.env_home())
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("adversarial_verify.skip_reason が語彙外", r.stderr)
 
@@ -3321,6 +3357,17 @@ class PlanGapPublishTest(ScriptTestBase):
                 self._gaps(size, True, plugin, **extra)
                 self.assertIs(self.last_payload()["plan_expected"], want)
 
+    def test_a_retired_review_mode_is_a_gap(self):
+        """`doc-review` などの旧モードは語彙内で通るが、新しい回が出したら gap と WARN（#712）."""
+        for mode in ("doc-review", "dba", "supply-chain", "skip"):
+            with self.subTest(mode=mode):
+                self.assertIn("payload:review_mode.retired",
+                              self._gaps(None, False, "code-review:review", review_mode=mode))
+        for mode in ("default", "emergency"):
+            with self.subTest(mode=mode):
+                self.assertNotIn("payload:review_mode.retired",
+                                 self._gaps(None, False, "code-review:review", review_mode=mode))
+
     def test_review_mode_is_kept_for_review_and_dropped_for_self_review(self):
         self._gaps(None, False, "code-review:review", review_mode="dba")
         self.assertEqual(self.last_payload().get("review_mode"), "dba")
@@ -4110,14 +4157,16 @@ class SchemaMarkerInjectionTest(ScriptTestBase):
         self.publish()
         self.assertEqual(self.last_payload()["md_polish"]["gate_schema"], 1)
 
-    def test_builtin_review_marker_is_injected_and_missing_is_a_self_review_gap(self):
-        """self-review だけの層（#691）。review の publish では不在が正常."""
+    def test_builtin_review_marker_is_injected_and_missing_is_a_builtin_core_gap(self):
+        """中核が組み込みの skill（self-review は #691、review は #712）だけの層。他の publisher では不在が正常."""
         self.publish(dict(BASE_PAYLOAD, builtin_review=dict(BASE_PAYLOAD["builtin_review"], gate_schema=9)))
         self.assertEqual(self.last_payload()["builtin_review"]["gate_schema"], 1)
         payload = {k: v for k, v in BASE_PAYLOAD.items() if k != "builtin_review"}
         self.publish(payload)
         self.assertIn("payload:builtin_review", self.last_payload()["measurement_gaps"])
-        self.publish(payload, "code-review:review")
+        self.publish(dict(payload, review_mode="default"), "code-review:review")
+        self.assertIn("payload:builtin_review", self.last_payload()["measurement_gaps"])
+        self.publish(payload, "code-review:other")
         p = self.last_payload()
         self.assertNotIn("payload:builtin_review", p["measurement_gaps"])
         self.assertNotIn("builtin_review", p, "無い層を捏造している")
@@ -6627,8 +6676,8 @@ class RetroProvenanceTest(ScriptTestBase):
         """`plan` の欠測は打点ではなく plan を飛ばした手順を指す（GitHub issue #387）."""
         rows = [{"measurement_gaps": ["plan"], "plan_expected": True} for _ in range(5)]
         sig = self.signals(self._retro("--logs", str(self._log(rows))))
-        self.assertIn("計測マーカー `plan` の欠測が 100%（5/5）。reviewer の構成を "
-                      "`plan-reviewers.sh plan` に決めさせずに進めた", sig)
+        self.assertIn("計測マーカー `plan` の欠測が 100%（5/5）。仕様ソースを "
+                      "`plan-reviewers.sh plan` に探させずに進めた", sig)
 
     def test_the_plan_gap_rate_is_over_the_runs_judged_to_need_a_plan(self):
         """分母は `plan_expected` が true の回だけ。呼ばない回・判定できない回・旧版の回で薄めない."""
@@ -6651,7 +6700,7 @@ class RetroProvenanceTest(ScriptTestBase):
         """`builtin-not-invoked` は打点ではなく中核の飛ばしを指す（GitHub issue #691）."""
         rows = [self._builtin_row(["builtin-not-invoked"]) for _ in range(5)]
         sig = self.signals(self._retro("--logs", str(self._log(rows))))
-        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 100%（5/5）。self-review が組み込みの "
+        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 100%（5/5）。組み込みの "
                       "`/code-review` を起動せずに進めた", sig)
         self.assertNotIn("計測マーカー `builtin-not-invoked`", sig)
 
@@ -6720,8 +6769,8 @@ class RetroProvenanceTest(ScriptTestBase):
         self.assertIn("計測マーカー `diff-digest` の欠測", sig)
         self.assertIn("組み込みの層の手順外 `builtin-not-invoked`", sig)
 
-    def test_review_runs_are_not_in_the_builtin_denominators(self):
-        """review の回は `builtin_run` を持っていても組み込みの層の分母に入れない."""
+    def test_review_runs_are_in_the_builtin_denominators(self):
+        """review の中核も組み込みになったので（#712）、`builtin_run` を持つ review の回も分母に入れる."""
         rows = ([self._builtin_row(["builtin-not-invoked"]) for _ in range(5)]
                 + [self._builtin_row([]) for _ in range(20)])
         log = self._log(rows)
@@ -6729,13 +6778,13 @@ class RetroProvenanceTest(ScriptTestBase):
         lines[5:] = [l.replace("code-review:self-review", "code-review:review") for l in lines[5:]]
         log.write_text("\n".join(lines) + "\n", encoding="utf-8")
         sig = self.signals(self._retro("--logs", str(log)))
-        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 100%（5/5）", sig)
+        self.assertIn("組み込みの層の手順外 `builtin-not-invoked` が 20%（5/25）", sig)
 
-    def test_a_missing_builtin_review_points_to_the_self_review_publish(self):
-        """`payload:builtin_review` は self-review だけのフィールドなので、両 SKILL を指さない."""
+    def test_a_missing_builtin_review_points_to_both_publish_steps(self):
+        """`payload:builtin_review` は控える Step が skill で違うので、両方の場所を示す（#712）."""
         rows = [self._builtin_row(["payload:builtin_review"], fired=None) for _ in range(5)]
         sig = self.signals(self._retro("--logs", str(self._log(rows))))
-        self.assertIn("self-review の publish 節（Step 6.4）の `builtin_review` の記述漏れ", sig)
+        self.assertIn("publish 節（self-review は Step 6.4、review は Step 7 の締めフロー 4）の `builtin_review` の記述漏れ", sig)
         self.assertNotIn("両 SKILL の publish 節", sig)
 
     def test_a_missing_builtin_review_is_rated_over_runs_since_the_builtin_core(self):
@@ -10431,7 +10480,7 @@ class RetroCommentAccuracyTest(RetroFixture):
                       self._row(True),
                       self._row(False, "no-signal")])
         out = self.run_script(RETRO, env=self._env()).stdout
-        self.assertIn("コメント整合（self-review のみ / #701）: 起動 3/3 回（指摘を報告 1 回）", out)
+        self.assertIn("コメント整合（#701・#712）: 起動 3/3 回（指摘を報告 1 回）", out)
         self.assertIn("no-signal=1", out)
 
     def test_no_signal_and_scope_are_out_of_scope(self):

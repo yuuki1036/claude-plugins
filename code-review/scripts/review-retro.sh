@@ -738,7 +738,7 @@ def pct(part, whole):
 # 積み上がり、ゲートの実装バグと運用上の非該当を区別できなくなる
 # `no-md-prose` / `embed` / `not-installed` は Markdown 推敲（`md_polish`）だけの値（#243）。
 # md の変更がある回にだけ意味を持つ層なので、対象が無い回も分母に入れない
-# `builtin` は中核を組み込みの /code-review に置き換えた self-review に、反証・skeptic・meta の層が無いこと（#691）
+# `builtin` は中核を組み込みの /code-review に置き換えた self-review と review に、反証・skeptic・meta の層が無いこと（#691・#712）
 # `no-signal` は comment-accuracy の reviewer（`comment_accuracy`）だけの値で、コメントの変更も挙動の変更も無い回（#701）
 OUT_OF_SCOPE_SKIPS = {"effort", "config", "emergency", "scope", "scope-rereview",
                       "no-md-prose", "embed", "not-installed", "builtin", "no-signal"}
@@ -1628,7 +1628,7 @@ meta = layer_stats("meta_reviewer", "gate_schema", 4)
 # 測定不能なので価値に数えない）
 md_polish = layer_stats("md_polish", "gate_schema", 1,
                         value_of=lambda d: num(d.get("suggested")) or 0)
-# comment-accuracy の reviewer（self-review のみ / #701）。価値は「focus が comment-accuracy の指摘を報告した」。
+# comment-accuracy の reviewer（self-review は #701、review は #712 から）。価値は「focus が comment-accuracy の指摘を報告した」。
 # 層のオブジェクトは件数を持たないので、`finding_ledger` の要素で数える（`report` が `body` のもの）
 comment_accuracy = layer_stats(
     "comment_accuracy", "gate_schema", 1,
@@ -1792,21 +1792,26 @@ n_fleet_span_judged = sum(1 for e in events if _fleet_span_judgeable(e["p"]))
 # `plan` gap の分母（#387）。publish が「plan を呼ぶはずの回」と判定した回（`plan_expected` が true）だけ。
 # 呼ばない回（review の default 以外・delta が空）と判定できない回・#387 より前の回を入れると率が薄まる
 n_plan_judged = sum(1 for e in events if e["p"].get("plan_expected") is True)
-# 組み込みの層の gap の分母（#691）。#691 より前の回と review の回は立ちようがないので、入れると率が薄まる。
+# 組み込みの層の gap の分母。中核が組み込みになる前の回（self-review は #691、review は #712 より前）は
+# 立ちようがないので、入れると率が薄まる。
 # `builtin-not-invoked` は publish が `builtin_run` を注入した回（transcript を引けた回）にだけ立つ
+def _builtin_core(e):
+    return str(e["plugin"]).endswith((":self-review", ":review"))
+
+
 n_builtin_judged = sum(1 for e in events
-                       if str(e["plugin"]).endswith(":self-review") and isinstance(e["p"].get("builtin_run"), dict))
-# `payload:builtin_review*` は `builtin_run` の有無に関係なく立つので、#691 以降の self-review の回をすべて数える。
+                       if _builtin_core(e) and isinstance(e["p"].get("builtin_run"), dict))
+# `payload:builtin_review*` は `builtin_run` の有無に関係なく立つので、中核が組み込みになった後の回をすべて数える。
 # その回は `builtin_review` か `builtin_run` を持つか、`builtin_review` を落とした gap を持つ
 n_builtin_era = sum(1 for e in events
-                    if str(e["plugin"]).endswith(":self-review")
+                    if _builtin_core(e)
                     and (isinstance(e["p"].get("builtin_review"), dict) or isinstance(e["p"].get("builtin_run"), dict)
                          or any(str(g).startswith("payload:builtin_review")
                                 for g in (e["p"].get("measurement_gaps") or []))))
-# `payload:comment_accuracy*` の分母（#701）。#701 より前の self-review では立ちようがないので、
+# `payload:comment_accuracy*` の分母。#701 より前の self-review と #712 より前の review では立ちようがないので、
 # `comment_accuracy` か `comment_accuracy_run` を持つ回と、`comment_accuracy` を落とした gap を持つ回だけを数える
 n_comment_accuracy_era = sum(1 for e in events
-                             if str(e["plugin"]).endswith(":self-review")
+                             if _builtin_core(e)
                              and (isinstance(e["p"].get("comment_accuracy"), dict)
                                   or isinstance(e["p"].get("comment_accuracy_run"), dict)
                                   or any(str(g).startswith("payload:comment_accuracy")
@@ -1815,7 +1820,7 @@ n_comment_accuracy_era = sum(1 for e in events
 # `comment_accuracy_run` があり、窓が `since-t0`）だけ。それ以外の回では gap が立ちようがない
 n_comment_accuracy_judged = sum(
     1 for e in events
-    if str(e["plugin"]).endswith(":self-review")
+    if _builtin_core(e)
     and isinstance(e["p"].get("comment_accuracy_run"), dict)
     and isinstance((e["p"].get("comment_accuracy") or {}).get("fired"), bool)
     and isinstance(e["p"].get("tokens"), dict) and e["p"]["tokens"].get("window") == "since-t0")
@@ -1832,7 +1837,7 @@ def _relay_judged(p):
 
 
 n_builtin_relay_judged = sum(1 for e in events
-                             if str(e["plugin"]).endswith(":self-review") and _relay_judged(e["p"]))
+                             if _builtin_core(e) and _relay_judged(e["p"]))
 # `payload:review_mode` の分母（#387）。review の回のうち `plan_expected` を持つ回（#387 以降の publish は
 # 全回で注入する）。#387 より前の review の回はこの gap が立ちようがないので、入れると率が薄まる
 n_review_mode_judged = sum(1 for e in events
@@ -2238,13 +2243,13 @@ def gap_denom(g):
         return n_plan_judged
     if g.startswith("payload:md_polish"):  # self-review だけのフィールド（#243）
         return n_gapfield_selfreview
-    if g.startswith("payload:comment_accuracy"):  # #701 以降の self-review だけ
+    if g.startswith("payload:comment_accuracy"):  # #701 以降の self-review と #712 以降の review だけ
         return n_comment_accuracy_era
     if g == "comment-accuracy-mismatch":  # publish が突き合わせられた回だけ（#701）
         return n_comment_accuracy_judged
-    if g == "builtin-not-invoked":     # transcript を引けた #691 以降の self-review だけ
+    if g == "builtin-not-invoked":     # transcript を引けた、中核が組み込みの回だけ（#691・#712）
         return n_builtin_judged
-    if g.startswith("payload:builtin_review"):  # #691 以降の self-review すべて
+    if g.startswith("payload:builtin_review"):  # 中核が組み込みになった後の回すべて（#691・#712）
         return n_builtin_era
     if g == "builtin-relay-mismatch":  # publish が突合した回だけ（#691）
         return n_builtin_relay_judged
@@ -2281,6 +2286,10 @@ def gap_hint(g):
                 "規模帯に依らない（#655）ので、旧手順のまま読まれていないかを見る — 起動条件の skip 理由で"
                 "書く（正本: orchestration-measurement.md `## 16`）"
                 % g[len("payload:"):-len(".skip_reason.retired")])
+    if g == "payload:review_mode.retired":
+        return ("`review_mode` が退役語彙（`doc-review` / `dba` / `supply-chain` / `skip`）。今の review の"
+                "モードは `default` と `emergency` だけ（#712）なので、旧手順のまま読まれていないかを見る — "
+                "review の Step 3 の 3.1（正本: orchestration-measurement.md `## 16`）")
     if g == "payload:agents.vocab":
         return ("`agents` のキーが契約外。**記述漏れではなく語彙違反**なので名前を直す — "
                 "契約は `explorer` / `reviewer` / `specialist` / `round2` / `verify` / "
@@ -2308,8 +2317,8 @@ def gap_hint(g):
     if g == "payload:recall_skeptic.launch":
         return ("skeptic が起動したのに起動経路（`launch`: `rider` = 相乗り / `fallback` = 単独）の"
                 "自己申告が無い。集計は位置ヒューリスティックに落ちる — 同じ層構成でも反証 wave の"
-                "体数で wave-split の判定が反転する（#216）。値は両 SKILL の skeptic 相乗り / "
-                "fallback 段落が決めている（orchestration-measurement.md `## 16`）")
+                "体数で wave-split の判定が反転する（#216）。値は旧版（#691・#712 より前）の self-review の step-4.8 と review の step-5.8 の "
+                "段落が決めていた。今の skill は skeptic を起動しない（orchestration-measurement.md `## 16`）")
     if g.startswith("payload:md_polish"):
         # `.skip_reason` は判定材料（`## md-polish`）が出なかった回にも立つ（guide 1 節）。
         # そちらは `missing_coverage` に `md-polish` が並ぶので是正先を併記する
@@ -2317,14 +2326,15 @@ def gap_hint(g):
                 "`fired: false` と `skip_reason` で入れる（md-polish-guide.md の 5 節 / #243）。"
                 "`missing_coverage` に `md-polish` がある回は記述漏れではなく `md-prose-lines.sh` の失敗")
     if g.startswith("payload:comment_accuracy"):
-        return ("self-review の publish 節（Step 6.4）の `comment_accuracy` の記述漏れ。**起動しなかった回も** "
-                "`fired: false` と Step 2.2 の `skip_reason` で入れる（#701）")
+        return ("publish 節（self-review は Step 6.4、review は Step 7 の締めフロー 4）の `comment_accuracy` の記述漏れ。"
+                "**起動しなかった回も** `fired: false` と `skip_reason`（self-review は Step 2.2、review は Step 3）で入れる（#701・#712）")
     if g == "comment-accuracy-mismatch":
-        return ("self-review の Step 6.4 で `comment_accuracy.fired` を、Step 3 で実際に起動したかに合わせて書く"
+        return ("publish で `comment_accuracy.fired` を、実際に起動したか（self-review は Step 3、review は Step 4）に合わせて書く"
                 "（起動していないのに真、起動したのに偽 / #701）")
     if g.startswith("payload:builtin_review"):
-        # self-review だけのフィールドなので、既定の「両 SKILL」に落ちると review 側を探させる（#691）
-        return ("self-review の publish 節（Step 6.4）の `builtin_review` の記述漏れ。Step 4 の 4.4 で控えた"
+        # 控える Step が skill で違うので、既定の「両 SKILL の publish 節」には落とさず、両方の Step を示す（#691・#712）
+        return ("publish 節（self-review は Step 6.4、review は Step 7 の締めフロー 4）の `builtin_review` の記述漏れ。"
+                "self-review は Step 4 の 4.4、review は Step 5 の 5.5 で控えた"
                 "`fired` / `skip_reason` / `returned` を入れる（起動しなかった回も `fired: false` と `skip_reason`）")
     if g.startswith("payload:"):
         return "payload テンプレートの記述漏れ（両 SKILL の publish 節）を見直す"
@@ -2381,17 +2391,17 @@ def gap_hint(g):
                 "疑い）。その回がどの版の規約で走ったかが分からず、配布ラグの交絡を外せない")
     if g == "plan":
         # **打点ではなく手順の飛ばし**（#387）。既定に落ちると誤った是正先を指す
-        return ("reviewer の構成を `plan-reviewers.sh plan` に決めさせずに進めた（self-review Step 2.2 / "
-                "review Step 3.2 の default-mode）。plan を飛ばして構成を自分で数えた回は、体数・束ね・"
-                "仕様照合の起動が契約から外れうる")
+        return ("仕様ソースを `plan-reviewers.sh plan` に探させずに進めた（self-review Step 2.1 / "
+                "review Step 3 の 3.2 の default）。plan を飛ばした回は、仕様照合の起動が契約から外れうる")
     if g == "builtin-not-invoked":
         # 打点ではなく中核の飛ばし（#691）。既定に落ちると誤った是正先を指す
-        return ("self-review が組み込みの `/code-review` を起動せずに進めた（Step 3 の包む agent が Skill を呼んでいない）。"
+        return ("組み込みの `/code-review` を起動せずに進めた（包む agent が Skill を呼んでいない）。"
                 "中核の無い回の指摘は組み込みのレビューの結果ではない — 包む agent のプロンプト"
-                "（`references/prompts/builtin-review.md`）と Step 3 の起動・起動し直しの手順を見直す")
+                "（`references/prompts/builtin-review.md`）と、起動・起動し直しの手順（self-review は Step 3、"
+                "review は Step 4）を見直す")
     if g == "builtin-relay-mismatch":
         return ("包む agent の戻り値の件数と、オーケストレーターが `builtin_review.returned` に写した件数が食い違う"
-                "（#691）。打点の問題ではなく受け渡しの問題 — Step 4 の写し替えが戻り値を数え直さずにそのまま写しているかを見直す")
+                "（#691・#712）。打点の問題ではなく受け渡しの問題 — 写し替え（self-review は Step 4、review は Step 5）が戻り値を数え直さずにそのまま写しているかを見直す")
     if g == "wave-split":
         # **打点とは無関係**。既定に落ちると確実に誤った是正先を指す（#192）
         return ("同一フェーズの agent を 1 メッセージで一括発行する"
@@ -3146,7 +3156,7 @@ if md_polish["n_raw"]:   # review だけの母集団では出さない（self-re
     print("  - Markdown 推敲（self-review のみ / #243）: 起動 %d 回（提案あり %d 回）"
           % (md_polish["fired"], md_polish["valuable"]))
 if comment_accuracy["n_raw"]:
-    print("  - コメント整合（self-review のみ / #701）: 起動 %d/%d 回（指摘を報告 %d 回）"
+    print("  - コメント整合（#701・#712）: 起動 %d/%d 回（指摘を報告 %d 回）"
           % (comment_accuracy["fired"], comment_accuracy["n"], comment_accuracy["valuable"]))
 for name, st in (("skeptic", skeptic), ("meta", meta), ("反証", adversarial),
                  ("md 推敲", md_polish), ("コメント整合", comment_accuracy)):

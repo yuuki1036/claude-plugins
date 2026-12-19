@@ -1563,7 +1563,7 @@ class TriageSignalTest(DiffScriptTestBase):
         self.assertNotIn("api-design", got)
 
     # 表の観点のうち、diff からは決まらないもの（常時必須・仕様ソースの有無）。
-    # ここに足すときは review の `skills/review/references/step-2.md`（`### 2`）の「スクリプトが見ない条件」も直す
+    # ここに足すときは triage-guide.md `## 3` の観点判定表の該当行も直す
     NOT_FROM_DIFF = {"bug-detection", "claude-md-compliance", "spec-compliance"}
 
     def _table_focus_keys(self) -> set[str]:
@@ -2603,7 +2603,7 @@ class ReviewerModelArgumentTest(unittest.TestCase):
     口はモデルが読む本文だけにあるので、本文の約束を見る。reviewer の起動行が引数を参照しないと
     Sonnet の腕が Opus のまま記録され、skeptic などの行が引数を参照すると比較の条件が崩れる。
     self-review は組み込みの /code-review を中核にしてから、引数が効くのは spec-compliance の行だけで、
-    組み込みを包む agent は替えない（GitHub issue #691）。
+    組み込みを包む agent は替えない（GitHub issue #691）。review も同じ形になった（#712）。
     """
 
     SKILLS = ("self-review", "review")
@@ -2617,14 +2617,14 @@ class ReviewerModelArgumentTest(unittest.TestCase):
         return lines[0]
 
     def test_reviewer_launch_switches_only_on_sonnet(self):
-        line = self.only_line("review", "各 reviewer を `model: opus` で並列起動する")
-        self.assertIn("`--reviewer-model sonnet` があれば reviewer の行だけ `model: sonnet`", line)
-        line = self.only_line("self-review", "spec-compliance の reviewer を `model: opus` で起動する")
-        self.assertIn("`--reviewer-model sonnet` があれば spec-compliance の行だけ `model: sonnet`", line)
+        for skill in self.SKILLS:
+            with self.subTest(skill=skill):
+                line = self.only_line(skill, "spec-compliance の reviewer を `model: opus` で起動する")
+                self.assertIn("`--reviewer-model sonnet` があれば spec-compliance の行だけ `model: sonnet`", line)
 
     def test_other_layers_do_not_follow_the_argument(self):
         others = {
-            "review": ["**冷や読み skeptic の相乗り**"],
+            "review": ["**組み込みを包む agent（必須）**"],
             "self-review": ["**組み込みを包む agent（必須）**", "**Markdown 推敲の相乗り**"],
         }
         for skill, needles in others.items():

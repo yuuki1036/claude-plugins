@@ -29,7 +29,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/refresh-pr-head.sh" <PR番号> <Step 1 の h
 
 ## 1. 指摘の精査（必要性ゲート）
 
-Step 6（severity×confidence の機械フィルタ）と Phase 5.9 反証レイヤー（正しさ＝偽陽性の独立検証）が「閾値を超えるか」「事実として正しいか」を判定するのに対し、本ステップは **第 3 軸＝必要性（signal/noise）** を人間に委ねる。「正しい指摘ではあるが、本当に著者の対応に値するか」を問う（Google eng-practices "The Standard": コード健全性を向上させるなら nit でブロックしない／technical fact は preference に優先）。settled な設計判断の蒸し返しや既存コード由来の nit は**反証では refuted にならない**（事実は正しい）が、必要性軸では取り下げ対象になる。
+Step 6（severity×confidence の機械フィルタ）が「閾値を超えるか」を判定するのに対し（正しさ＝偽陽性を独立に確かめる反証レイヤーは GitHub issue #712 で外した）、本ステップは **第 3 軸＝必要性（signal/noise）** を人間に委ねる。「正しい指摘ではあるが、本当に著者の対応に値するか」を問う（Google eng-practices "The Standard": コード健全性を向上させるなら nit でブロックしない／technical fact は preference に優先）。settled な設計判断の蒸し返しや既存コード由来の nit は**反証では refuted にならない**（事実は正しい）が、必要性軸では取り下げ対象になる。
 
 レポート全文を出力した直後に **AskUserQuestion**（返答ドラフトより先）で精査の要否を確認する:
 
@@ -44,7 +44,7 @@ Step 6（severity×confidence の機械フィルタ）と Phase 5.9 反証レイ
 
 - **取り下げ（withdraw）** — 正しくても対応に値しない: 純粋な好み（CLAUDE.md / style guide / 計測 / 具体的不具合の根拠なし、≤40 クランプを擦り抜けた残滓）/ settled な設計判断の蒸し返し（session-context / Issue / PR 説明で確定済み）/ 実害極小の MINOR nitpick / 既存コード由来（この diff 非導入）
 - **降格（downgrade）** — 内容は妥当だが severity 過大: 1 段階下げ + `Optional:` / `Nit:` 化
-- **残存（keep）** — 実害・リスク・規約違反の根拠を伴い著者が知るべき。**BLOCKER / CRITICAL は降格はあっても取り下げない**（既存コード由来であっても残存させ `既存コード由来` の文脈を付記する。取り下げの「既存コード由来」は MAJOR 以下に限る。反証レイヤーの「高 severity 非削除」不変条件と整合）
+- **残存（keep）** — 実害・リスク・規約違反の根拠を伴い著者が知るべき。**BLOCKER / CRITICAL は降格はあっても取り下げない**（既存コード由来であっても残存させ `既存コード由来` の文脈を付記する。取り下げの「既存コード由来」は MAJOR 以下に限る。GitHub issue #712 より前の反証レイヤーの「高 severity 非削除」不変条件と同じ考え方）
 
 取り下げ・降格は **理由を明示し人間が覆せる形**で提示する（破棄しない）。精査後、`## 精査結果`（取り下げ N / 降格 M / 残存 K ＋ 取り下げた指摘の一覧と理由）を出力し、**残存 + 降格を反映した調整後レポートを再出力**する（総合判定・severity 別件数を残存指摘で再導出）。以降の返答ドラフト・publish は精査後（post）の確定値を使う。
 
@@ -151,13 +151,13 @@ Step 6（severity×confidence の機械フィルタ）と Phase 5.9 反証レイ
 対象: src/repo.ts:88 / @author さん
 パターン: レビュアー視点・部分対応（2.6）/ voice: レビュアー ※ メタ行あり
 
-> **重大度: CRITICAL / 確信度: 85 / マージブロッカー: はい**
+> **重大度: CRITICAL / 確信度: 90 / マージブロッカー: はい**
 >
 > src/repo.ts:88 の型変換は確認しました。
 > 空文字の draft が数値カラムに素通りする経路が残っていそうです（src/repo.ts:92）。マージ前にご確認いただけますか。
 > — Created by Claude
 ```
 
-{**見出しの付け方が voice で異なる**: レビュアー発信（こちらのレポート由来）は `指摘 #N` ＝ Step 7 レポートの連番をそのまま使う（締めフロー 2 / 3 はこの番号でユーザーに対象を選ばせるため、レポートと一対一でなければならない。例の #4 は Step 7 レポート例の `4. [confidence: 85][severity: CRITICAL]... src/repo.ts:88` と severity / confidence まで一致させている）。著者発信（他者の review comment への返答）は**こちらのレポート由来ではないので指摘番号を振らず**、宛先スレッドで示す}
+{**見出しの付け方が voice で異なる**: レビュアー発信（こちらのレポート由来）は `指摘 #N` ＝ Step 7 レポートの連番をそのまま使う（締めフロー 2 / 3 はこの番号でユーザーに対象を選ばせるため、レポートと一対一でなければならない。例の #4 は Step 7 レポート例の `4. [confidence: 90][severity: CRITICAL]... src/repo.ts:88` と severity / confidence まで一致させている）。著者発信（他者の review comment への返答）は**こちらのレポート由来ではないので指摘番号を振らず**、宛先スレッドで示す}
 
 生成中に reply-tone-guide.md に明示のないトーン判断が必要になった場合は、ドラフト末尾に `（補足: {判断点} はガイドに明示なし。ユーザー確認推奨）` を添える。

@@ -7,6 +7,6 @@
 - 明細に `[完全一致]` の行がある →「同一の diff が直近にレビュー済みです（<plugin> / <日時> / 報告 <件数>）。このままレビューを続けますか？」
 - `[ファイル集合のみ]` の行だけ →「同じファイルを触った変更が直近にレビュー済みです（<plugin> / <日時> / 報告 <件数>。中身が同じとは限らない）。このままレビューを続けますか？」
 
-`<plugin>` / `<日時>` / `<件数>` は、その文を選んだラベルの最も新しい行から取る。header:「重複レビュー」/ options: ①label「続行する」description「前回の後に変更を入れた（self-review の後に修正して PR レビューを回す等）か、別観点・別 effort で見直す価値があると判断した場合」 ②label「中止する」description「前回のレポートで足りる。agent を 1 体も起動せず終了する」。**「中止する」なら ExitWorktree して終了**（Phase 0 に進まない）。突合キーの性質と背景: → orchestration-measurement.md `## 19`
+`<plugin>` / `<日時>` / `<件数>` は、その文を選んだラベルの最も新しい行から取る。header:「重複レビュー」/ options: ①label「続行する」description「前回の後に変更を入れた（self-review の後に修正して PR レビューを回す等）か、別観点・別 effort で見直す価値があると判断した場合」 ②label「中止する」description「前回のレポートで足りる。agent を 1 体も起動せず終了する」。**「中止する」なら ExitWorktree して終了**（Step 3 に進まない）。突合キーの性質と背景: → orchestration-measurement.md `## 19`
 
 **次は Step 2.5**（SKILL.md に戻り、その見出しを見る）

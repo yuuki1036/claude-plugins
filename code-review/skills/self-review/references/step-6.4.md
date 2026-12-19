@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @29140615 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1d2b780c -->
 ### 6.4. Event Bus publish（`review:completed` / 計測用）
 
 **このステップの直前に `${CLAUDE_PLUGIN_ROOT}/references/orchestration-measurement.md` を Read する**（publish 先の固定・`TS_FILE` のパス導出・区間の算出式・payload 契約の正本。レビュー本体の実行には不要なのでここまで読まない）。payload は `## 16` の self-review 用のテンプレートを実値で埋める（テンプレートをここに書き写さない）。
@@ -25,7 +25,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/publish-review-event.sh" \
 - **`duration_closing_min` は常に `-1`（測定不能）**: publish（Step 6.4）が Step 7 の修正より前にあるため t2→t3 に人間の応答待ちが入らない。0 を publish すると「人間待ちが無かった」と誤読される
 - **`duration_min`（全体）の意味は publisher 間で非対称**（review は締めフロー込み / self-review は Step 7 手前まで）。**`plugin` で層別してから比較する**。`head_verified` は publish しない（checkout を行わないため）。
 - **組み込みが中核の回の層の書き方**（GitHub issue #691）: `agents` は `explorer` 0・`reviewer` は仕様整合とコメント整合の reviewer の体数（0〜2）・`specialist` / `round2` / `verify` / `verify_findings` は 0。`adversarial_verify` / `recall_skeptic` / `meta_reviewer` はオブジェクトごと入れ、`fired: false`・`skip_reason: "builtin"` にする（`recall_skeptic.surface` は Step 2.4 で控えた値）。Step 4 の 4.4 の `builtin_review` を足す。包む agent とコメント推敲の agent を `agents` に数えない（それぞれ `builtin_review.launched` と `comment_polish.fired` で申告する）
-- **`comment_accuracy` は self-review のみのフィールド**（GitHub issue #701）。`fired` はコメント整合の reviewer を起動したか、`skip_reason` は起動しなかった回の理由（Step 2.2 の `no-signal` / `scope` / `no-delta`）。指摘の件数は持たない（`finding_ledger` の `focus: comment-accuracy` の要素で数える）。**起動しなかった回も `fired: false` と `skip_reason` で必ず入れる**（落とすと `payload:comment_accuracy` が立つ）。reviewer なので体は `agents.reviewer` に数える。定義の正本は orchestration-measurement.md `## 16`
+- **`comment_accuracy`**（GitHub issue #701。review も同じフィールドを持つ / #712）。`fired` はコメント整合の reviewer を起動したか、`skip_reason` は起動しなかった回の理由（Step 2.2 の `no-signal` / `scope` / `no-delta`）。指摘の件数は持たない（`finding_ledger` の `focus: comment-accuracy` の要素で数える）。**起動しなかった回も `fired: false` と `skip_reason` で必ず入れる**（落とすと `payload:comment_accuracy` が立つ）。reviewer なので体は `agents.reviewer` に数える。定義の正本は orchestration-measurement.md `## 16`
 - **`comment_polish` は self-review のみのフィールド**（v2.45.0。`fired` はコメント推敲の専任 agent を起動したか。`suggested` の定義と計数基準は orchestration-measurement.md `## 16` が正本）
 - **`md_polish` も self-review のみのフィールド**（v2.131.0）。**起動しなかった回も `fired: false` と `skip_reason` で必ず入れる**（落とすと `payload:md_polish` が立つ）。推敲 agent は `agents` に数えず、publish が `md_polish.fired` を申告体数に足して突合する。定義の正本は orchestration-measurement.md `## 16`
 

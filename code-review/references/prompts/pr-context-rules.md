@@ -19,7 +19,7 @@ review skill から呼び出される reviewer には、review の Step 1（`ski
 | 返信チェーンで `LGTM` / `resolved` / `解決済み` / `問題ない` 等の同意あり | in_reply_to チェーンを辿り解決状態を確認 | `[resolved: @<同意者>]` |
 | PR 説明で著者が明示した意図と矛盾（spec-compliance の仕様違反判定は除く） | PR 説明と指摘内容を照合 | `[intent-conflict]` |
 | PR 説明に「このPRでは X をやらない」「X は別 PR」と明記された範囲への指摘 | PR 説明のスコープ記述と照合 | `[scope:out]` |
-| **PR 本文・ラベルで著者が「高リスク」「D1-High」「要注意」等を自己申告** | PR 説明・ラベルに高リスク申告があるか確認 | `[surface:high-risk]`（指摘単位でなく PR 単位。冷や読み skeptic の surface 判定に使う。triage-dynamic-gates.md `## 8.5`） |
+| **PR 本文・ラベルで著者が「高リスク」「D1-High」「要注意」等を自己申告** | PR 説明・ラベルに高リスク申告があるか確認 | `[surface:high-risk]`（指摘単位でなく PR 単位。GitHub issue #712 より前は冷や読み skeptic の surface 判定に使った。今は起動に使わない） |
 
 ### 判定手順
 

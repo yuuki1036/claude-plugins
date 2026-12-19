@@ -827,7 +827,7 @@ models_out = {
 }
 
 # ---- 層ごとの内訳（`layers` / GitHub issue #691）-------------------------------------
-# self-review の中核は、包む agent（`builtin-wrapper`）が組み込みの `/code-review` を呼ぶ手順になった。
+# self-review と review の中核は、包む agent（`builtin-wrapper`）が組み込みの `/code-review` を呼ぶ手順になった（#691・#712）。
 # 組み込み（fork とその孫）・包む agent・spec-compliance と comment-accuracy（#701）の reviewer の usage と所要を分けて出す。
 # usage の重複除去は上と同じ message.id 単位で、同じキーが部分木と外の両方にあれば外（最初に見た外の
 # ファイル）に帰属させる。所要は層に帰属した usage 行の時刻の幅（外に帰属したキーは持ち主のファイルの行だけ）
@@ -988,7 +988,7 @@ if os.environ.get("AS_JSON") == "1":
         # （`_handwritten`）。publish が payload の `agent_prompts` に載せ、1 体以上なら警告する
         "agent_prompts": {"total": len(agent_prompts),
                           "handwritten": sum(1 for v in agent_prompts.values() if v)},
-        # 層ごとの usage・所要・CC の版・モデル（issue #691）。publish が self-review の payload の
+        # 層ごとの usage・所要・CC の版・モデル（issue #691）。publish が self-review と review の payload の
         # `builtin_run` / `spec_run` / `comment_accuracy_run` に載せる
         "layers": layers_out,
     }, ensure_ascii=False, separators=(",", ":")))

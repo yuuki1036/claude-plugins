@@ -4,7 +4,7 @@
 
 review / self-review SKILL.md の各フェーズから参照される実行詳細の正本。SKILL.md 本文は高レベルワークフロー（Phase 一覧・各 Phase の目的と入出力・分岐条件）を保持し、具体的な手順・bash・失敗時の扱いは本ファイル群に置く。review と self-review は Step ごとの本文を `skills/<skill>/references/step-<番号>.md` に分けており（GitHub issue #426 / #447）、その Step の流れは Step ファイルが、review と共有する実行の詳細は本ファイル群が持つ。エージェント構成の決定ロジック（起動条件・上限）は triage-guide.md、プロンプト本文は `${CLAUDE_PLUGIN_ROOT}/references/prompts/` を参照。
 
-> **self-review についての記述は GitHub issue #691 より前の self-review のもの**。#691 から self-review の中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる self-review の Step・Phase 4.x の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` にある。
+> **self-review についての記述は GitHub issue #691 より前、review についての記述は #712 より前のもの**。どちらも中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる Step・Phase の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` と `skills/review/SKILL.md` にある。今の Step が引く節のうち、`## 0` の一括発行と回収、`## 1`〜`## 3.5`、`## 5` の effort・HEAD 検証・部分失敗耐性の reviewer の項は、仕様整合・コメント整合の reviewer にそのまま効く。isolation（`## 0` の表）と最小保証の閾値（`## 5`）は旧構成のもので、今は Step ファイルの記述（包む agent は isolation を使わない・失敗は review の Step 5 の 5.3 と self-review の Step 4 の 4.3）を優先する。
 
 ## この分割の読み方（必要になった節だけ Read する）
 

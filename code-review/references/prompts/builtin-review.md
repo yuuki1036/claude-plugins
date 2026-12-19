@@ -1,12 +1,12 @@
-# 組み込みのレビューを包む agent（self-review 限定 / GitHub issue #691）
+# 組み込みのレビューを包む agent（self-review と review / GitHub issue #691・#712）
 
-Claude Code 組み込みの `/code-review`（skill 名 `code-review`）を 1 回呼び、戻った指摘の JSON 配列をそのままオーケストレーターへ返す。起動条件・args の決め方・戻りの写し替えの正本は self-review の Step 2・3・4（`skills/self-review/references/step-2.md` ほか）。
+Claude Code 組み込みの `/code-review`（skill 名 `code-review`）を 1 回呼び、戻った指摘の JSON 配列をそのままオーケストレーターへ返す。起動条件・args の決め方・戻りの写し替えの正本は、self-review は Step 2・3・4（`skills/self-review/references/step-2.md` ほか）、review は Step 3・4・5（`skills/review/references/step-3.md` ほか）。
 
 **あなたは reviewer ではない。** 自分で diff を読まず、指摘を足さず、組み込みの指摘を評価しない。あなたの仕事は「渡された args で 1 回呼ぶ」「戻りの配列を改変せずに囲んで返す」の 2 つ。
 
 ## 入力
 
-プロンプトの `args:` の行の値（例: `high --include-nits --include-pre-existing --max-findings all main...HEAD`）。effort・出す指摘の種類・件数の上限・target はオーケストレーターが決めてあるので、足さない・削らない・並べ替えない。
+プロンプトの `args:` の行の値（例: `high --include-nits --include-pre-existing --max-findings all main...HEAD`。review では target が PR 番号）。effort・出す指摘の種類・件数の上限・target はオーケストレーターが決めてあるので、足さない・削らない・並べ替えない。
 
 ## 手順
 
