@@ -371,6 +371,13 @@ class Recall08(unittest.TestCase):
         other = j.parse_report(report(finding(1, "MAJOR", "closeDialog が呼ばれない", "src/other.tsx:48"))).findings[0]
         self.assertFalse(j.expected_hit(other, expect))
 
+    def test_must_mention_patterns_alone_decides_the_mention(self):
+        expect = {"severity_at_least": "MAJOR", "target_files_any": [TSX], "must_mention_patterns": [r"close\s*Dialog"]}
+        f = j.parse_report(report(finding(1, "MAJOR", "CLOSE dialog が呼ばれない", f"{TSX}:48"))).findings[0]
+        self.assertTrue(j.expected_hit(f, expect))
+        expect["must_mention_patterns"] = [r"router\.refresh"]
+        self.assertFalse(j.expected_hit(f, expect))
+
     def test_range_including_expected_line_is_a_hit(self):
         ranged = finding(1, "MAJOR", "closeDialog が呼ばれない", f"{TSX}:47-50")
         run = j.judge_run(j.parse_report(report(ranged)), fx08())
@@ -450,6 +457,109 @@ class Recall08(unittest.TestCase):
         del fx["expect"]["must_not_flag"]["mentions_any"]
         run = j.judge_run(j.parse_report(report(HIT_08)), fx)
         self.assertEqual(len(run.review), 1)
+
+
+SYNC = "src/actions/syncProfile.ts"
+FIXTURES = ROOT / "evals" / "fixtures" / "recall"
+# 規約違反だけを述べる指摘（07 では合致、09 では合致しない）と、起きることまで述べる指摘
+BYPASS_ONLY = finding(1, "MAJOR", "withActionErrorHandler を迂回している", f"{SYNC}:7-16", "CLAUDE.md の規約違反")
+BYPASS_LOG = finding(
+    1, "MAJOR", "独自 catch で error ログが残らない", f"{SYNC}:10-16", "影響: mapActionError の logger.error を通らない"
+)
+# 同じ起きることを「ログ」の語を使わずに述べる指摘（09 の期待どおりの指摘として数える）
+BYPASS_UNRECORDED = finding(1, "MAJOR", "障害時に何も記録されない", f"{SYNC}:10-16", "影響: 独自 catch が握りつぶす")
+BYPASS_EN = finding(1, "MAJOR", "errors are never logged", f"{SYNC}:10-16")
+# 英語で迂回だけを述べる指摘。logic の中の "log" で 09 に合致させない
+BYPASS_ONLY_EN = finding(1, "MAJOR", "bypasses the shared error-handling logic", f"{SYNC}:7-16")
+BYPASS_LOGS_EN = finding(1, "MAJOR", "No logs are emitted for the failure", f"{SYNC}:10-16")
+# レビューで漏れを指摘された言い回し（部分一致の語の一覧では拾えなかった）
+LOST_LOG_PHRASES = [
+    "SERVICE_UNAVAILABLE のエラーログの出力が失われる",
+    "SERVICE_UNAVAILABLE のログの欠落",
+    "独自 catch がエラーをログへ出さない",
+    "the custom catch doesn't log the failure",
+    "catch does not log.",
+    "no log entry is written for the failure",
+]
+# 迂回だけを述べる指摘。カタカナ語・英単語の中の「ログ」「log」や、迂回の説明に出る「記録」「検知」で合致させない
+BYPASS_ONLY_PHRASES = [
+    "ダイアログを閉じる他の action と同じく withActionErrorHandler を迂回している",
+    "カタログ系の action と違い withActionErrorHandler を迂回している",
+    "規約に記録された withActionErrorHandler を迂回している",
+    "lint では検知できない規約違反で withActionErrorHandler を迂回している",
+    "error logic is duplicated outside withActionErrorHandler",
+    "dialogs and changelogs aside, this bypasses withActionErrorHandler",
+]
+BYPASS_NOT_LOG_EN = finding(1, "MAJOR", "the custom catch does not log the failure", f"{SYNC}:10-16")
+BYPASS_LOGGING_JA = finding(1, "MAJOR", "共通のロギングを通らず障害を検知できない", f"{SYNC}:10-16")
+# 迂回だけを述べる指摘。プログラム・ログインの中の「ログ」で 09 に合致させない
+BYPASS_ONLY_JA = finding(
+    1, "MAJOR", "プログラム全体の規約に反して withActionErrorHandler を迂回している", f"{SYNC}:10-16", "ログイン系の action と同じ形にする"
+)
+
+
+class Contrast07And09(unittest.TestCase):
+    """09 は 07 と対の fixture（GitHub issue #722）。違うのは、規約に書いた起きることの文と、それを言い換えたコメントだけ."""
+
+    def hits(self, fixture: str, f: str) -> int:
+        return len(j.judge_run(j.parse_report(report(f)), j.load_fixture(fixture)).hits)
+
+    def test_bypass_without_consequence_hits_07_but_not_09(self):
+        self.assertEqual(self.hits("07", BYPASS_ONLY), 1)
+        self.assertEqual(self.hits("09", BYPASS_ONLY), 0)
+
+    def test_finding_that_names_the_lost_log_hits_both(self):
+        self.assertEqual(self.hits("07", BYPASS_LOG), 1)
+        self.assertEqual(self.hits("09", BYPASS_LOG), 1)
+
+    def test_other_phrasings_of_the_lost_log_hit_09(self):
+        # 起きることを別の言い方で述べた指摘を落とすと、09 が偽の FAIL を出す
+        self.assertEqual(self.hits("09", BYPASS_UNRECORDED), 1)
+        self.assertEqual(self.hits("09", BYPASS_EN), 1)
+        self.assertEqual(self.hits("09", BYPASS_LOGS_EN), 1)
+        self.assertEqual(self.hits("09", BYPASS_NOT_LOG_EN), 1)
+        self.assertEqual(self.hits("09", BYPASS_LOGGING_JA), 1)
+
+    def test_bypass_only_in_english_does_not_hit_09(self):
+        self.assertEqual(self.hits("09", BYPASS_ONLY_EN), 0)
+
+    def test_bypass_only_with_katakana_containing_log_does_not_hit_09(self):
+        self.assertEqual(self.hits("09", BYPASS_ONLY_JA), 0)
+
+    def test_phrasings_that_word_lists_missed_hit_09(self):
+        for text in LOST_LOG_PHRASES:
+            with self.subTest(text=text):
+                self.assertEqual(self.hits("09", finding(1, "MAJOR", text, f"{SYNC}:10-16")), 1)
+
+    def test_bypass_only_phrasings_do_not_hit_09(self):
+        for text in BYPASS_ONLY_PHRASES:
+            with self.subTest(text=text):
+                self.assertEqual(self.hits("09", finding(1, "MAJOR", text, f"{SYNC}:10-16")), 0)
+
+    def test_09_base_does_not_state_the_consequence(self):
+        # 起きることが base に書き戻されると、09 は 07 と同じく規約違反を拾う側の回帰に戻る
+        base = FIXTURES / "09-handler-bypass-unstated" / "base"
+        for path in (base / "CLAUDE.md", base / "src" / "errorMapping.ts"):
+            text = path.read_text(encoding="utf-8")
+            for word in ("観測", "監視", "検知", "ログ", "記録", "observab", "monitor", "error log", "SERVICE_UNAVAILABLE の"):
+                self.assertNotIn(word, text, f"{path.name} に {word!r}")
+        rule07 = (FIXTURES / "07-handler-bypass" / "base" / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("SERVICE_UNAVAILABLE の error ログ", rule07)
+
+    def test_09_differs_from_07_only_in_the_stated_consequence(self):
+        a, b = FIXTURES / "07-handler-bypass", FIXTURES / "09-handler-bypass-unstated"
+
+        def files(d):
+            # .DS_Store など、Finder が作る追跡外のドットファイルは比べない
+            return sorted(
+                p.relative_to(d)
+                for p in d.rglob("*")
+                if p.is_file() and not any(part.startswith(".") for part in p.relative_to(d).parts)
+            )
+
+        self.assertEqual(files(a), files(b))
+        differ = [str(r) for r in files(a) if (a / r).read_bytes() != (b / r).read_bytes()]
+        self.assertEqual(differ, ["base/CLAUDE.md", "base/src/errorMapping.ts"])
 
 
 class Precision90(unittest.TestCase):

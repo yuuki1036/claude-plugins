@@ -294,7 +294,10 @@ def expected_hit(f: Finding, expect: dict) -> bool:
     if not any(path_matches(p, t) for p in f.files for t in targets):
         return False
     low = f.text.lower()
-    if not any(k.lower() in low for k in expect.get("must_mention_any") or []):
+    # must_mention_any は部分一致、must_mention_patterns は正規表現（大文字小文字を区別しない）。どちらかに当たれば言及あり
+    words = expect.get("must_mention_any") or []
+    patterns = expect.get("must_mention_patterns") or []
+    if not any(k.lower() in low for k in words) and not any(re.search(p, f.text, re.I) for p in patterns):
         return False
     want = set(expect.get("target_lines_any") or [])
     return not want or bool(f.lines_in(targets) & want)

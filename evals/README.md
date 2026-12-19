@@ -23,7 +23,7 @@ evals/
 │       ├── setup.sh    #   base/ → changed/ から検証用の使い捨てリポジトリを組む
 │       ├── expected.yaml
 │       ├── judge.py    #   保存した self-review のレポート 3 本と expected.yaml を突き合わせて判定する
-│       └── {case}/     #   01-value-flow-insert / 07-handler-bypass / 08-rethrow-skips-cleanup / 90-precision-minor-unit
+│       └── {case}/     #   01-value-flow-insert / 07-handler-bypass / 08-rethrow-skips-cleanup / 09-handler-bypass-unstated / 90-precision-minor-unit
 ├── reports/            # レポート出力先（gitignore）
 └── README.md
 ```
