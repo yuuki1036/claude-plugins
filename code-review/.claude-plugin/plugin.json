@@ -1,6 +1,6 @@
 {
   "name": "code-review",
-  "version": "2.189.0",
+  "version": "2.190.0",
   "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合とコメント整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
   "author": {
     "name": "yuki"
@@ -54,24 +54,6 @@
       "title": "Review Severity Threshold",
       "description": "報告対象の最低 severity (BLOCKER / CRITICAL / MAJOR / MINOR。未設定時は review が MAJOR・self-review が MINOR)",
       "type": "string",
-      "sensitive": false
-    },
-    "enable_meta_reviewer": {
-      "title": "Enable Meta-reviewer Round",
-      "description": "今は効かない（review・self-review ともこの層を起動しない。GitHub issue #691・#712）。旧版の説明: BLOCKER / CRITICAL が 1 件以上あるときに meta-reviewer ラウンドを実行するか (デフォルト: true)",
-      "type": "boolean",
-      "sensitive": false
-    },
-    "enable_adversarial_verify": {
-      "title": "Enable Adversarial Verification Layer",
-      "description": "今は効かない（review・self-review ともこの層を起動しない。GitHub issue #691・#712）。旧版の説明: reviewer の指摘を独立エージェントが反証する反証レイヤー (Phase 5.9/4.9) を実行するか (デフォルト: true、反証の対象 (高 band と high-risk surface の緩和帯) が 1 件以上あるときに動作)。高 severity は消さず係争注記、MAJOR以下のみ取り下げ。false にするとトークンコストを抑制",
-      "type": "boolean",
-      "sensitive": false
-    },
-    "enable_recall_skeptic": {
-      "title": "Enable Cold-read Skeptic Round",
-      "description": "今は効かない（review・self-review ともこの層を起動しない。GitHub issue #691・#712）。旧版の説明: high-risk surface (DB 書込 / 金銭・数量 / 認可) を含む変更で findings 非注入の独立 skeptic を 1 体起動し fleet 共通盲点を破る recall 補強レイヤー (Phase 5.8/4.8) を実行するか (デフォルト: true)。false にすると high-risk surface でも起動せずトークンコストを抑制 (surface-aware 報告閾値は別機構で無効化されない)",
-      "type": "boolean",
       "sensitive": false
     }
   },

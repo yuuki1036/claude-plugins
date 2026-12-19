@@ -90,7 +90,7 @@ fixture id の誤り・PyYAML が無い・「指摘件数」の行と読めた�
 > **合成 fixture の解釈上の注意**: fixture は最小 diff（実 PR より探索空間が狭い）なので
 > 実バグより見つけやすい。PASS は「デグレしていない」ことの回帰確認であり、
 > 「実バグ級を必ず捕捉できる」の証明ではない。
-> 08 はとくに、測る点検（`code-review/references/prompts/focus/bug-detection.md` の「例外・早い return の後ろの後片付け」）が
+> 08 はとくに、測る点検（旧版の `code-review/references/prompts/focus/bug-detection.md` の「例外・早い return の後ろの後片付け」。この prompt は GitHub issue #712 で消した）が
 > 同じ catch に投げ直しと意図した `return` が並ぶ形を例として書いている。PASS はその例どおりの形を拾えることの確認で、
 > 別の形の後片付け漏れへの汎化は示さない（#691 より前の版の話。#691 からは self-review はこの点検を使わない）。
 

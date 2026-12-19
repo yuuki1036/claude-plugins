@@ -161,7 +161,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 
 組み込みの指摘は important → CRITICAL / 90、nit → MINOR / 80 に写し、pre-existing は「既存の問題」の節に分けて件数に入れない。実効の報告閾値が MINOR より上の回（review の既定の `MAJOR`）は、nit を本文ではなく 🔁 付録に並べる（self-review の既定は `MINOR` なので本文に出る）。仕様ソースがある回は、Issue に記録されたスコープと決定に照らして外す・下げる（典拠の `file:line` を示せる指摘だけ）。
 
-旧版の Phase 0 トリアージ（explorer・観点別 reviewer・specialist）と動的ラウンド（meta-reviewer・冷や読み skeptic・反証レイヤー）は、どちらの skill も起動しない。userConfig の `enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic` は今は効かない。payload の `adversarial_verify` / `recall_skeptic` / `meta_reviewer` は `skip_reason: "builtin"` で記録を続ける。
+旧版の Phase 0 トリアージ（explorer・観点別 reviewer・specialist）と動的ラウンド（meta-reviewer・冷や読み skeptic・反証レイヤー）は、どちらの skill も起動しない。これらの層のプロンプトと、userConfig の `enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic` は消した（GitHub issue #712）。payload の `adversarial_verify` / `recall_skeptic` / `meta_reviewer` は `skip_reason: "builtin"` で記録を続ける。
 
 ## severity × confidence の 2 軸スコアリング
 
@@ -196,9 +196,6 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 |------|-----------|------|
 | `review_severity_threshold` | review は `MAJOR`・self-review は `MINOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR）。実効値は triage-signals.sh が決める（self-review は Step 1、review は Step 2） |
 | `review_confidence_threshold` | `80` | CRITICAL 以下の最低 confidence（後方互換のため残置） |
-| `enable_meta_reviewer` | `true` | 今は効かない（GitHub issue #712 より前の review の Phase 5.6 meta-reviewer ラウンドの有効化。キーは次の変更で消す） |
-| `enable_adversarial_verify` | `true` | 今は効かない（#712 より前の review の Phase 5.9 反証レイヤーの有効化。キーは次の変更で消す） |
-| `enable_recall_skeptic` | `true` | 今は効かない（#712 より前の review の Phase 5.8 冷や読み skeptic の有効化。キーは次の変更で消す） |
 
 ## Event Bus 連携
 

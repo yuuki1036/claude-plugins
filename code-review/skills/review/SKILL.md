@@ -17,7 +17,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。「前提」の節の effort の説明（実行時の `${CLAUDE_EFFORT}` が体数と起動に効かず、agent の effort は high に固定すること）は orchestration-guide.md `## 5` の effort 設計意図を要約したもの。正本が変わったら「前提」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @f400db1c -->
 
 # Review
 

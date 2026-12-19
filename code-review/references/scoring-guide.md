@@ -21,7 +21,7 @@
 | 75 | 高 | 検証済みの問題。実際に発生する |
 | 100 | 確実 | 確実にバグ。証拠あり。高頻度で発生 |
 
-reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメント参照）を踏まえて値を決める。**境界値（75-85）や他 reviewer と矛盾する場合は段階的に検討**（reviewer-prompts.md の共通指示を参照）。
+reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメント参照）を踏まえて値を決める。**境界値（75-85）や他 reviewer と矛盾する場合は段階的に検討**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` を参照）。
 
 ---
 
@@ -93,12 +93,12 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 - **閾値を MINOR に下げるのは MINOR を本文で読むため**だが、95+ のままでは閾値を下げても本文に届かなかった。reviewer は閾値に合わせて MINOR の本文を書いて返す（`## below-threshold` は 0 件になる）のに、後段のマトリクスで 95 未満が全部 🔁 付録へ落ち、指摘件数「MINOR 0 件」・Step 7 で直すものなし、で終わる（実測: 閾値を MINOR に下げた self-review で confidence 40〜85 の MINOR 9 件がすべて付録へ落ちた）。上の「書かせて捨てる」組み合わせを、閾値を下げた回にだけ作っていた
 - **80 で切る理由**: 根拠の無い好みは 40、repo で検証できない外部状態に依拠する指摘（`[unverified]`）は 75 で頭打ちになるので、どちらも 80 では通らない。pattern-consistency の「明確な不統一」（70-85）のうち 80 以上と、file:line で裏付けた MINOR が通る
-- **反証レイヤーの対象は広げない**。MINOR は反証のゲート帯（triage-dynamic-gates.md `## 9`）に入っていない。誤った MINOR が通っても影響は小さく、Step 7 で直す前に訂正の伝播前ガードが一次ソースを引く
+- **反証レイヤーの対象は広げない**。MINOR は反証のゲート帯（design-notes/triage-dynamic-gates.md `## 9`）に入っていない。誤った MINOR が通っても影響は小さく、Step 7 で直す前に訂正の伝播前ガードが一次ソースを引く
 - **閾値が `MAJOR` 以上の回は 95+ のまま**（`MINOR` は閾値で足切りされるので、この行は効かない。review の既定がこれ。self-review の既定は `MINOR` / #297）
 
 ### surface-aware 閾値（high-risk surface に限る recall 補正 / ADR-20260703204045）
 
-**high-risk surface**（DB 書込 / 金銭・数量計算 / 認可・認証、または PR 自己申告 D1-High。判定は triage-dynamic-gates.md `## 8.5` の surface 判定）を含む指摘に限り、報告閾値を非対称に緩める:
+**high-risk surface**（DB 書込 / 金銭・数量計算 / 認可・認証、または PR 自己申告 D1-High。判定は design-notes/triage-dynamic-gates.md `## 8.5` の surface 判定）を含む指摘に限り、報告閾値を非対称に緩める:
 
 | severity | 通常 surface | high-risk surface |
 |---|:---:|:---:|
@@ -109,7 +109,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 - **目的**: high-risk surface では CRITICAL 見落としのコストが nit 偽陽性のコストを大きく上回るため、その層に限って recall を優先する（見落としコストが偽陽性コストを上回る層の非対称扱い）。低リスク surface の noise は据え置く
 - **効かせる箇所は適用順序の手順 7 の一点のみ**（下記「適用順序」参照）。precision の本丸（手順 2〜6 = 反証 verdict 反映 / 加減算 / `[unverified] min75` / `≤40 好みクランプ`）と Phase 5.9 の specialist 反証除外は**不変**。緩和は報告マトリクスのフィルタ段でのみ適用する
-- **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、反証レイヤー（Phase 5.9）の対象に含める（この帯の指摘だけでも反証は起動する）（triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ（GitHub issue #691・#712 から反証はどちらの skill でも動かないので、今は吸収する層が無い）
+- **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、反証レイヤー（Phase 5.9）の対象に含める（この帯の指摘だけでも反証は起動する）（design-notes/triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ（GitHub issue #691・#712 から反証はどちらの skill でも動かないので、今は吸収する層が無い）
 
 ### severity が付与されていない指摘の扱い（後方互換）
 
@@ -166,8 +166,8 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 - 規約違反・実害の証拠を伴う指摘はクランプ対象外（通常のスコアリングを行う）
 - **doc-substance の主観抑制もこのクランプで行う（2 軸で扱いを分ける）**:
   - **A 軸（主張の真偽）**: doc の論理 / 有用性 / 内容誤り指摘で根拠（code:line または内部矛盾の doc:line ×2）を示せないものは「表現の好み」とみなしてクランプする
-  - **B 軸（文書としての成立性 — 完全性 / doc 種別適合 / 読み手前提 / WHY 根拠 / ナビ）**: **doc:line（欠落・誤配置・孤立の発生箇所）＋ 破られた期待（doc 種別の契約 / その doc が宣言する対象読者・スコープ / 手順が参照する未記載の前提）を示せていればクランプしない**。裏取りの相手がコードではなく doc 種別の期待構造であるため、code:line が無いことだけを理由に「好み」とみなさない（`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/doc-substance.md` の grounding 規則を参照）。逆に「**語句を最小差分で言い換えれば済む**」だけの指摘（writing-polish の領分）は B 軸を騙っていてもクランプする（self-review では diff の md の散文を Markdown 推敲 agent が別枠で拾う / `md-polish-guide.md`）
-  - doc-substance の MAJOR は反証レイヤーの対象外（triage-dynamic-gates.md `## 9` のゲートは高 band BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯に限る）。そのため「最小差分 reword か否か」のクランプが B 軸ノイズの唯一の抑制機構になる
+  - **B 軸（文書としての成立性 — 完全性 / doc 種別適合 / 読み手前提 / WHY 根拠 / ナビ）**: **doc:line（欠落・誤配置・孤立の発生箇所）＋ 破られた期待（doc 種別の契約 / その doc が宣言する対象読者・スコープ / 手順が参照する未記載の前提）を示せていればクランプしない**。裏取りの相手がコードではなく doc 種別の期待構造であるため、code:line が無いことだけを理由に「好み」とみなさない（旧版の doc-substance の grounding 規則。この観点の prompt は GitHub issue #712 で削除）。逆に「**語句を最小差分で言い換えれば済む**」だけの指摘（writing-polish の領分）は B 軸を騙っていてもクランプする（self-review では diff の md の散文を Markdown 推敲 agent が別枠で拾う / `md-polish-guide.md`）
+  - doc-substance の MAJOR は反証レイヤーの対象外（design-notes/triage-dynamic-gates.md `## 9` のゲートは高 band BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯に限る）。そのため「最小差分 reword か否か」のクランプが B 軸ノイズの唯一の抑制機構になる
 
 ### 上限クランプ: 未検証の外部状態主張（claim grounding / GitHub issue #71）
 
@@ -193,7 +193,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 4. **未検証クランプ**: `[unverified: ...]` タグ付きの指摘は confidence を `min(値, 75)` に制限
 5. **好みベース・拡張提案の上限クランプ**: 根拠が個人的好みのみの指摘と、`[extension: ...]` タグ付きの指摘は confidence を `min(値, 40)` に制限（未検証クランプと両方該当するときはこちらが優先）
 6. 0-100 にクランプ
-7. severity と組み合わせて報告マトリクスでフィルタ。**このとき high-risk surface フラグ付きの指摘には surface-aware 閾値（CRITICAL 70+ / MAJOR 85+）を適用する**（surface 判定は triage-dynamic-gates.md `## 8.5`。手順 2〜6 の precision 機構は不変で、緩和はこの手順 7 の一点のみ）。**実効報告閾値が `MINOR` の回は MINOR 行を 80+ で通す**（上の「実効報告閾値が MINOR の回」。こちらも手順 7 だけで効かせる）
+7. severity と組み合わせて報告マトリクスでフィルタ。**このとき high-risk surface フラグ付きの指摘には surface-aware 閾値（CRITICAL 70+ / MAJOR 85+）を適用する**（surface 判定は design-notes/triage-dynamic-gates.md `## 8.5`。手順 2〜6 の precision 機構は不変で、緩和はこの手順 7 の一点のみ）。**実効報告閾値が `MINOR` の回は MINOR 行を 80+ で通す**（上の「実効報告閾値が MINOR の回」。こちらも手順 7 だけで効かせる）
 
 ---
 
@@ -237,11 +237,11 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 - **高 severity（BLOCKER / CRITICAL）の指摘は反証レイヤーで報告から消えない。** `refuted` は confidence/severity を据え置き、`severity-inflated` は報告マトリクスを割る降格を行わない。いずれも本文に反証メモを付すのみで、最終判断は人間に残す（false-negative の構造的防止）
   - **この不変条件は反証レイヤーの effort 引き下げの前提になっている**（orchestration-guide.md `## 5`）。緩める変更をするときは反証 effort を `max` に戻すかを同時に判断する。→ 経緯: `design-notes/scoring-rationale.md`
   - **高 severity は仮に降格で消えても「🔁 報告閾値を割った指摘」には出さない**（**反証由来の脱落に限った話**。あの節の① = `refuted` の −40 と `severity-inflated` の降格 / issue #109）。高 severity は係争注記付きで本文に残すのが唯一の正しい扱い。**② の加減算由来には高 severity の保護が無いので、そちらは severity を問わず記録する**（`## 報告閾値を割った指摘の記録` / issue #128）
-- **security specialist 由来（specialist-injection / -secret-handling / -destructive-op / -input-validation / -guardrail-bypass）の指摘は反証対象外**（triage-dynamic-gates.md `## 9` のゲートで除外）。万一 verdict が付いても confidence / severity は据え置き、反証メモも付さない（誤反証の代償が非対称に大きい）
+- **security specialist 由来（specialist-injection / -secret-handling / -destructive-op / -input-validation / -guardrail-bypass）の指摘は反証対象外**（design-notes/triage-dynamic-gates.md `## 9` のゲートで除外）。万一 verdict が付いても confidence / severity は据え置き、反証メモも付さない（誤反証の代償が非対称に大きい）
 - 係争メモは `[...]` タグ語彙を増やさず本文の `⚠️ 反証メモ:` で表す（reviewer 自己申告タグ `[scope:out]` 等はオーケストレーターでなく reviewer が付与する系統。producer を記法で区別する）
-- verdict が付いていない指摘（反証レイヤー未起動・対象外・反証失敗）は本ステップを no-op として素通りする（後方互換）。**no-op なのは confidence 計算だけで、「検証済み」を意味しない** — 層が動いた回で対象帯の外だった指摘には指摘単位のマーカーが付く（`orchestration-dynamic-rounds.md ## 10` 手順 4 / GitHub issue #196）
+- verdict が付いていない指摘（反証レイヤー未起動・対象外・反証失敗）は本ステップを no-op として素通りする（後方互換）。**no-op なのは confidence 計算だけで、「検証済み」を意味しない** — 層が動いた回で対象帯の外だった指摘には指摘単位のマーカーが付く（`design-notes/orchestration-dynamic-rounds.md ## 10` 手順 4 / GitHub issue #196）
 
-> **バッチはパネルではない**: 現行は常に **1 指摘 1 verdict**（反証エージェント 1 体が最大 5 件を担当するバッチ運用）。同じ指摘に複数 verdict が付くことは無いので、**バッチ内の verdict 同士を合算・相殺してはならない**（triage-dynamic-gates.md `## 9`）。パネル運用（1 指摘を複数体で反証）は将来拡張で、集計規則は `design-notes/scoring-rationale.md`。
+> **バッチはパネルではない**: 現行は常に **1 指摘 1 verdict**（反証エージェント 1 体が最大 5 件を担当するバッチ運用）。同じ指摘に複数 verdict が付くことは無いので、**バッチ内の verdict 同士を合算・相殺してはならない**（design-notes/triage-dynamic-gates.md `## 9`）。パネル運用（1 指摘を複数体で反証）は将来拡張で、集計規則は `design-notes/scoring-rationale.md`。
 
 ---
 
@@ -249,7 +249,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 **🔁 付録の対象範囲（GitHub issue #128）。見出しの先頭の文言を変えないこと** — 本節は SSoT pin の anchor（`報告閾値を割った指摘の記録`）として両 SKILL から参照されている。anchor は見出しの先頭から区切り（`.`・半角空白・全角括弧 `（`）の手前までで当たるので、後ろに全角括弧の補足を足すのはよいが、先頭の文言を変える・半角括弧を空白なしで続けると pin で引けなくなる（全角括弧が区切りになったのは GitHub issue #538）。
 
-**reviewer が列挙した指摘と、review の Step 5 で写した組み込みの指摘が報告マトリクスを通過しなかったら、経路に関わらず 🔁 付録に記録する。** 本リポジトリが各層に置いている「**削ったら痕跡を必ず残す**」の系列（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「打ち切ったら痕跡を必ず残す（選択式ではない）」／ skeptic の silent skip 防止・issue #85 ／ 反証の予算超過を必ず出す・triage-dynamic-gates.md `## 9`）を、スコアリング段にも適用する。
+**reviewer が列挙した指摘と、review の Step 5 で写した組み込みの指摘が報告マトリクスを通過しなかったら、経路に関わらず 🔁 付録に記録する。** 本リポジトリが各層に置いている「**削ったら痕跡を必ず残す**」の系列（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「打ち切ったら痕跡を必ず残す（選択式ではない）」／ skeptic の silent skip 防止・issue #85 ／ 反証の予算超過を必ず出す・design-notes/triage-dynamic-gates.md `## 9`）を、スコアリング段にも適用する。
 
 脱落の経路は 4 系統あり（④ は GitHub issue #712 で追加）、**従来は ① しか記録されていなかった**。**番号は本ファイルの「適用順序」に揃える**:
 
@@ -260,7 +260,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 | ③ | **最初から閾値未満** — 反証も加減算も受けず、reviewer の付けた (severity, confidence) のままマトリクスを通らない（例: spec-compliance が 70〜80 で出した MAJOR） | 手順 1（reviewer の自己較正） | **本節で追加**。reviewer は severity の閾値でしか列挙を絞らないので、MAJOR の 60〜94 はこの経路で落ちる |
 | ④ | **組み込みの nit** — 写し替えた MINOR / 80 が実効閾値（review の既定の `MAJOR`）で落ちた（review のみ）か、Issue の決定で下げた（self-review と review） | review の Step 6 の手順 6.5 / self-review の Step 4 | GitHub issue #712 で追加。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
 
-- **② は反証が効かない回にしか起きないわけではないが、効かない回では脱落の全量になる**。反証レイヤーの対象は **高 band（BLOCKER 60-94 / CRITICAL 80-94）と high-risk surface の緩和帯に限る**（triage-dynamic-gates.md `## 9`）。したがって **MAJOR しか出ない回（surface の緩和帯を除く）では ① が一度も発火せず、記録経路が丸ごと存在しなかった**
+- **② は反証が効かない回にしか起きないわけではないが、効かない回では脱落の全量になる**。反証レイヤーの対象は **高 band（BLOCKER 60-94 / CRITICAL 80-94）と high-risk surface の緩和帯に限る**（design-notes/triage-dynamic-gates.md `## 9`）。したがって **MAJOR しか出ない回（surface の緩和帯を除く）では ① が一度も発火せず、記録経路が丸ごと存在しなかった**
 - **severity は問わない**。①は「高 severity を反証で消さない」不変条件があるので 🔁 に出ないが（本文に係争注記で残す）、②にその保護は無く、`[unverified]` の 75 クランプで CRITICAL が、好みクランプの 40 で任意の severity が落ちうる
 - **記録するのは「reviewer が列挙した指摘」と、review の組み込みの指摘（PR の会話のタグの加減算・降格で落ちたものは ② として）、④ の組み込みの nit だけ**。`## below-threshold` に件数だけ返った閾値未満は指摘として存在しないので対象外（`pre_adjust_counts` 側で数える。報告 0 件の回に限り件数だけ通知する → 「閾値未満の件数通知」）
 - **件数行の後や独自の節に本文が書かれていても、閾値未満の指摘は対象外**（**契約 (a)** / v2.130.9 / GitHub issue #248）。reviewer 規約（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`）で本文を書かせない側に倒し、書かれていても below に数えるだけで付録に載せない。「本文を認めて `with_body` で数える」案 (b) は採らなかった — 付録の行が契約外の本文に支えられると、真の空振り率（#210 の回復サイン）がこの混入の増減だけで動く（opus-4-8 で 33% から最大 60%）。付録と報告件数が本文を書いた数を超えた回は publish が `payload:appendix.exceeds-body` / `payload:report_counts.exceeds-body` を立てる（上限の式は `scripts/lib/body_bound.py`）
@@ -288,7 +288,6 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 - `review_confidence_threshold` (number, default: 80): CRITICAL 以下の最低 confidence（後方互換のため残置）
 - `review_severity_threshold` (string, 未設定時は review が "MAJOR"・self-review が "MINOR" / #297): 報告対象の最低 severity。`BLOCKER` / `CRITICAL` / `MAJOR` / `MINOR` のいずれか
-- `enable_recall_skeptic` (bool, default: true): 冷や読み skeptic ラウンド（review の Phase 5.8。self-review の 4.8 は GitHub issue #691、review の 5.8 は #712 で外したので、今は効かない）の有効化。`false` で強制スキップ。high-risk surface でも起動しなくなり、surface-aware 閾値は据え置き（surface-aware 閾値自体はこの config で無効化しない＝閾値と skeptic 起動は別機構）
 
 `review_severity_threshold = "CRITICAL"` を設定すると MAJOR 以下を完全に除外（厳しめ運用）。`"MINOR"` にすると全 severity を報告対象にし、MINOR は confidence 80+ で報告する（緩め運用。上の「実効報告閾値が MINOR の回」）。review の既定の `"MAJOR"` は上記マトリクス通り（self-review の既定は `"MINOR"`）。
 

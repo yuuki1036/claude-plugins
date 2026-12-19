@@ -1,10 +1,10 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#0 @9188e5a6 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
+<!-- SSOT: code-review/references/orchestration-guide.md#0 @0f64e3e0 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @a637b009 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#1 @87fb6a36 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#4 @5e6a3406 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @f400db1c -->
 ### 4. 一括発行（組み込みを包む agent + 仕様整合 + コメント整合）
 
 **プロンプトテンプレートは Read しない。パスを渡して agent 自身に読ませる**（orchestration-guide.md `## 3.5`）。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）。

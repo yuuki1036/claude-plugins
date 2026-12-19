@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1d2b780c -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @05fa816f -->
 ### 5. 戻り値の写し替え・スコープの判定・PR の会話との照合
 
 **メインコンテキストで行う（agent を起動しない）。** 包む agent の JSON 配列を review の指摘の形に写し（5.1）、仕様ソースがある回は Issue に記録された決定に照らして外す・下げる（5.2）、PR の会話と過去のレビューに照らしてタグを付ける（5.4）。仕様整合とコメント整合の reviewer の出力は写さず、そのまま Step 6 へ渡す（PR の会話のタグは reviewer が自分で付ける / `pr-context-rules.md`）。

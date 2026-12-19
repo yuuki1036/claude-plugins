@@ -55,7 +55,7 @@ def meta_added_findings(payload):
 def skeptic_tail_solo(payload, wave_sizes):
     """skeptic の fallback 起動で 1 本増えた形か（GitHub issue #172 / #200）。
 
-    fallback 起動は `triage-dynamic-gates.md ## 8.5` で **reviewer 完了後の単独 1 体**と
+    fallback 起動は `design-notes/triage-dynamic-gates.md ## 8.5` で **reviewer 完了後の単独 1 体**と
     規約で決まっている。`recall_skeptic.fired` に無条件で +1 すると、実データで
     **偽陽性 1 件を消す代わりに本物 3 件が消える**ので、形も見る。
 
@@ -132,7 +132,7 @@ def expected_waves(payload, wave_sizes):
     - explorer 層があれば 1 本（無ければ 0 本）
     - reviewer 層は常に 1 本（`agents` が空でも review は必ず走る）
     - 反証層（`verify`）があれば 1 本
-    - Round 2 は再起動なので 2 本（`triage-dynamic-gates.md ## 8`）
+    - Round 2 は再起動なので 2 本（`design-notes/triage-dynamic-gates.md ## 8`）
     - meta が指摘を足した回は追加の反証バッチで 1 本
     - skeptic の fallback 起動で 1 本（`recall_skeptic.launch` の自己申告 / 無ければ位置判定）
     - 組み込みを包む agent を起動し直した回（`builtin_review.launched` が 2 以上）で 1 本（#691）。

@@ -54,7 +54,7 @@ GitHub #712（#693 から分けた）。self-review は #691 で中核を組み�
 | `--emergency` | 包む agent 1 体だけ。仕様整合・コメント整合・締めの 1・2 を飛ばし、バナーは残す | 旧版の最小構成（bugs + security の 2 体）に当たるものが組み込み 1 回で足りる |
 | PR の会話・過去のレビュー | 仕様整合・コメント整合の reviewer に渡し、組み込みの指摘には後段でオーケストレーターがタグを付ける。REVIEW.md は書かない | 組み込みに回ごとの文脈は届かない（#691 で確認）。REVIEW.md は repo に書くファイルで、他人の PR の review で書くものではない |
 | モード | `default` / `emergency` だけ | `doc-review` / `dba` / `supply-chain` / `skip` は観点別 reviewer を選ぶためのモードで、組み込みは diff の種類を問わず見る。publish の語彙は旧版の回を読むために残す |
-| PR の分け方 | PR1 = 中核の置き換えと計測・doc（kvault は Vault 照合の Step 2.6 を消すのと同時に `_requirements` と SessionStart の確認から外し、userConfig の 3 キーは説明だけ「今は効かない」に直す）。PR2 = 使わなくなった共有のファイルと userConfig のキーの片付け | 置き換えと削除を分けると、PR1 の差分を手順の読み比べだけで確かめられる |
+| PR の分け方 | PR1 = 中核の置き換えと計測・doc（kvault は Vault 照合の Step 2.6 を消すのと同時に `_requirements` と SessionStart の確認から外し、userConfig の 3 キーは説明だけ「今は効かない」に直す）。PR2 = 使わなくなった共有のファイルと userConfig のキーの片付け（2026-12-19 決定: 起動しない agent のプロンプトは消し、旧版の記録を判定する根拠の `orchestration-dynamic-rounds.md`・`triage-dynamic-gates.md` は design-notes へ移す。triage-guide の旧節は `plan-reviewers.sh plan` の reviewer_plan.py とそのテストが読むので残し、reviewer_plan.py を仕様ソース探しだけに縮める作業と組みで別に扱う） | 置き換えと削除を分けると、PR1 の差分を手順の読み比べだけで確かめられる |
 
 ## 未解決事項 (open)
 

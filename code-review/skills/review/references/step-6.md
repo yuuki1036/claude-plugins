@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @37cf93e9 -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1d2b780c -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @0eddd4a0 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @05fa816f -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @6eb7351f -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @f400db1c -->
 ### 6. スコアリングとフィルタリング（2軸: confidence × severity）
 
 仕様整合・コメント整合の reviewer の出力と、Step 5 で写した組み込みの指摘を統合し、`${CLAUDE_PLUGIN_ROOT}/references/scoring-guide.md` を Read で読み込んでスコアリングする。**組み込みの指摘は、Step 5 の 5.4 で付けたタグの加減算と降格（手順 3〜4）、脱落の記録（手順 4.5）、手順 5 のマトリクス、手順 6 の userConfig だけを通す**（写し替えで値を決めてあり、組み込みは reviewer の申告の形を持たない。複数エージェント検出（Step 5 の 5.1 でコメント整合との重複から組み込みの方を残した指摘を含む）とセッションコンテキストの加減算は掛けない）。タグで閾値を割った組み込みの指摘も、手順 4.5 で 🔁 付録に残す。仕様整合とコメント整合の指摘は全手順を通す。

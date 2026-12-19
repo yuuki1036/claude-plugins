@@ -1,13 +1,6 @@
 # 動的ラウンド実行手順（条件付きフェーズ / orchestration-guide 分冊）
 
-<!-- 正本依存（SSoT pin）。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#0 @9188e5a6 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @d558d65a -->
-<!-- SSOT: code-review/references/triage-dynamic-gates.md#8 @e4a49bdd -->
-<!-- SSOT: code-review/references/triage-dynamic-gates.md#8.5 @13072e5e -->
-<!-- SSOT: code-review/references/triage-dynamic-gates.md#9 @a0503469 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @d4950ada -->
-<!-- SSOT: code-review/references/triage-guide.md#6.5 @4f482761 -->
+> 旧版の review・self-review の手順（観点ごとの reviewer と動的ラウンドを持っていた頃）。GitHub issue #691・#712 で両 skill の中核を組み込みの `/code-review` に替えて使わなくなり、`references/` から design-notes へ移した。実行時には読まない。review-retro.sh・publish-review-event.sh が旧版の記録を判定するときの根拠として指している
 
 **このファイルは、対応するフェーズを実行すると決まってから Read する。** スキップ条件は Step ファイル（review は `skills/review/references/step-5.*.md`、self-review は `skills/self-review/references/step-4.*.md`）にあり、全フェーズがスキップされるなら読む必要はない。中核（常時必要）は `orchestration-guide.md`、起動ゲートと選定ルールは `triage-dynamic-gates.md`。
 
@@ -36,7 +29,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave [--pr N]
 
 > **起動は反証レイヤー（`## 10`）と同一メッセージで行う**（v2.61.0 / triage-dynamic-gates.md `## 8` 起動タイミング）。実行順は `skeptic 統合 → **meta 1 体 + 反証バッチ最大 3 体を一括発行** → 回収して `mark wave` → [meta 由来指摘の追加反証バッチ] → scoring`。起動の判定（meta は BLOCKER / CRITICAL が 1 件以上、反証は対象が 1 件以上）は review Step 5.6 / self-review Step 4.6 の冒頭で 1 回だけ行う（triage-dynamic-gates.md `## 8` の「判定の時点」）。**どちらか一方だけが起動条件を満たす場合はそれだけを発行する**（片方のスキップはもう片方の発行を妨げない）。
 
-1. `${CLAUDE_PLUGIN_ROOT}/references/prompts/meta-reviewer.md` を使用
+1. `meta-reviewer.md`（旧版の prompt） を使用
 2. meta-reviewer agent を 1 体、`model: opus`, `effort: max` で起動（反証バッチと同一メッセージ内）
    - 入力: diff、全 reviewer の指摘リスト（フィルタ前）、起動された focus 一覧、explorer 結果
    - isolation は orchestration-guide.md `## 0` に従う。**共通ブロック（`agent_ctx_file`）のパスを渡す**: PR 番号・期待 HEAD SHA・`{{MAIN_ROOT}}` / `{{SEVERITY_THRESHOLD}}` はそこに入っているので**プロンプトに再掲しない**（v2.63.0 / orchestration-guide.md `## 3.5`。値の意味は `## 1` / `## 1.1`）。**`{{SEVERITY_THRESHOLD}}` は両 skill 共通で必須**（`## 2`）
@@ -54,7 +47,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave [--pr N]
    - **判定は Phase 0（reviewer 起動前）で行う**（v2.41.0）。正規表現 + PR 自己申告は diff だけで決まるため事前に取れる。surface=true で `config` / `scope` / `emergency` のスキップに当たらなければ、下記 2 の skeptic を **reviewer 一括発行と同一メッセージで発火**する（triage-dynamic-gates.md `## 8.5` 起動タイミング）。結果の統合・dedup（下記 3）だけを 5.8 / 4.8 の位置で行う
    - **self-review の `--since` と `--rereview` の回**は surface の値を問わず相乗りで発火する（triage-dynamic-gates.md `## 8.5` の「修正を確かめる回の例外」/ #638）。この回に fallback は無い
    - **fallback（直列）**: reviewer の `[surface:high-risk]` フラグ由来で事後に surface=true になった場合のみ、reviewer 完了後に単独起動する。正規表現が取り逃した ORM 抽象越えのケースに限られる
-2. **手順 1 の相乗りで発火済みの場合、本手順は実行しない**（fallback 経路でのみ実行する。二重起動は「PR あたり skeptic 1 体・1 round」の上限違反であり `recall_skeptic.fired` の計測も壊す）。fallback のときのみ、`${CLAUDE_PLUGIN_ROOT}/references/prompts/recall-skeptic.md` を使用し、skeptic agent を **1 体**、`model: opus`, `effort: max` で起動する（isolation は orchestration-guide.md `## 0` に従う）
+2. **手順 1 の相乗りで発火済みの場合、本手順は実行しない**（fallback 経路でのみ実行する。二重起動は「PR あたり skeptic 1 体・1 round」の上限違反であり `recall_skeptic.fired` の計測も壊す）。fallback のときのみ、`recall-skeptic.md`（旧版の prompt） を使用し、skeptic agent を **1 体**、`model: opus`, `effort: max` で起動する（isolation は orchestration-guide.md `## 0` に従う）
    - **findings / reviewer の推論は渡さない**（独立性の核）。diff と最小 focus、base ref のみ渡す。前回の指摘への修正（`prior_fixes:`）も findings なので渡さない
    - **self-review の `--since` の回は `$DIFF_FILE` として delta の patch（`delta_file`）を渡し**、共通ブロックの `diff_file` は読まないと明記する（GitHub issue #313）。この回は起動の判定を手順 1 の相乗りの側で済ませているので、fallback は無い（#638）
    - **共通ブロック（`agent_ctx_file`）のパスを渡す**: PR 番号・期待 HEAD SHA・`{{MAIN_ROOT}}` / `{{SEVERITY_THRESHOLD}}` はそこに入っているので**プロンプトに再掲しない**（v2.63.0 / orchestration-guide.md `## 3.5`。値の意味は `## 1` / `## 1.1`）。**`{{SEVERITY_THRESHOLD}}` は両 skill 共通で必須**（`## 2`）
@@ -73,7 +66,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave [--pr N]
 > **起動は meta-reviewer（`## 7`）と同一メッセージで行う**（v2.61.0）。対象選定の材料は「reviewer wave の後 + skeptic 統合済み」の全指摘で、**meta の出力は待たない**（meta 由来指摘は手順 3.5 の追加バッチで拾う）。
 
 1. triage-dynamic-gates.md `## 9 反証レイヤー` の選定ルールで対象指摘を選ぶ（高 band: BLOCKER 60-94 / CRITICAL 80-94。high-risk surface の指摘は緩和帯 CRITICAL 70-79 / MAJOR 85-94 も）。選定は review Step 5.6 / self-review Step 4.6 の冒頭で済ませてある（triage-dynamic-gates.md `## 8` の「判定の時点」）。**specialist 由来の指摘は常に除外**。self-review の `--since` の回も delta の中に絞らず全指摘から選ぶ（#313）
-2. 対象指摘に通し番号（finding_id）を振り、**5 件ずつのバッチに分ける**（上限 3 体 = 15 件。超過分の扱いは triage-dynamic-gates.md `## 9`）。バッチごとに `${CLAUDE_PLUGIN_ROOT}/references/prompts/adversarial-verify.md` で反証エージェントを `model: opus`, `effort: high` で並列起動する（isolation は orchestration-guide.md `## 0` に従う。全 call を同一メッセージ内で一括発行する — orchestration-guide.md `## 0` 並列発行の明示）
+2. 対象指摘に通し番号（finding_id）を振り、**5 件ずつのバッチに分ける**（上限 3 体 = 15 件。超過分の扱いは triage-dynamic-gates.md `## 9`）。バッチごとに `adversarial-verify.md`（旧版の prompt） で反証エージェントを `model: opus`, `effort: high` で並列起動する（isolation は orchestration-guide.md `## 0` に従う。全 call を同一メッセージ内で一括発行する — orchestration-guide.md `## 0` 並列発行の明示）
    - 指摘の主張（severity / confidence / file:line / 内容）のみ渡し、**reviewer の理由文は渡さない**（アンカリング防止）
    - **バッチの切り方**: **同一ファイル・同一 reviewer 由来の指摘は意図的に散らす**（同一ファイルは 1 バッチ 2 件までを目安に分割）。バッチ化で失うのは reviewer からの独立性ではなく **反証者側の誤読の独立性** — 1 体がその関数の制御フローを 1 回読み違えると同一ファイルの指摘が束で `refuted` になり、MAJOR は confidence −40 で実質まとめて消える（旧構成の「指摘ごと 1 体」はこれを構造的に防いでいた）。diff 読解の共有によるコスト削減は寄せなくても大半が得られるので、寄せる誘惑に乗らない
    - **共通ブロック（`agent_ctx_file`）のパスを渡す**: PR 番号・期待 HEAD SHA・`{{MAIN_ROOT}}` / `{{SEVERITY_THRESHOLD}}` はそこに入っているので**プロンプトに再掲しない**（v2.63.0 / orchestration-guide.md `## 3.5`。値の意味は `## 1` / `## 1.1`）。**`{{SEVERITY_THRESHOLD}}` は両 skill 共通で必須**（`## 2`）

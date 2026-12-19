@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.11.3] - 2026-12-19
+
+### Changed
+
+- 関連プラグインの節とメタルールの根拠から、code-review の `specialist-guardrail-bypass` を外した（code-review の GitHub issue #712 で specialist の層を外したため）
+
 ## [0.11.2] - 2026-12-11
 
 ### Fixed
