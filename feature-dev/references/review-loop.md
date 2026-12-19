@@ -75,15 +75,16 @@ Repeat the following until `action=stop`:
 
    `review` が決めること（Claude が判定し直さない）:
    - 上の表で auto-fix 対象を選ぶ。fingerprint は `file:line:focus`
-   - 行番号の無い対象（line が無い・1 未満。組み込みの important は self-review が `line: 0` で渡す）は、どの回（初回を含む）もループと regression の判定に入れず `deferred` に回す（前の回と同じ要旨でまた出ても regression で止めない）。直す行も delta との距離も決まらないため。同じファイル・観点の行の無い対象どうしは、要旨が同じときだけ同じ指摘とみなす（要旨が空なら別の指摘とみなす / #703）
+   - 行番号の無い対象（line が無い・1 未満。組み込みの important は self-review が `line: 0` で渡す）は、どの回（初回を含む）もループと regression の判定から外して `deferred` に回す（前の回と同じ要旨でまた出ても regression で止めない）。直す行も delta との距離も決まらないため。同じファイル・観点の行の無い対象どうしは、要旨が同じときだけ同じ指摘とみなす（要旨が空なら別の指摘とみなす / #703）。行の無い対象のうち、前の回に直した対象とファイル・観点が同じものは、止めずに regression の候補として記録し、Step 4 で目立たせる。前の回の deferred に同じ指摘（要旨が同じ）があり、その回に候補でなかった対象は、直す前から出ていたので候補にしない（要旨が一字一句同じときだけ。言い換えて出し直された指摘と、要旨が空の指摘は候補に入りうる）。要旨の一致は求めない（直した指摘が line 0 で出直すときは言い回しが変わりうる。止めないので、別の指摘が候補に入っても見比べる手間が増えるだけで済む / #708）
    - 2 回目以降は、ループの起点からの差分（delta）で変えた行の 5 行以内にある対象だけをループに入れる。delta の外の対象は `deferred` に回し、ループを延ばさない（Step 4 に残る）。deferred は回をまたいで残す（直前の修正で動いた行へ写してから、今回の対象と突き合わせる）。再レビューは直前の修正からの delta を主に見る（#313）が、delta の外の指摘も出うる。以前は再レビューが diff 全体を見直し、修正と関係ない箇所の新しい指摘でループが延びていた（#310）
+   - `deferred` の行のうち regression の候補には、summary と同じ形の `regression_candidate` の行を続けて出す（どの `action=` でも / #708）
    - `action=fix` / `action=ask` の回は、再レビューに渡す `since=<直前の修正の前の tree>` と `prior_findings=<path>`（全回の対象を重複なく並べた JSON）も出す。どちらかを用意できない回は `since=unavailable`
    - 前の回（どの回でも）の対象と同じ fingerprint がまた出たら `regression`（delta の外でも。再レビューには全回の対象を渡すので、後の修正が先の修正を戻した回もここで止まる）
    - 前回の修正のうち、どの対象の行の 10 行以内にも掛からない hunk を「範囲外の変更」として数える。止めはせず、場所を Step 4 に並べる
 2. **Branch on `action=`**:
    - `action=stop` → `reason=`（`success` / `regression` / `budget` / `deferred` / `builtin-failed`）を持って Step 4 へ。`builtin-failed` は組み込みのレビューが失敗した回で、対象の有無・regression・上限より先に判定される（remaining には、その回の対象と、直前の回で直したが組み込みで確かめていない対象が入る。後者は `target` ではなく `unverified` の行で出る。summary では `remaining` と `unverified` の両方に出る）
    - `action=fix` → `since=` / `prior_findings=` の行を控えて 3. へ
-   - `action=ask` → 2 回目以降で上限の回（`since=` / `prior_findings=` も出る）。`notice=` の値と `target` / `deferred` / `out_of_scope` の行を示し、`AskUserQuestion` で「続ける」/「ここで止めて Step 4 へ」を聞く。続けるなら 3. へ。止めるなら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" finish --reason manual` を実行して Step 4 へ
+   - `action=ask` → 2 回目以降で上限の回（`since=` / `prior_findings=` も出る）。`notice=` の値と `target` / `deferred` / `regression_candidate` / `out_of_scope` の行を示し（`regression_candidate` の行の対象は、直したはずの指摘が出直した可能性があると添える）、`AskUserQuestion` で「続ける」/「ここで止めて Step 4 へ」を聞く。続けるなら 3. へ。止めるなら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" finish --reason manual` を実行して Step 4 へ
 3. **Notify user**: `notice=` の値をそのまま 1 行で出す（`🔄 Iteration N/max: auto-fix K 件`。2 回目以降は前回の範囲外の変更とループの外へ回した件数（delta の外と行番号の無い対象）が付く。初回も行番号の無い対象を回したときはその件数が付く）。省かない — 省くと、何回目か・なぜ続いているかが利用者に見えない（#310 の実測では出ていなかった）
 4. **Fix** (Phase 5 Fix Mode): `target` の行だけを直す
    - 各 target の file:line を読み、JSON findings の `suggested_fix`（無ければ markdown の影響説明から推定）を Edit で適用
@@ -118,5 +119,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" summary
 | `remaining=` と `remaining` の行 | 止めた時点で残った対象（`regression` / `budget` / `manual` / `builtin-failed`。`builtin-failed` では直前の回で直したが確かめていない対象を含む） |
 | `unverified=` と `unverified` の行 | `builtin-failed` の回だけ。`remaining` のうち、直前の回で直したが組み込みで確かめていない対象（その回に報告されていない） |
 | `deferred=` と `deferred` の行 | 全回で delta の外に回した対象と行番号の無い対象のうち、後の回の対象に出直していないもの（最後に報告された時点の状態。行番号は直前の修正で動いた分を写してある） |
+| `deferred_group` の行 | `deferred` のうち行番号の無い対象を、ファイルと観点ごとに数えたもの（`<file>`・`<観点>`・`<件数>`）。組み込みが言い回しを変えた同じ指摘は、要旨が違うので別の行として残る。Step 4 はこの単位でまとめて見せる（#708） |
+| `regression_candidates=` と `regression_candidate` の行 | 候補があるときだけ出る。`deferred` のうち行番号の無い対象で、前の回に直した対象とファイル・観点が同じもの。前の回の deferred に同じ指摘（要旨が同じ）があり、その回に候補でなかった対象は、直す前から出ていたので候補にしない（要旨が一字一句同じときだけ。言い換えて出し直された指摘と、要旨が空の指摘は候補に入りうる）。前の回に候補だった対象は、出し直されるたびに直した対象を引き直す（その後の回に直した対象も並ぶ）。出し直されなかった回は前の回の行をそのまま残す。行は `<対象の fingerprint>`・`<要旨>`・`<直した対象の fingerprint>`・`<その要旨>`（直した対象 1 件ごとに 1 行。直した対象の行番号は、最後に引き直した回の直前の修正の後のもの。各回のレポートの `[auto-fixed]` とは行がずれうるので、要旨で突き合わせる）。止めはしない（#708） |
 | `out_of_scope` の行 | `<回>`・`<file>:<開始行>-<終了行>`（修正前の行番号）・`+追加 -削除` |
 

@@ -5,6 +5,14 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.14] - 2026-12-19
+
+### Fixed
+
+- G-V ループで行番号の無い指摘が見えにくかった 2 つを直した（GitHub issue #708。2026-12-19 決定）。行の無い指摘は今までどおり deferred に回し、止めはしない
+  - 組み込みのレビューが言い回しを変えて出し直すと、同じ指摘が deferred に積み増される。`gv-loop.py summary` が行の無い deferred をファイルと観点ごとに数えた `deferred_group` の行を出し、Phase 6 の Step 4 はその単位でまとめて見せる
+  - ループで直した指摘が line 0 で出直しても、regression ではなく deferred に紛れていた。行の無い対象のうち、前の回に直した対象とファイル・観点が同じものを regression の候補として記録する（直す前から同じ要旨で deferred に出ていた指摘は候補にしない。言い換えて出し直された指摘は候補に入りうる）。summary と review が `regression_candidate` の行に直した対象を添えて出し、上限の回に続けるかを聞くときと Step 4 は候補を目立たせる。要旨の一致は求めない（言い換えられた要旨は一字一句の比較では拾えない。止めないので、別の指摘が候補に入っても見比べる手間が増えるだけで済む）
+
 ## [2.33.13] - 2026-12-19
 
 ### Changed

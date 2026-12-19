@@ -1863,6 +1863,83 @@ class GvLoopTest(unittest.TestCase):
         self.assertEqual((got["action"], got["reason"]), ("stop", "deferred"))
         self.assertEqual(self.rows(got, "target"), [])
 
+    def test_a_fixed_finding_back_without_a_line_is_a_regression_candidate(self):
+        """直した指摘が言い回しを変えて line 0 で出直したら、regression では止めず（reason=deferred）、候補として summary に出す（#708）."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 3, "bug-detection"), ("BLOCKER", 70, "a.txt", 40, "security"))
+        self.edit(3, 40)
+        back = {"severity": "BLOCKER", "confidence": 70, "file": "a.txt", "line": 0}
+        got = self.run_loop("review", stdin=json.dumps({"findings": [
+            {**back, "focus": "bug-detection", "title": "reworded"},
+            # ファイルか観点が違えば候補にしない
+            {**back, "focus": "builtin-review", "title": "other focus"},
+            {**back, "file": "b.txt", "focus": "bug-detection", "title": "other file"}]}))
+        self.assertEqual((got["action"], got["reason"]), ("stop", "deferred"))
+        expected = [["regression_candidate", "a.txt:0:bug-detection", "reworded", "a.txt:3:bug-detection", "t1"]]
+        # review も同じ行を出す（action=ask で続けるかを聞くときに見せる）
+        self.assertEqual(self.rows(got, "regression_candidate"), expected)
+        summary = self.run_loop("summary")
+        self.assertEqual(summary["regression_candidates"], "1")
+        self.assertEqual(self.rows(summary, "regression_candidate"), expected)
+
+    def test_a_target_without_a_line_in_the_first_round_is_not_a_regression_candidate(self):
+        """初回はまだ何も直していない。同じファイル・観点の行のある対象と並んで出ても候補にしない."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 3, "bug-detection"), ("BLOCKER", 70, "a.txt", 0, "bug-detection"))
+        summary = self.run_loop("summary")
+        self.assertNotIn("regression_candidates", summary)
+        self.assertEqual(self.rows(summary, "regression_candidate"), [])
+
+    def test_a_target_without_a_line_from_before_the_fix_is_not_a_regression_candidate(self):
+        """直す前から deferred にあった指摘が同じ要旨で出し直されても、直した指摘の出直しではないので候補にしない."""
+        # 本番の組み込みの指摘はどれも観点 builtin-review なので、直した対象とファイル・観点が重なる
+        self.start(3, ("BLOCKER", 70, "a.txt", 3, "builtin-review"), ("CRITICAL", 90, "a.txt", 0, "builtin-review"))
+        self.edit(3)
+        again = {"severity": "CRITICAL", "confidence": 90, "focus": "builtin-review", "file": "a.txt", "line": 0, "title": "t2"}
+        self.run_loop("review", stdin=json.dumps({"findings": [again]}))
+        summary = self.run_loop("summary")
+        self.assertEqual(summary["deferred"], "1")
+        self.assertNotIn("regression_candidates", summary)
+
+    def test_a_regression_candidate_survives_a_round_it_is_not_reported_in(self):
+        """候補の印は、出し直されなかった回も持ち越す。出し直された回は、その後に直した対象も並べる."""
+        def item(line, title, severity="BLOCKER"):
+            return {"severity": severity, "confidence": 70, "focus": "builtin-review", "file": "a.txt", "line": line, "title": title}
+        for name, findings, fixed in (("not reported", [], ["t1"]), ("reported again", [item(0, "back")], ["t1", "u"])):
+            with self.subTest(name):
+                self.start(3, ("BLOCKER", 70, "a.txt", 3, "builtin-review"))
+                self.edit(3)
+                got = self.run_loop("review", stdin=json.dumps({"findings": [item(0, "back"), item(6, "u")]}))
+                self.assertEqual(got["action"], "fix")
+                self.edit(6)
+                self.run_loop("review", stdin=json.dumps({"findings": findings}))
+                summary = self.run_loop("summary")
+                rows = self.rows(summary, "regression_candidate")
+                self.assertEqual({tuple(r[1:3]) for r in rows}, {("a.txt:0:builtin-review", "back")})
+                self.assertEqual([r[4] for r in rows], fixed)
+
+    def test_a_deferred_target_with_a_line_is_not_a_regression_candidate(self):
+        """delta の外で deferred に回った行のある対象は、直した対象とファイル・観点が同じでも候補にせず、まとめる単位にも数えない."""
+        self.start(3, ("BLOCKER", 70, "a.txt", 3, "bug-detection"))
+        self.edit(3)
+        got = self.review(("BLOCKER", 70, "a.txt", 40, "bug-detection"))
+        self.assertEqual((got["action"], got["reason"]), ("stop", "deferred"))
+        summary = self.run_loop("summary")
+        self.assertEqual(self.rows(summary, "deferred")[0][1], "a.txt:40:bug-detection")
+        self.assertNotIn("regression_candidates", summary)
+        self.assertEqual(self.rows(summary, "regression_candidate"), [])
+        self.assertEqual(self.rows(summary, "deferred_group"), [])
+
+    def test_summary_groups_deferred_without_a_line_by_file_and_focus(self):
+        """言い回しを変えて出直した行の無い指摘は deferred に積み増される。summary は Step 4 がまとめる単位（ファイル・観点ごとの件数）を出す（#708）."""
+        def lineless(title, focus="builtin-review"):
+            return {"severity": "CRITICAL", "confidence": 90, "focus": focus, "file": "a.txt", "line": 0, "title": title}
+        self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"), ("CRITICAL", 90, "a.txt", 0, "builtin-review"))
+        self.edit(10)
+        self.run_loop("review", stdin=json.dumps({"findings": [lineless("reworded"), lineless("x", "security")]}))
+        summary = self.run_loop("summary")
+        self.assertEqual(summary["deferred"], "3")
+        self.assertEqual(sorted(self.rows(summary, "deferred_group")),
+                         [["deferred_group", "a.txt", "builtin-review", "2"], ["deferred_group", "a.txt", "security", "1"]])
+
     def test_targets_without_a_line_are_told_apart_by_title(self):
         """行の無い指摘は同じファイル・観点なら `file:0:focus` で重なる。別の指摘で前の回の deferred を捨てない."""
         self.start(3, ("BLOCKER", 70, "a.txt", 10, "bug-detection"), ("CRITICAL", 90, "a.txt", 0, "builtin-review"),
@@ -2050,6 +2127,15 @@ class GvLoopProcedureTest(unittest.TestCase):
         ask = step4[step4.index("4. **Present findings and ask**"):step4.index("\n5. ")]
         self.assertIn("どの分岐でも、summary の `deferred` が 1 件以上あれば", ask)
         self.assertIn("`remaining` と deferred がどちらも 0 件なら手動修正を外す", ask)
+
+    def test_step4_reads_the_lineless_groups_and_regression_candidates(self):
+        """summary が出すまとめの単位と regression の候補を Step 4 が読む。読まなければ積み増しも出直しも見えない（#708）."""
+        skill = flow_text(self.SKILL)
+        step4 = skill[skill.index("### Step 4: Consolidate and present"):skill.index("## Phase 6.7")]
+        for row in ("`deferred_group`", "`regression_candidate`"):
+            with self.subTest(row=row):
+                self.assertIn(row, step4)
+                self.assertIn(row, self.REVIEW_LOOP.read_text())
 
     def test_markdown_fallback_carries_the_builtin_failure(self):
         """JSON が無い回に組み立てる形にも missing_coverage を入れる。無いと組み込みの失敗を success と読む（#691）."""

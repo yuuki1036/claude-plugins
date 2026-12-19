@@ -18,7 +18,9 @@
                  delta が空で組み込みを起動しなかった回（`no-delta`）は `missing_coverage` に入らず、止めない
                  （GitHub issue #691）。
                  行の無い対象（line が無い・1 未満。組み込みの important は line 0 で来る）は、どの回（初回を含む）も
-                 ループに入れず deferred に回す（GitHub issue #703）。
+                 ループに入れず deferred に回す（GitHub issue #703）。前の回に直した対象とファイル・観点が同じもの
+                 （直す前から同じ要旨で deferred に出ていた指摘は除く）は、止めずに regression の候補として
+                 `regression_candidate` の行で出す（GitHub issue #708）。
                  2 回目以降は、ループの起点からの差分（delta）の外にある対象をループに入れず deferred に回す。
                  deferred は回をまたいで残す（delta を主に見る再レビューは、前の回の deferred を出し直さない）。
                  前回の修正のうち、対象の行の周辺の外を変えた hunk を「範囲外の変更」として数える（止めはしない）。
@@ -343,6 +345,24 @@ def carry_deferred(old: list[dict], targets: list[dict], changes: dict[str, list
     return [t for t in remap(old, changes) if not any(same_finding(t, u) for u in targets)]
 
 
+def mark_regression_candidate(t: dict, seen: list[dict], prior: list[dict]) -> dict:
+    """行の無い対象に、前の回に直した対象のうちファイル・観点が同じものの fingerprint と要旨を付ける（GitHub issue #708）.
+
+    止めない（2026-12-18 決定）。Step 4 で regression の候補として目立たせる。
+    要旨の一致は求めない: 直した指摘が line 0 で出直すときは組み込みのレビューが言い回しを変えうるので、
+    一字一句の比較では拾えない。止めないので、別の指摘を候補に挙げても利用者が見比べる手間が増えるだけで済む。
+    """
+    # 前の回の deferred に同じ指摘があり、その回に候補でなかったなら、直す前から出ていた指摘が出し直されただけなので候補にしない。
+    # 候補だったなら、その後に直した対象も並べるよう、今の `seen` で引き直す（写した後の行番号になる）
+    same = next((u for u in prior if same_finding(t, u)), None)
+    if same is not None and not same.get("regression_of"):
+        return t
+    fixed = [u for u in seen if u["file"] == t["file"] and focus_of(u) == t["focus"]]
+    if not fixed:
+        return t
+    return {**t, "regression_of": [{"fingerprint": u["fingerprint"], "title": u["title"]} for u in fixed]}
+
+
 def stop(state: dict, reason: str, remaining: list[dict]) -> None:
     state["terminated"] = {"at": now_iso(), "reason": reason}
     state["remaining"] = remaining
@@ -355,6 +375,11 @@ def closed_rounds(state: dict) -> list[dict]:
 
 def target_row(kind: str, t: dict) -> str:
     return f"{kind}\t{t['fingerprint']}\t{t['severity']}\t{t['confidence']}\t{t['title']}"
+
+
+def candidate_rows(targets: list[dict]) -> list[str]:
+    return [f"regression_candidate\t{t['fingerprint']}\t{t['title']}\t{u['fingerprint']}\t{u['title']}"
+            for t in targets for u in t.get("regression_of") or []]
 
 
 def scope_rows(r: dict) -> list[str]:
@@ -504,7 +529,8 @@ def cmd_review(args: argparse.Namespace) -> int:
     seen = remap(seen, changes)
     persisting = [t for t in located if any(same_finding(t, u) for u in seen)]
     loop = loop + [t for t in persisting if t not in loop]
-    deferred = [t for t in targets if t not in loop]
+    prior = remap(state["deferred"], changes)
+    deferred = [mark_regression_candidate(t, seen, prior) if t["line"] < 1 else t for t in targets if t not in loop]
     # 前の回の deferred は、今回の対象に出直していなければ残す。delta を主に見る再レビューは delta の外の
     # 指摘を出し直さないので、上書きすると Step 4 から消え、`success` で止まりうる（GitHub issue #313）
     deferred = deferred + carry_deferred(state["deferred"], targets, changes)
@@ -568,6 +594,9 @@ def cmd_review(args: argparse.Namespace) -> int:
         print(target_row("unverified" if t in unverified else "target", t))
     for t in deferred:
         print(target_row("deferred", t))
+    # `action=ask` で続けるかを聞くときにも、直した指摘が出直した可能性が見えるように出す（GitHub issue #708）
+    for row in candidate_rows(deferred):
+        print(row)
     if closed:
         for row in scope_rows(closed):
             print(row)
@@ -627,6 +656,9 @@ def cmd_summary(args: argparse.Namespace) -> int:
     if unverified:
         print(f"unverified={len(unverified)}")
     print(f"deferred={len(state['deferred'])}")
+    candidates = [t for t in state["deferred"] if t.get("regression_of")]
+    if candidates:
+        print(f"regression_candidates={len(candidates)}")
     for r in rounds:
         print(f"iteration\t{r['iteration']}\t{len(r['targets'])}\t{scope_count(r)}")
     for t in state["remaining"]:
@@ -635,6 +667,16 @@ def cmd_summary(args: argparse.Namespace) -> int:
         print(target_row("unverified", t))
     for t in state["deferred"]:
         print(target_row("deferred", t))
+    # 行の無い deferred には、組み込みのレビューが言い回しを変えた同じ指摘が別の項目として並びうる。Step 4 はファイル・観点ごとにまとめて見せる（GitHub issue #708）
+    groups: dict[tuple[str, str], int] = {}
+    for t in state["deferred"]:
+        if (t["line"] or 0) < 1:
+            key = (t["file"], focus_of(t))
+            groups[key] = groups.get(key, 0) + 1
+    for (file, focus), count in groups.items():
+        print(f"deferred_group\t{file}\t{focus}\t{count}")
+    for row in candidate_rows(candidates):
+        print(row)
     for r in rounds:
         for row in scope_rows(r):
             print(row)

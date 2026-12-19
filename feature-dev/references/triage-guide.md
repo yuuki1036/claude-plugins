@@ -212,7 +212,7 @@ self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 8
 
 ループの状態と判定は `scripts/gv-loop.py` が持つ（状態は作業ツリーごとの git dir。手順は `review-loop.md` Step 3）。fingerprint は `file:line:focus` のタプル。**前の回（どの回でも）の対象と同じ指摘がまた出た場合（行はその後の修正で動いた分を写して比べる）は「自動 fix 不能」と判定し、即座にループを break してユーザに提示**する（再帰的に同じ修正を試みても無駄なため）。
 
-2 回目以降は、ループの起点から変えた行の近く（delta）にある対象だけでループを続ける。delta の外の対象と、行番号の無い対象（初回から）は `deferred` として Step 4 に回し、回をまたいで残す。再レビューは直前の修正からの delta を主に見る（`--since=<直前の修正の前の tree>` / GitHub issue #313）が、delta の外の指摘も出うるので、delta で絞らないと修正と関係ない箇所の新しい指摘でループが延び、収束しない（GitHub issue #310）。
+2 回目以降は、ループの起点から変えた行の近く（delta）にある対象だけでループを続ける。delta の外の対象と、行番号の無い対象（初回から）は `deferred` として Step 4 に回し、回をまたいで残す。直した指摘が行番号の無い形で出直しても regression では止めず、前の回に直した対象とファイル・観点が同じもの（直す前から同じ要旨で deferred に出ていた指摘は除く）を regression の候補として Step 4 で目立たせる（GitHub issue #708）。再レビューは直前の修正からの delta を主に見る（`--since=<直前の修正の前の tree>` / GitHub issue #313）が、delta の外の指摘も出うるので、delta で絞らないと修正と関係ない箇所の新しい指摘でループが延び、収束しない（GitHub issue #310）。
 
 ### ループ終了条件
 
