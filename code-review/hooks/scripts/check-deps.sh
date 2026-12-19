@@ -59,12 +59,10 @@ check_plugin() {
 check_cli "jq" "true" "JSON プロセッサ（fetch-pr-context.sh が PR 会話コンテキストの整形に使用）"
 check_cli "python3" "true" "payload の整形・検証（publish-review-event.sh）とトークン集計（measure-tokens.sh）で使用"
 check_mcp "github" "true" "GitHub MCP サーバー"
-# kvault は review Step 2.6 の Vault 照合で使う任意の外部 CLI（未導入時は skip）
-check_cli "kvault" "false" "knowledge vault CLI（review の Vault 照合。未導入時は skip）"
 # writing-polish は review 締めフロー 3 のドラフト推敲と self-review の Markdown 推敲で使う dormant 連携（未導入・無効時は skip）
 check_plugin "writing-polish" "false" "writing-polish プラグイン（返答ドラフトの提示前推敲と self-review の Markdown 推敲。未導入・無効時は skip）"
-# design-doc は review / self-review の決定系 doc の design-review 委譲で使う dormant 連携（未導入・無効時は doc-substance で補う）
-check_plugin "design-doc" "false" "design-doc プラグイン（決定系 doc の決定の質を design-review に見させる。未導入・無効時は doc-substance で補う）"
+# design-doc は review / self-review の決定系 doc の design-review 委譲で使う dormant 連携（未導入・無効時は決定の質を見る係が無い）
+check_plugin "design-doc" "false" "design-doc プラグイン（決定系 doc の決定の質を design-review に見させる。未導入・無効時は決定の質を見る係が無い）"
 check_plugin "dev-workflow" "false" "dev-workflow プラグイン（self-review 完了後の worktree-teardown 起動。未導入・無効時は skip）"
 
 # --- 結果出力 ---

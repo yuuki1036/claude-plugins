@@ -109,7 +109,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 - **目的**: high-risk surface では CRITICAL 見落としのコストが nit 偽陽性のコストを大きく上回るため、その層に限って recall を優先する（見落としコストが偽陽性コストを上回る層の非対称扱い）。低リスク surface の noise は据え置く
 - **効かせる箇所は適用順序の手順 7 の一点のみ**（下記「適用順序」参照）。precision の本丸（手順 2〜6 = 反証 verdict 反映 / 加減算 / `[unverified] min75` / `≤40 好みクランプ`）と Phase 5.9 の specialist 反証除外は**不変**。緩和は報告マトリクスのフィルタ段でのみ適用する
-- **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、反証レイヤー（Phase 5.9）の対象に含める（この帯の指摘だけでも反証は起動する）（triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ
+- **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、反証レイヤー（Phase 5.9）の対象に含める（この帯の指摘だけでも反証は起動する）（triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ（GitHub issue #691・#712 から反証はどちらの skill でも動かないので、今は吸収する層が無い）
 
 ### severity が付与されていない指摘の扱い（後方互換）
 
@@ -188,7 +188,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 ### 適用順序
 
 1. reviewer が付与した base confidence を取得
-2. **反証 verdict の反映**（反証レイヤー = review の Phase 5.9 が動いた場合のみ。self-review の 4.9 は GitHub issue #691 で外した。下記「反証レイヤーの verdict 反映」を参照）。**高 severity の `refuted` はここで delta を適用せず注記のみ付与**して以降に進む。verdict が無い指摘は no-op
+2. **反証 verdict の反映**（反証レイヤー = review の Phase 5.9 が動いた場合のみ。self-review の 4.9 は GitHub issue #691、review の 5.9 は #712 で外したので、今はどちらでも動かない。下記「反証レイヤーの verdict 反映」を参照）。**高 severity の `refuted` はここで delta を適用せず注記のみ付与**して以降に進む。verdict が無い指摘は no-op
 3. 上記の加算・減算をすべて適用（独立に加算、最後に合算）
 4. **未検証クランプ**: `[unverified: ...]` タグ付きの指摘は confidence を `min(値, 75)` に制限
 5. **好みベース・拡張提案の上限クランプ**: 根拠が個人的好みのみの指摘と、`[extension: ...]` タグ付きの指摘は confidence を `min(値, 40)` に制限（未検証クランプと両方該当するときはこちらが優先）
@@ -219,7 +219,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 ## 反証レイヤーの verdict 反映（review の Phase 5.9）
 
-反証レイヤー（review の Phase 5.9。self-review の Phase 4.9 は #691 で外した）が動いた場合、対象指摘には独立反証エージェントの **verdict** が付く。Step 6 オーケストレーターは適用順序の冒頭（手順 2）でこれを **機械適用** する（reviewer 判断は介入させない）。**プロンプトではなくこの手順で「高 severity を消さない」を構造的に保証する**のが本機構の核。
+反証レイヤー（review の Phase 5.9。self-review の Phase 4.9 は #691、review の 5.9 は #712 で外した）が動いた場合、対象指摘には独立反証エージェントの **verdict** が付く。Step 6 オーケストレーターは適用順序の冒頭（手順 2）でこれを **機械適用** する（reviewer 判断は介入させない）。**プロンプトではなくこの手順で「高 severity を消さない」を構造的に保証する**のが本機構の核。
 
 ### verdict → 操作の対応
 
@@ -249,24 +249,25 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 **🔁 付録の対象範囲（GitHub issue #128）。見出しの先頭の文言を変えないこと** — 本節は SSoT pin の anchor（`報告閾値を割った指摘の記録`）として両 SKILL から参照されている。anchor は見出しの先頭から区切り（`.`・半角空白・全角括弧 `（`）の手前までで当たるので、後ろに全角括弧の補足を足すのはよいが、先頭の文言を変える・半角括弧を空白なしで続けると pin で引けなくなる（全角括弧が区切りになったのは GitHub issue #538）。
 
-**reviewer が列挙した指摘が報告マトリクスを通過しなかったら、経路に関わらず 🔁 付録に記録する。** 本リポジトリが各層に置いている「**削ったら痕跡を必ず残す**」の系列（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「打ち切ったら痕跡を必ず残す（選択式ではない）」／ skeptic の silent skip 防止・issue #85 ／ 反証の予算超過を必ず出す・triage-dynamic-gates.md `## 9`）を、スコアリング段にも適用する。
+**reviewer が列挙した指摘と、review の Step 5 で写した組み込みの指摘が報告マトリクスを通過しなかったら、経路に関わらず 🔁 付録に記録する。** 本リポジトリが各層に置いている「**削ったら痕跡を必ず残す**」の系列（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「打ち切ったら痕跡を必ず残す（選択式ではない）」／ skeptic の silent skip 防止・issue #85 ／ 反証の予算超過を必ず出す・triage-dynamic-gates.md `## 9`）を、スコアリング段にも適用する。
 
-脱落の経路は 3 系統あり、**従来は ① しか記録されていなかった**。**番号は本ファイルの「適用順序」に揃える**:
+脱落の経路は 4 系統あり（④ は GitHub issue #712 で追加）、**従来は ① しか記録されていなかった**。**番号は本ファイルの「適用順序」に揃える**:
 
 | # | 経路 | 発火する箇所 | 記録 |
 |---|---|---|---|
 | ① | **反証 verdict** — `refuted` の confidence −40 / `severity-inflated` の降格 | 手順 2 ＋「severity 調整ルール（軽微）」（適用順序に番号を持たない） | issue #109 で規定済み |
 | ② | **スコアリングの加減算** — 上記「confidence スコア加減算ルール」の減算、および手順 4（未検証 75）／手順 5（好み・拡張提案 40）の上限クランプ | 手順 3〜5 | **本節で追加** |
 | ③ | **最初から閾値未満** — 反証も加減算も受けず、reviewer の付けた (severity, confidence) のままマトリクスを通らない（例: spec-compliance が 70〜80 で出した MAJOR） | 手順 1（reviewer の自己較正） | **本節で追加**。reviewer は severity の閾値でしか列挙を絞らないので、MAJOR の 60〜94 はこの経路で落ちる |
+| ④ | **組み込みの nit** — 写し替えた MINOR / 80 が実効閾値（review の既定の `MAJOR`）で落ちた（review のみ）か、Issue の決定で下げた（self-review と review） | review の Step 6 の手順 6.5 / self-review の Step 4 | GitHub issue #712 で追加。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
 
 - **② は反証が効かない回にしか起きないわけではないが、効かない回では脱落の全量になる**。反証レイヤーの対象は **高 band（BLOCKER 60-94 / CRITICAL 80-94）と high-risk surface の緩和帯に限る**（triage-dynamic-gates.md `## 9`）。したがって **MAJOR しか出ない回（surface の緩和帯を除く）では ① が一度も発火せず、記録経路が丸ごと存在しなかった**
 - **severity は問わない**。①は「高 severity を反証で消さない」不変条件があるので 🔁 に出ないが（本文に係争注記で残す）、②にその保護は無く、`[unverified]` の 75 クランプで CRITICAL が、好みクランプの 40 で任意の severity が落ちうる
-- **記録するのは「reviewer が列挙した指摘」だけ**。`## below-threshold` に件数だけ返った閾値未満は指摘として存在しないので対象外（`pre_adjust_counts` 側で数える。報告 0 件の回に限り件数だけ通知する → 「閾値未満の件数通知」）
+- **記録するのは「reviewer が列挙した指摘」と、review の組み込みの指摘（PR の会話のタグの加減算・降格で落ちたものは ② として）、④ の組み込みの nit だけ**。`## below-threshold` に件数だけ返った閾値未満は指摘として存在しないので対象外（`pre_adjust_counts` 側で数える。報告 0 件の回に限り件数だけ通知する → 「閾値未満の件数通知」）
 - **件数行の後や独自の節に本文が書かれていても、閾値未満の指摘は対象外**（**契約 (a)** / v2.130.9 / GitHub issue #248）。reviewer 規約（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`）で本文を書かせない側に倒し、書かれていても below に数えるだけで付録に載せない。「本文を認めて `with_body` で数える」案 (b) は採らなかった — 付録の行が契約外の本文に支えられると、真の空振り率（#210 の回復サイン）がこの混入の増減だけで動く（opus-4-8 で 33% から最大 60%）。付録と報告件数が本文を書いた数を超えた回は publish が `payload:appendix.exceeds-body` / `payload:report_counts.exceeds-body` を立てる（上限の式は `scripts/lib/body_bound.py`）
-- **付録の出典は reviewer の `#### 指摘事項` に列挙された指摘だけ**（GitHub issue #248 の続き）。`#### 総括`・`## related-observations`・`## unmet_information` の記述から付録の行を起こさない。契約 (a) を入れた後も、reviewer が閾値未満の指摘を総括や related-observations に要旨として書き、それがここに載る回が残った（v2.130.9 以降の 13 回中 4 回）。related-observations は担当外の観点に渡す気づきなので、付録にも使わない
+- **付録の出典は reviewer の `#### 指摘事項` に列挙された指摘と、組み込みが返した指摘だけ**（GitHub issue #248 の続き。組み込みの分は #712）。`#### 総括`・`## related-observations`・`## unmet_information` の記述から付録の行を起こさない。契約 (a) を入れた後も、reviewer が閾値未満の指摘を総括や related-observations に要旨として書き、それがここに載る回が残った（v2.130.9 以降の 13 回中 4 回）。related-observations は担当外の観点に渡す気づきなので、付録にも使わない
 - 実測（2026-08-13 / self-review・effort=high）: 「テストコードでの指摘 −10」で MAJOR 2 件（confidence 100→90 / 95→85）が閾値 95 を割った。どちらも内容は正しく実際に修正されたが、**規則どおりに機械適用するとレポートのどこにも出なかった**
 
-記録形式はレポートテンプレート（review は `skills/review/references/step-7.md`、self-review は `skills/self-review/references/step-6.md`。`### 🔁 報告閾値を割った指摘`）に従う。**脱落理由には経路が①〜③のどれか分かる情報を必ず入れる**（①は verdict 名と反証根拠 file:line、②は適用した規則名と confidence の遷移、③は「調整なし」と reviewer の付けた値）。③が続く観点は、その観点のプロンプトの較正がマトリクスと噛み合っていない兆候として読む（spec-compliance の較正を直した実例がある）。
+記録形式はレポートテンプレート（review は `skills/review/references/step-7.md`、self-review は `skills/self-review/references/step-6.md`。`### 🔁 報告閾値を割った指摘`）に従う。**脱落理由には経路が①〜④のどれか分かる情報を必ず入れる**（①は verdict 名と反証根拠 file:line、②は適用した規則名と confidence の遷移、③は「調整なし」と reviewer の付けた値、④は「実効閾値 <値> 未満（組み込みの nit）」か「スコープ」と Issue の file:line）。③が続く観点は、その観点のプロンプトの較正がマトリクスと噛み合っていない兆候として読む（spec-compliance の較正を直した実例がある）。
 
 ### 推奨マーカー（`※ 推奨:`）— 「報告 0 件」と「価値 0」を分ける（GitHub issue #168）
 
@@ -287,7 +288,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 - `review_confidence_threshold` (number, default: 80): CRITICAL 以下の最低 confidence（後方互換のため残置）
 - `review_severity_threshold` (string, 未設定時は review が "MAJOR"・self-review が "MINOR" / #297): 報告対象の最低 severity。`BLOCKER` / `CRITICAL` / `MAJOR` / `MINOR` のいずれか
-- `enable_recall_skeptic` (bool, default: true): 冷や読み skeptic ラウンド（review の Phase 5.8。self-review の 4.8 は GitHub issue #691 で外した）の有効化。`false` で強制スキップ。high-risk surface でも起動しなくなり、surface-aware 閾値は据え置き（surface-aware 閾値自体はこの config で無効化しない＝閾値と skeptic 起動は別機構）
+- `enable_recall_skeptic` (bool, default: true): 冷や読み skeptic ラウンド（review の Phase 5.8。self-review の 4.8 は GitHub issue #691、review の 5.8 は #712 で外したので、今は効かない）の有効化。`false` で強制スキップ。high-risk surface でも起動しなくなり、surface-aware 閾値は据え置き（surface-aware 閾値自体はこの config で無効化しない＝閾値と skeptic 起動は別機構）
 
 `review_severity_threshold = "CRITICAL"` を設定すると MAJOR 以下を完全に除外（厳しめ運用）。`"MINOR"` にすると全 severity を報告対象にし、MINOR は confidence 80+ で報告する（緩め運用。上の「実効報告閾値が MINOR の回」）。review の既定の `"MAJOR"` は上記マトリクス通り（self-review の既定は `"MINOR"`）。
 

@@ -518,18 +518,21 @@ if mc is not None:
         )
         sys.exit(1)
 
-# **review の Stage 0 のモード**（GitHub issue #387）。構成を決めるために plan を呼ぶのは default-mode の回だけなので、
-# plan ファイルが無いことを gap にしてよいかはこの値で決まる。モードは LLM が Stage 0 で決めるので
-# 書くのは SKILL（triage-signals.sh は知らない）。綴りが割れると default の回を判定から外すことになるので、
-# missing_coverage と同じく語彙外は fail-fast する。self-review にはモードが無いので載せない。
-# 語彙は triage-guide.md `## 2.5` のモード名（と `--emergency`）の写しで、テストが表と突き合わせる
+# review のモード（GitHub issue #387）。plan を呼ぶのは default の回だけなので（今は仕様ソースを探すため /
+# GitHub issue #712）、plan ファイルが無いことを gap にしてよいかはこの値で決まる。今のモードは review の
+# Step 3 の 3.1 が決める `default` / `emergency` の 2 つで、書くのは SKILL（triage-signals.sh は知らない）。
+# 綴りが割れると default の回を判定から外すことになるので、missing_coverage と同じく語彙外は fail-fast する。
+# self-review にはモードが無いので載せない。語彙は triage-guide.md `## 2.5` のモード名（と `--emergency`）の写しで、
+# テストが表と突き合わせる。`doc-review` / `dba` / `supply-chain` / `skip` は #712 より前の回のモードで、
+# 語彙には残し（旧版の回を読むため）、新しい回が出したら下で gap と WARN にする
 REVIEW_MODES = ("default", "emergency", "doc-review", "dba", "supply-chain", "skip")
+RETIRED_REVIEW_MODES = ("doc-review", "dba", "supply-chain", "skip")
 if not os.environ.get("REVIEW_PLUGIN", "").endswith(":review"):
     payload.pop("review_mode", None)
 elif "review_mode" in payload and payload["review_mode"] not in REVIEW_MODES:
     sys.stderr.write(
         "review_mode が語彙の外: %s\n"
-        "許容値は %s（triage-guide.md `## 2.5` で確定したモードの `-mode` を外した名前。`--emergency` は `emergency`）。\n"
+        "許容値は %s（今の review が書くのは `default` か `--emergency` の `emergency` だけ。review の Step 3 の 3.1）。\n"
         "**フィールドごと落として通さないこと** — 落とすと plan を呼ばなかった回が measurement_gaps に出ない。\n"
         % (json.dumps(payload["review_mode"], ensure_ascii=False), " / ".join(REVIEW_MODES))
     )
@@ -704,11 +707,14 @@ if isinstance(bt, dict) and isinstance(bt.get("demoted_types"), dict):
 # effort と規模帯に依らなくなったので新しい回は出さないが、旧 payload の検証のために許容値には残す。
 # 新しい回が出したことは下の RETIRED_SKIP_REASONS で gap と WARN にする
 #
-# `builtin` は self-review の 3 層の理由（この層は self-review に無い。中核は組み込みの `/code-review` / #691）。
+# `builtin` は self-review と review がこの 3 層を持たないことを示す理由（中核は組み込みの `/code-review` / #691・#712）。
 # `builtin_review` は組み込みを包む agent の層（`skill-error` = Skill が失敗した / `unparsed` = 戻り値の
 # JSON 配列を読めない / `wrapper-failed` = 包む agent が起動し直しても結果を返さない / `no-delta` = 見る差分が無い）。
-# `comment_accuracy` は self-review の comment-accuracy の reviewer（#701。`no-signal` = コメントの変更も
-# behavior-change も無い / `scope` = `--focus` / `--exclude` で対象外 / `no-delta` = delta が空で前回の対象にも無い）
+# `comment_accuracy` は comment-accuracy の reviewer（#701・#712。`no-signal` = コメントの変更も
+# behavior-change も無い / `scope` = `--focus` / `--exclude` で対象外（self-review だけ）/ `no-delta` = delta が空で
+# 前回の対象にも無い（self-review だけ）/ `emergency` = review の `--emergency`）
+#: 中核が組み込みの `/code-review` の skill（#691・#712）
+BUILTIN_CORE_PLUGINS = ("code-review:self-review", "code-review:review")
 SKIP_REASONS = {
     "adversarial_verify": ("effort", "config", "scope", "emergency", "no-eligible-findings", "builtin"),
     "recall_skeptic":     ("effort", "config", "no-surface", "emergency", "scope", "builtin"),
@@ -716,7 +722,7 @@ SKIP_REASONS = {
                            "emergency", "scope", "builtin"),
     "md_polish":          ("no-md-prose", "embed", "scope", "not-installed"),
     "builtin_review":     ("skill-error", "unparsed", "wrapper-failed", "no-delta"),
-    "comment_accuracy":   ("no-signal", "scope", "no-delta"),
+    "comment_accuracy":   ("no-signal", "scope", "no-delta", "emergency"),
 }
 #: 新しい回が出すはずのない skip_reason（#655）。publish は新しい回しか通さないので、ここで拾えば旧データを
 #: 巻き込まない。**fail-fast にしない** — 計測の 1 回分を丸ごと失うより、gap（`payload:<field>.skip_reason.retired`）
@@ -733,9 +739,14 @@ for field, allowed in SKIP_REASONS.items():
     if not isinstance(d, dict) or d.get("fired") is not False:
         continue
     sr = d.get("skip_reason")
-    # `builtin` は self-review の 3 層だけの理由（review の publish では語彙外）
-    if sr == "builtin" and not (os.environ.get("REVIEW_PLUGIN") == "code-review:self-review"):
+    # `builtin` は中核が組み込みの skill（self-review と review / #691・#712）の 3 層だけの理由。
+    # 他の publisher（旧版の名前・手で渡した名前）では語彙外
+    if sr == "builtin" and os.environ.get("REVIEW_PLUGIN") not in BUILTIN_CORE_PLUGINS:
         allowed = tuple(a for a in allowed if a != "builtin")
+    # `comment_accuracy` の理由は skill ごとに違う（`scope` / `no-delta` は self-review、`emergency` は review）
+    if field == "comment_accuracy":
+        not_for = {"code-review:self-review": ("emergency",), "code-review:review": ("scope", "no-delta")}
+        allowed = tuple(a for a in allowed if a not in not_for.get(os.environ.get("REVIEW_PLUGIN"), ()))
     if sr is not None and sr not in allowed:
         sys.stderr.write(
             "%s.skip_reason が語彙外: %s\n"
@@ -844,13 +855,17 @@ SCHEMA_MARKERS = {
 }
 #: self-review だけに載るフィールド。review の publish では不在が正常なので gap を立てない
 #: （立てると review の毎回に `payload:<field>` と欠測の WARN が出る）
-SELF_REVIEW_ONLY = ("md_polish", "builtin_review", "comment_accuracy")
+SELF_REVIEW_ONLY = ("md_polish",)
+#: 中核が組み込みの skill（self-review と review）だけに載るフィールド（#691・#712）
+BUILTIN_CORE_ONLY = ("builtin_review", "comment_accuracy")
 is_self_review = os.environ.get("REVIEW_PLUGIN") == "code-review:self-review"
+is_builtin_core = os.environ.get("REVIEW_PLUGIN") in BUILTIN_CORE_PLUGINS
 for field, marks in SCHEMA_MARKERS.items():
     d = payload.get(field)
     if isinstance(d, dict):
         d.update(marks)          # 呼び出し側が渡していてもスクリプト側が勝つ
-    elif field in SELF_REVIEW_ONLY and not is_self_review:
+    elif (field in SELF_REVIEW_ONLY and not is_self_review) \
+            or (field in BUILTIN_CORE_ONLY and not is_builtin_core):
         continue
     else:
         # 層のオブジェクトごと落ちた回。版マーカーだけ作っても中身が無いので**注入しない**
@@ -1041,9 +1056,8 @@ if is_self_review:
 # **plan を呼ぶはずの回に plan ファイルが無い**（GitHub issue #387）。plan ファイルは triage-signals.sh が
 # 毎回の冒頭で消すので、ここで無ければその回は `plan-reviewers.sh plan` を呼んでいない（check だけ呼んだ回も
 # check が古い plan で通らないので同じ）。呼ぶはずの回は self-review が「delta が空でない回」（full か、
-# delta で `delta_files` が 1 以上）、review が default-mode の回（payload の `review_mode`）。default 以外でも
-# spec-compliance を起動するモードが仕様ソースを得るために呼ぶ回があるが（review の Step 3.2
-# （skills/review/references/step-3.md）の但し書き / GitHub issue #389）、構成の手順ではないので呼ぶはずの回に数えない（plan ファイルが残っていても gap は立たない）。
+# delta で `delta_files` が 1 以上）、review が default の回（payload の `review_mode`）。どちらも仕様ソースを得るために呼ぶ
+# （review の Step 3 の 3.2（skills/review/references/step-3.md）/ GitHub issue #712）。
 # 判定の結果は `plan_expected`（True / False / 判定できない回は None）に載せる。retro は `plan` gap の率を
 # True の回だけを分母に出す（判定できない回・呼ばない回を分母に入れると率が薄まる）。呼び出し側が書いた値は捨てる。
 # **判定できない回は立てない** — size ファイルに `scope_mode=` が無い（triage を経ていない回。`review_scope` と
@@ -1163,6 +1177,15 @@ for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polis
     elif field == "recall_skeptic" and d.get("fired") is True \
             and d.get("launch") not in SKEPTIC_LAUNCH:
         gaps.append("payload:recall_skeptic.launch")
+
+# 退役した review のモードを出した新しい回（#712）。語彙内なので fail-fast は通るが、`plan_expected` が
+# False になり、plan を呼ばなかった回の `plan` gap が黙って消える
+if payload.get("review_mode") in RETIRED_REVIEW_MODES:
+    gaps.append("payload:review_mode.retired")
+    sys.stderr.write(
+        "WARN: review_mode が退役語彙（%s）。今の review のモードは `default` と `emergency` だけ"
+        "（#712。review の Step 3 の 3.1）\n" % payload["review_mode"]
+    )
 
 # **退役した skip_reason を出した新しい回**（#655）。語彙内なので上の fail-fast は通るが、起動条件が
 # 変わった後の回では出ないはずの値で、出たなら SKILL 本文が旧手順のまま読まれている
@@ -1566,15 +1589,15 @@ if os.environ.get("REVIEW_TOKENS_WANTED") == "1":
             }
         payload["tokens_live"] = _live
 
-# ---- 組み込みのレビュー（`builtin_run` / `spec_run` / `comment_accuracy_run` / GitHub issue #691・#701）-------
-# self-review の中核は、Step 3 の包む agent が組み込みの `/code-review` を呼ぶ手順。値は `measure-tokens.sh` が
+# ---- 組み込みのレビュー（`builtin_run` / `spec_run` / `comment_accuracy_run` / GitHub issue #691・#701・#712）---
+# self-review と review の中核は、包む agent が組み込みの `/code-review` を呼ぶ手順（self-review は Step 3、review は Step 4）。値は `measure-tokens.sh` が
 # transcript の層（`layers`）から数え、呼び出し側が書いた値は捨てる（`models` と同じ fail-closed）。
 # `layers` を持たない回（transcript を引けない・旧版の measure-tokens.sh）は載せず、gap も立てない
 payload.pop("builtin_run", None)
 payload.pop("spec_run", None)
 payload.pop("comment_accuracy_run", None)
 _br = payload.get("builtin_review")
-if is_self_review and isinstance(_br, dict):
+if is_builtin_core and isinstance(_br, dict):
     # 発火記録の欠落（他の層の `payload:<field>.fired` / `.skip_reason` と同じ扱い）
     if "fired" not in _br:
         gaps.append("payload:builtin_review.fired")
@@ -1584,7 +1607,7 @@ try:
     _tok_layers = (json.loads(os.environ.get("REVIEW_TOKENS") or "") or {}).get("layers")
 except (ValueError, AttributeError):
     _tok_layers = None
-if (is_self_review and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
+if (is_builtin_core and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
         and "session-unresolved" not in gaps and isinstance(_tok_layers, dict)
         and isinstance(_tok_layers.get("builtin"), dict)):
     def _num(d, key):
@@ -1631,7 +1654,7 @@ if (is_self_review and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
             % (str(_ca["fired"]).lower(), _ca_agents)
         )
     # 起動しなかったのが正当なのは、見る差分が無い回（none を出すのは delta の回で delta と前回の対象がどちらも 0 件のときだけ）と、
-    # Step 4 の 4.3 どおり失敗として申告した回（Skill の呼び出し自体が失敗すると fork が作られない）。
+    # self-review の Step 4 の 4.3（review は Step 5 の 5.3）どおり失敗として申告した回（Skill の呼び出し自体が失敗すると fork が作られない）。
     # 失敗の申告は包む agent が transcript にいる回だけ認め、いない回は手順外に数える（#691）
     _wrapper_ran = isinstance(_lw, dict) and isinstance(_lw.get("agents"), int) and _lw["agents"] >= 1
     _sr = _br.get("skip_reason") if isinstance(_br, dict) else None
@@ -1640,7 +1663,8 @@ if (is_self_review and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
         gaps.append("builtin-not-invoked")
         sys.stderr.write(
             "WARN: 組み込みのレビュー（/code-review）を起動していない（fork の transcript が窓に無い）。"
-            "self-review の中核は Step 3 の包む agent が組み込みを呼ぶ手順で、飛ばした回は手順外として数える\n"
+            "self-review と review の中核は包む agent が組み込みを呼ぶ手順で（self-review は Step 3、review は Step 4）、"
+            "飛ばした回は手順外として数える\n"
             "  → **レポート末尾に 1 行追記すること**: "
             "`⚠️ 計測: 組み込みのレビューを起動していない（手順外 / #691）`\n"
         )

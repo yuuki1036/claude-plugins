@@ -1,78 +1,71 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @29140615 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#8a @8b3352a3 -->
-<!-- SSOT: code-review/references/triage-guide.md#2.5 @b0730968 -->
-<!-- SSOT: code-review/references/triage-guide.md#4 @af3b4421 -->
-<!-- SSOT: code-review/references/triage-guide.md#5 @d5b88e31 -->
-<!-- SSOT: code-review/references/triage-guide.md#6.3 @d4950ada -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @1d2b780c -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @8467c7e6 -->
-<!-- SSOT: code-review/references/triage-guide.md#7 @cd61357c -->
-### 3. Phase 0: トリアージ
+### 3. 構成の判定（モード・仕様ソース・コメント整合・design-review・組み込みの args / メインコンテキスト）
 
-`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` を Read で読み込み、そのロジックに従ってエージェント構成を決定する。
+**メインコンテキストで決める（Agent ツールは使わない）。** 起動する agent は、組み込みを包む agent（必須）と、条件を満たしたときの仕様整合・コメント整合の 3 種だけ。体数の上限は無い（各 1 体）。組み込みが PR の差分全体を見るので、観点ごとの reviewer・explorer・specialist・冷や読み skeptic・meta-reviewer・反証の層は起動しない（GitHub issue #712）。
 
-**Phase 0 はメインコンテキストで実行する（Agent ツールは使わない）。**
+#### 3.1 モード
 
-#### 3.0 Stage 0: PR 種別分岐（先行判定）
+- 引数に `--emergency` があれば `emergency`、無ければ `default`。payload の `review_mode` にこの名前を書く
+- PR の中身（doc だけ・生成物だけ・migration を含む）でモードを分けない。組み込みは diff の種類を問わず見るので、構成を変える理由が無い（旧版の `doc-review` / `dba` / `supply-chain` / `skip` は、観点ごとの reviewer を選ぶためのモードだった）
+- `emergency` の回は組み込みを包む agent だけを起動する（3.2 の plan を呼ばず、仕様整合とコメント整合を起動しない）。Step 7 のレポート冒頭にバナーを出し、締めフローの 1・2 を飛ばす
 
-**緊急モード先行判定**: 引数に `--emergency` が含まれる場合、triage-guide.md `## 2.5` の「緊急レビューモード」に従い最小構成（reviewer-bugs + reviewer-security のみ、explorer / 冗長ペア / Phase 5.5〜5.9 をスキップ）を採用する。この判定は以下の PR 種別分岐より優先する。decided したモードは `emergency` として Step 3.3 / Step 7 に記録し、Step 7 レポート冒頭に必須バナーを出す。
+#### 3.2 仕様ソース（`default` の回だけ）
 
-triage-guide.md `## 2.5 PR 種別分岐ルール` を **Stage 1 より先に** 適用する。Step 2 のダイジェスト（`## files` の class 内訳と `## size` の `md_ratio` / `generated_ratio` / `migration_files`）からモード（`doc-review-mode` / `dba-mode` / `supply-chain-mode` / `skip-mode` / `default-mode`）を判定し、`default-mode` 以外の場合は推奨 agent 構成を Stage 2 の上限・最小保証より優先して採用する（GitHub issue #43）。
-
-決定したモードと根拠は Step 3.3 の構成テーブルおよび Step 7 のレポート冒頭に必ず含める。
-
-#### 3.1 Stage 1: タイプ判定
-
-diff の特性を分析し、必要なエージェントタイプを判定する:
-- **explorer**: 巨大ファイル、複数関数、条件分岐追加、共通モジュール変更、複数ファイル間の値の流れ（層をまたぐなら `value-flow-trace` の focus を優先して割り当てる）のいずれかに該当するか。共通モジュール変更は規模下限に当たれば起動しない（条件と下限の正本: triage-guide.md `## 3` の「explorer の必要性判定」）
-- **reviewer**: 常に必要。diff パターンマッチでどの観点が必要かを判定
-- **spec-compliance**: 自分で判定しない。Step 3.2 の plan が仕様ソースから決める（`--activated` に入れると plan が exit 2 で止まる / GitHub issue #351）。repo の仕様書は、diff が触ったものと session-context・Issue ファイル・PR 本文・PR に紐づく GitHub Issue の本文が言及したものを plan が自分で探す（GitHub issue #352 / #391。PR 本文は `--pr` を渡せば plan が Step 1 の PR コンテキストから読む。紐づく Issue の本文は `--pr-issue-body` で渡したものを読む）
-
-Step 1 で Read した PR コンテキスト（説明・issue コメント・レビューサマリ・行単位コメント）もタイプ判定の参考にする（例: 説明に「セキュリティ修正」、行単位コメントで認可周りが議論されている → security reviewer を追加）。
-
-#### 3.2 Stage 2: 体数・フォーカス決定
-
-**default-mode の回だけ**、reviewer の体数・単独か束ねか・落とす観点を**自分で数えず** `plan-reviewers.sh plan` に決めさせる（GitHub issue #351。triage-guide の表を読んで数えた回に、当時の high の上限 6 を 5 と数え、仕様ソースがあるのに spec-compliance より security を先に取った）。上限は実行時 effort によらない固定値なので（triage-guide.md `## 7` / 2026-12-10 決定・#655）、effort は渡さない。それ以外のモードはモードの推奨構成に従い、構成を決めるためには plan も check も呼ばない。ただし spec-compliance を起動するモード（skip-mode など）は、仕様ソースを得るために plan を呼ぶ（`--pr` / `--size-tier` と仕様ソースの引数 `--issue-id` / `--spec-source` / `--pr-issue-body`。`--activated` は空でよい。仕様ソース（Issue ファイル・紐づく Issue の本文が言及した仕様書）の `spec_source` の行だけを使い、構成の行は読まず、check も呼ばない / orchestration-optional-flows.md `## 2`）:
+仕様ソースは自分で判定せず、`plan-reviewers.sh plan` に探させる（session-context / Issue ファイル / PR に紐づく Issue / knowledge / repo の仕様書 / GitHub issue #351・#352・#389・#391）:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --pr <PR番号> --size-tier <Step 2 の size_tier> \
-  --activated <Stage 1 で起動条件を満たした観点をカンマ区切り> --issue-id <## issue-ids の ID>... \
-  [--spec-source pr-issue:#N --pr-issue-body <本文を保存したファイル>]... [--spec-source knowledge:<path>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --pr <PR番号> --size-tier <Step 2 の size_tier> --activated "" \
+  --issue-id <## issue-ids の ID>... [--spec-source pr-issue:#N --pr-issue-body <本文を保存したファイル>]... [--spec-source knowledge:<path>]
 ```
 
-- `--activated` には最小保証の 2 体と spec-compliance を入れない（前者は plan が足す。後者は入れると exit 2 — 仕様ソースから plan が決める）。`--issue-id` は `## issue-ids` の ID ごとに 1 つ（PR の head / base のブランチ名から取った ID。plan は worktree の今のブランチ名からも取る）
-- 出力の読み方（kind・`piggyback`・`dropped` の理由・`spare`）と check の規則の一覧は `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` の `## 4` 末尾「plan の出力の読み方」。`dropped` の観点は `missing_coverage` に識別子で記録し、理由をレポートの「⚠️ 欠損観点」に写す
-- explorer と specialist の体数は従来どおり triage-guide で決める。上限は出力の `explorer_cap` / `specialist_cap`
+- `--issue-id` は `## issue-ids` の ID ごとに 1 つ（PR の head / base のブランチ名から取った ID。plan は worktree の今のブランチ名からも取る）。`--pr` を渡せば plan が Step 1 の PR コンテキストから PR 本文を読み、本文が言及した仕様書を探す
+- 読むのは `spec_source` の行だけ。reviewer の行・上限の行は使わず、`check` も呼ばない（plan ファイルが残るので publish の `plan` の gap は立たない）
 - exit 2 は引数の誤り（理由は stderr）。直して呼び直す
 
-数値を含まない規則は従来どおり:
-- explorer は独立した探索対象の数に比例させる。冗長ペア（x2）は組まない。ペア条件が成立したら Angle A/B を 1 体に内挿する（triage-guide.md `## 7`）
-- reviewer 個々の effort・meta-reviewer・skeptic・反証レイヤーは規模キャップで削らない（規模キャップが削るのは breadth のみ。triage-guide.md `### 6.3`）
+#### 3.3 起動の判定
 
-#### 3.3 観点カバレッジ検算と構成テーブル出力
+| agent | 起動する条件 | しない回に記録するもの |
+|---|---|---|
+| 組み込みを包む agent | 常に（`emergency` の回も） | — |
+| 仕様整合（spec-compliance） | `default` の回で、3.2 の `spec_source` が `none` でない | Step 7 の **仕様整合** の行 |
+| コメント整合（comment-accuracy） | `default` の回で、`## focus-signals` に `comment-accuracy` か `behavior-change` の行が 1 件以上。条件は観点判定表（`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` `## 3` の comment-accuracy の行）と同じで、self-review の Step 2 の 2.2 とも同じ | `comment_accuracy.fired=false` と `skip_reason`（`no-signal` = シグナルが無い / `emergency` = `--emergency` の回。Step 2 のスクリプトが失敗した回は空のまま / Step 2）、Step 7 の **コメント整合** の行 |
 
-**構成テーブルを確定する前に、起動前検算をする（orchestration-guide `### 8a`・default-mode のみ構成追加）**: 観点判定表の各条件を diff シグナルに対して再評価し、条件を満たすのに構成に入っていない focus があれば、`--activated` に足して plan を引き直してから確定する（テーブルに直接書き足さない。spec-compliance は足さない — plan が仕様ソースから決める）。v2.39.0 で旧 Phase 5.7 の補完起動から前倒し（起動後の直列 wave を無くすため。検算内容は同一）。確定したテーブル（plan の `reviewer` / `piggyback` / `dropped` の行）を `check` に流してから起動する:
+コメントの文面の推敲（コメント推敲・Markdown 推敲）は review では起動しない（他人の PR に文面の推敲を投稿するのは越権になりやすい。self-review の層）。
 
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" check --pr <PR番号> <<'TABLE'
-<確定テーブルの行>
-TABLE
+**決定系 doc の design-review 委譲**（`default` の回だけ。`emergency` の回も `## decision-docs` に doc の行があれば、構成表に `design-review` の行を「なし（emergency）」で出す）: `## decision-docs` に doc の行（`<数>\t<path>`）があれば `${CLAUDE_PLUGIN_ROOT}/references/design-review-guide.md` を Read し、1 節で起動するかを決めて構成表に `design-review` の行を足す（呼ぶのは Step 7 の締めフロー 0 の後・1 の前）。行は起動しない回にも必須で、無ければ Step 7 がレポートの前に止まる。
+
+#### 3.4 組み込みの args
+
+組み込みに渡す args は次の固定の形にする（target は PR 番号。組み込みが PR の差分を自分で読む）:
+
+```
+high --include-nits --include-pre-existing --max-findings all <PR番号>
 ```
 
-`ok`（exit 0）なら確定。exit 1 なら `NG	<規則>	<詳細>	<直し方>` の行に従って直し、もう一度 check する。上限を超えたか・spec-compliance が欠けたかを自分で判定して check を飛ばさない。exit 2 は plan が無い（Step 2 の triage-signals.sh が前の回の plan を消す）か、テーブルの形が違う。
+- `--comment` は付けない（組み込みが PR にインラインコメントを投稿する。review は投稿をしない約束で、投稿は利用者が締めフロー 3 のドラフトから行う）
+- `--fix` も付けない（review は他人の PR を直さない）
+- payload の `builtin_review.target` は `pr`、`pushed_skipped` は 0（target を渡すので、push 済みの commit を飛ばす挙動は掛からない）
 
-**非 default-mode の回**: Stage 0 で `default-mode` 以外（`--emergency` / `doc-review-mode` / `dba-mode` / `supply-chain-mode` / `skip-mode`）に確定した回は、モードの推奨構成が観点判定表より優先するため、**構成を決めるためには plan も check も呼ばず、検算で構成も足さない**（spec-compliance を起動するモードが仕様ソースを得るために plan を呼ぶのは別。Step 3.2 の但し書き / GitHub issue #389）。検出した focus は `missing_coverage` に識別子 `<focus>` だけを記録する（**mode による意図的な縮退である旨はレポート本文へ**）。
+#### 3.5 surface の記録
 
-**決定系 doc の design-review 委譲**: `## decision-docs` に doc の行（`<数>\t<path>`）があれば `design-review-guide.md` を Read し、1 節で起動するかを決めて構成テーブルに `design-review` の行を足す（**体数の上限の外**。呼ぶのは Step 7 の締めフロー 0 の後・1 の前）。行は起動しない回にも必須で、無ければ Step 7 がレポートの前に止まる。起動するなら、委譲する doc を doc-substance のプロンプトの可変部に「design-review に渡す doc: <path>」と書く。
+`## surface` の値（high-risk surface を含むか）を控える。起動には使わず、payload の `recall_skeptic.surface` にだけ書く。
 
-検算後、triage-guide.md の出力フォーマット（`## 5`）に従い、エージェント構成テーブルを出力する。**「直列 wave」行を必ず含める**（見積もり方は triage-guide.md `### 5.1`）— 体数はトークンコストのレバー、wave 数は壁時計のレバーで、後者だけが従来ユーザーから見えなかった（GitHub issue #100 B）。
+#### 3.6 構成表
 
-#### 3.4 high-risk surface 判定（冷や読み skeptic の相乗り判断 / 常時実行）
+起動を決めたら、次の表を出してから Step 4 へ進む（起動しない行も理由を書いて残す）:
 
-Phase 0 の最後に high-risk surface 判定を **必ず実施** する（安価なので構成に関わらず常に行う。silent skip 防止・issue #85）。**判定は Step 2 のダイジェスト `## surface` をそのまま読み、この判定のために triage-dynamic-gates.md を Read しない**（v2.60.0。分冊の Read は diff サイズと無関係な固定費で、小 PR では支配的になる）。ダイジェストに当該セクションが無い場合のみ定義の正本として `triage-dynamic-gates.md ## 8.5` を読む。**PR 自己申告 D1-High はダイジェストに含まれない**ので、Step 1 で Read 済みの PR コンテキスト（本文・ラベルの高リスク申告）から判定し、正規表現ヒットと **OR** で結合する。
+```
+| 層 | 構成 |
+|---|---|
+| モード | {default / emergency（最小構成）} |
+| 組み込み | /code-review high・target PR #<PR番号> |
+| 仕様整合 | {spec-compliance 1 体（<仕様ソース>） / なし（<理由>）} |
+| コメント整合 | {comment-accuracy 1 体 / なし（<理由>）} |
+| design-review | {締めフロー 0 の後に N 件 / なし（<理由>）} |
+```
 
-- surface=true **かつ Phase 5.8 のスキップ条件（userConfig / `--emergency`・`skip-mode`）のいずれにも該当しない**場合、skeptic を **Step 5 の reviewer 一括発行に相乗りさせる**（同一メッセージ内で発火。1 wave 削減）。**条件は個別に列挙せず Phase 5.8 の定義を参照すること** — 相乗りで起動が前倒しされる以上、5.8 に到達してからスキップ判定しても手遅れ（agent は既に走っている）。列挙の取りこぼしは `--emergency` で `effort: max` の skeptic が余計に走る事故に直結する
-- surface=true だがスキップ条件に該当する場合は、`skip_reason` を記録して Step 7 レポートと payload に出す（従来どおり）
-- reviewer の `[surface:high-risk]` フラグ由来で事後に surface=true になる経路は Phase 5.8 の fallback で拾う
+`design-review` の行は `## decision-docs` に doc の行がある回は、起動しない回も含めて必ず出す（design-review-guide.md の 1 節）。
 
 **次は Step 4**（SKILL.md に戻り、その見出しを見る）

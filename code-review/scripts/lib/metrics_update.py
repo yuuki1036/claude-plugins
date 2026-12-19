@@ -395,7 +395,7 @@ def since_previous_comparison(rows, state, aliaser, split=None, generation=None)
 
 #: `builtin_run.cc_version` の形。`VERSION_RE` は plugin_version 用で `2` のような 1 段も通すので、CC の版には使わない
 CC_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-#: 報告件数の分布に使う `builtin_review.returned` のキー（契約は self-review の step-4.md）
+#: 報告件数の分布に使う `builtin_review.returned` のキー（契約は self-review の step-4.md と review の step-5.md）
 BUILTIN_RETURNED_KEYS = ("important", "nit", "pre_existing")
 #: 前の版と比べる指標。`total` は important と nit の和（pre_existing は G-V ループに入れないので別に並べる）
 BUILTIN_DIFF_METRICS = ("total",) + BUILTIN_RETURNED_KEYS
@@ -460,7 +460,7 @@ def builtin_version_order(v):
 
 
 def builtin_versions(rows, state, aliaser, generation=None):
-    """self-review の `builtin_run` を CC の版ごとに集計し、前回の記録以降に初めて現れた版を前の版と比べる。
+    """self-review と review（#712 から）の `builtin_run` を CC の版ごとに集計し、前回の記録以降に初めて現れた版を前の版と比べる。
 
     「初めて現れた」は前回の記録以降の回（混在の回は中の版も）にあり、前回以前の最新の版より新しい版（前回以前の版
     には混在の回の中の版も含める。前回の前後は `since_previous_comparison` と同じく状態ファイルの last_ts_by_machine
@@ -789,7 +789,7 @@ def render_inversions(inv, split):
 
 def render_builtin_versions(bv):
     gen = "世代 %s・" % bv["generation"] if bv.get("generation") else ""
-    out = ["### 組み込みの /code-review の CC の版（%sself-review の builtin_run）" % gen]
+    out = ["### 組み込みの /code-review の CC の版（%sself-review と review の builtin_run）" % gen]
     if not bv["rows"]:
         return out + ["- builtin_run を持つ回が無い", ""]
     out.append("> 起動しなかった回は fork の transcript が無いので版を持たない（未記録に入る）。報告件数は "

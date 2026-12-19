@@ -5,7 +5,7 @@
 | 節 | フロー | 適用条件 |
 |---|---|---|
 | `## 2` | Issue ファイル必読フロー | review。plan が `spec_source	issue-file` の行を出した（issue-workflow 併用時）か、PR に紐づく GitHub Issue がある |
-| `## 11` | Vault 照合 | review Step 2.6（self-review は #691 で持たなくなった）。MCP ツール `search_knowledge` か `kvault` が使える |
+| `## 11` | Vault 照合 | どちらの skill も持たない（self-review は #691、review は #712 で外した）。節は経緯として残す |
 | `## 12` | 訂正の伝播前ガード | self-review Step 7。findings を本文へ反映する段 |
 | `## 15` | embed mode の構造化 findings JSON | self-review に `--embed` が指定された |
 
@@ -16,7 +16,7 @@
 **探さない。plan の `spec_source	issue-file	<path>` の行を使う**（GitHub issue #389）。Issue ファイルの探索は `plan-reviewers.sh plan` に一本化してある — `--issue-id` で渡した ID（`## issue-ids` の PR head / base のブランチ名から取ったもの）・作業ツリーのブランチ名の ID・ブランチ名が一致した session-context の `issue_id` から、作業ツリーとメインのチェックアウトの `.claude/{indie,linear}/<slug>/issues/<ID>.md` をファイル名で引く。本文に ID を含む md を grep で拾う探し方はしない（knowledge・follow-up など Issue ファイルでないものまで当たる）。ID 抽出の正規表現は `reviewer_plan.py` の `ISSUE_ID_RE` が正本で、`triage-signals.sh` の `## issue-ids` はテストで同じ集合に縛ってある。
 
 - plan の `issue-file` の行のファイルを Read し、spec-compliance reviewer の prompt に `## Issue ファイル` セクションとして同梱する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/session-context.md` と同じ要領）
-- 構成を決めるために plan を呼ばないモード（triage-guide `## 2.5` で default-mode 以外。skip-mode の spec-compliance など）でも Issue ファイルを同梱するなら、`plan-reviewers.sh plan` を `--pr` / `--size-tier` と仕様ソースの引数（`--issue-id` / `--spec-source` / `--pr-issue-body`）で呼び（`--activated` は空でよい）、`spec_source` の行だけを使う（構成の行は読まず、check も呼ばない / GitHub issue #535）
+- （GitHub issue #712 より前の review のみ）構成を決めるために plan を呼ばないモード（triage-guide `## 2.5` で default-mode 以外。skip-mode の spec-compliance など）でも Issue ファイルを同梱するなら、`plan-reviewers.sh plan` を `--pr` / `--size-tier` と仕様ソースの引数（`--issue-id` / `--spec-source` / `--pr-issue-body`）で呼び（`--activated` は空でよい）、`spec_source` の行だけを使う（構成の行は読まず、check も呼ばない / GitHub issue #535）
 - Issue 本文内に「親 Issue: [FOO-1234](...)」「Parent: FOO-1234」のような親リンクがあれば **1 段だけ追跡** （深い再帰は禁止：トークン爆発防止）
 - `issue-file` の行が無ければ本フローをスキップ（best-effort）
 
@@ -37,7 +37,7 @@ gh pr view <PR番号> --json closingIssuesReferences -q '.closingIssuesReference
 - 取得できない（gh 未認証・権限なし・紐づき無し）ときは黙ってスキップする
 - 保存したファイルは、plan を呼び終え、spec-compliance の prompt を組み終えたら `rm -f` で消す（`review_path` の外に作るので、publish の掃除では消えない。第三者が書いた本文を `$TMPDIR` に残さない）
 
-## 11. Vault 照合手順（review Step 2.6 / 過去の指摘・落とし穴の retrieval）
+## 11. Vault 照合手順（旧 review Step 2.6 / 過去の指摘・落とし穴の retrieval。GitHub issue #712 から使わない）
 
 **取得経路（上から順に、使えるものを 1 つ使う。どれも無ければ本ステップ全体を skip / 後方互換）**:
 
@@ -49,7 +49,7 @@ gh pr view <PR番号> --json closingIssuesReferences -q '.closingIssuesReference
 
 1. Step 1 で収集した変更ファイルのパス・主要な識別子（関数名・型名・コンポーネント名）・技術語をクエリ語にする。クエリは 1〜3 個（キーワード列）
 2. 上の経路で引く。**関連判定は vault 側のコードで済んでいる**ので、`similarity` を見て判定し直さない（数値の尺度は vault 側のモデルで変わる）。例外は 1 つだけ: 関連ありでも excerpt が明らかに別ドメインなら外す
-3. 関連ありの知見（`title` + `excerpt` + `path`）を reviewer 起動 step（review Step 5。GitHub issue #691 より前は self-review Step 4 も）の各 reviewer プロンプトに `## Vault prior findings（過去の関連指摘・落とし穴）` セクションとして注入する
+3. 関連ありの知見（`title` + `excerpt` + `path`）を reviewer 起動 step（#712 より前の review Step 5。#691 より前は self-review Step 4 も）の各 reviewer プロンプトに `## Vault prior findings（過去の関連指摘・落とし穴）` セクションとして注入する
 
 **注意**:
 - **vault の内容を公開先に書き写さない**。vault には別プロジェクト由来の知見が入っている。PR コメント・レポートの指摘本文には、知見の title・excerpt・path を引用しない（指摘はこの diff のコードで根拠を示す）。reviewer への注入セクションにもこの一文を添える

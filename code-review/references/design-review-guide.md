@@ -4,7 +4,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 
 **読むタイミング**: Step 1 / 2 のダイジェストの `## decision-docs` に doc の行（`<数>\t<path>`）があるとき（下の 1 節で起動を決める）。`design_doc=` と `decision_docs_total=` の行は数えない。doc の行が無い回は読まない。
 
-- **なぜ要るか**: doc-substance は文書の整合性（A 軸）と文書としての成立性（B 軸）を見る。「この決定は最善か」（代替案との比較・目的と手段の対応・既存コードとの整合・範囲の線引き）は B 軸の 1 項目として 1 体が問うだけで、視点を分けて見る構成と、その指摘を反証する手順を持たない。業務 PR の RFC で、review の指摘は整合性の MINOR に寄り、design-review を別に回して初めて決定に関わる MAJOR が 5 件出た（#334）
+- **なぜ要るか**: GitHub issue #712 より前の review では、doc-substance が文書の整合性（A 軸）と文書としての成立性（B 軸）を見る。「この決定は最善か」（代替案との比較・目的と手段の対応・既存コードとの整合・範囲の線引き）は B 軸の 1 項目として 1 体が問うだけで、視点を分けて見る構成と、その指摘を反証する手順を持たない。業務 PR の RFC で、review の指摘は整合性の MINOR に寄り、design-review を別に回して初めて決定に関わる MAJOR が 5 件出た（#334）
 - **なぜ視点別 reviewer を code-review に持たないか**: design-review の視点・反証・severity の扱いを code-review に複製することになる（プラグイン間で複製が出たら分け方の誤りとみなす / ルート CLAUDE.md）
 - **呼ぶ位置**: self-review は publish の後、review は t2 の後・締めフロー 1 の前（publish の前）
   - design-review は main から design-reviewer agent を起動する。publish の前に呼ぶと計測の窓（t0 から publish まで）にその agent が入り、`agents` の申告と transcript の突合（`agents-mismatch`）と wave 本数の期待値が崩れる
@@ -21,12 +21,12 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 | self-review の `--embed`（feature-dev 等の呼び出し元に受け手が無い。G-V ループの度に回すと重い） | しない |
 | `--focus` を指定した / `--exclude` に `design-review` を含む | しない |
 | `--emergency`（review） | しない |
-| `design_doc=0`（design-doc が有効でない） | しない。review では doc-substance が決定の質の問いを持つ（doc-substance の B 軸「決定の質」。パスは `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/doc-substance.md`）ので、それで補う。self-review は GitHub issue #691 から doc-substance を起動しないので、補う係が無い |
+| `design_doc=0`（design-doc が有効でない） | しない。review・self-review とも doc-substance を起動しない（self-review は GitHub issue #691、review は #712 から）ので、決定の質を補う係が無い。構成表の理由にもそう書く |
 | 上のどれでもない | **する** |
 
 - 対象は `## decision-docs` の上から **2 件まで**（追加した語を持つ行が多い順に並んでいる）。3 件目以降はレポートの節に「対象外: <path> ほか N 件（`/design-doc:design-review --path <path>` で個別に回せる）」と 1 行書く。N は `decision_docs_total=` から 3 を引いた数（一覧は 10 件で切れているので、行を数えない）
 - **体数の上限（固定上限・規模キャップ）の外**。reviewer 枠にも specialist 枠にも数えない
-- Phase 0 の構成テーブルに `design-review` の行を 1 行足す（起動するなら「<呼ぶ位置> に <件数> 件」、しないなら理由）。`## decision-docs` に doc の行がある回は、起動しない回も含めて**必須**。review では、行が無ければ Step 7 がレポートの前に止まる（#607）
+- 構成表（review は Step 3 の 3.6、self-review は Step 2 の 2.5）に `design-review` の行を 1 行足す（起動するなら「<呼ぶ位置> に <件数> 件」、しないなら理由）。`## decision-docs` に doc の行がある回は、起動しない回も含めて**必須**。review では、行が無ければ Step 7 がレポートの前に止まる（#607）
 - `--exclude design-review` は観点ではなく、この委譲を止める（`md-polish` と同じ扱い。スコープの絞り込みには数えない）
 
 ## 2. 呼び出し
@@ -40,9 +40,9 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 
 ## 3. 結果の扱い
 
-- **Step 5（self-review）/ Step 6（review）のスコアリングと反証レイヤーを通さない**（self-review は #691 から反証レイヤーを持たない）（design-review が自分の Phase 4.5 で反証する。もう一度通すと severity が二重に較正される）
+- **Step 5（self-review）/ Step 6（review）のスコアリングと反証レイヤーを通さない**（self-review は #691、review は #712 から反証レイヤーを持たない）（design-review が自分の Phase 4.5 で反証する。もう一度通すと severity が二重に較正される）
 - 報告件数・`findings_class`・`pre_adjust_counts`・付録・payload のどれにも数えない（self-review は publish の後なので、そもそも載らない。review は publish の前だが、本体のレポートの集計には足さない）
-- **二重掲載は除かない**。同じ箇所を doc-substance が整合性の観点で指摘していても、読み手の扱いが違う（整合性は著者が直すだけで済み、決定の質は採否の議論が要る）ので、両方の節に残す
+- **二重掲載は除かない**。同じ箇所を整合性の観点の reviewer（#712 より前の review の doc-substance）が指摘していても、読み手の扱いが違う（整合性は著者が直すだけで済み、決定の質は採否の議論が要る）ので、両方の節に残す
 - self-review の Step 7 で直す対象に含めない（決定の質の指摘は採否の判断が要り、機械的に適用できない）
 
 ## 4. レポート（本体のレポートの後に足す節）
@@ -54,7 +54,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 <対象外にした doc があれば 1 節の 1 行>
 ```
 
-- 起動しなかった回は節ごと省く（`## decision-docs` に doc の行が無い回と区別したいときは、Phase 0 の構成テーブルの行で足りる）
+- 起動しなかった回は節ごと省く（`## decision-docs` に doc の行が無い回と区別したいときは、構成表の行で足りる）
 - review では締めフロー 1（指摘の精査）の前に出る。利用者がこの節の指摘の投稿を頼んだら、締めフロー 3（closing-flow-guide の 3）で作るドラフトに含める
 
 ## 5. 既知の限界
