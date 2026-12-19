@@ -2,7 +2,7 @@
 
 > 旧版の review・self-review の手順（観点ごとの reviewer と動的ラウンドを持っていた頃）。GitHub issue #691・#712 で両 skill の中核を組み込みの `/code-review` に替えて使わなくなり、`references/` から design-notes へ移した。実行時には読まない。review-retro.sh・publish-review-event.sh が旧版の記録を判定するときの根拠として指している
 
-**このファイルは、対応するフェーズの起動可否を判断する段になってから Read する。** Phase 0 のエージェント構成決定（Stage 0〜2）には不要 — そちらは `triage-guide.md` だけで完結する。実行手順は `orchestration-dynamic-rounds.md`。
+**旧版では、このファイルを対応するフェーズの起動可否を判断する段になってから Read していた。** Phase 0 のエージェント構成決定（Stage 0〜2）には不要 — そちらは `triage-guide.md` だけで完結する。実行手順は `orchestration-dynamic-rounds.md`。
 
 | 節 | 内容 | フェーズ |
 |---|---|---|
@@ -18,7 +18,7 @@
 
 ### Phase 5.5: Adaptive deepening（Round 2）— 起動しない
 
-**起動しない（2026-12-10 決定 / #655）。** `agents.round2` には 0 を書く。reviewer の `unmet_information` を回収する経路は無く、`## 総括` の「未確認」の記載が唯一の可視化になる（`reviewer-common.md`（旧版の prompt））。旧手順（1 段 / 2 段の経路、unmet の target の 3 分類、`cap_source=size` の圧縮）と廃止の理由は `design-notes/orchestration-rationale.md` の「Round 2（廃止）」。
+**起動しない（2026-12-10 決定 / #655）。** `agents.round2` には 0 を書く。reviewer の `unmet_information` を回収する経路は無く、`## 総括` の「未確認」の記載が唯一の可視化になる（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`）。旧手順（1 段 / 2 段の経路、unmet の target の 3 分類、`cap_source=size` の圧縮）と廃止の理由は `design-notes/orchestration-rationale.md` の「Round 2（廃止）」。
 
 ### 判定の時点（meta-reviewer と反証レイヤーで共通 / 2026-12-10 決定 / #655）
 
@@ -75,16 +75,18 @@ high-risk surface を含む変更に限り、事前所見と無関係に **findi
 
 ### high-risk surface 判定
 
+> 今の判定の正本は scoring-guide.md の「high-risk surface の判定」（surface-aware 閾値が使う）。以下は旧版の起動ゲートが使っていた頃の記述。
+
 以下のいずれかを含む変更を high-risk surface とみなす（事前所見・severity と無関係に判定）:
 
 1. **DB 書込**: `INSERT` / `UPDATE` / `DELETE` を含む生 SQL、または ORM の書込 API（`.create(` / `.update(` / `.save(` / `.insert(` / `.upsert(` 等）。performance 観点の起動条件（triage-guide.md `## 3` の `INSERT|UPDATE` 正規表現）を surface 判定に転用する
 2. **金銭・数量計算**: `amount` / `price` / `balance` / `quantity` / `stock` / 通貨・丸め・課金に関わる numeric 演算
 3. **認可・認証**: 権限チェック / セッション / トークン / ロール判定に関わる変更
-4. **PR 自己申告 D1-High**: PR 本文・ラベルで著者が「高リスク」「D1-High」「要注意」と申告した変更（`pr-context-rules.md`（旧版の prompt） の D1-High 検出で拾う。review skill のみ）
+4. **PR 自己申告 D1-High**: PR 本文・ラベルで著者が「高リスク」「D1-High」「要注意」と申告した変更（`${CLAUDE_PLUGIN_ROOT}/references/prompts/pr-context-rules.md` の D1-High 検出で拾う。review skill のみ）
 
 **self-review の `--since` の回（GitHub issue #313）**: 判定は delta（ダイジェストの `## delta` の `### surface`）に当て、起動した skeptic には `$DIFF_FILE` として delta の patch（`delta_file`）を渡す。surface の判定は記録に残すが、起動は下の「修正を確かめる回の例外」で決まる。
 
-**偽陰性の保険**: 正規表現は ORM 抽象の深い経由（動的メソッド・ラッパー越しの書込）を取り逃しうる。reviewer はコード読解で high-risk surface に触れると判断したら `[surface:high-risk]` を申告する（`reviewer-common.md`（旧版の prompt） の「high-risk surface フラグ」で全 reviewer に指示。PR 自己申告 `pr-context-rules.md`（旧版の prompt） とは独立経路）。オーケストレーターは **正規表現ヒット ∨ reviewer フラグ ∨ PR 自己申告 D1-High で OR 判定**する。surface 偽陰性は recall 補強が丸ごと不発になるため、網羅は正規表現に依存しきらない。
+**偽陰性の保険**: 正規表現は ORM 抽象の深い経由（動的メソッド・ラッパー越しの書込）を取り逃しうる。reviewer はコード読解で high-risk surface に触れると判断したら `[surface:high-risk]` を申告する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` の「high-risk surface フラグ」で全 reviewer に指示。PR 自己申告 `${CLAUDE_PLUGIN_ROOT}/references/prompts/pr-context-rules.md` とは独立経路）。オーケストレーターは **正規表現ヒット ∨ reviewer フラグ ∨ PR 自己申告 D1-High で OR 判定**する。surface 偽陰性は recall 補強が丸ごと不発になるため、網羅は正規表現に依存しきらない。
 
 ### 起動ゲート（暴走ガード）
 
@@ -166,7 +168,7 @@ skeptic テンプレートは `recall-skeptic.md`（旧版の prompt）。findin
 
 reviewer の指摘を独立エージェントが反証し、過大な指摘の prominence を下げるフェーズ。**冷や読み skeptic の統合後・scoring の前**に挿入する（review=Phase 5.9 / self-review=Phase 4.9）。**起動は meta-reviewer（`## 8` Phase 5.6）と同一 wave**（v2.61.0。両者は互いに独立 — 根拠は `## 8` の起動タイミング節）。meta-reviewer / skeptic が「見落とし（false negative）」を足す係なのに対し、本レイヤーは「独立読み直しで**severity を較正し、偽陽性を摘出する**」鏡像の係。skeptic が足した指摘も本レイヤーの反証対象に含める。
 
-> **実際の主機能は severity の較正であって偽陽性の除去ではない**（GitHub issue #114 / 累計 n=49・102 verdict）: `severity_inflated` **52%** / `confirmed` 37% / `refuted` **9%** / `uncertain` 0% / `contested` 2%。層の価値を否定するデータではない（実測 1 件では 9 件中 6 件を降格して報告を 1 件に絞れている）が、**「偽陽性を潰す層」と読むと期待と実挙動がずれる**。過大 severity の上流対策は `reviewer-common.md`（旧版の prompt）「severity を付ける前に: base 状態の確認」と、その直後の**「降格される典型パターン」**（v2.62.0 / issue #123 A）に置いた。
+> **実際の主機能は severity の較正であって偽陽性の除去ではない**（GitHub issue #114 / 累計 n=49・102 verdict）: `severity_inflated` **52%** / `confirmed` 37% / `refuted` **9%** / `uncertain` 0% / `contested` 2%。層の価値を否定するデータではない（実測 1 件では 9 件中 6 件を降格して報告を 1 件に絞れている）が、**「偽陽性を潰す層」と読むと期待と実挙動がずれる**。過大 severity の上流対策は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」と、その直後の**「降格される典型パターン」**（v2.62.0 / issue #123 A）に置いた。
 >
 > **この 52% を上流対策の効果測定に使わないこと。** 累計値は対策前のサンプルを含むため、施策の効果が構造的に薄まる（`## 16` の「版マーカーで層別し日付で切らない」の一般則）。効果は `adversarial_verify.calibration_schema` で層別した内訳で見る — 集計は `scripts/review-retro.sh` が層別済みの表で出す。
 >

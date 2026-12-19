@@ -98,7 +98,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 ### surface-aware 閾値（high-risk surface に限る recall 補正 / ADR-20260703204045）
 
-**high-risk surface**（DB 書込 / 金銭・数量計算 / 認可・認証、または PR 自己申告 D1-High。判定は design-notes/triage-dynamic-gates.md `## 8.5` の surface 判定）を含む指摘に限り、報告閾値を非対称に緩める:
+**high-risk surface**（DB 書込 / 金銭・数量計算 / 認可・認証、または PR 自己申告 D1-High。判定は下の「high-risk surface の判定」）を含む指摘に限り、報告閾値を非対称に緩める:
 
 | severity | 通常 surface | high-risk surface |
 |---|:---:|:---:|
@@ -110,6 +110,17 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 - **目的**: high-risk surface では CRITICAL 見落としのコストが nit 偽陽性のコストを大きく上回るため、その層に限って recall を優先する（見落としコストが偽陽性コストを上回る層の非対称扱い）。低リスク surface の noise は据え置く
 - **効かせる箇所は適用順序の手順 7 の一点のみ**（下記「適用順序」参照）。precision の本丸（手順 2〜6 = 反証 verdict 反映 / 加減算 / `[unverified] min75` / `≤40 好みクランプ`）と Phase 5.9 の specialist 反証除外は**不変**。緩和は報告マトリクスのフィルタ段でのみ適用する
 - **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、反証レイヤー（Phase 5.9）の対象に含める（この帯の指摘だけでも反証は起動する）（design-notes/triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ（GitHub issue #691・#712 から反証はどちらの skill でも動かないので、今は吸収する層が無い）
+
+#### high-risk surface の判定
+
+次のどれかを含む変更を high-risk surface とみなす（指摘の severity とは無関係に判定する）:
+
+1. **DB 書込**: `INSERT` / `UPDATE` / `DELETE` を含む生 SQL、または ORM の書込 API（`.create(` / `.update(` / `.save(` / `.insert(` / `.upsert(` 等）
+2. **金銭・数量計算**: `amount` / `price` / `balance` / `quantity` / `stock` / 通貨・丸め・課金に関わる numeric 演算
+3. **認可・認証**: 権限チェック / セッション / トークン / ロール判定に関わる変更
+4. **PR 自己申告 D1-High**: PR 本文・ラベルで著者が「高リスク」「D1-High」「要注意」と申告した変更（`${CLAUDE_PLUGIN_ROOT}/references/prompts/pr-context-rules.md` の D1-High 検出で拾う。review のみ）
+
+1〜3 は `scripts/triage-signals.sh` が diff の正規表現で `## surface` に出す。正規表現は ORM 抽象の深い経由（動的メソッド・ラッパー越しの書込）を取り逃しうるので、reviewer がコードを読んで触れると判断したら `[surface:high-risk]` を申告する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「high-risk surface フラグ」）。オーケストレーターは **正規表現のヒット・reviewer の申告・PR 自己申告 D1-High のどれか 1 つで** high-risk surface とする。旧版の起動ゲート（冷や読み skeptic）での使い方は design-notes/triage-dynamic-gates.md `## 8.5`
 
 ### severity が付与されていない指摘の扱い（後方互換）
 
@@ -193,7 +204,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 4. **未検証クランプ**: `[unverified: ...]` タグ付きの指摘は confidence を `min(値, 75)` に制限
 5. **好みベース・拡張提案の上限クランプ**: 根拠が個人的好みのみの指摘と、`[extension: ...]` タグ付きの指摘は confidence を `min(値, 40)` に制限（未検証クランプと両方該当するときはこちらが優先）
 6. 0-100 にクランプ
-7. severity と組み合わせて報告マトリクスでフィルタ。**このとき high-risk surface フラグ付きの指摘には surface-aware 閾値（CRITICAL 70+ / MAJOR 85+）を適用する**（surface 判定は design-notes/triage-dynamic-gates.md `## 8.5`。手順 2〜6 の precision 機構は不変で、緩和はこの手順 7 の一点のみ）。**実効報告閾値が `MINOR` の回は MINOR 行を 80+ で通す**（上の「実効報告閾値が MINOR の回」。こちらも手順 7 だけで効かせる）
+7. severity と組み合わせて報告マトリクスでフィルタ。**このとき high-risk surface フラグ付きの指摘には surface-aware 閾値（CRITICAL 70+ / MAJOR 85+）を適用する**（surface 判定は `### surface-aware 閾値` の「high-risk surface の判定」。手順 2〜6 の precision 機構は不変で、緩和はこの手順 7 の一点のみ）。**実効報告閾値が `MINOR` の回は MINOR 行を 80+ で通す**（上の「実効報告閾値が MINOR の回」。こちらも手順 7 だけで効かせる）
 
 ---
 

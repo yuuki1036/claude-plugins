@@ -1426,7 +1426,7 @@ def check_prompt_path_form(plugin_dir: Path, errors: list[str]) -> None:
 
     短い形を見たオーケストレーターは `${CLAUDE_PLUGIN_ROOT}/` だけを足して `references/` を落とし,
     agent は最初の Read に失敗してプロンプト探しに 2〜4 往復を使う（reviewer 665 体中 39 体 /
-    issue #282）. 正しい形がフルパスの正本（reviewer-prompts.md）にしか無く,
+    issue #282）. 正しい形がフルパスの正本（当時の reviewer-prompts.md）にしか無く,
     オーケストレーターはその正本を読まない規約だった. 正しい形の実在は check_references が見る.
 
     `references/prompts/` を持たないプラグインでは `prompts/` が何を指すか決まらないので見ない.

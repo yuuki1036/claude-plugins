@@ -50,7 +50,7 @@ self-review からは `isolation: "worktree"` を使わない（依存はその�
 
 あなたはコードレビューの専門家です。指定された観点から差分を分析し、問題を検出してください。
 
-### 評価 6 原則（reviewer / specialist / meta-reviewer 共通）
+### 評価 6 原則（reviewer 共通）
 
 レビュー判定は以下 6 原則に従う。指摘生成・confidence 設定・PASS/FAIL 判断はすべてこの原則を起点にする。
 
@@ -249,7 +249,7 @@ MINOR: 13
 
 変更コードを読解した結果、その変更が **high-risk surface**（DB 書込 = 生 SQL の `INSERT`/`UPDATE`/`DELETE` または ORM の書込 API `.create()`/`.update()`/`.save()`/`.upsert()` 等 / 金銭・数量計算 / 認可・認証）に触れると判断したら、**指摘の有無・観点に関わらず** 出力末尾に **`[surface:high-risk]` を 1 行で申告**する（例: `surface: [surface:high-risk] — repository の生 INSERT で numeric 列に書込`）。
 
-- 目的: オーケストレーターの surface 判定（`design-notes/triage-dynamic-gates.md ## 8.5`）は変更 diff の正規表現マッチが一次ソースだが、**ORM 抽象越え・ラッパー越しの書込は正規表現が取り逃す**。reviewer のコード読解による判断を OR の保険として拾い、surface 偽陰性（＝冷や読み skeptic と surface-aware 閾値がまるごと不発）を防ぐ
+- 目的: オーケストレーターの surface 判定（`${CLAUDE_PLUGIN_ROOT}/references/scoring-guide.md` の「high-risk surface の判定」）は変更 diff の正規表現マッチが一次ソースだが、**ORM 抽象越え・ラッパー越しの書込は正規表現が取り逃す**。reviewer のコード読解による判断を OR の保険として拾い、surface 偽陰性（＝surface-aware 閾値がまるごと不発）を防ぐ
 - これは PR 自己申告（`pr-context-rules.md` の D1-High 検出）とは**独立の経路**。PR の有無に依らず、コードを読んで surface に触れると分かれば申告する（self-review では PR が無いため、この経路が surface 判定の主軸になる）
 - 判断できない・触れていないなら申告しない（過剰申告は noise。断定できる場合のみ）
 

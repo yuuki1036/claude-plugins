@@ -2,7 +2,7 @@
 
 **self-review 限定 / severity 対象外 / v2.45.0**
 
-> **これは Focus テンプレートではない。** `focus/` 配下の Focus テンプレート群（`bug-detection.md` 等）と同じ場所に置かれているが、**観点判定表による起動対象ではなく、self-review がコメント推敲の専任 agent を単独で起動するときに Read させるプロンプト**である（self-review の Step 3。review では起動しない）。両 skill の手順に明示の可否指示があり、本ブロックはその指示に従って渡される受け身の存在。**「該当する Focus テンプレート」を選ぶ判断でここを拾わないこと。**
+> **これは Focus テンプレートではない。** `focus/` 配下の Focus テンプレート（`spec-compliance.md` / `comment-accuracy.md`）と同じ場所に置かれているが、**観点判定表による起動対象ではなく、self-review がコメント推敲の専任 agent を単独で起動するときに Read させるプロンプト**である（self-review の Step 3。review では起動しない）。両 skill の手順に明示の可否指示があり、本ブロックはその指示に従って渡される受け身の存在。**「該当する Focus テンプレート」を選ぶ判断でここを拾わないこと。**
 >
 > **観点定義は正本の複製である**（`.claude-plugin/lib/comment-rule.md` の COMMENT-RULE 区間）。区間内を直接編集すると quality-check が Critical で止める。軸を増やす提案もここではなく正本へ。
 

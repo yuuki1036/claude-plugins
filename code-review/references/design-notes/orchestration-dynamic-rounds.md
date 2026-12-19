@@ -2,7 +2,7 @@
 
 > 旧版の review・self-review の手順（観点ごとの reviewer と動的ラウンドを持っていた頃）。GitHub issue #691・#712 で両 skill の中核を組み込みの `/code-review` に替えて使わなくなり、`references/` から design-notes へ移した。実行時には読まない。review-retro.sh・publish-review-event.sh が旧版の記録を判定するときの根拠として指している
 
-**このファイルは、対応するフェーズを実行すると決まってから Read する。** スキップ条件は Step ファイル（review は `skills/review/references/step-5.*.md`、self-review は `skills/self-review/references/step-4.*.md`）にあり、全フェーズがスキップされるなら読む必要はない。中核（常時必要）は `orchestration-guide.md`、起動ゲートと選定ルールは `triage-dynamic-gates.md`。
+**旧版では、このファイルを対応するフェーズを実行すると決まってから Read していた。** スキップ条件は Step ファイル（review は `skills/review/references/step-5.*.md`、self-review は `skills/self-review/references/step-4.*.md`）にあり、全フェーズがスキップされるなら読む必要はない。中核（常時必要）は `orchestration-guide.md`、起動ゲートと選定ルールは `triage-dynamic-gates.md`。
 
 | 節 | フェーズ | review / self-review |
 |---|---|---|

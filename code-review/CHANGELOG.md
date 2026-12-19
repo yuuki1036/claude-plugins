@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.190.1] - 2026-12-19
+
+### Fixed
+
+- PR のレビューで見つかった、片付けの直し漏れを直した。high-risk surface の判定は今も surface-aware 閾値が使うので、scoring-guide の「high-risk surface の判定」へ戻した（triage-signals.sh と reviewer-common もそこを指す）。仕様整合のプロンプトは、節をまたぐ文書の矛盾も自分で拾う（doc-substance は起動しない）。ほかに、消した索引を指していた orchestration-guide `## 3.5`、self-review の Step 1 の観点の語彙の説明、comment-polish の例示、reviewer-common の見出しを今の構成に直した。design-notes に移した 2 件は README の索引に足し、「実行時に読む」とした記述を旧版の扱いに直した
+
 ## [2.190.0] - 2026-12-19
 
 ### Removed

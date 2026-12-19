@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-guide.md#0 @0f64e3e0 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @a637b009 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @1b8745f4 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#1 @87fb6a36 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#4 @5e6a3406 -->
