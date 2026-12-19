@@ -33,7 +33,7 @@ echo "DEV_WORKFLOW=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" dev-
    - `--require=<Step 1 で当たった pattern>`（REQUIRED のときだけ。合格基準は **console error 0・network 4xx/5xx 0**）
    - `--screenshot=need`（Issue・依頼が証跡やスクショの添付を求めるときだけ。省くと ui-verify が依頼・Issue から決める）
 
-   ui-verify 内の確認（dev server の起動許可・ケース表・既存ブラウザの停止）は ui-verify の手順のまま通す（`--caller` は確認を省かない）。応答の最後に出る `UI_VERIFY_*` の 5 行（`UI_VERIFY_RESULT=` / `UI_VERIFY_REASON=` / `UI_VERIFY_BROWSER=` / `UI_VERIFY_RECORD=` / `UI_VERIFY_UNCOVERED=`）を Step 4 で使う
+   ui-verify 内の確認（dev server の起動許可・ケース表・既存ブラウザの停止）は ui-verify の手順のまま通す（`--caller` は確認を省かない）。応答の最後に出る `UI_VERIFY_*` の 5 行（`UI_VERIFY_RESULT=` / `UI_VERIFY_REASON=` / `UI_VERIFY_BROWSER=` / `UI_VERIFY_RECORD=` / `UI_VERIFY_UNCOVERED=`）を Step 4 で使う。5 行は ui-verify の結果であってターンの終わりではないので、受けたらターンを終えず、同じターンで次へ進む（下の 3. に当たれば 3.、当たらなければ Step 4。5 行で止まると Phase 6 以降が実行されない / GitHub issue #697）。3. で手動確認の結果を待つためにターンを終えるのは、この決まりの外
 3. **手動手順**（`DEV_WORKFLOW=0` / 呼び出しが失敗した / `UI_VERIFY_RESULT=` の行が無い（`--caller` を知らない旧版の dev-workflow。ui-verify のサマリから pass / fail を読めればそれを使う）/ `UI_VERIFY_RESULT=blocked` かつ `UI_VERIFY_BROWSER=none`。`unselected` は入れない）:
    - 手動確認を頼む回: `UI_VERIFY_RESULT=blocked` かつ `UI_VERIFY_BROWSER=none`（使える基盤が無かった）の回は、画面に影響する変更として頼む（ui-verify が判定済みなので判定し直さない）。それ以外は、REQUIRED の回か、diff（未追跡の新規ファイルを含む）に画面のファイルがある回。dev server の起動コマンドと target の URL を示し、手動で確かめて結果を返すよう頼む。hard fail しない。返信が無ければ "manual check pending" として記録する
    - 頼まない回: 実行せず、理由（dev-workflow が無効・UI 変更なし など）を Phase 7 に残す

@@ -154,3 +154,7 @@ UI_VERIFY_UNCOVERED=<verification.md の「未カバー:」の値。なしは no
 
 - `skipped` の回は verification.md も pending flag も書かない（`UI_VERIFY_RECORD=none`）
 - `UI_VERIFY_BROWSER` は `skipped` なら `none`。`blocked` で基盤を選ぶ前に止まった回（dev server の起動を断られた等）は `unselected` で、verification.md を書かない（`UI_VERIFY_RECORD=none`）。`blocked` の `none` は「基盤を選ぼうとして使えるものが無かった」（chrome-devtools を起動できなかった。名指しの Claude in Chrome が使えなかった回を含む）に限る（呼び出し元はこの回だけを手動の確認に回す）
+
+##### 5 行の後: ターンを終えない（`--caller` のとき）
+
+(f) の「応答の最後に」は ui-verify の出力の最後という意味で、ターンの終わりではない。5 行を出した後も**ターンを終えず**、呼び出し元（feature-dev の Phase 5.5・軽量フローの Step 3）の手順へ戻り、`UI_VERIFY_RESULT=` の分岐から同じターンで続ける。止まると呼び出し元の self-review 以降が消える（GitHub issue #697）。Step 3 まで通した回は、ui-verify の Step 4（撮影結果の後処理）を先に済ませ、(f) の 5 行を最後に出してから戻る（先に戻ると、初めて撮った repo で `.claude/screenshots/.gitignore` が書かれない。5 行を後に回すのは、呼び出し元が応答の最後の 5 行を読むため）。利用者が `--caller` を付けて直接呼んだ回（戻る先の手順が無い）は、5 行で終えてよい。直接呼んだ回とは、この会話で呼び出し元の手順の途中ではない回をいう。この節を (f) の中に置かないのは、(f) が feature-dev と issue-workflow の要約の正本で、(f) を変えると両方の要約を確かめ直すことになるため（2026-12-19 決定）

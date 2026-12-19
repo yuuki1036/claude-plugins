@@ -43,7 +43,7 @@ allowed-tools:
 
 Web UI の動作確認（実機 E2E）・スタイル調整・スクリーンショット取得を自動化するスキル。
 
-> **Step 3 のモードごとの本文は、モードごとのファイルにある**（`skills/ui-verify/references/modes/<モード>.md`）。この SKILL.md に残すのは、Step 3 の外の節（事前判定（`verify --caller` のときだけ）・Step 0〜2・Step 4・MCP Tool の使い方・絶対厳守ルール）と、Step 3 の各モードの見出しと Read の行だけ。Step 3 で呼ばれたモードの見出しに来たら、Read の行が指すファイルを最初に読む。見出しだけを見て、本文を読まずに進めない（1 本のままだと Read 1 回で読み切れず、後ろの節を読まないまま進めうる / GitHub issue #447）。本文で (a)〜(f) と書いた箇所は verify モードのファイル（`references/modes/verify.md`）の節を指す。Step 3 より前にそれを使う回（`--caller` で Step 1・2 から (f) を返して終える回など）も、先にそのファイルのその節を読んでから従う。モードのファイルの中の `${CLAUDE_PLUGIN_ROOT}` は、この SKILL.md を Read したパスのプラグインのルートに読み替える
+> **Step 3 のモードごとの本文は、モードごとのファイルにある**（`skills/ui-verify/references/modes/<モード>.md`）。この SKILL.md に残すのは、Step 3 の外の節（事前判定（`verify --caller` のときだけ）・Step 0〜2・Step 4・MCP Tool の使い方・絶対厳守ルール）と、Step 3 の各モードの見出しと Read の行だけ。Step 3 で呼ばれたモードの見出しに来たら、Read の行が指すファイルを最初に読む。見出しだけを見て、本文を読まずに進めない（1 本のままだと Read 1 回で読み切れず、後ろの節を読まないまま進めうる / GitHub issue #447）。本文で (a)〜(f) と書いた箇所は verify モードのファイル（`references/modes/verify.md`）の節を指す。Step 3 より前にそれを使う回（`--caller` で Step 1・2 から (f) を返して ui-verify の手順を終える回など）も、先にそのファイルのその節を読んでから従う。(f) を使う回は、同じファイルで (f) の直後にある「5 行の後: ターンを終えない」の節も読む。モードのファイルの中の `${CLAUDE_PLUGIN_ROOT}` は、この SKILL.md を Read したパスのプラグインのルートに読み替える
 
 ## 3つのモード
 
@@ -61,7 +61,7 @@ feature-dev の Phase 5.5 と issue-workflow の軽量フロー（Step 3）は�
 
 | 引数 | 意味 |
 |---|---|
-| `--caller=<feature-dev\|lightweight-flow>` | 別のスキルから呼ばれた。モードを聞き返さず、Step 0 の前に「事前判定」を行い、応答の最後に (f) の 5 行を出す。**確認は省かない**（dev server の起動許可・ケース表の確認・期待ユーザー・backend の隔離の確認・既存ブラウザの停止確認。他スキルの `--embed` のように確認 UI を止める意味は持たない）。verify 以外のモードでは無視する |
+| `--caller=<feature-dev\|lightweight-flow>` | 別のスキルから呼ばれた。モードを聞き返さず、Step 0 の前に「事前判定」を行い、呼び出し元への結果として (f) の 5 行を出す。5 行を出した後も**ターンを終えず**、呼び出し元の手順（`UI_VERIFY_RESULT=` の分岐）へ戻って同じターンで続ける（早期終了の回も Step 3 まで通した回も同じ。止まると呼び出し元の self-review 以降が消える / GitHub issue #697）。Step 3 まで通した回は Step 4 を先に済ませ、5 行を最後に出してから戻る。利用者が直接呼んだ回（戻る先の手順が無い）は 5 行で終えてよい。直接呼んだ回とは、この会話で呼び出し元の手順（feature-dev の Phase 5.5・軽量フローの Step 3）の途中ではない回をいう。**確認は省かない**（dev server の起動許可・ケース表の確認・期待ユーザー・backend の隔離の確認・既存ブラウザの停止確認。他スキルの `--embed` のように確認 UI を止める意味は持たない）。verify 以外のモードでは無視する |
 | `--require=<理由>` | 事前判定が `no` でも smoke を走らせる（feature-dev の runtime-sensitive 判定が REQUIRED の回） |
 | `--targets=<path>[,<path>...]` | 必ず開く URL / path（事前判定が `no` でも開く）。各 target を smoke ケース 1 件として (b) に足す |
 | `--screenshot=need\|none` | (a) のスクショの要否。省くと依頼から決める |
@@ -95,7 +95,7 @@ command 本文の早期終了で実行済みなら、その結果を使う（引
 | `UI_IMPACT` | `--require` / `--targets` | 対応 |
 |---|---|---|
 | `yes` / `unknown` | どれでも | Step 0 へ（`unknown` は確かめる側に倒す） |
-| `no` | どちらも無い | ブラウザも dev server も起こさず、(f) を `skipped`（`UI_VERIFY_REASON` は出力の `REASON`）で返して終える。command 本文の早期終了と同じ判定 |
+| `no` | どちらも無い | ブラウザも dev server も起こさず、(f) を `skipped`（`UI_VERIFY_REASON` は出力の `REASON`）で返して ui-verify の手順を終える（ターンは終えず呼び出し元へ戻る。上の `--caller` の行）。command 本文の早期終了と同じ判定 |
 | `no` | どちらかがある | Step 0 へ進み、(b) のケース表は呼び出し元のケースだけにする |
 
 ### Step 0: 実行対象の checkout 判定（main か worktree か）
@@ -132,7 +132,7 @@ jq -r '(.dependencies // {}) + (.devDependencies // {}) | keys | .[]' package.js
   grep -E '^(next|react|vue|svelte|@angular/core|nuxt|astro|solid-js|remix)$' | head -3
 ```
 
-マッチが無い場合は「Web プロジェクトとして検出できません。対象 URL を明示してください」と確認する。`--caller` では聞き返さない: `--targets` があればそれで続け、`--require` だけなら `http://localhost:${DEV_PORT}/` を smoke のケース 1 件にして続ける（(b) の「呼び出し元」の行と同じ）。どちらも無ければ (f) を `skipped`（`UI_VERIFY_REASON=Web フロントエンドを検出できない`）で返して終える。
+マッチが無い場合は「Web プロジェクトとして検出できません。対象 URL を明示してください」と確認する。`--caller` では聞き返さない: `--targets` があればそれで続け、`--require` だけなら `http://localhost:${DEV_PORT}/` を smoke のケース 1 件にして続ける（(b) の「呼び出し元」の行と同じ）。どちらも無ければ (f) を `skipped`（`UI_VERIFY_REASON=Web フロントエンドを検出できない`）で返して ui-verify の手順を終える（ターンは終えず呼び出し元へ戻る。`--caller` の行）。
 
 ### Step 2: dev server の確保
 
@@ -142,7 +142,7 @@ port と起動中判定は Step 0 の `DEV_PORT` / `SERVER_MATCH` を使う（�
 
 1. `package.json` の `scripts.dev` (または `start`, `preview`) を読む
 2. パッケージマネージャを推定（`pnpm-lock.yaml`→pnpm / `yarn.lock`→yarn / `bun.lockb`→bun / else npm）
-3. **ユーザーに起動許可を確認**（勝手に port を占有しない）。許可は利用者が自分で選んだ回答だけ。無操作の自動続行（askUserQuestionTimeout）の回答は許可とみなさず、起動しない（`--caller` の回も同じで、(f) は `blocked` / `UI_VERIFY_BROWSER=unselected`）
+3. **ユーザーに起動許可を確認**（勝手に port を占有しない）。許可は利用者が自分で選んだ回答だけ。無操作の自動続行（askUserQuestionTimeout）の回答は許可とみなさず、起動しない（`--caller` の回も同じで、(f) は `blocked` / `UI_VERIFY_BROWSER=unselected`。返したらターンは終えず呼び出し元へ戻る。`--caller` の行）
 4. 許可されたら background で起動: `pnpm dev &` 相当を Bash の `run_in_background: true` で実行
 5. HTTP が応答するまで Bash で待機する（`wait_for` は**ページ上のテキスト出現待ち**であって
    疎通待ちではないので使えない）:
