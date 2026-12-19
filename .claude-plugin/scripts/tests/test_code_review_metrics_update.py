@@ -990,7 +990,7 @@ class BuiltinVersionsTest(unittest.TestCase):
 
     def test_render_without_builtin_rows(self):
         self.assertEqual(mu.render_builtin_versions(self.bv([])),
-                         ["### 組み込みの /code-review の CC の版（self-review の builtin_run）",
+                         ["### 組み込みの /code-review の CC の版（self-review と review の builtin_run）",
                           "- builtin_run を持つ回が無い", ""])
 
 
@@ -1006,7 +1006,7 @@ class BuiltinVersionsCliTest(Env):
         out = self.run_json("--store", str(store))
         self.assertEqual([n["cc_version"] for n in out["builtin_versions"]["new_versions"]], ["2.1.348"])
         r = self.run_cli("--store", str(store))
-        self.assertIn("### 組み込みの /code-review の CC の版（self-review の builtin_run）", r.stdout)
+        self.assertIn("### 組み込みの /code-review の CC の版（self-review と review の builtin_run）", r.stdout)
         self.assertIn("- 2.1.348（前の版 2.1.347）", r.stdout)
 
 
