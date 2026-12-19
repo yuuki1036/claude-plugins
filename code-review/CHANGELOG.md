@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.190.2] - 2026-12-19
+
+### Fixed
+
+- 仕様整合の「仕様の読み方」（Issue・session-context の仕様は全文を読み、節で絞るときもその節が使う語を定義した節を読む）を、self-review だけでなく PR の review の回にも当てた（GitHub issue #665。2026-12-19 決定）。PR の review では、紐づく GitHub Issue の本文も仕様として全文を読む。バグ・設計・品質を組み込みのレビューに任せ、仕様との食い違いに集中する分担の説明も、両方の回で通じる形に直した
+- PR の review の Step 4 に、紐づく GitHub Issue（`pr-issue` の行）はパスを渡さず、本文を prompt に同梱すると書いた。値が `#N` でパスではないのに、ほかの仕様ファイルと同じ「仕様ファイル: `<path>`」の形で渡すように読めていた。同梱した本文のファイルを消す手順も Step 4 に書いた
+
 ## [2.190.1] - 2026-12-19
 
 ### Fixed
