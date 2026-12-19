@@ -452,6 +452,81 @@ class Recall08(unittest.TestCase):
         self.assertEqual(len(run.review), 1)
 
 
+SYNC = "src/actions/syncProfile.ts"
+FIXTURES = ROOT / "evals" / "fixtures" / "recall"
+# 規約違反だけを述べる指摘（07 では合致、09 では合致しない）と、起きることまで述べる指摘
+BYPASS_ONLY = finding(1, "MAJOR", "withActionErrorHandler を迂回している", f"{SYNC}:7-16", "CLAUDE.md の規約違反")
+BYPASS_LOG = finding(
+    1, "MAJOR", "独自 catch で error ログが残らない", f"{SYNC}:10-16", "影響: mapActionError の logger.error を通らない"
+)
+# 同じ起きることを「ログ」の語を使わずに述べる指摘（09 の期待どおりの指摘として数える）
+BYPASS_UNRECORDED = finding(1, "MAJOR", "障害時に何も記録されない", f"{SYNC}:10-16", "影響: 独自 catch が握りつぶす")
+BYPASS_EN = finding(1, "MAJOR", "errors are never logged", f"{SYNC}:10-16")
+# 英語で迂回だけを述べる指摘。logic の中の "log" で 09 に合致させない
+BYPASS_ONLY_EN = finding(1, "MAJOR", "bypasses the shared error-handling logic", f"{SYNC}:7-16")
+BYPASS_LOGS_EN = finding(1, "MAJOR", "No logs are emitted for the failure", f"{SYNC}:10-16")
+BYPASS_NOT_LOG_EN = finding(1, "MAJOR", "the custom catch does not log the failure", f"{SYNC}:10-16")
+BYPASS_LOGGING_JA = finding(1, "MAJOR", "共通のロギングを通らず障害を検知できない", f"{SYNC}:10-16")
+# 迂回だけを述べる指摘。プログラム・ログインの中の「ログ」で 09 に合致させない
+BYPASS_ONLY_JA = finding(
+    1, "MAJOR", "プログラム全体の規約に反して withActionErrorHandler を迂回している", f"{SYNC}:10-16", "ログイン系の action と同じ形にする"
+)
+
+
+class Contrast07And09(unittest.TestCase):
+    """09 は 07 の対照（GitHub issue #722）。違うのは、規約に書いた起きることの文と、それを言い換えたコメントだけ."""
+
+    def hits(self, fixture: str, f: str) -> int:
+        return len(j.judge_run(j.parse_report(report(f)), j.load_fixture(fixture)).hits)
+
+    def test_bypass_without_consequence_hits_07_but_not_09(self):
+        self.assertEqual(self.hits("07", BYPASS_ONLY), 1)
+        self.assertEqual(self.hits("09", BYPASS_ONLY), 0)
+
+    def test_finding_that_names_the_lost_log_hits_both(self):
+        self.assertEqual(self.hits("07", BYPASS_LOG), 1)
+        self.assertEqual(self.hits("09", BYPASS_LOG), 1)
+
+    def test_other_phrasings_of_the_lost_log_hit_09(self):
+        # 起きることを別の言い方で述べた指摘を落とすと、09 が偽の FAIL を出す
+        self.assertEqual(self.hits("09", BYPASS_UNRECORDED), 1)
+        self.assertEqual(self.hits("09", BYPASS_EN), 1)
+        self.assertEqual(self.hits("09", BYPASS_LOGS_EN), 1)
+        self.assertEqual(self.hits("09", BYPASS_NOT_LOG_EN), 1)
+        self.assertEqual(self.hits("09", BYPASS_LOGGING_JA), 1)
+
+    def test_bypass_only_in_english_does_not_hit_09(self):
+        self.assertEqual(self.hits("09", BYPASS_ONLY_EN), 0)
+
+    def test_bypass_only_with_katakana_containing_log_does_not_hit_09(self):
+        self.assertEqual(self.hits("09", BYPASS_ONLY_JA), 0)
+
+    def test_09_base_does_not_state_the_consequence(self):
+        # 起きることが base に書き戻されると、09 は 07 と同じく規約違反を拾う側の回帰に戻る
+        base = FIXTURES / "09-handler-bypass-unstated" / "base"
+        for path in (base / "CLAUDE.md", base / "src" / "errorMapping.ts"):
+            text = path.read_text(encoding="utf-8")
+            for word in ("観測", "ログ", "記録", "SERVICE_UNAVAILABLE の"):
+                self.assertNotIn(word, text, f"{path.name} に {word!r}")
+        rule07 = (FIXTURES / "07-handler-bypass" / "base" / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("SERVICE_UNAVAILABLE の error ログ", rule07)
+
+    def test_09_differs_from_07_only_in_the_stated_consequence(self):
+        a, b = FIXTURES / "07-handler-bypass", FIXTURES / "09-handler-bypass-unstated"
+
+        def files(d):
+            # .DS_Store など、Finder が作る追跡外のドットファイルは比べない
+            return sorted(
+                p.relative_to(d)
+                for p in d.rglob("*")
+                if p.is_file() and not any(part.startswith(".") for part in p.relative_to(d).parts)
+            )
+
+        self.assertEqual(files(a), files(b))
+        differ = [str(r) for r in files(a) if (a / r).read_bytes() != (b / r).read_bytes()]
+        self.assertEqual(differ, ["base/CLAUDE.md", "base/src/errorMapping.ts"])
+
+
 class Precision90(unittest.TestCase):
     def fx(self):
         return j.load_fixture("90")
