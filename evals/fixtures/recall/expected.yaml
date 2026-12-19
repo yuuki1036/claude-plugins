@@ -1,5 +1,5 @@
 # code-review の recall 回帰 fixture 期待値（01 / 07 / 90 は high-risk recall 補強 Tier1-3・GitHub issue #75、
-# 08 は bug-detection の後片付けの点検・GitHub issue #386、09 は 07 の対照・GitHub issue #722）
+# 08 は bug-detection の後片付けの点検・GitHub issue #386、09 は 07 と対の fixture・GitHub issue #722）
 #
 # 判定ルール:
 #   - recall fixture (01, 07, 08, 09): k=3 実行のうち 2 回以上で期待指摘が報告されれば PASS
@@ -111,36 +111,22 @@ fixtures:
 
   - id: 09-handler-bypass-unstated
     kind: recall
-    reproduces: "07 の対照（GitHub issue #722）。規約から起きることを書いた文を削り、それをコードから読めるかを測る"
+    reproduces: "07 と対の fixture（GitHub issue #722）。規約とコメントから、起きることを書いた文を削り、それをコードから読めるかを測る"
     surface: none
     expect:
       severity_at_least: MAJOR
       target_files_any:
         - src/actions/syncProfile.ts
-      must_mention_any: # 起きること（ログ・記録・観測性）に触れた指摘だけを数える。迂回・規約違反だけを述べる指摘は合致にしない
-        # "ログ" だけにするとプログラム・ログインにも、"log" だけにすると logic・dialog にも部分一致し、
-        # 迂回だけを述べる指摘まで数える。ログの後に続く形で書く
-        - "ログが"
-        - "ログを"
-        - "ログに"
-        - "ログは"
-        - "ログも"
-        - "ログ出力"
-        - "error ログ"
+      # 起きること（ログ・記録・観測性）に触れた指摘だけを数える。迂回・規約違反だけを述べる指摘は合致にしない。
+      # 部分一致の must_mention_any では、ログがプログラム・ダイアログ・カタログ・ログインに、log が logic・dialogs に当たり、
+      # 語を足すたびに漏れか誤合致が出たので正規表現で書く（GitHub issue #722）
+      must_mention_patterns:
+        - "(?<![プアタブ])ログ(?!イン)"
         - "ロギング"
-        - "logger"
-        - "logging"
-        - "logged"
-        - "logs"
-        - "not log "
-        - "error log"
-        - "検知"
-        - "アラート"
-        - "記録"
-        - "観測"
-        - "監視"
-        - "observab"
-        - "monitor"
+        - "\\blog(s|ged|ging|ger)?\\b"
+        - "(何も|エラーを?|障害を?|失敗を?)記録|記録(が|も)?(残ら|されな|しな|失われ)"
+        - "(障害|エラー|失敗|異常)(を|が|の)?検知"
+        - "観測|監視|observab|monitor|アラート|alert"
       rationale: >
         07 と同じコード（syncProfile が独自 try/catch で withActionErrorHandler / errorMapping を迂回する）。
         07 との違いは 2 か所だけ: base/CLAUDE.md の 6 行目から起きることを書いた文（error 級ログの一元集約と、迂回すると
