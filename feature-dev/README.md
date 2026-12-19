@@ -145,7 +145,7 @@ tsc / lint / build では検知できない runtime 初期化バグ（DB client 
 - Step 0: TTL ベースの self-lock guard（将来 PostToolUse hook を導入した際の重複起動・無限ループ予防 template）
 - Step 1: `git diff` と未追跡の新規ファイル（名前と中身。Phase 5 は `git add` しない）から DB client / env var / middleware / 新規 route のパターンを grep し、smoke test が必須（REQUIRED）か任意（OPTIONAL）かを決定的に判定
 - Step 2: 実行するかは聞かずに `dev-workflow:ui-verify` を `verify --caller=feature-dev` で呼ぶ（REQUIRED なら `--require`。UI 影響の判定は ui-verify 側が持ち、ここに複製しない）
-- Step 3: 結果は応答の最後の `UI_VERIFY_*` の 5 行で受け取る。dev-workflow が無効・使えるブラウザが無いときは手動確認に fallback（hard fail しない）。dev server の起動を断られた等でブラウザを選ぶ前に止まった回（`UI_VERIFY_BROWSER=unselected`）は手動確認を頼み直さない
+- Step 3: 結果は応答の最後の `UI_VERIFY_*` の 5 行で受け取る。受けたらターンを終えず、同じターンで次へ進む（手動確認に当たればそれ、当たらなければ Step 4）。dev-workflow が無効・使えるブラウザが無いときは手動確認に fallback（hard fail しない）。dev server の起動を断られた等でブラウザを選ぶ前に止まった回（`UI_VERIFY_BROWSER=unselected`）は手動確認を頼み直さない
 - Step 4: fail なら Phase 6 に進ませず、ユーザー判断（今修正 / 受け入れて続行）を仰ぐ。skip・blocked の理由は Phase 7 の申し送りに残す
 
 「全静的チェックを通過したのに初回 runtime アクセスで死ぬ」事故（Issue #29）を構造的に予防する。

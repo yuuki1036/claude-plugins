@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.52.1] - 2026-12-19
+
+### Fixed
+
+- ui-verify を `verify --caller=…` で呼ぶと、(f) の 5 行を出したところで呼び出し元のターンまで終わることがあった（GitHub issue #697）。2026-12-17 に、feature-dev の Phase 5.5 で早期終了（UI に影響しない変更）の 5 行が最後の応答になり、Phase 6（self-review）へ進まなかった（観測 1 回）。5 行の後もターンを終えず呼び出し元の手順（`UI_VERIFY_RESULT=` の分岐）へ戻ることを、command 本文の早期終了の段・SKILL.md（`--caller` の行・事前判定の表・(f) を先に読む回の案内・Step 1 の `skipped` と Step 2 の `blocked` の返し方）・verify.md の「5 行の後」の節・README に書いた。早期終了の段の「応答の最後に出して終える」は、呼び出し元への結果として出して ui-verify の手順を終える、と書き直した。Step 3 まで通した回は、ui-verify の Step 4（撮影結果の後処理）を先に済ませ、5 行を最後に出してから戻る。利用者が直接呼んだ回（呼び出し元の手順の途中ではない回）は 5 行で終えてよい。issue-workflow の doc-sync と同じ決め方にした。呼び出し側（feature-dev の Phase 5.5・issue-workflow の軽量フローの Step 3）にも、5 行を受けたら同じターンで続けることを書いた
+
 ## [1.52.0] - 2026-12-11
 
 ### Changed

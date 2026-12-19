@@ -53,7 +53,7 @@ feature-dev / 軽量フローは UI に影響しない変更でも毎回この�
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-impact.sh"
 ```
 
-モードが `verify` で `UI_IMPACT=no`、引数に `--require` も `--targets` も無ければ、SKILL.md を読まずに次の 5 行を応答の最後に出して終える（ブラウザも dev server も起こさない。verification.md も pending flag も書かない）:
+モードが `verify` で `UI_IMPACT=no`、引数に `--require` も `--targets` も無ければ、SKILL.md を読まずに、呼び出し元への結果として次の 5 行を出し、ui-verify の手順を終える（ブラウザも dev server も起こさない。verification.md も pending flag も書かない）:
 
 ```
 UI_VERIFY_RESULT=skipped
@@ -62,5 +62,7 @@ UI_VERIFY_BROWSER=none
 UI_VERIFY_RECORD=none
 UI_VERIFY_UNCOVERED=none
 ```
+
+5 行を出した後も**ターンを終えない**。終えるのは ui-verify の手順だけだ。呼び出し元（feature-dev の Phase 5.5・軽量フローの Step 3）の手順へ戻り、`UI_VERIFY_RESULT=` の分岐から同じターンで続ける。5 行で止まると呼び出し元の残りの手順（self-review 以降）が消え、最後の応答が 5 行だけになるので、どこで止まったかも分かりにくい（GitHub issue #697）。利用者が `--caller` を付けて直接呼んだ回（戻る先の手順が無い）は、5 行で終えてよい。直接呼んだ回とは、この会話で呼び出し元の手順の途中ではない回をいう。
 
 それ以外（`UI_IMPACT=yes` / `UI_IMPACT=unknown` / `--require` か `--targets` あり）は SKILL.md を Read して続ける（事前判定はこの結果をそのまま使い、引き直さない）。
