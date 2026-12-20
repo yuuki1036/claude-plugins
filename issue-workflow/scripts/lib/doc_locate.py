@@ -58,9 +58,13 @@ def classify(rel):
     name = parts[-1]
     if name in RULE_NAMES:
         return "rule"
+    lower = name.lower()
+    # Claude Code が `paths:` で読み込む規約（`.claude/rules/` の下の md。サブディレクトリも読まれる）
+    if lower.endswith(".md") and any(parts[i] == ".claude" and parts[i + 1] == "rules"
+                                     for i in range(len(parts) - 2)):
+        return "rule"
     if name.upper().startswith("CHANGELOG"):
         return None
-    lower = name.lower()
     if lower.endswith(".feature"):
         return "spec"
     if os.path.splitext(lower)[1] not in DOC_EXTS:

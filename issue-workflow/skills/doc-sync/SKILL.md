@@ -36,7 +36,7 @@ allowed-tools:
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/lib/doc_locate.py" --base <base> --list [--ref <Issue ファイル>] [--ref .claude/session-context.md]
 ```
 
-`--ref` は実在するファイルだけ渡す。出力は `base=` の行と、`touched`（diff が触った文書）・`ref`（Issue・session-context が言及した文書）・`doc`（repo の文書の一覧）の TSV 行。種別は `spec`（パスの要素に docs / spec / adr / designs / features などを持つ文書）と `rule`（CLAUDE.md / AGENTS.md / CONTRIBUTING.md）。exit 2 は stderr を出して終える。
+`--ref` は実在するファイルだけ渡す。出力は `base=` の行と、`touched`（diff が触った文書）・`ref`（Issue・session-context が言及した文書）・`doc`（repo の文書の一覧）の TSV 行。種別は `spec`（パスの要素に docs / spec / adr / designs / features などを持つ文書）と `rule`（CLAUDE.md / AGENTS.md / CONTRIBUTING.md と、`.claude/rules/` の下の md）。exit 2 は stderr を出して終える。
 
 以下の `<base>` は、出力の `base=` の行の値（`auto` を解決した後の ref）。
 
