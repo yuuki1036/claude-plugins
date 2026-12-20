@@ -26,7 +26,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 
 **`fetch-past-reviews.sh` がパスを出したら、Step 4 の共通ブロックに `past_reviews_file=<そのパス>` として入れる**（読み方の規約は reviewer-common.md「過去 PR の指摘」）。何も出さない回（コメント 0 件・GitHub に届かない repo）は入れない。`skip:` の 1 行は欠損観点ではないので `missing_coverage` に記録しない
 
-**`set -e` を張らないこと**（`.claude/rules/shell.md` の `set -e` の落とし穴。前段が落ちても後段は無害に空で返る）。
+**`set -e` を張らないこと**（前段が落ちても後段は無害に空で返る）。
 
 出力セクションと使い道:
 

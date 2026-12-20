@@ -3,7 +3,7 @@
 Feature ブランチモード（既存 Issue の開発再開）で起動するエージェントチーム。
 Issue ファイル読み込み後に**全エージェントを並列起動**し、結果を統合レポートに反映する。
 
-**モデルと effort は spawn に書かない。** 各 agent 定義（`agents/<名前>.md`）の frontmatter の `model` / `effort` で起動する。3 体とも参照を辿って状態を集めて返すだけの探索・収集の層で、`docs/pipeline-design.md` のルーティング表で `sonnet` に当たる（GitHub issue #516）。
+**モデルと effort は spawn に書かない。** 各 agent 定義（`agents/<名前>.md`）の frontmatter の `model` / `effort` で起動する。3 体とも参照を辿って状態を集めて返すだけの探索・収集の層なので `sonnet` に振る（GitHub issue #516）。
 
 ## 起動条件
 

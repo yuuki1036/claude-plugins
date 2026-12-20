@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.16] - 2026-12-20
+
+### Fixed
+
+- 実行時に読む SKILL.md・references が、このプラグインの開発 repo にしか無い CLAUDE.md の節を出典として名前で引いていた。別の repo では引いた先が無いので、出典の名前を消した（GitHub issue #726）。同じ repo の文書でしか定義していない「Clearwing 原則」という呼び名も、「コスト×精度の原則」に改めた。
+
 ## [2.33.15] - 2026-12-20
 
 ### Changed

@@ -5,7 +5,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 **読むタイミング**: Step 1 / 2 のダイジェストの `## decision-docs` に doc の行（`<数>\t<path>`）があるとき（下の 1 節で起動を決める）。`design_doc=` と `decision_docs_total=` の行は数えない。doc の行が無い回は読まない。
 
 - **なぜ要るか**: GitHub issue #712 より前の review では、doc-substance が文書の整合性（A 軸）と文書としての成立性（B 軸）を見る。「この決定は最善か」（代替案との比較・目的と手段の対応・既存コードとの整合・範囲の線引き）は B 軸の 1 項目として 1 体が問うだけで、視点を分けて見る構成と、その指摘を反証する手順を持たない。業務 PR の RFC で、review の指摘は整合性の MINOR に寄り、design-review を別に回して初めて決定に関わる MAJOR が 5 件出た（#334）
-- **なぜ視点別 reviewer を code-review に持たないか**: design-review の視点・反証・severity の扱いを code-review に複製することになる（プラグイン間で複製が出たら分け方の誤りとみなす / ルート CLAUDE.md）
+- **なぜ視点別 reviewer を code-review に持たないか**: design-review の視点・反証・severity の扱いを code-review に複製することになる（プラグイン間で複製が出たら分け方の誤りとみなす）
 - **呼ぶ位置**: self-review は publish の後、review は t2 の後・締めフロー 1 の前（publish の前）
   - design-review は main から design-reviewer agent を起動する。publish の前に呼ぶと計測の窓（t0 から publish まで）にその agent が入り、`agents` の申告と transcript の突合（`agents-mismatch`）と wave 本数の期待値が崩れる
   - self-review は publish の後に呼んでも、指摘を直す Step 7 より前に結果が出る

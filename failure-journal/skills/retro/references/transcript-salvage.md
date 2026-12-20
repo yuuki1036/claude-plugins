@@ -100,7 +100,7 @@ REAL の条件は log-failure と同じ **「同じ状況で再発しうるか�
 
 件数が多い場合（目安 30 件超）は Agent tool で分割して並列分類してよい。その際は全 agent の結果が届くまで次フェーズへ進まない（起動は常に非同期で、結果は完了通知で届く）。
 
-分類の agent は model に `opus` を指定して起動する（親からの継承に任せない）。REAL / NOISE の判定は、どの失敗を journal に入れ、どの tag が閾値に届いて還流提案になるかを決めるので、`docs/pipeline-design.md` のモデルルーティング表の「判断・検証・レビュー」の行に当たる。effort も spawn ごとに渡す: 実行時の effort が `high` なら `high`、`xhigh` / `max` なら `xhigh`（同じ行の既定と escalation 時の値）。この agent は frontmatter を持たないので、渡さないと main と別のモデルで動く回に session の effort を継がない（CC 2.1.317・GitHub issue #510）。
+分類の agent は model に `opus` を指定して起動する（親からの継承に任せない）。REAL / NOISE の判定は、どの失敗を journal に入れ、どの tag が閾値に届いて還流提案になるかを決めるので、判断・検証の層に当たる（探索・収集は sonnet、判断・検証は opus）。effort も spawn ごとに渡す: 実行時の effort が `high` なら `high`、`xhigh` / `max` なら `xhigh`（判断・検証の層の既定は `high` で、上げるのは `xhigh` まで）。この agent は frontmatter を持たないので、渡さないと main と別のモデルで動く回に session の effort を継がない（CC 2.1.317・GitHub issue #510）。
 
 **並列分類には既知の失敗モードが 2 つある**（2026-07-21 の実運用で両方発生）。以下のガードを必ず入れる:
 

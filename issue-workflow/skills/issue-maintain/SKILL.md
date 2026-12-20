@@ -64,7 +64,7 @@ allowed-tools:
 4. dedup: 更新履歴に既に該当 PR / commit / レビューが記録済みのイベントは再提示しない（Event Bus 規約の subscriber 責務）。payload に冪等性キーが無い場合は `ts` + event 名で重複排除する
 5. 取り込んだシグナルは整理計画（処理フロー Step 10）に統合して提示する
 
-> Event Bus 規約の詳細はリポジトリの `docs/event-bus.md` を参照。publisher（dev-workflow / code-review）が既に publish しているイベントを subscribe する疎結合設計で、subscriber は publisher を意識しない。
+> publisher（dev-workflow / code-review）が既に publish しているイベントを subscribe する疎結合設計で、subscriber は publisher を意識しない。
 
 ---
 

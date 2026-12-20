@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.52.2] - 2026-12-20
+
+### Fixed
+
+- diagnose の SKILL.md が、設計原則の採否を、このプラグインの開発 repo にしか無い文書の名前（pipeline-design）で書いていた。別の repo では引いた先が無いので、「コスト×精度の原則の採否」と書き改めた（GitHub issue #726）。
+
 ## [1.52.1] - 2026-12-19
 
 ### Fixed

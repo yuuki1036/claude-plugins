@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.13.2] - 2026-12-20
+
+### Fixed
+
+- 実行時に読む references が、CLAUDE.md の節と `docs/` の文書を出典として名前で引いていた。どちらもこのプラグインの開発 repo にしか無く、別の repo で使うと引いた先が無いので、出典の名前を消した（GitHub issue #726）。中身が本文に無かった行は、要る中身を短く本文に書いた。
+
 ## [0.13.1] - 2026-12-20
 
 ### Changed
