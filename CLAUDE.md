@@ -1,6 +1,6 @@
 # CLAUDE.md - claude-plugins
 
-Claude Code プラグインのマーケットプレイスリポジトリ。
+Claude Code プラグインのマーケットプレイス repo。プラグイン全体で減らしたいのは、作業中に人が判断・修正・差し戻しをする回数で、`.claude-plugin/scripts/measure-interventions.py`（transcript から人の介入を数える）で測る。code-review はこれに加えて、レビューが見落とす指摘を減らす（recall fixture `evals/fixtures/recall/` で測る）。使われていない skill・プラグインは実利用の計測（#695）で畳む。
 
 特定のファイルを触るときだけ要る規約は `.claude/rules/` に `paths:` 付きで置いてある（hook・シェル・skill / command / agent・検証スクリプトとテスト・evals・コードコメント）。該当するファイルを Read / Write / Edit したとき（Bash では `cat`・`head` のような読み取りのとき）に読み込まれる。読み込まれるのはファイルを操作した時点なので、新しい hook・シェル・skill を作るときは書く前に該当する規則を Read する。
 
