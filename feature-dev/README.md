@@ -136,7 +136,7 @@ Phase 1.7 が指定した N 体の `code-architect` agent を並列起動する�
 
 ### Phase 5.3: 静的オラクルゲート（fail-closed / 決定的検証）
 
-runtime smoke test（Phase 5.5）と LLM 品質レビュー（Phase 6）の**手前**で、型チェック / lint / テストという決定的オラクルを変更範囲に絞って実行し、機械的に落とせる欠陥をここで潰す。プロジェクトの package.json scripts / tsconfig / Cargo.toml / go.mod / pyproject を検出（不在時は graceful skip、fail-open は summary に明記）。テスト実行は effort 連動（low/medium は型チェックのみ、high 以上で関連テスト）で、exit≠0 なら Phase 5 Fix Mode に差し戻す。ゲート↔Fix の往復は最大 2 回の暴走ガード付き。ルート CLAUDE.md「コスト×精度パイプライン設計指針」（Clearwing 原則 8: 外部オラクル + fail-closed）に準拠。
+runtime smoke test（Phase 5.5）と LLM 品質レビュー（Phase 6）の**手前**で、型チェック / lint / テストという決定的オラクルを変更範囲に絞って実行し、機械的に落とせる欠陥をここで潰す。プロジェクトの package.json scripts / tsconfig / Cargo.toml / go.mod / pyproject を検出（不在時は graceful skip、fail-open は summary に明記）。テスト実行は effort 連動（low/medium は型チェックのみ、high 以上で関連テスト）で、exit≠0 なら Phase 5 Fix Mode に差し戻す。ゲート↔Fix の往復は最大 2 回の暴走ガード付き。機械で判定できる欠陥は LLM のレビューより先に外部オラクルで落とす（コスト×精度の原則 8）。
 
 ### Phase 5.5: Runtime Smoke Test と動作確認
 

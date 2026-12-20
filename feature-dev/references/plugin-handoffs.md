@@ -62,7 +62,7 @@ Step 3 で「生成」と判定したときだけ `Skill` tool で `bdd-spec:cre
 
 **Goal**: Phase 1.3 で spec.md を生成した場合、それを architect の入力にする前に品質ゲートを通す。網羅性（同値分割表 ⇔ Scenario）・トレーサビリティ（epic AC ⇔ Scenario）の穴を実装着手前に潰す。
 
-**Why this phase exists**: 生成直後の spec は「もっともらしいが穴がある」状態になりやすい（AC に対応する Scenario 欠落・同値クラスの未カバー）。穴のある spec を真実として Phase 4 architect に渡すと、その穴が実装に伝播する。安いオラクル（機械的なリンク・表セル検証）を実装の前に挟む（Clearwing 原則 8）。bdd-spec 未インストール、または Phase 1.3 を skip した場合は何もしない（後方互換）。
+**Why this phase exists**: 生成直後の spec は「もっともらしいが穴がある」状態になりやすい（AC に対応する Scenario 欠落・同値クラスの未カバー）。穴のある spec を真実として Phase 4 architect に渡すと、その穴が実装に伝播する。安いオラクル（機械的なリンク・表セル検証）を実装の前に挟む（外部オラクルで実装の前に落とす）。bdd-spec 未インストール、または Phase 1.3 を skip した場合は何もしない（後方互換）。
 
 ### Step 1: Applicability check
 

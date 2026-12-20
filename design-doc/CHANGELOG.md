@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.7.4] - 2026-12-20
+
+### Fixed
+
+- 実行時に読む SKILL.md・references が、このプラグインの開発 repo にしか無い CLAUDE.md の節を出典として名前で引いていた。別の repo では引いた先が無いので、出典の名前を消した（GitHub issue #726）。同じ repo の文書でしか定義していない「Clearwing 原則」という呼び名も、「コスト×精度の原則」に改めた。
+
 ## [0.7.3] - 2026-11-20
 
 ### Fixed

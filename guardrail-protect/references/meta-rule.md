@@ -52,4 +52,3 @@ AI agent は「テストを通すために lint rule を緩める」「hook が�
 ## 関連
 
 - 三段防御パターン: `harness-keeper/skills/claude-md-improver/references/three-tier-defense.md`
-- CLAUDE.md のルール配置の意思決定: リポジトリルートの CLAUDE.md §「ルール配置の意思決定」
