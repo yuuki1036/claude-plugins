@@ -52,8 +52,59 @@ continue・routine が多い所は、人が止まった工程を押し進めて�
 スキルへの帰属: 同じセッションで直前に起動したスキル（Skill tool / 組み込みでない slash command）に、起動の後の人の
 発話 5 回目まで帰属させる（slash は起動の発話自身も帰属する）。それより後と、起動の無いものは (no-skill)。
 
+実利用の集計（#695）。skill・plugin・feature-dev の phase が実際に使われているかを数える:
+- skill_routes — skill の起動を経路で分ける。slash command の本文が人の発話を挟まずに同じ名前（短い名前で
+  比べる）の Skill tool を呼んだときは、その最初の 1 回を slash の起動に含める。判定は slash → none → skill → hook → prompt の順:
+  slash（人が打った slash command）/ none（そのセッションで人の発話も resume もまだ無い。eval・別セッションからの
+  起動）/
+  skill（前の起動の後、人の発話を挟まずに Skill tool。skill の本文が次の skill を起こした連鎖）/
+  hook（直近の人の発話のターンに届いた hook の注入の本文が、その skill の名前（`plugin:skill`）か `/skill` を
+  語の境界つきで含む。SessionStart の注入は見ない）/
+  prompt（それ以外。人の発話を受けた Skill tool）。none を skill より先に見るのは、人が起点でない連鎖を人の
+  利用に混ぜないため。skill を hook より先に見るのは、PreToolUse・PostToolUse などの注入も skill 名を含みうるので、
+  逆の順では連鎖まで hook に吸われるため。UserPromptSubmit の注入は人の発話の行より前に記録される（m1 の実測で 199 件中 191 件）
+  ので、直前の assistant 行より後に届いた UserPromptSubmit の注入だけを次のターンへ持ち越す（Stop の注入も
+  同じ位置に記録されるが、前のターンのもの）。合計は skill_activations と一致する
+- phase_reads — Read の file_path が `skills/feature-dev/references/phase-<x>.md` のものを phase ごとに数える
+  （版の dir の有無は問わない）。0 件の phase も出し、md ではフォークの後に足した phase（FORKED_PHASES）に印を付ける
+- hook_injections — hook の注入を plugin × hookEvent で数える。対象は attachment 行のうち、content が空でない
+  hook_success（stdout。Claude の文脈に入る CONTEXT_STDOUT_EVENTS のものだけ。ほかの event の stdout は transcript
+  にしか出ない）と hook_additional_context。content が list なら要素ごとに 1 件と数える
+  （1 つの attachment に複数のプラグインの注入が並ぶ）。帰属は (a) 本文の先頭の `[<plugin>]`・`## <plugin>:`・
+  見出しの括弧書きの名前・名前で始まる文（`<plugin> の…`）がマーケットプレイスのプラグインに一致すれば、その名前
+  (b) attachment.command を repo の `<plugin>/hooks/hooks.json` の command と args をつないだ文字列で引く
+  （git の履歴で消えたプラグインを含め、複数のプラグインが同じ command を持てば引かない。浅い clone では履歴を
+  読めず今のツリーだけで引くので、stderr に WARN を出す）
+  (c) どちらでもなければ (unattributed)。帰属不明は推測で割り振らず、件数を出す
+- hook-block の帰属は、本文の `This hook comes from the <plugin>@<marketplace> plugin.` を先に見る
+- procedures — claude-plugins の CLAUDE.md の手順の達成率（met / total）。slug が PROCEDURE_PROJECT に当たる
+  この repo の checkout と worktree のセッションだけを見る（ほかのリポジトリには同じ手順が無い）。2026-12-20 決定で m1 の使い捨ての
+  集計から移し、m2 でも同じ数え方で回す:
+  commit_via_helper（期間に入る `git commit` の Bash のうち、同じセッションでそれより前に dev-workflow の
+  git-commit-helper か commit（名前空間なしか dev-workflow:）を Skill tool か slash command で起動していたもの。セッション単位の近似で、起動の
+  後に helper を通さずに打ったコミットも守った側に入る）/ issue_view_json（本文を読む `gh issue view` の
+  Bash のうち、`--json` に body を含めて読んだもの。`--json` で body を引かない view は対象外、`--comments`・
+  素の view は守っていない側。`--json` は gh issue view の引数（次の区切りまで）から読む）/ pr_auto_merge（期間内に
+  `gh pr create` か、名前が create_pull_request で終わる MCP の tool で PR を作った呼び出しのうち、同じセッション
+  か、その行を resume で写したセッションで後に set_auto_merge を呼んだもの。PR を作った呼び出し 1 回で 1 件）。
+  issue_view_json は comments を、pr_auto_merge は merge_method を見ない（手順の一部だけを見る近似）。
+  コマンドは、heredoc の本文を除き、引用符の中身から空白と区切り記号を抜いてから、コマンドの位置（行頭か `;` `&` `|` `(` の後。前に置いた
+  `VAR=値`・`do` などの語と、`/opt/homebrew/bin/gh` のような絶対パスは許す）にあるものだけを見る。本文に
+  書いた例やテストの文字列を数えないため。使い捨てのリポジトリ（同じコマンドに `git init` か仮の author）と、
+  commit より前の最後の `cd` か `git -C` がこの repo の外を指すコミットは対象外（行き先が絶対パス・`~`・`..`・変数で、
+  `claude-plugins` を含まないとき。相対パスは repo の中と見なす）
+- `--events EVENTS_JSONL...` — Event Bus のログ（`<project>/.claude/events.jsonl`）を読み、期間に入る行をイベント
+  名ごとに数える（payload は読まない）。md では完了の印のイベントの件数を、対応する skill の起動の数で割った割合も出す
+  （EVENT_SKILLS）。worktree の events.jsonl は worktree ごとに別のファイルなので、要るものを全部渡す。worktree の
+  ファイルはメインのファイルの写しから始まるので、前に読んだファイルにあった行は数えない（同じファイルの中の同じ
+  行は数える）。--merge とは
+  併用できない（exit 2）。--project はイベントを絞らないので、併用すると警告する
+--names なしでは、マーケットプレイス外の skill 名を (other-skill) に伏せる。プラグイン名（hook の注入・hook-block）
+は、マーケットプレイスのプラグイン・この repo の消えたプラグイン・(unattributed) 以外を (other) に伏せる。イベント名は、
+行ごとに、その行の plugin がマーケットプレイスのプラグインでもこの repo の消えたプラグインでもなければ (other) にまとめる。
+
 exit: 0 = 集計した / 2 = transcript の dir が無い・1 件も無い・期間に入るセッションが無い・--out が git の
-作業ツリーの中・--merge / --labels の入力を読めない（0 件の集計を正常に見せない）。
+作業ツリーの中・--merge / --labels / --events の入力を読めない（0 件の集計を正常に見せない）。
 """
 
 from __future__ import annotations
@@ -64,6 +115,7 @@ import datetime as dt
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -109,6 +161,74 @@ BUILTIN_COMMANDS = frozenset(
     "init login logout mcp memory model output-style permissions plugin plugins privacy-settings "
     "release-notes resume rewind status statusline terminal-setup theme todos upgrade usage vim".split()
 )
+ROUTES = ("slash", "prompt", "skill", "hook", "none")
+FEATURE_DEV_PHASES = ("1", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "2", "3", "4", "4.5", "4.8",
+                      "5", "5.3", "5.5", "6", "6.7", "6.9", "7")
+# 公式の feature-dev（Phase 1〜7）に無く、フォークの後に足した phase
+FORKED_PHASES = frozenset("1.3 1.4 1.5 1.6 1.7 1.8 4.5 4.8 5.3 5.5 6.7 6.9".split())
+PHASE_READ = re.compile(r"(?:^|/)skills/feature-dev/references/phase-([0-9]+(?:\.[0-9]+)?)\.md$")
+HOOK_SOURCE = re.compile(r"This hook comes from the ([A-Za-z0-9_.-]+)@\S+ plugin\.")
+# 注入の本文の先頭: `[plugin]` / `[plugin:x]` / `## plugin: ...` / `## 見出し（plugin）` / `## 見出し (plugin)` /
+# `plugin backend: ...`・`plugin の計測が ...`（名前で始まる文）。名前がマーケットプレイスのプラグインのときだけ採る
+HOOK_TEXT_LABEL = re.compile(
+    r"\A\s*(?:\[([a-z0-9-]+)(?::[^\]]*)?\]|##\s+([a-z0-9-]+):|##[^\n]*?[（(]([a-z0-9-]+)[）)]|([a-z0-9-]+)[\s:])"
+)
+UNATTRIBUTED = "(unattributed)"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# 手順の達成率。claude-plugins の CLAUDE.md の手順のうち、tool 呼び出しの有無と引数だけで守ったかが決まる 3 本
+PROCEDURES = ("commit_via_helper", "issue_view_json", "pr_auto_merge")
+# この repo の checkout と worktree の slug（`-claude-plugins` で終わるか、その worktree）
+PROCEDURE_DIR = "claude-plugins"
+PROCEDURE_PROJECT = re.compile(r"-claude-plugins(?:$|--claude-worktrees-)")
+# dev-workflow の commit 系の skill の短い名前（Skill tool・slash のどちらも、名前空間なしで呼ばれうる）
+COMMIT_SKILLS = frozenset(("git-commit-helper", "commit", "dev-workflow:git-commit-helper", "dev-workflow:commit"))
+# コマンドの位置: 行頭か区切りの後。前に置いた `VAR=値`・`do` などの語と、絶対パスでの起動を許す
+_AT_COMMAND = r"(?:^|[;&|(]|\n)\s*(?:(?:do|then|else|time|exec|command|env|xargs)\s+|\w+=\S*\s+)*(?:\S*/)?"
+GIT_COMMIT = re.compile(_AT_COMMAND + r"git\s+(?:-[cC]\s+\S+\s+)*commit(?![\w-])")  # commit-tree・commit-graph を除く
+ISSUE_VIEW = re.compile(_AT_COMMAND + r"gh\s+issue\s+view\b")
+PR_CREATE = re.compile(_AT_COMMAND + r"gh\s+pr\s+create\b")
+# 使い捨てのリポジトリの印（作って author を仮に与える）と、この repo の外を指す cd / -C。どちらのコミットも
+# この repo の手順の対象外（m1 の非遵守 23 件のうち 21 件がこれだった）
+THROWAWAY_REPO = re.compile(r"\bgit\s+init\b|-c\s+user\.(?:name|email)=|\bgit\s+config\s+user\.")
+OTHER_DIR = re.compile(r"(?:\bcd|\bgit\s+-C)\s+(\S+)")
+# here-string の `<<<` は heredoc ではない。開始行の残り（`> msg && git commit -F msg`）はコマンドとして残す
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.S)
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+# 終了コード 0 の素の stdout が Claude の文脈に入る hookEvent（code.claude.com/docs/en/hooks「Exit code 0」）
+CONTEXT_STDOUT_EVENTS = frozenset(("SessionStart", "UserPromptSubmit", "UserPromptExpansion", "PostModelSwitch"))
+
+
+def command_text(cmd: str) -> str:
+    """heredoc の本文を除き、引用符の中身から空白と区切り記号を抜いた Bash のコマンド.
+
+    中身の文字列がコマンドの位置に来ないようにしつつ、`cd "/path"` の行き先は残す（moves_out が読む）。
+    """
+    return QUOTED.sub(lambda m: re.sub(r"[\s;&|()]", "", m.group(0)[1:-1]),
+                      HEREDOC.sub(lambda m: "<<_" + m.group(3), cmd))
+
+
+def moves_out(cmd: str, commit: re.Match) -> bool:
+    """commit の一致の終わりまでで最後の cd / git -C が、この repo の外を指すか.
+
+    `git -C <dir> commit` の -C は一致の中にあるので、終わりまでを見る。外の候補は、行き先が変数・~・絶対パス・..
+    のものだけ（相対パスは repo の中と見なす）。cmd は command_text を通したもの。
+    """
+    dirs = OTHER_DIR.findall(cmd[:commit.end()])
+    return bool(dirs) and dirs[-1].startswith(("/", "~", "$", "..")) and PROCEDURE_DIR not in dirs[-1]
+
+
+def short_skill(name: str) -> str:
+    return name.rpartition(":")[2]
+
+
+# 完了の印のイベント → 起動を分母にする skill（docs/event-bus.md のイベント表）
+EVENT_SKILLS = {
+    "review:completed": ("code-review:review", "code-review:self-review"),
+    "feature:implemented": ("feature-dev:feature-dev",),
+    "commit:created": ("dev-workflow:git-commit-helper", "dev-workflow:commit"),
+    "failure:logged": ("failure-journal:log-failure",),
+    "issue:completed": (),
+}
 
 
 def load_marketplace_plugins(path: Path | None = None) -> frozenset[str]:
@@ -118,6 +238,125 @@ def load_marketplace_plugins(path: Path | None = None) -> frozenset[str]:
         return frozenset(p["name"] for p in data.get("plugins", []) if isinstance(p, dict) and "name" in p)
     except (OSError, ValueError, KeyError, TypeError):
         return frozenset()
+
+
+def normalize_command(s: str) -> str:
+    """引用符と空白の違いを寄せる（古い transcript はシェル形式 `bash "${CLAUDE_PLUGIN_ROOT}/..."` で残っている）."""
+    return " ".join(s.replace('"', "").replace("'", "").split())
+
+
+def hook_commands_of(data: object) -> list[str]:
+    """hooks.json の command（+ args）を正規化して並べる。形の違う要素は読み飛ばす."""
+    out = []
+    events = data.get("hooks") if isinstance(data, dict) else None
+    for groups in (events.values() if isinstance(events, dict) else []):
+        for group in groups if isinstance(groups, list) else []:
+            for h in (group.get("hooks") or []) if isinstance(group, dict) else []:
+                if not isinstance(h, dict) or not isinstance(h.get("command"), str):
+                    continue
+                args = h.get("args")
+                cmd = h["command"]
+                if isinstance(args, list) and all(isinstance(a, str) for a in args):
+                    cmd = " ".join([cmd, *args])
+                out.append(normalize_command(cmd))
+    return out
+
+
+def removed_hooks_files(root: Path) -> list[tuple[str, str]]:
+    """git の履歴で消えた `<plugin>/hooks/hooks.json` の (plugin, 消える前の中身)。git で読めなければ空."""
+    try:
+        log = subprocess.run(
+            ["git", "-C", str(root), "log", "--diff-filter=D", "--format=%x00%H", "--name-only", "--",
+             ":(glob)*/hooks/hooks.json"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out = []
+    for chunk in log.stdout.split("\0")[1:] if log.returncode == 0 else []:
+        sha, _, names = chunk.partition("\n")
+        for name in filter(None, (n.strip() for n in names.splitlines())):
+            try:
+                body = subprocess.run(["git", "-C", str(root), "show", f"{sha}^:{name}"],
+                                      capture_output=True, text=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                continue  # mutation-ok: git show の例外は mock しないと起こせない。外しても下の body が未定義で落ちるだけ
+            if body.returncode == 0:
+                out.append((name.split("/")[0], body.stdout))
+    return out
+
+
+def shallow_warning(root: Path) -> str | None:
+    """浅い clone なら WARN の文を返す."""
+    try:
+        res = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.stdout.strip() != "true":
+        return None
+    return ("WARN: 浅い clone のため、消えたプラグインの hooks.json を git の履歴から読めません。"
+            "hook の注入の持ち主は今のツリーだけで決まります（`git fetch --unshallow` の後に数え直す）")
+
+
+def load_hook_commands(root: Path | None = None, removed: list[tuple[str, str]] | None = None) -> dict[str, str]:
+    """hooks.json の command（+ args）→ プラグイン名。複数のプラグインが同じ command を持つものは除く.
+
+    hooks.json は exec 形式（command が "bash"、スクリプトは args）なので、つないでから引く。
+    transcript の attachment.command はつないだ形で残る。読めないファイル・形の違う要素は読み飛ばす。
+    git の履歴で消えたプラグインの hooks.json も持ち主に数える（indie-workflow / linear-workflow は issue-workflow と
+    同じ inject-rules.sh などの command を持っていた。今のツリーだけで引くと、その出力が issue-workflow に入る。
+    そのため issue-workflow の注入は、本文の名前でしか帰属しない）。
+    """
+    root = root or REPO_ROOT
+    owners: dict[str, set[str]] = collections.defaultdict(set)
+    for path in sorted(root.glob("*/hooks/hooks.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for cmd in hook_commands_of(data):
+            owners[cmd].add(path.parent.parent.name)
+    for plugin, body in removed_hooks_files(root) if removed is None else removed:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            continue
+        for cmd in hook_commands_of(data):
+            owners[cmd].add(plugin)
+    return {cmd: next(iter(ps)) for cmd, ps in owners.items() if len(ps) == 1}
+
+
+def attachment_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(x if isinstance(x, str) else str(x.get("text") or "") for x in content
+                         if isinstance(x, (str, dict)))
+    return ""
+
+
+def injection_plugin(att: dict, text: str, commands: dict[str, str], market: frozenset[str]) -> str:
+    """本文の名前（マーケットプレイスのプラグイン）を先に見て、無ければ command の持ち主を引く."""
+    m = HOOK_TEXT_LABEL.search(text)
+    name = next((g for g in m.groups() if g), None) if m else None
+    if name in market:
+        return name
+    cmd = att.get("command")
+    if isinstance(cmd, str) and normalize_command(cmd) in commands:
+        return commands[normalize_command(cmd)]
+    return UNATTRIBUTED
+
+
+def mentions_skill(texts: list[str], skill: str) -> bool:
+    """`plugin:skill` の名前そのものか、slash 付きの `/skill`・`/plugin:skill` を語の境界つきで探す.
+
+    短い名前だけで探すと、`start されたまま`・`git commit を直接打たない` のような地の文に当たる。
+    境界が無いと `review` が `self-review` に当たる。plugin の無い名前（repo ローカルの skill）は名前で探す。
+    """
+    plugin, _, short = skill.rpartition(":")
+    names = [re.escape(skill)] if plugin else [re.escape(short)]
+    names.append("/" + re.escape(short))
+    pat = re.compile(rf"(?<![A-Za-z0-9_:-])(?:{'|'.join(names)})(?![A-Za-z0-9_-])")
+    return any(pat.search(t) for t in texts)
 
 
 def text_of(content: object) -> str:
@@ -204,14 +443,27 @@ def label_key(e: dict) -> tuple:
 
 
 def hook_plugin(text: str) -> str:
-    m = HOOK_PATH.search(text) or HOOK_LABEL.search(text)
+    m = HOOK_SOURCE.search(text) or HOOK_PATH.search(text) or HOOK_LABEL.search(text)
     return m.group(1) if m else "(non-plugin)"
 
 
 class Scanner:
-    def __init__(self, since: str | None, until: str | None):
+    def __init__(self, since: str | None, until: str | None, hook_commands: dict[str, str] | None = None,
+                 market: frozenset[str] = frozenset()):
         self.since = since
         self.until = until
+        self.hook_commands = hook_commands or {}
+        self.market = market
+        self.removed_plugins: frozenset[str] = frozenset()
+        self.skill_routes: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+        self.phase_reads: collections.Counter = collections.Counter()
+        self.hook_injections: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+        self.event_counts: collections.Counter | None = None
+        self.unreadable_event_lines = 0
+        self.seen_event_lines: set[str] = set()
+        self.procedures: dict[str, collections.Counter] = {k: collections.Counter() for k in PROCEDURES}
+        # PR を作った呼び出し（行の uuid, tool_use の id）→ その後に set_auto_merge を呼んだか
+        self.pr_rows: dict[tuple, bool] = {}
         self.events: list[dict] = []
         self.sessions: dict[str, dict] = {}
         self.activations: collections.Counter = collections.Counter()
@@ -250,6 +502,36 @@ class Scanner:
             else:
                 self.labels[key] = row
 
+    def load_events(self, path: Path) -> None:
+        """期間に入る行をイベント名ごとに数える。payload は読まない。ファイルが無ければ OSError（main が exit 2 にする）.
+
+        JSON でない・object でない・event が文字列でない行は読めない行に数える。ts の無い行は期間の外として除く。
+        worktree の events.jsonl はメインのファイルの写しから始まるので、前に読んだファイルにあった行は数えない。
+        同じファイルの中の同じ行は数える（ts は秒単位なので、同じ秒の同じイベントが本当に 2 回出ることがある）。
+        """
+        if self.event_counts is None:
+            self.event_counts = collections.Counter()
+        lines: set[str] = set()
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line in self.seen_event_lines:
+                    continue
+                lines.add(line)
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    self.unreadable_event_lines += 1
+                    continue
+                if not isinstance(row, dict) or not isinstance(row.get("event"), str):
+                    self.unreadable_event_lines += 1
+                    continue
+                ts = row.get("ts")
+                if isinstance(ts, str) and self.in_window(ts):
+                    plugin = row.get("plugin")
+                    self.event_counts[(row["event"], plugin.partition(":")[0] if isinstance(plugin, str) else "")] += 1
+        self.seen_event_lines |= lines
+
     def in_window(self, ts: str) -> bool:
         if not ts:
             return False
@@ -259,10 +541,52 @@ class Scanner:
             return False
         return True
 
+    def count_procedures(self, st: dict, name: str, inp: dict, win: bool, key: tuple = ("", "")) -> None:
+        """CLAUDE.md の手順 3 本を tool 呼び出しから判定する（PROCEDURES）。pr_auto_merge はセッションの終わりに数える."""
+        if name == "Bash":
+            raw = inp.get("command") if isinstance(inp.get("command"), str) else ""
+            cmd = command_text(raw)
+            commit = GIT_COMMIT.search(cmd)
+            if win and commit and not THROWAWAY_REPO.search(cmd) and not moves_out(cmd, commit):
+                self.procedures["commit_via_helper"]["total"] += 1
+                self.procedures["commit_via_helper"]["met"] += st["helper"]
+            view = ISSUE_VIEW.search(cmd)
+            if win and view:
+                # 次の区切りまでが gh issue view の引数（別のコマンドの --json を拾わない）
+                args = re.split(r"[;&|\n]", cmd[view.end():], maxsplit=1)[0]
+                js = re.search(r"--json[=\s]+(\S+)", args)
+                # state・title だけを引く view は、本文を読む手順の対象外
+                if not js or "body" in js.group(1):
+                    self.procedures["issue_view_json"]["total"] += 1
+                    self.procedures["issue_view_json"]["met"] += bool(js)
+            if PR_CREATE.search(cmd):
+                self.made_pr(st, key, win)
+        elif name.endswith("create_pull_request"):
+            self.made_pr(st, key, win)
+        elif name.endswith("set_auto_merge"):
+            for k in st["prs"]:
+                if k in self.pr_rows:
+                    self.pr_rows[k] = True
+
+    def made_pr(self, st: dict, key: tuple, win: bool) -> None:
+        """PR を作った呼び出しを控える。数えるのは期間に入る最初の 1 回で、resume で写した行は状態だけ進める
+        （写した先のセッションで set_auto_merge を呼んでも、元の呼び出しを守った側に数える）."""
+        st["prs"].add(key)
+        if win:
+            self.pr_rows.setdefault(key, False)
+
     def scan(self, path: Path) -> None:
         sid = path.stem
         project = path.parent.name
-        st = {"human": 0, "skill": None, "skill_turn": 0, "last_asst": "", "wrap": None, "tools": {}}
+        procedure_scope = bool(PROCEDURE_PROJECT.search(project))
+        # chain: 前の起動の後に人の発話を挟んでいない / slash: このターンを始めた slash command の名前（本文が同じ
+        # 名前の Skill tool を 1 回呼んだら消す）/ resumed: resume の発話があった（none の判定で人の起点に数える）/
+        # hook_text: このターンに届いた注入の本文（SessionStart を除く）/ hook_since_asst: 直前の assistant 行より後に
+        # 届いた UserPromptSubmit の注入（次のターンへ持ち越す）
+        # helper / prs: 手順の達成率（PROCEDURES）の判定に使う、このセッションの状態（prs は PR を作った呼び出し）
+        st = {"human": 0, "skill": None, "skill_turn": 0, "last_asst": "", "wrap": None, "tools": {}, "slash": None, "resumed": False,
+              "helper": False, "prs": set(),
+              "chain": False, "hook_text": [], "hook_since_asst": []}
         session = {"project": project, "in_window": False, "human": 0}
 
         def emit(ts: str, kind: str, sub: str, **extra: object) -> None:
@@ -302,7 +626,33 @@ class Scanner:
                 content = msg.get("content")
                 kind = o.get("type")
 
+                if kind == "attachment":
+                    att = o.get("attachment")
+                    if isinstance(att, dict):
+                        atype = att.get("type")
+                        body = attachment_text(att.get("content"))
+                        event = att.get("hookEvent") or "(unknown)"
+                        if body.strip() and (atype == "hook_additional_context"
+                                             or (atype == "hook_success" and event in CONTEXT_STDOUT_EVENTS)):
+                            # SessionStart の注入はいつも多くの skill 名を含むので、経路の判定に使わない。
+                            # 次のターンへ持ち越すのは、人の発話の行より前に記録される UserPromptSubmit だけ
+                            # （Stop の注入は直前の assistant 行の後に記録されるが、前のターンのもの）
+                            if event != "SessionStart":
+                                st["hook_text"].append(body)
+                            if event == "UserPromptSubmit":
+                                st["hook_since_asst"].append(body)
+                            if win:
+                                # 1 つの attachment に複数のプラグインの注入が並ぶことがあるので、要素ごとに引く
+                                content = att.get("content")
+                                parts = [t for t in (attachment_text([x]) for x in content) if t.strip()] \
+                                    if isinstance(content, list) else []
+                                parts = parts or [body]
+                                for part in parts:
+                                    plugin = injection_plugin(att, part, self.hook_commands, self.market)
+                                    self.hook_injections[plugin][event] += 1
+                    continue
                 if kind == "assistant":
+                    st["hook_since_asst"] = []
                     for b in content if isinstance(content, list) else []:
                         if not isinstance(b, dict):
                             continue
@@ -315,11 +665,34 @@ class Scanner:
                             if win:
                                 self.tool_calls += 1
                             if name == "Skill" and inp.get("skill"):
-                                st["skill"], st["skill_turn"] = inp["skill"], st["human"]
+                                s = inp["skill"]
+                                if str(s) in COMMIT_SKILLS:
+                                    st["helper"] = True
+                                if st["chain"] and st["slash"] and short_skill(st["slash"]) == short_skill(str(s)):
+                                    # slash command の本文が同じ名前の Skill tool を呼んだもの。1 回の起動を 2 回数えない
+                                    st["slash"] = None
+                                    continue
+                                if st["human"] == 0 and not st["resumed"]:
+                                    route = "none"
+                                elif st["chain"]:
+                                    route = "skill"
+                                elif mentions_skill(st["hook_text"], str(s)):
+                                    route = "hook"
+                                else:
+                                    route = "prompt"
+                                st["skill"], st["skill_turn"], st["chain"] = s, st["human"], True
                                 if win:
-                                    self.activations[inp["skill"]] += 1
+                                    self.activations[s] += 1
+                                    self.skill_routes[s][route] += 1
+                            elif name == "Read":
+                                fp = inp.get("file_path")
+                                m = PHASE_READ.search(fp) if isinstance(fp, str) else None
+                                if m and win:
+                                    self.phase_reads[m.group(1)] += 1
                             elif name.endswith("wrap_up"):
                                 st["wrap"] = inp if inp.get("ask") else None
+                            if procedure_scope:
+                                self.count_procedures(st, name, inp, win, (str(uid), str(b.get("id"))))
                     continue  # mutation-ok: 外しても直後の kind != "user" の continue で同じく読み飛ばす
                 if kind != "user":
                     continue
@@ -357,14 +730,20 @@ class Scanner:
                     continue
 
                 cmd = COMMAND_NAME.search(text) if text.startswith("<command-") else None
+                launched = False
                 if cmd:
                     sub = "slash"
                     name = cmd.group(1)
                     if name not in BUILTIN_COMMANDS:
                         # Skill tool は起動を促した発話を数えた後に立つので、slash も起動の発話の次から 5 回を数える
                         st["skill"], st["skill_turn"] = name, st["human"] + 1
+                        launched = True
+                        st["slash"] = name
+                        if name in COMMIT_SKILLS:
+                            st["helper"] = True
                         if win:
                             self.activations[name] += 1
+                            self.skill_routes[name]["slash"] += 1
                 elif text.startswith("<bash-input>"):
                     sub = "bash"
                 elif text.startswith(RESUME_PREFIXES):
@@ -388,8 +767,17 @@ class Scanner:
                     emit(ts, "prompt", sub, **extra)
                     if sub != "resume":
                         session["human"] += 1
-                if sub != "resume":
+                if sub == "resume":
+                    st["resumed"] = True
+                else:
                     st["human"] += 1
+                    # slash の起動の後に人の発話を挟まない Skill tool は、slash の本文が起こした連鎖
+                    st["chain"] = launched
+                    if not launched:
+                        st["slash"] = None
+                    st["hook_text"] = list(st["hook_since_asst"])
+                    # assistant 行を挟まず発話が続いても、注入を 2 ターン先へ持ち越さない
+                    st["hook_since_asst"] = []
                 st["wrap"] = None
                 st["last_asst"] = ""
         if session["in_window"]:
@@ -401,6 +789,14 @@ def public_skill(name: str, market: frozenset[str], names: bool) -> str:
         return name
     plugin, sep, _ = name.partition(":")
     return name if sep and plugin in market else OTHER_SKILL
+
+
+def public_plugin(name: str, market: frozenset[str], names: bool, removed: frozenset[str] = frozenset()) -> str:
+    """(unattributed) は伏せない（帰属できなかった件数を見えるようにする）。(non-plugin) は市場外として伏せる.
+
+    git の履歴で消えたこの repo のプラグインは公開の名前なので伏せない（市場外の (other) と混ぜない）。
+    """
+    return name if names or name in market or name in removed or name == UNATTRIBUTED else "(other)"
 
 
 def public_tool(name: str, names: bool) -> str:
@@ -420,8 +816,8 @@ def summarize(sc: Scanner, market: frozenset[str], names: bool, args: argparse.N
         sub = e["sub"]
         if e["kind"] == "reject":
             sub = public_tool(sub, names)
-        elif e["kind"] == "hook-block" and not names and sub not in market:
-            sub = "(other)"
+        elif e["kind"] == "hook-block":
+            sub = public_plugin(sub, market, names, sc.removed_plugins)
         key = f'{e["kind"]}:{sub}'
         by_kind[key] += 1
         by_skill[public_skill(e["skill"], market, names)][key] += 1
@@ -438,6 +834,14 @@ def summarize(sc: Scanner, market: frozenset[str], names: bool, args: argparse.N
     activations: collections.Counter = collections.Counter()
     for k, v in sc.activations.items():
         activations[public_skill(k, market, names)] += v
+    routes: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for k, c in sc.skill_routes.items():
+        routes[public_skill(k, market, names)].update(c)
+    injections: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for k, c in sc.hook_injections.items():
+        injections[public_plugin(k, market, names, sc.removed_plugins)].update(c)
+    phases = {p: sc.phase_reads.get(p, 0) for p in FEATURE_DEV_PHASES}
+    phases.update({p: n for p, n in sc.phase_reads.items() if p not in phases})
     with_human = sum(1 for s in sc.sessions.values() if s["human"])
     out = {
         "schema": 1,
@@ -455,7 +859,19 @@ def summarize(sc: Scanner, market: frozenset[str], names: bool, args: argparse.N
         "prompt_forms": {k: dict(c.most_common()) for k, c in forms.items()},
         "skill_prompt_forms": {k: dict(c.most_common()) for k, c in skill_forms.items()},
         "projects": projects,
+        "skill_routes": {s: dict(c.most_common()) for s, c in sorted(routes.items(), key=lambda x: -sum(x[1].values()))},
+        "phase_reads": phases,
+        "hook_injections": {p: dict(c.most_common())
+                            for p, c in sorted(injections.items(), key=lambda x: -sum(x[1].values()))},
+        "procedures": {**{k: {"met": sc.procedures[k]["met"], "total": sc.procedures[k]["total"]} for k in PROCEDURES},
+                       "pr_auto_merge": {"met": sum(sc.pr_rows.values()), "total": len(sc.pr_rows)}},
     }
+    if sc.event_counts is not None:
+        events: collections.Counter = collections.Counter()
+        for (e, p), n in sc.event_counts.items():
+            events[e if names or p in market or p in sc.removed_plugins else "(other)"] += n
+        out["events"] = dict(events.most_common())
+        out["unreadable_event_lines"] = sc.unreadable_event_lines
     if sc.labels is not None:
         labels: collections.Counter = collections.Counter()
         by_skill_label: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
@@ -528,6 +944,7 @@ def render_md(s: dict) -> str:
         rows.append([skill, s["skill_activations"].get(skill, "-")] + [c.get(k, 0) for k in INTERVENTION_KEYS]
                     + [fm.get("continue", 0), fm.get("routine", 0), rej, hook])
     lines += table(rows, head)
+    lines += render_usage(s)
     if "question_headers" in s:
         lines += ["", "## AskUserQuestion の見出しごと（推奨を選んだ割合が高いものは自動化の候補）", ""]
         hrows = []
@@ -557,10 +974,58 @@ def render_md(s: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_usage(s: dict) -> list[str]:
+    """実利用の節。キーの無い古い版の summary.json だけを merge したときは、その節を出さない."""
+    lines: list[str] = []
+    if "skill_routes" in s:
+        lines += ["", "## スキルの起動経路", "",
+                  "slash: slash command / prompt: 人の発話を受けた Skill tool / skill: 前の起動から人の発話を挟まない Skill tool /"
+                  " hook: そのターンの注入（SessionStart を除く）が `plugin:skill` か `/skill` を含む / none: 人の発話も resume もまだ無いセッション（eval・別セッションからの起動）", ""]
+        lines += table([[k] + [c.get(r, 0) for r in ROUTES] + [sum(c.values())] for k, c in s["skill_routes"].items()],
+                       ["スキル", *ROUTES, "合計"])
+    if "phase_reads" in s:
+        reads = s["phase_reads"]
+        order = list(FEATURE_DEV_PHASES) + [p for p in reads if p not in FEATURE_DEV_PHASES]
+        lines += ["", "## feature-dev の phase の Read", "",
+                  "phase に入るときに読む `references/phase-<番号>.md` の Read の回数。", ""]
+        lines += table([[p, "追加" if p in FORKED_PHASES else "", reads.get(p, 0)] for p in order],
+                       ["phase", "フォーク後に追加", "Read"])
+    if "hook_injections" in s:
+        inj = s["hook_injections"]
+        events = sorted({e for c in inj.values() for e in c})
+        lines += ["", "## hook の注入（プラグイン × hookEvent）", "",
+                  f'帰属不明: {sum(inj.get(UNATTRIBUTED, {}).values())} 件', ""]
+        lines += table([[p] + [c.get(e, 0) for e in events] + [sum(c.values())] for p, c in inj.items()],
+                       ["プラグイン", *events, "合計"])
+    if "events" in s:
+        acts = s.get("skill_activations", {})
+        lines += ["", "## Event Bus のイベントと完了率", "",
+                  f'読めない行: {s.get("unreadable_event_lines", 0)}。割合は件数 ÷ 対応する skill の起動の合計。'
+                  "commit:created は git-commit-helper を通らないコミットでも出るので、100% を超えうる。", ""]
+        rows = []
+        for e, n in s["events"].items():
+            skills = EVENT_SKILLS.get(e, ())
+            base = sum(acts.get(k, 0) for k in skills)
+            rows.append([e, n, base if skills else "-", f"{n / base:.0%}" if base else "-"])
+        lines += table(rows, ["イベント", "件数", "起動", "割合"])
+    if "procedures" in s:
+        lines += ["", "## CLAUDE.md の手順の達成率", "",
+                  "この repo（claude-plugins）の checkout と worktree のセッションだけ。判定は冒頭 docstring の procedures。",
+                  ""]
+        lines += table([[k, c.get("met", 0), c.get("total", 0),
+                         f'{c.get("met", 0) / c["total"]:.0%}' if c.get("total") else "-"]
+                        for k, c in s["procedures"].items()], ["手順", "守った", "対象", "割合"])
+    return lines
+
+
 COUNTER_KEYS = ("by_kind", "skill_activations", "by_skill", "prompt_forms", "skill_prompt_forms", "question_headers",
-                "labels", "labels_by_skill", "label_targets")
-OPTIONAL_KEYS = ("question_headers", "labels", "labels_by_skill", "label_targets")
-SCALAR_KEYS = ("human_prompts", "tool_calls", "unreadable_lines", "unmatched_labels", "duplicate_labels")
+                "labels", "labels_by_skill", "label_targets", "skill_routes", "phase_reads", "hook_injections", "events", "procedures")
+OPTIONAL_KEYS = ("question_headers", "labels", "labels_by_skill", "label_targets",
+                 "skill_routes", "phase_reads", "hook_injections", "events", "procedures")
+# 版の古い summary.json には無いキー（merge で一部のマシンの値だけになる）
+USAGE_KEYS = ("skill_routes", "phase_reads", "hook_injections", "procedures")
+SCALAR_KEYS = ("human_prompts", "tool_calls", "unreadable_lines", "unmatched_labels", "duplicate_labels",
+               "unreadable_event_lines")
 
 
 def add_counts(dst: dict, src: dict) -> None:
@@ -586,6 +1051,14 @@ def merge_warnings(parts: list[dict]) -> list[str]:
     plain = [str(i) for i, p in enumerate(parts, 1) if not p.get("anonymized")]
     if plain:
         warn.append(f"伏せ字なしの summary が混ざっている（{', '.join(plain)} 番目）。合算の結果も共有しない")
+    old = [str(i) for i, p in enumerate(parts, 1) if not all(k in p for k in USAGE_KEYS)]
+    if old and len(old) < len(parts):
+        warn.append(f"{', '.join(old)} 番目の summary に {' / '.join(USAGE_KEYS)} が無い"
+                    "（古い版の集計。これらの合算は一部のマシンだけの値）")
+    no_events = [str(i) for i, p in enumerate(parts, 1) if "events" not in p]
+    if no_events and len(no_events) < len(parts):
+        warn.append(f"{', '.join(no_events)} 番目の summary に events が無い（--events なしの集計）。"
+                    "完了率の分子は一部のマシンだけ、分母は全マシンの起動なので、割合が低く出る")
     return warn
 
 
@@ -653,6 +1126,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", help="slug にこの文字列を含むプロジェクトだけ")
     ap.add_argument("--names", action="store_true", help="プロジェクト名・見出し・スキル名を伏せない")
     ap.add_argument("--labels", help="LLM が付けた分類の JSONL（events.jsonl の session・ts と突き合わせる）")
+    ap.add_argument("--events", nargs="+", metavar="EVENTS_JSONL",
+                    help="Event Bus のログ（<project>/.claude/events.jsonl）。期間に入る行をイベント名ごとに数える")
     ap.add_argument("--out", help="出力 dir（既定は毎回新しく作る一時 dir）")
     args = ap.parse_args(argv)
     # 検査と書き込みで同じパスを使う（`--out=~/x` はシェルが展開しない）
@@ -661,6 +1136,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.days is not None:
         args.since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)).strftime("%Y-%m-%d")
 
+    if args.merge and args.events:
+        print("--merge と --events は併用できません（--merge は summary.json だけを足し合わせ、events.jsonl を読まない）",
+              file=sys.stderr)
+        return 2
+    if args.project and args.events:
+        print(f"WARN: --project は events.jsonl を絞らない。--events には {args.project} のログだけを渡す"
+              "（ほかのプロジェクトのログが入ると完了率が過大に出る）", file=sys.stderr)
     if args.merge:
         parts = []
         for f in args.merge:
@@ -702,7 +1184,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"transcript が 1 件もありません: {root}（--project={args.project}）", file=sys.stderr)
         return 2
 
-    sc = Scanner(args.since, args.until)
+    market = load_marketplace_plugins()
+    removed = removed_hooks_files(REPO_ROOT)
+    warning = shallow_warning(REPO_ROOT)
+    if warning:
+        print(warning, file=sys.stderr)
+    sc = Scanner(args.since, args.until, load_hook_commands(removed=removed), market)
+    sc.removed_plugins = frozenset(p for p, _ in removed) - market
     for p in files:
         sc.scan(p)
     if not sc.sessions:
@@ -714,7 +1202,15 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as e:
             print(f"分類の JSONL を読めません: {args.labels}（{e}）", file=sys.stderr)
             return 2
-    summary = summarize(sc, load_marketplace_plugins(), args.names, args)
+    if args.events:
+        # 同じファイルを 2 回渡しても 2 回数えない
+        for f in dict.fromkeys(Path(x).expanduser().resolve() for x in args.events):
+            try:
+                sc.load_events(f)
+            except OSError as e:
+                print(f"Event Bus のログを読めません: {f}（{e}）", file=sys.stderr)
+                return 2
+    summary = summarize(sc, market, args.names, args)
 
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="intervention-measure-"))
     md = write_summary(out, summary)
