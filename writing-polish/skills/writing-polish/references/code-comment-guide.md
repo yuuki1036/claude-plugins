@@ -89,4 +89,4 @@
 4. コメントとコードの**正しさ**（整合・不整合）を判定する（code-review の領分。単体自明性テストを越えない）。
 5. コメント内のコード識別子・型名・API 名を言い換える（構造破壊。中核原則 4）。
 
-出典: リポジトリ CLAUDE.md「ルール配置の意思決定（決定的 hook > LLM 判定）」の責務分離, `tone-guide.md` 中核原則（最小差分・過剰修正抑制・原文の声の保持）, コメントは what でなく why を書く（Code Complete / Clean Code のコメント原則）。本ガイドの発火条件・保全境界・責務線引きは design-review（minimal / clean / pragmatic / risk）の findings を反映して確定した。
+出典: ルール配置の原則（機械で判定できる規則は hook に、文脈の判断が要る規則は LLM に任せる）の責務分離, `tone-guide.md` 中核原則（最小差分・過剰修正抑制・原文の声の保持）, コメントは what でなく why を書く（Code Complete / Clean Code のコメント原則）。本ガイドの発火条件・保全境界・責務線引きは design-review（minimal / clean / pragmatic / risk）の findings を反映して確定した。

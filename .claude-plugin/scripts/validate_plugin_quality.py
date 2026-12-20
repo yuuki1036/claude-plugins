@@ -107,6 +107,13 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
     local の settings だけで有効化したものを取りこぼす（GitHub issue #423）. 同梱の
     scripts/plugin-enabled.sh に寄せる. md は行内コードを除いて照合し, sh はコメント行を飛ばす.
     CHANGELOG.md・scripts/plugin-enabled.sh・evals/results/ は対象外.
+  - repo-local-ref: 実行時に読む文書（skills/・commands/・agents/・references/・rules/ の md）が, この repo に
+    しか無い文書を名前で引いていないか. 対象は repo の CLAUDE.md の節（「ルート CLAUDE.md」や
+    CLAUDE.md の「<節の名前>」. 8 字以上の節名は括弧なしでも数える）, `.claude/rules/<名前>.md`,
+    `docs/<名前>.md`（下のディレクトリを含む）で, 名前は実行時に repo の CLAUDE.md の `##` 見出しと `.claude/rules/`・`docs/` の中身から作る. 利用者の repo には引いた先が無く,
+    model が無い節を探しに行くか, 利用者の CLAUDE.md の別の中身を規約として読む（GitHub issue #726）.
+    SSoT pin のコメント・references/design-notes/（skill の下を含む）・`_superseded_by` を持つプラグインは対象外
+    （入れた時点の検出は 0 件）.
   - agent-effort: agents/*.md の frontmatter が `model`（`inherit` 以外）を持ち `effort` を持たないもの.
     `effort: ''` / `null` / `~` / コメントだけの値も持たない扱い（GitHub issue #510. 入れた時点の検出は 0 件）.
     `model` の側も同じ値は持たない扱い（`model: null` は model を書いていないのと同じで, 既定のモデルで動く.
@@ -154,6 +161,7 @@ Exit code: 0 (pass / warning のみ) / 1 (errors あり)
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import os
@@ -1661,6 +1669,86 @@ def check_plugin_enabled_key_only(plugin_dir: Path, warnings: list[str]) -> None
             )
 
 
+# 実行時に読む文書のうち, repo-local-ref の対象にするもの（plugin ルート相対の glob）.
+# rules/ は hook が実行時に context へ注入する
+REPO_LOCAL_REF_GLOBS = ("skills/**/*.md", "commands/**/*.md", "agents/**/*.md", "references/**/*.md", "rules/**/*.md")
+# 開発の経緯を残す設計ノートは repo の文書を引いてよい（実行時には読まない）. skill の下の置き場所も同じ
+REPO_LOCAL_REF_EXEMPT_SEGMENT = "references/design-notes/"
+# 括弧で囲まなくても repo の節と読める長さ. 「セットアップ」のような短い一般的な節名はこれに満たない
+REPO_LOCAL_REF_BARE_STEM_MIN = 8
+
+
+@functools.lru_cache(maxsize=None)
+def _repo_local_ref_re(root: Path) -> re.Pattern[str]:
+    """repo にしか無い文書を名前で引く書き方の正規表現を, repo の今の中身から作る.
+
+    名前を定数で持つと, 節や文書を足したときに検査だけが古くなる.
+    `\\w` は日本語の文字にも当たるので, 境界は英数字だけで見る（「のルート CLAUDE.md」を落とさない）.
+    「プロジェクト(の)ルートの CLAUDE.md」と「リポジトリの CLAUDE.md」は利用者の repo を指す書き方として数えない.
+    英語の `root CLAUDE.md` と `../` で辿る CLAUDE.md へのリンクも数え, `project root CLAUDE.md` は数えない.
+    「利用者のリポジトリのルートの CLAUDE.md」「git ルートの CLAUDE.md」のように, プロジェクト以外の持ち主を
+    前に置く書き方は数える. 英語の `repository CLAUDE.md` と, 8 字以上の一般的な節名（括弧なし）の扱いも既知の限界.
+    `.claude/rules/tests.md` のようによくある名前は, 利用者の repo の例として書いたパスでも数える
+    （この repo を引いた実例が `.claude/rules/skills.md` だったので, 名前では分けない）.
+    """
+    claude = r"`?CLAUDE\.md`?"
+    alts = [rf"(?<![A-Za-z0-9_])(?<!プロジェクト)(?<!プロジェクトの)ルートの? ?{claude}", rf"リポジトリ(?:ルートの?)? ?{claude}",
+            rf"(?<![A-Za-z0-9_])(?<![Pp]roject )(?<![Pp]roject's )[Rr]oot ?{claude}",
+            rf"(?<![A-Za-z0-9_.-])(?:\.\./)+{claude}"]
+    claude_md = root / "CLAUDE.md"
+    if claude_md.is_file():
+        # フェンスの中の `## ` は見出しではない（コード例の行を節名にしない）
+        stems = [re.split(r"[（(]", line[3:])[0].strip()
+                 for _, line in _iter_unfenced_lines(read_text(claude_md).splitlines()) if line.startswith("## ")]
+        stems = [s for s in stems if s]
+        if stems:
+            # 一般的な節名は利用者の CLAUDE.md にもありうるので, CLAUDE.md の直後で節名だけを括弧で
+            # 囲んだときに数える（閉じ括弧まで見る. 「セットアップ手順」は節名ではない）
+            quoted = "|".join(map(re.escape, stems))
+            # 開きと閉じは対で見る（「Gotchas" のような食い違いは数えない）
+            pairs = "|".join(rf"{o}(?:{quoted})(?:[（(][^{c}]*)?{c}" for o, c in (("「", "」"), ("『", "』"), ("“", "”"), ('\"', '\"')))
+            alts.append(rf"{claude}[^\n「\"『“]{{0,6}}(?:{pairs})")
+        bare = [s for s in stems if len(s) >= REPO_LOCAL_REF_BARE_STEM_MIN]
+        if bare:
+            alts.append(rf"{claude}[^\n]{{0,6}}?(?:{'|'.join(map(re.escape, bare))})")
+    for sub, prefix in ((root / ".claude" / "rules", r"\.claude/rules/"), (root / "docs", "docs/")):
+        # docs/session-reports/ のような下のディレクトリも, docs/（.claude/rules/）からの相対パスで名前に入れる
+        names = sorted(p.relative_to(sub).with_suffix("").as_posix() for p in sub.rglob("*.md")) if sub.is_dir() else []
+        if names:
+            alts.append(rf"(?:(?<![A-Za-z0-9_./-])(?:\./)?|(?<![A-Za-z0-9_.-])(?:\.\./)+){prefix}(?:{'|'.join(map(re.escape, names))})\.md")
+    return re.compile("|".join(alts))
+
+
+def check_repo_local_refs(plugin_dir: Path, warnings: list[str]) -> None:
+    """実行時に読む文書が repo にしか無い文書を名前で引いていないかを見る（非ブロッキング warning / issue #726）."""
+    name = plugin_dir.name
+    manifest = plugin_dir / ".claude-plugin" / "plugin.json"
+    try:
+        if "_superseded_by" in json.loads(read_text(manifest)):
+            return  # 後継へ移る途中のプラグインは直さずに消す
+    except (OSError, ValueError):
+        pass
+    pattern = _repo_local_ref_re(ROOT)  # ROOT ごとに 1 回だけ作る（テストは ROOT を差し替える）
+    paths = sorted({p for g in REPO_LOCAL_REF_GLOBS for p in plugin_dir.glob(g)})
+    for path in paths:
+        if REPO_LOCAL_REF_EXEMPT_SEGMENT in path.relative_to(plugin_dir).as_posix():
+            continue
+        for lineno, line in enumerate(read_text(path).splitlines(), start=1):
+            # SSoT pin は検査の仕組みで, 出典として model に読ませる参照ではない
+            match = pattern.search(SSOT_PIN_RE.sub("", line))
+            if match is None:
+                continue
+            try:
+                shown = path.relative_to(ROOT)
+            except ValueError:  # ROOT の外のプラグインを絶対パスで渡された
+                shown = path
+            warnings.append(
+                f"[repo-local-ref:{name}] {shown}:{lineno} 「{match.group(0)}」は"
+                "この repo にしか無い文書を引いている（利用者の repo では引いた先が無い）。"
+                "要る中身を本文に書き, 出典の名前を消す"
+            )
+
+
 AGENT_MODEL_RE = re.compile(r"^model:(.*)$", re.MULTILINE)
 AGENT_EFFORT_RE = re.compile(r"^effort:(.*)$", re.MULTILINE)
 #: YAML で値が無いことを表す書き方. キーの後がこれだけなら書いていないのと同じ
@@ -2664,6 +2752,7 @@ def main() -> int:
         check_hook_self_judgement(plugin_dir, warnings)
         check_agent_effort(plugin_dir, warnings)
         check_plugin_enabled_key_only(plugin_dir, warnings)
+        check_repo_local_refs(plugin_dir, warnings)
         check_plugin_description_size(plugin_dir, warnings)
 
     check_byte_replicas(errors)

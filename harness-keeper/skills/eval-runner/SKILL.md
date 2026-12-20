@@ -77,7 +77,7 @@ python3 evals/runner.py --plugin dev-workflow --report evals/reports/dev-workflo
 FAIL が見つかったら以下を提案:
 
 - **description のトリガーフレーズ追加**: プロンプトに近い言い回しをスキルの `description` の「トリガー:」節に追加
-- **競合スキルの整理**: 複数スキルが似たトリガーを持っていないか `/quality-check` で確認
+- **競合スキルの整理**: 複数スキルが似たトリガーを持っていないか、各スキルの description を見比べて確認
 - **ケースの調整**: プロンプト自体が曖昧すぎる場合はケース側を見直す
 
 ## ケース追加

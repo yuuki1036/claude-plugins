@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.1.1] - 2026-12-20
+
+### Fixed
+
+- cc-catch-up・component-addition-advisor の SKILL.md と claude-md-improver の references が、このプラグインの開発 repo にしか無い CLAUDE.md の節と `docs/` の文書を出典として名前で引いていた。別の repo では引いた先が無いので、出典の名前を消し、cc-catch-up と component-addition-advisor には要る中身を短く書き足した（claude-md-improver は出典の行を消しただけ）。同じ repo にしか無い `/quality-check` と `validate_plugin_quality.py` を案内していた箇所（cc-catch-up・component-addition-advisor・eval-runner）も、`claude plugin validate` などの配布先にある手段に改めた（GitHub issue #726）。
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

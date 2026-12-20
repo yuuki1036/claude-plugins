@@ -39,7 +39,7 @@ writing-polish が文章を推敲・添削するときに参照する校正ル�
 
 > textlint（日本語）は `references/linter-integration.md` の手順で**実行委譲する**（導入済み環境）。Vale（英語）は未実行（将来同型で追加）。**未導入の環境では、linter に委譲した観点も LLM が判定する**（決定性・再現性は劣るが検出は試みる）。導入済みでも **LLM が絞るのは同梱 config が実際にカバーする観点（上記 ✅）に限る**。同梱外（⚠️）の観点は config を拡張しない限り LLM が判定を続ける。例外として、計画書・報告書（経営層向け）種別の読点の上限（1 文に 2 個）は同梱のしきい値（3 個）より厳しいので、3 個目は LLM が判定する（最上位メタルール）。
 
-出典: リポジトリ CLAUDE.md「ルール配置の意思決定（決定的 hook > LLM 判定）」, textlint-ja 各 preset, Vale `vale.sh`
+出典: ルール配置の原則（機械で判定できる規則は hook に、文脈の判断が要る規則は LLM に任せる）, textlint-ja 各 preset, Vale `vale.sh`
 
 ---
 
