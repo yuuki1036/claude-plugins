@@ -113,7 +113,7 @@ class HookTestCase(unittest.TestCase):
     def path_with_only(self, *extra: str) -> str:
         """**指定したコマンドだけ**を引ける PATH を作って返す（`jq` 不在の再現などに使う）.
 
-        **「このディレクトリには無いはず」に頼らない**（CLAUDE.md Gotchas）: Linux の
+        **「このディレクトリには無いはず」に頼らない**（.claude/rules/tests.md）: Linux の
         `/bin` は `/usr/bin` の symlink で、CI には `jq` も `python3` も入っている。
         **引ける側を列挙する**方向で作る。
         """

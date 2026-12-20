@@ -602,7 +602,7 @@ class CheckSsotPinsTest(unittest.TestCase):
 class CheckSchemaMarkersSyncTest(unittest.TestCase):
     """版マーカー定数の script <-> doc 突合（GitHub issue #134）.
 
-    **期待値をテスト側で独立に構築する**（CLAUDE.md「検証機構の期待値をその機構自身で
+    **期待値をテスト側で独立に構築する**（.claude/rules/tests.md「検証機構の期待値をその機構自身で
     生成すると、壊れていても全件 pass する」）。fixture の script / doc はどちらも
     下の `MARKERS` リテラルから組み立て、実装のパーサは一切通さない。
     """
@@ -2560,7 +2560,7 @@ class PromptPathFormTest(unittest.TestCase):
         self.assertEqual(self._run({"references/prompts/focus/bug.md": self.SHORT}), [])
 
     def test_design_notes_are_not_scanned(self):
-        """実行時には読まない（CLAUDE.md のリポジトリ構造）."""
+        """実行時には読まない（.claude/rules/skills.md の design-notes の項）."""
         self.assertEqual(self._run({"references/design-notes/why.md": self.SHORT}), [])
 
     def test_a_plugin_without_a_prompts_directory_is_silent(self):
@@ -4022,6 +4022,66 @@ class SplitSkillPinGapTest(unittest.TestCase):
             v.ROOT = SCRIPT.parents[2]
             v.main()
         check.assert_called_once()
+
+
+class EventBusSyncTest(unittest.TestCase):
+    """実 publish される event と docs/event-bus.md・INDEX.md の表の照合.
+
+    publish の走査は差し替え、表の 2 ファイルだけを一時ディレクトリに置く。検査が別の
+    ファイルを読むと、publish した event が全部「未記載」になるか、ファイル欠落になる。
+    """
+
+    PAIRS = {("code-review", "review:completed"), ("dev-workflow", "commit:created")}
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        for name in ("EVENT_BUS_DOC", "INDEX_MD", "_collect_published_pairs", "_collect_index_publishes"):
+            self.addCleanup(lambda n=name, o=getattr(v, name): setattr(v, n, o))
+        v.EVENT_BUS_DOC = self.root / "docs" / "event-bus.md"
+        v.INDEX_MD = self.root / "INDEX.md"
+        v._collect_published_pairs = lambda: set(self.PAIRS)
+        v._collect_index_publishes = lambda: set(self.PAIRS)
+
+    @staticmethod
+    def _table(*events: str) -> str:
+        rows = "\n".join(f"| `{e}` | x | y |" for e in events)
+        return "| イベント | publisher | subscriber |\n|---|---|---|\n" + rows + "\n"
+
+    def _run(self, doc_events: tuple[str, ...] | None) -> list[str]:
+        _write(self.root, "INDEX.md", self._table("review:completed", "commit:created"))
+        if doc_events is not None:
+            _write(self.root, "docs/event-bus.md",
+                   "# Event Bus\n\n## イベント命名規約とイベント表（正本）\n\n" + self._table(*doc_events)
+                   + "\n## デバッグ\n\n" + self._table("example:shown"))
+        errors: list[str] = []
+        v.check_event_bus_sync(errors)
+        return errors
+
+    def test_matching_tables_pass(self):
+        self.assertEqual(self._run(("review:completed", "commit:created")), [])
+
+    def test_published_event_missing_from_event_bus_doc_is_caught(self):
+        errors = self._run(("review:completed",))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("commit:created", errors[0])
+        self.assertIn("docs/event-bus.md", errors[0])
+
+    def test_unpublished_event_in_event_bus_doc_is_caught(self):
+        errors = self._run(("review:completed", "commit:created", "issue:completed"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("issue:completed", errors[0])
+
+    def test_tables_outside_the_canonical_section_are_ignored(self):
+        """正本の節の外にある例の表（デバッグの節の `example:shown`）は照合しない."""
+        self.assertEqual(self._run(("review:completed", "commit:created")), [])
+        self.assertNotIn("example:shown", v._events_in_table(v.EVENT_BUS_DOC, v.EVENT_BUS_TABLE_SECTION))
+
+    def test_missing_event_bus_doc_is_an_error(self):
+        errors = self._run(None)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("ファイル欠落", errors[0])
 
 
 if __name__ == "__main__":

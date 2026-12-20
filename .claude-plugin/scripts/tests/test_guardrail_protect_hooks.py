@@ -238,7 +238,7 @@ class PreCommitGuardTest(HookTestCase):
                          "ERR trap で落ちている（明示的に通したのではない）")
 
     def test_a_non_bash_tool_is_not_inspected(self):
-        """matcher が想定外のツールに合ったときの二重ゲート（CLAUDE.md Gotchas）."""
+        """matcher が想定外のツールに合ったときの二重ゲート（.claude/rules/hooks.md）."""
         res = self.run_hook({"tool_name": "Read",
                              "tool_input": {"command": "git commit --no-verify -m x"}})
         self.assertEqual(res.returncode, 0, "Bash 以外のツールを検査している")
@@ -873,7 +873,7 @@ class HookIsolationGuardTest(HookTestCase):
         self.assertSilent(res)
 
     def test_silent_for_non_bash_tool(self):
-        """**matcher 単独に依存しない**二重ゲート（CLAUDE.md Gotchas）."""
+        """**matcher 単独に依存しない**二重ゲート（.claude/rules/hooks.md）."""
         res = self.run_hook({"tool_name": "Edit",
                              "tool_input": {"command": f"bash {self.entry}"}})
         self.assertEqual(res.returncode, 0, res)
@@ -1042,7 +1042,7 @@ class ZshTrapGuardTest(HookTestCase):
         self.assertPassedQuietly(self.run_cmd("echo 'unterminated $h:code"))
 
     def test_silent_for_non_bash_tool(self):
-        """**matcher 単独に依存しない**二重ゲート（CLAUDE.md Gotchas）."""
+        """**matcher 単独に依存しない**二重ゲート（.claude/rules/hooks.md）."""
         res = self.run_hook({"tool_name": "Edit", "tool_input": {"command": 'git show "$h:c"'}},
                             env_extra={"SHELL": "/bin/zsh", "CLAUDE_CODE_SHELL": ""})
         self.assertEqual(res.returncode, 0, res)
@@ -1173,7 +1173,7 @@ class GhReadGuardTest(HookTestCase):
         self.assertPassedQuietly(self.run_cmd("gh run list --commit 66f6abb 'unterminated"))
 
     def test_silent_for_non_bash_tool(self):
-        """**matcher 単独に依存しない**二重ゲート（CLAUDE.md Gotchas）."""
+        """**matcher 単独に依存しない**二重ゲート（.claude/rules/hooks.md）."""
         res = self.run_hook({"tool_name": "Edit", "tool_input": {"command": "gh run list --commit 66f6abb"}})
         self.assertEqual(res.returncode, 0, res)
         self.assertSilent(res)
@@ -1331,7 +1331,7 @@ class TranscriptCountGuardTest(HookTestCase):
         self.assertIn("rc=3", res.stderr, "前提: フィルタを通る形では検出器が起動する")
 
     def test_silent_for_non_bash_tool(self):
-        """**matcher 単独に依存しない**二重ゲート（CLAUDE.md Gotchas）."""
+        """**matcher 単独に依存しない**二重ゲート（.claude/rules/hooks.md）."""
         res = self.run_hook({"tool_name": "Edit", "tool_input": {"command": "grep -c Skill " + self.T}})
         self.assertEqual(res.returncode, 0, res)
         self.assertSilent(res)

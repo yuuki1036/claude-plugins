@@ -460,7 +460,7 @@ def _sh_python_lines(lines: list[str]) -> dict[int, list[Span] | None]:
 
     **docstring の散文を変異させない**ためと、**python の規則を python にだけ当てる**ため。
     行内の近似（`_code_end` / `_looks_quoted`）は複数行文字列を追えないので、ヒアドキュメントの
-    docstring にある `>=` や `not` が変異して定義上 100% 生存する（CLAUDE.md Gotchas
+    docstring にある `>=` や `not` が変異して定義上 100% 生存する（.claude/rules/shell.md
     「散文に `>=` / `<=` を書かない」の原因）。埋め込み部分を切り出して tokenize する。
 
     `python3 -c '...'` の開始行・終了行は bash と python が同居するので python の行に

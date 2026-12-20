@@ -98,7 +98,7 @@ allowed-tools: ["Read", "Write"]
 
 hook スクリプトが `hooks/scripts/` サブディレクトリ配下に配置されているか確認。
 
-- CLAUDE.md のリポジトリ構造定義: `hooks/` 配下に `hooks.json + scripts/`
+- `.claude/rules/hooks.md` の置き場所の規約: `hooks/` 配下に `hooks.json + scripts/`
 - `hooks/` 直下に `.sh` ファイルがある場合は Warning
 
 ### 7. 必須ファイル存在チェック（Critical）
@@ -114,7 +114,7 @@ hook スクリプトが `hooks/scripts/` サブディレクトリ配下に配置
 
 全スキル SKILL.md の `description` に「トリガー:」が含まれているか確認。
 
-- CLAUDE.md ルール: 「スキルの description にはトリガーフレーズを含める」
+- `.claude/rules/skills.md` のルール: 「description にはトリガーフレーズを `トリガー:` キーワードで含める」
 
 ### 9. references 参照整合性チェック（Warning）
 
@@ -156,11 +156,11 @@ hook スクリプトが `hooks/scripts/` サブディレクトリ配下に配置
 
 リポジトリルートの `CLAUDE.md` の品質を簡易評価する:
 
-- **構造の正確性**: リポジトリ構造セクションが実際のディレクトリ構成と一致しているか
-- **Gotchas の網羅性**: 既知の落とし穴が Gotchas セクションに記載されているか
+- **構造の正確性**: 「置き場所の規約」の節が実際の配置と食い違っていないか
+- **Gotchas の網羅性**: 既知の落とし穴が Gotchas の節か `.claude/rules/*.md` に記載されているか（ファイルの種類に結び付くものは `.claude/rules/` に置く）
 - **簡潔性**: 冗長な記述や重複がないか
 - **最新性**: プラグイン一覧テーブルのコマンド/スキル数が実態と一致しているか（チェック項目11と重複する部分はスキップ）
-- **セクション漏れ**: 必須セクション（リポジトリ構造、プラグイン一覧、コミット規約、開発ルール、Gotchas、バージョニング）が存在するか
+- **セクション漏れ**: 必須セクション（置き場所の規約、プラグイン一覧、コミット規約と版、プラグイン開発ルール、Gotchas）が存在するか
 
 ### 14. allowed-tools 最小性チェック（Warning）
 

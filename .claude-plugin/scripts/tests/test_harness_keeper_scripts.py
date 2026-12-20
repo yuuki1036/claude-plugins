@@ -151,7 +151,7 @@ class ScanFrontmatterTest(unittest.TestCase):
     def test_without_jq_it_reports_that_it_could_not_run(self):
         """`jq` 不在は 2（判定不能）。0 で空配列を返すと「機能ゼロ」と区別できない.
 
-        **「このディレクトリには無いはず」に頼らない**（CLAUDE.md Gotchas）— 引ける側を
+        **「このディレクトリには無いはず」に頼らない**（.claude/rules/tests.md）— 引ける側を
         列挙して PATH を作る。
         """
         with tempfile.TemporaryDirectory() as t:

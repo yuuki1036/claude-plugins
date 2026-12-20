@@ -1,6 +1,6 @@
 # スキル執筆指針（description 設計と本文の情報設計）
 
-1 つのスキルを「書く」ときの共通指針。多段 agent パイプラインの設計は `docs/pipeline-design.md` が担い、このファイルはその手前 — SKILL.md というテキストそのものの品質を扱う（元ネタ: mattpocock/skills の writing-great-skills（現 writing-for-agents と SKILL-MECHANICS）。Copyright (c) 2026 Matt Pocock / MIT License、許諾文は repo 直下の NOTICE。本リポジトリの規約に合わせて翻案。2026-09-24 に MP `c55ee46` と再同期した — 次に差分を見るときはここから）。**対象は SKILL.md だけではない** — rules（SessionStart で注入するルール）・agents の定義・`references/prompts/*.md`・CLAUDE.md も、エージェントが読む文書として同じ観点（情報階層・no-op 剪定・leading words・cache と context pointer）で書く。とくに CLAUDE.md と rules は毎セッション常駐するので、特定の作業でしか使わない節は `docs/` などに移してポインタだけ残す（事故から生まれた Gotchas の規範は残す）。
+1 つのスキルを「書く」ときの共通指針。多段 agent パイプラインの設計は `docs/pipeline-design.md` が担い、このファイルはその手前 — SKILL.md というテキストそのものの品質を扱う（元ネタ: mattpocock/skills の writing-great-skills（現 writing-for-agents と SKILL-MECHANICS）。Copyright (c) 2026 Matt Pocock / MIT License、許諾文は repo 直下の NOTICE。本リポジトリの規約に合わせて翻案。2026-09-24 に MP `c55ee46` と再同期した — 次に差分を見るときはここから）。**対象は SKILL.md だけではない** — プラグインの `rules/`（SessionStart で注入するルール）・agents の定義・`references/prompts/*.md`・CLAUDE.md も、エージェントが読む文書として同じ観点（情報階層・no-op 剪定・leading words・cache と context pointer）で書く。とくに CLAUDE.md とプラグインの `rules/` は毎セッション常駐するので、特定の作業でしか使わない節は `docs/` などに移してポインタだけ残し、特定のファイルを触るときだけ要る規範は `.claude/rules/` に `paths:` を付けて移す。事故から生まれた Gotchas も同じ基準で見直す: 検査で確かめられるものは本文を消し、規則の文 1 つと検査名を残す。前の世代のモデルへの手当ては、まだ起きるかを failure-journal の candidates と retro で確かめて、起きていなければ消す候補にする。残す規則には理由を書く（理由があると、その規則が当てはまらない場面も読み取れる）。
 
 核心は 1 語: **予測可能性 (predictability)**。スキルは確率的なシステムから決定性を絞り出す装置であり、「毎回同じ出力」ではなく「毎回同じ**プロセス**」を取らせることが根本の徳。以下の道具はすべてこれに奉仕する。
 
@@ -70,7 +70,7 @@ SKILL.md の内容は「エージェントがどれだけ即時に必要とす�
 | **negation** | 「〜するな」が逆に対象を活性化する | 目標挙動を肯定形で書く。肯定形にできない hard guardrail のみ禁止形を許し、必ず代替行動を並記する |
 | **over-fitting** | 作ったときの 1 回の実行（その repo・そのファイル）でしか動かない | 1 回やってから skill に書き起こすと、例が具体的すぎるものになる。実行は証拠として残し、その repo・そのファイル固有の部分を落として、タスクの類に向けて書く |
 
-Opus 5 世代で逆効果になる足場 3 種（委譲促進 / 自己ダブルチェック / 重要な指摘だけ報告）はこのカタログの世代特化版 — ルート CLAUDE.md と `docs/pipeline-design.md` の Opus 5 節を参照。
+現行世代のモデルで逆効果になる足場 3 種（委譲促進 / 自己ダブルチェック / 重要な指摘だけ報告）はこのカタログの世代特化版 — ルート CLAUDE.md「コスト×精度パイプライン設計指針」と `docs/pipeline-design.md` の Opus 5 節を参照。
 
 ## このリポジトリでの機械強制マップ
 

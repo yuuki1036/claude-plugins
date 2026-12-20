@@ -3,7 +3,7 @@
 コードコメントの評価軸の正本。**軸は下の delimiter 区間に書かれた 2 つのみ。** 区間を消費サイトに複製して埋め込む。
 
 - 消費サイト:
-  - `CLAUDE.md`（書く側の規約）
+  - `.claude/rules/code-comments.md`（書く側の規約。`paths:` でコードのファイルを触るときだけ読み込まれる）
   - `code-review/references/prompts/focus/comment-polish.md`（見る側。reviewer に渡すプロンプト本文なので**区間はフェンスの中**にある）
 - 同期検証: `validate_plugin_quality.py` の comment-rule 同期チェック（Critical）。マーカー行（`COMMENT-RULE:START` / `END`）に挟まれた区間を **dedent 後に比較**する
 - 変更手順: この正本を編集 → 全消費サイトの区間に同じ内容を反映 → `/quality-check` で同期確認
@@ -22,7 +22,7 @@
 
 フィラー表現は事実上存在しない一方、コメントは実測値・却下案・ハマりどころを書くのが標準で、`実測` の語だけで 246 箇所ある。行数や語尾で弾く lint は必ず偽陽性側に落ちる（`docs/rule-placement.md` の却下 3 事例と同型）。
 
-**機械層が強制するのは「規約が届く経路」であって内容ではない。** 内容は書く時（CLAUDE.md 常駐）とレビュー時（`/code-review:self-review` のコメント推敲）の 2 回の独立判断に載せる。
+**機械層が強制するのは「規約が届く経路」であって内容ではない。** 内容は書く時（`.claude/rules/code-comments.md`。コードを触ると読み込まれる）とレビュー時（`/code-review:self-review` のコメント推敲）の 2 回の独立判断に載せる。
 
 <!-- COMMENT-RULE:START -->
 コードコメントは次の 2 観点だけで評価する。**他の軸を足さない**（「what ではなく why」のような二分法も使わない）。**適用範囲はコード内コメント（`//` `#` `/* */` と docstring）に限る** — md 散文（doc / SKILL.md / README / CHANGELOG）は対象外。

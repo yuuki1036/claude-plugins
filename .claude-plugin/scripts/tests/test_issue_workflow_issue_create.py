@@ -100,7 +100,7 @@ class CreateOnlyArgumentTest(unittest.TestCase):
         self.assertIn(FLAG, m.group(1))
 
     def test_both_descriptions_mention_flag(self):
-        # 同名ペアでスキル選択に載るのは command 側（CLAUDE.md の Gotchas）。片方だけ直すと食い違う
+        # 同名ペアでスキル選択に載るのは command 側（.claude/rules/skills.md）。片方だけ直すと食い違う
         for path in (SKILL, COMMAND):
             with self.subTest(path=path.name):
                 self.assertIn(FLAG, description(path))

@@ -6,7 +6,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 - プラグイン数: 18
 - マニフェスト: `.claude-plugin/marketplace.json`（各 `plugin.json` から派生・SSoT 検証あり）
 
-> 詳細な運用規約・設計判断は [CLAUDE.md](CLAUDE.md) を参照。本ファイルは各プラグインのコンポーネント構成の早見表。
+> 詳細な運用規約・設計判断は [CLAUDE.md](CLAUDE.md) と `.claude/rules/` を参照。本ファイルは各プラグインのコンポーネント構成の早見表。
 
 ## プラグイン一覧
 

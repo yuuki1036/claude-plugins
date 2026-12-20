@@ -48,7 +48,7 @@ cd "$ROOT" || exit 2
 
 command -v python3 >/dev/null 2>&1 || { echo "FATAL: python3 が必要" >&2; exit 2; }
 
-# bump 種別の助言（CLAUDE.md「バージョニング規約」の判定基準）。
+# bump 種別の助言（CLAUDE.md「コミット規約と版」の上げ幅の判定基準）。
 # **ブロックしない** — 著者の方が事情を知っている場合があるので警告に留める。
 # 今日の実測で誤ったのはこの 1 パターンだけ（docs-only なのに MINOR を当てた）。
 # untracked も数える。新規の .sh / .py を足した回が「*.md のみ」に見えて MINOR に誤警告していた
@@ -201,7 +201,7 @@ for f in sorted(pathlib.Path(plugin).rglob("*")):
     if "vNEXT" not in text:
         continue
     # **行内コード / フェンス内の `vNEXT` は置換しない**（SSoT pin と同じ規約 /
-    # CLAUDE.md「doc に記法例を書くときはフェンスか行内コードに入れる」）。
+    # docs/ssot-pin.md「doc に記法例を書くときはフェンスか行内コードに入れる」）。
     # 規約そのものを説明している文章まで書き換えてしまうため（実測で踏んだ）。
     # 生きたプレースホルダは**裸で書く**: 「この挙動は vNEXT で入った」
     out_lines, fence, hits = [], None, 0

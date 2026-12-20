@@ -20,7 +20,7 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
   - backend-detect 同期: issue-workflow の Phase 0（backend 検出）区間が正本と一致するか（dedent 比較・区間を持つ SKILL.md を走査）
   - comment-rule 同期: コードコメント規約 2 観点の delimiter 区間が正本と一致するか（dedent 比較）.
     内容の良し悪しは決定的に判定できない（候補 4 案とも真陽性 0）ので, 機械層は「規約が届く経路」
-    だけを止める. 区間は CLAUDE.md（書く側）と reviewer プロンプト（見る側）の両方にあり,
+    だけを止める. 区間は .claude/rules/code-comments.md（書く側）と reviewer プロンプト（見る側）の両方にあり,
     片側だけ直すと「書く側と見る側で軸が違う」状態が静かに成立する.
   - doc-sync-rule 同期: 文書整合の検出規則（決定の未反映・同じ節の古い説明など）の DOC-SYNC 区間が正本と
     一致するか（dedent 比較）. 区間は code-review の spec-compliance と issue-workflow の doc-sync の両方にあり,
@@ -43,7 +43,7 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
     記法不正 / anchor の曖昧一致 / pin した節が pin を含む（打ち直しが収束しない）も
     ここで error にする — 「宣言はあるが一度も検証されない」状態を作らないため.
   - event-bus 同期: 実 publish される event（grep 実測=正本）と、それを記載する doc が一致するか
-    （CLAUDE.md 表 / INDEX.md 表の event 集合 + INDEX.md publishes 行の plugin×event ペア）
+    （docs/event-bus.md 表 / INDEX.md 表の event 集合 + INDEX.md publishes 行の plugin×event ペア）
   - references 参照整合性: SKILL.md / commands/*.md / agents/*.md / references/**/*.md 内の
     ${CLAUDE_PLUGIN_ROOT}/... が実在するか. `<focus>` 等のテンプレート表記を含むパスは,
     表記より手前のディレクトリの実在を見る
@@ -202,11 +202,11 @@ ROUTING_AXES_END = "<!-- ROUTING-AXES:END -->"
 
 # コードコメント規約 2 観点の正本と消費サイト. routing-axes と同型（区間を dedent 比較）.
 # 内容判定は機械化できない（候補 4 案とも真陽性 0。測定は正本ファイルに記録）ので, 機械層が
-# 強制するのは「規約が届く経路」= 正本と複製の一致 だけ. 消費サイトは CLAUDE.md（書く側）と
-# reviewer プロンプト（見る側）で, 片側だけ直すと軸が食い違ったまま静かに運用される.
+# 強制するのは「規約が届く経路」= 正本と複製の一致 だけ. 消費サイトは .claude/rules/code-comments.md
+# （書く側）と reviewer プロンプト（見る側）で, 片側だけ直すと軸が食い違ったまま静かに運用される.
 CANONICAL_COMMENT_RULE = ROOT / ".claude-plugin" / "lib" / "comment-rule.md"
 COMMENT_RULE_CONSUMERS = [
-    ROOT / "CLAUDE.md",
+    ROOT / ".claude" / "rules" / "code-comments.md",
     ROOT / "code-review" / "references" / "prompts" / "focus" / "comment-polish.md",
 ]
 COMMENT_RULE_START = "<!-- COMMENT-RULE:START -->"
@@ -279,10 +279,11 @@ REF_RE = re.compile(r"(\$\{CLAUDE_PLUGIN_ROOT\}|\{\{PLUGIN_ROOT\}\})(/[^\s)`'\"]
 # の 4 種に分散するため、宣言 frontmatter は置かず `event_bus_publish "<event>"` の
 # リテラル呼び出しを grep 実測（=正本）し、event を記載する 3 系統の doc と照合する
 # （宣言⇔実装の二重管理を作らない）:
-#   1. CLAUDE.md イベント表（event 集合）
+#   1. docs/event-bus.md イベント表（event 集合）
 #   2. INDEX.md イベント表（event 集合）
 #   3. INDEX.md 各プラグイン詳細の `**publishes**:` 行（plugin×event ペア）
-CLAUDE_MD = ROOT / "CLAUDE.md"
+EVENT_BUS_DOC = ROOT / "docs" / "event-bus.md"
+EVENT_BUS_TABLE_SECTION = "イベント命名規約とイベント表"
 INDEX_MD = ROOT / "INDEX.md"
 EVENT_PUBLISH_RE = re.compile(r'event_bus_publish\s+"([a-z][a-z_]*:[a-z][a-z_]*)"')
 EVENT_TABLE_ROW_RE = re.compile(r"^\|\s*`([a-z][a-z_]*:[a-z][a-z_]*)`\s*\|")
@@ -775,7 +776,7 @@ def _check_region_sync(errors: list[str], tag: str, canonical_path: Path, consum
 
 
 def check_comment_rule_sync(errors: list[str]) -> None:
-    """コードコメント規約 2 観点の区間が正本と一致するかを検証する（CLAUDE.md / plugin 跨ぎ）."""
+    """コードコメント規約 2 観点の区間が正本と一致するかを検証する（.claude/rules/code-comments.md / plugin 跨ぎ）."""
     _check_region_sync(errors, "comment-rule-sync", CANONICAL_COMMENT_RULE, COMMENT_RULE_CONSUMERS,
                        COMMENT_RULE_START, COMMENT_RULE_END)
 
@@ -1221,15 +1222,22 @@ def _collect_published_pairs() -> set[tuple[str, str]]:
     return pairs
 
 
-def _events_in_table(path: Path) -> set[str] | None:
-    """`| \\`event\\` | ...` 形式の表行から event 名集合を収集する（読めなければ None）."""
+def _events_in_table(path: Path, section: str | None = None) -> set[str] | None:
+    """`| \\`event\\` | ...` 形式の表行から event 名集合を収集する（読めなければ None）.
+
+    section を渡すと、その文字列で始まる `## ` 見出しの節（次の `## ` 見出しまで）だけを読む.
+    docs/event-bus.md は表の例を別の節にも置きうる長い文書なので、正本の表の節に限る.
+    """
     if not path.is_file():
         return None
-    return {
-        m.group(1)
-        for line in read_text(path).splitlines()
-        if (m := EVENT_TABLE_ROW_RE.match(line))
-    }
+    lines = read_text(path).splitlines()
+    if section is not None:
+        start = next((i for i, l in enumerate(lines) if l.startswith("## " + section)), None)
+        if start is None:
+            return set()
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+        lines = lines[start + 1:end]
+    return {m.group(1) for line in lines if (m := EVENT_TABLE_ROW_RE.match(line))}
 
 
 def _collect_index_publishes() -> set[tuple[str, str]] | None:
@@ -1253,7 +1261,7 @@ def check_event_bus_sync(errors: list[str]) -> None:
     """実 publish される event と、それを記載する 3 系統の doc の同期を検証する（plugin 跨ぎ）.
 
     正本 = 実 `event_bus_publish` の (plugin, event) ペア. 以下と双方向照合する:
-      1. CLAUDE.md イベント表（event 集合）
+      1. docs/event-bus.md イベント表（event 集合）
       2. INDEX.md イベント表（event 集合）
       3. INDEX.md の `**publishes**:` 行（plugin×event ペア）
     """
@@ -1263,7 +1271,7 @@ def check_event_bus_sync(errors: list[str]) -> None:
 
     # doc 1 & 2: event 集合の双方向照合
     for label, table in (
-        ("CLAUDE.md イベント表", _events_in_table(CLAUDE_MD)),
+        ("docs/event-bus.md イベント表", _events_in_table(EVENT_BUS_DOC, EVENT_BUS_TABLE_SECTION)),
         ("INDEX.md イベント表", _events_in_table(INDEX_MD)),
     ):
         if table is None:
@@ -2498,8 +2506,8 @@ def check_shell_repo_local(errors: list[str]) -> None:
     """repo 直下の共通スクリプトにも構文・多バイト展開の検査を当てる（GitHub issue #177）.
 
     プラグイン配下ではないので per-plugin の CHECKS には乗らないが、**壊れると
-    ゲートが丸ごと死ぬ**のはこちらの方。CLAUDE.md は多バイト展開の罠を repo 全体の
-    規約として書いているのに、強制はプラグイン配下だけに掛かっていた.
+    ゲートが丸ごと死ぬ**のはこちらの方。旧 CLAUDE.md（今は .claude/rules/shell.md）は多バイト展開の罠を
+    repo 全体の規約として書いていたのに、強制はプラグイン配下だけに掛かっていた.
     """
     scripts = _repo_local_shell_scripts()
     _check_shell_syntax_in(scripts, errors)
