@@ -32,13 +32,13 @@ Claude Code はプラグインの利用状況を作者に返さない（https://
 
 ```bash
 OUT=$(mktemp -d) && echo "$OUT"
-python3 .claude-plugin/scripts/measure-interventions.py --since <since> --out "$OUT" \
+python3 .claude-plugin/scripts/measure-interventions.py --since <since> --until <until> --out "$OUT" \
   --events $(find ~/Projects -maxdepth 6 -path '*/.claude/events.jsonl' -not -path '*/node_modules/*')
 claude -p "/skill-doctor" > "$OUT/skill-doctor.txt"
 ```
 
-- `<since>` は 2 台で同じ日付にする（UTC。`--days` は実行した日から数えるので、2 台で揃わない）。m1 は
-  `2026-11-20` で回した
+- `<since>` と `<until>` は 2 台で同じ日付にする（UTC。`--days` は実行した日から数えるので、2 台で揃わない）。
+  m1 と m2 は `--since 2026-11-20 --until 2026-12-21` で回した
 - `--events` には、Event Bus を使うプロジェクトの `.claude/events.jsonl` を渡す。worktree の中のものも別の
   ファイルなので、上の `find` で全部拾う（worktree のファイルはメインのファイルの写しから始まるが、同じ行は
   数えない）。`find` の起点は checkout を置いている dir に合わせる。`--project` を付けると transcript
@@ -63,7 +63,7 @@ m2 から持ち出すのは `summary.json` と、`skill-doctor.txt` のうちこ
 `~/.claude` はマシン間で同期していないので、運ぶのは人の手（チャットへの貼り付け）にする。
 
 1. claude-plugins の checkout で main を最新にする（`git pull --ff-only`）
-2. 「1. マシンごとに集計する」のコマンドを、`<since>` を `2026-11-20` にして回す。`find` の起点は m2 で
+2. 「1. マシンごとに集計する」のコマンドを、`<since>` を `2026-11-20`、`<until>` を `2026-12-21` にして回す。`find` の起点は m2 で
    checkout を置いている dir にする
 3. `$OUT/summary.json` を目で確かめる。伏せ字を通らずに名前がそのまま出る欄は次のとおりで、どれも業務の語を
    含まないかを見る:
@@ -79,6 +79,74 @@ m2 から持ち出すのは `summary.json` と、`skill-doctor.txt` のうちこ
 5. 3 の `summary.json` と 4 の行を m1 のセッションに貼り付ける（m1 の Claude が m1 の出力 dir に
    `m2/summary.json` として保存する。repo の中には置かない）
 6. 後始末: `rm -r "$OUT"`
+
+## 結果（2 台の合算、2026-11-20 から 2026-12-20）
+
+m1 と m2 の summary を `--merge` で合算した（2026-12-20）。セッション 426（人の発話あり 281）。
+#695 のコメントと同じ値。
+
+### 起動 0 回の skill
+
+SKILL.md 55 件のうち 26 件。m1 だけの 28 件から、m2 で使われていた `code-review:review-triage`（61 回）と
+`dev-workflow:worktree-setup`（1 回）が外れた。
+
+| プラグイン | 起動 0 回の skill |
+|---|---|
+| bdd-spec | spec-to-test |
+| dev-workflow | diagnose・worktree-teardown |
+| failure-journal | log-failure |
+| harness-keeper | cc-catch-up（slash command の `/harness-keeper:catch-up` では 1 回）・claude-code-setup・claude-md-improver・eval-runner |
+| issue-workflow | dashboard・discover・follow-up・init・issue-design・knowledge-lint・linear-maintain・maintain・retrospective |
+| living-spec-workflow | living-spec・living-spec-maintain（deprecated） |
+| notebooklm-workflow | notebook-query-assistant・notebook-source-adder |
+| plugin-feedback | feedback-issue |
+| project-hub | hub-living-spec・living-spec-maintain |
+| spec-advisor | spec-advise |
+| writing-polish | structure-review |
+
+### プラグインごと
+
+| プラグイン | skill の起動 | hook の注入 | hook の停止 |
+|---|---|---|---|
+| code-review | 649 | 16 | 0 |
+| writing-polish | 531 | 243 | 0 |
+| dev-workflow | 329 | 31 | 0 |
+| issue-workflow | 324 | 717 | 0 |
+| project-hub | 219 | 1422 | 0 |
+| design-doc | 44 | 0 | 0 |
+| feature-dev | 43 | 378 | 0 |
+| plugin-manager | 27 | 480 | 0 |
+| plugin-feedback | 15 | 0 | 0 |
+| harness-keeper | 6 | 0 | 0 |
+| failure-journal | 3 | 971 | 0 |
+| doc-freshness | 3 | 241 | 0 |
+| adr-keeper | 3 | 0 | 0 |
+| bdd-spec | 2 | 0 | 0 |
+| spec-advisor | 0 | 897 | 0 |
+| guardrail-protect | 0 | 14 | 608 |
+| notebooklm-workflow | 0 | 0 | 0 |
+| living-spec-workflow | 0 | 0 | 0 |
+
+帰属できなかった注入は 1091 件、マーケットプレイス外の hook の停止は 71 件。plugin-manager の起動 27 回は、
+どれも m2 の slash command から。
+
+### feature-dev の phase の Read
+
+起動 43 回に対し、phase 1 の Read は 10 回、phase 5 は 12 回、phase 6 は 15 回、phase 7 は 6 回。
+
+### Event Bus のイベントと完了率
+
+割合は、イベントの件数を対応する skill の起動回数で割ったもの。
+
+| イベント | 件数 | 起動 | 割合 |
+|---|---|---|---|
+| review:completed | 371 | 351 | 106% |
+| commit:created | 127 | 180 | 71% |
+| feature:implemented | 38 | 43 | 88% |
+| commit:receipt_checked | 108 | - | - |
+
+review:completed が起動の回数を超える理由は、まだ確かめていない。m2 の `/skill-doctor` との突き合わせも
+まだ行っていない。
 
 ## 結果（m1、2026-11-20 から 2026-12-20）
 
