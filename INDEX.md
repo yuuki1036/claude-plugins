@@ -15,19 +15,19 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [adr-keeper](#adr-keeper) | 0.4.3 | 1 | 1 | - | PreToolUse, SessionStart | - | 設計判断 (ADR) を append-only 蓄積 |
 | [bdd-spec](#bdd-spec) | 0.4.0 | 3 | 3 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 + テストへの変換 |
 | [harness-keeper](#harness-keeper) | 2.1.0 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
-| [code-review](#code-review) | 2.190.2 | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | - | 組み込みの /code-review を中核にしたコードレビュー |
+| [code-review](#code-review) | 2.191.0 | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | - | 組み込みの /code-review を中核にしたコードレビュー |
 | [design-doc](#design-doc) | 0.7.3 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
 | [dev-workflow](#dev-workflow) | 1.52.1 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
-| [doc-freshness](#doc-freshness) | 0.5.6 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
-| [failure-journal](#failure-journal) | 0.13.0 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
-| [feature-dev](#feature-dev) | 2.33.14 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
-| [guardrail-protect](#guardrail-protect) | 0.11.3 | - | - | - | PreToolUse, PostToolUse, Stop | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック + gh の読み取りで本文が欠ける書き方・transcript の grep 集計・設定と違う言語の応答を知らせる |
-| [issue-workflow](#issue-workflow) | 1.22.3 | 14 | 14 | 4 | 4 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
+| [doc-freshness](#doc-freshness) | 0.5.7 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
+| [failure-journal](#failure-journal) | 0.13.1 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
+| [feature-dev](#feature-dev) | 2.33.15 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
+| [guardrail-protect](#guardrail-protect) | 0.11.4 | - | - | - | PreToolUse, PostToolUse, Stop | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック + gh の読み取りで本文が欠ける書き方・transcript の grep 集計・設定と違う言語の応答を知らせる |
+| [issue-workflow](#issue-workflow) | 1.23.0 | 14 | 14 | 4 | 4 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
 | [living-spec-workflow](#living-spec-workflow) | 0.7.3 | 2 | 2 | - | - | - | **deprecated → project-hub** |
 | [notebooklm-workflow](#notebooklm-workflow) | 0.2.10 | 2 | 2 | - | SessionStart | ✓ | NotebookLM 連携（ソース追加・Q&A） |
 | [plugin-feedback](#plugin-feedback) | 1.4.0 | 1 | 1 | - | SessionStart | - | プラグイン改善要望を GitHub Issue 化 |
-| [plugin-manager](#plugin-manager) | 1.11.10 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
-| [project-hub](#project-hub) | 0.20.4 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
+| [plugin-manager](#plugin-manager) | 1.11.11 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
+| [project-hub](#project-hub) | 0.20.5 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
 | [spec-advisor](#spec-advisor) | 0.1.10 | 1 | 1 | - | SessionStart | - | 開発タスクから設計・計画系 spec をルーティング提案 |
 | [writing-polish](#writing-polish) | 0.13.0 | 2 | 2 | 1 | SessionStart | - | 文章を語句レベルで推敲・添削 + 計画書・報告書の組み立てレビュー |
 
