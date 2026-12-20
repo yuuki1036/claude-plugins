@@ -5,7 +5,7 @@
 （「⚠️ が出たときだけ行動する」契約が壊れると、既存の全警告の信頼度が落ちる）。
 
 - `frontmatter-guard.sh` — 対象 prefix 配下の .md だけを見る。プラグイン内部 doc は
-  CLAUDE.md 規約で frontmatter 対象外なので、**そこで鳴らないこと**が仕様
+  .claude/rules/skills.md の規約で frontmatter 対象外なので、**そこで鳴らないこと**が仕様
 - `stale-check.sh` — opt-in。config が無ければ**何もしない**。閾値は phase 別で、
   境界（ちょうど閾値なら鳴らない / 1 日超えたら鳴る）を両側から測る
 
@@ -62,7 +62,7 @@ class FrontmatterGuardTest(HookTestCase):
             self.assertSilent(self._run(root, p))
 
     def test_silent_outside_target_prefixes(self):
-        """**プラグイン内部 doc で鳴らない**（CLAUDE.md 規約で frontmatter 対象外）."""
+        """**プラグイン内部 doc で鳴らない**（.claude/rules/skills.md の規約で frontmatter 対象外）."""
         for rel in ("code-review/skills/review/SKILL.md", "README.md",
                     "docs/pipeline-design.md", ".claude/notes/memo.md"):
             with self.subTest(rel=rel), TempGitRepo() as root:

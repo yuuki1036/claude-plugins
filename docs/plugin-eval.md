@@ -1,6 +1,6 @@
 # plugin eval（出力品質の回帰）の運用
 
-CLAUDE.md「品質チェック」から、ケースを書く・足す・結果を読むときにだけ要る部分を移したもの。CLAUDE.md には起動口と鮮度ゲートだけを残している。
+CLAUDE.md「品質チェック」から、ケースを書く・足す・結果を読むときにだけ要る部分を移したもの。起動口と鮮度ゲートは `.claude/rules/evals.md` にある（evals のファイルを触ると読み込まれる）。
 
 `evals/runner.py`（スキル選択の回帰）が「正しいスキルが選ばれるか」を測るのに対し、こちらは「スキルが効いて回答が良くなったか」を**プラグインあり / なしの 2 アーム**で測る（Δ = with − without。judge は LLM 3 票の多数決）。ケースは `<plugin>/evals/<case>/prompt.md` + `graders/*.md`（`cd <plugin> && claude plugin eval init --bare <case>` で雛形。プロンプトは**自然言語で書く** — スラッシュコマンドは headless で落ちる）。実行は必ず起動口を通す:
 

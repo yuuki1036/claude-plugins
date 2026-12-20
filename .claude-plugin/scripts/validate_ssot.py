@@ -205,8 +205,8 @@ def check_requirements_vs_check_deps(manifests: dict[str, dict], errors: list[st
                     f"[deps:{name}] requirement '{req_name}' not found in check-deps.sh "
                     f"(expected: check_xxx \"{req_name}\" ...)"
                 )
-        # **逆方向も見る**（GitHub issue #177）: CLAUDE.md は「`check_xxx \"<name>\"` 形式の
-        # **一致**を検証する」と宣言しているが、実装は _requirements → check-deps.sh の
+        # **逆方向も見る**（GitHub issue #177）: 旧 CLAUDE.md は「`check_xxx \"<name>\"` 形式の
+        # **一致**を検証する」と宣言していたが、実装は _requirements → check-deps.sh の
         # 片方向だけだった（逆は `_requirements` が完全に空のときのみ）。そのため
         # 「スクリプトは必須依存として検査するのに宣言が無い」型が素通りしていた
         # （実例: code-review の check-deps.sh が python3 を required で検査しているのに
@@ -277,7 +277,7 @@ def check_docs_sync(manifests: dict[str, dict], errors: list[str]) -> None:
             errors.append("[docs:INDEX.md] ヘッダに「プラグイン数: N」の行が無い")
         elif int(count_m.group(1)) != len(plugin_names):
             # **文面に比較演算子を書かない**: 変異テストが等価変異として必ず拾い、
-            # 挙動が変わらないので必ず生存する（CLAUDE.md「散文に >= / <= を書かない」と同型）
+            # 挙動が変わらないので必ず生存する（.claude/rules/shell.md「散文に >= / <= を書かない」と同型）
             errors.append(
                 f"[docs:INDEX.md] ヘッダのプラグイン数が実体と違う: "
                 f"ヘッダ {count_m.group(1)} / 実体 {len(plugin_names)}"

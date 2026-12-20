@@ -1,7 +1,7 @@
 plugin: notebooklm-workflow
 # スラッシュコマンド（/notebook-add-source）はプロンプトに使わない。headless の
 # `claude -p` はプラグインのコマンドを登録しないため `Unknown command` で必ず落ちる
-# （認証とは無関係で loggedIn: true でも再現。CLAUDE.md の Gotchas 参照）。
+# （認証とは無関係で loggedIn: true でも再現。evals/README.md の Gotchas 参照）。
 # 旧 add-source-slash / query-slash は自然言語トリガーに置き換えた。
 #
 # expected_skill に 2 つ並ぶのは、このプラグインだけ command 名と skill 名が食い違って

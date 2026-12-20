@@ -498,7 +498,7 @@ class PythonBranchRulesTest(unittest.TestCase):
 class ShellEmbeddedPythonTest(unittest.TestCase):
     """`.sh` に埋め込まれた python（ヒアドキュメント / `python3 -c '...'`）.
 
-    **docstring の散文を変異させない**（CLAUDE.md Gotchas「散文に `>=` / `<=` を書かない」の
+    **docstring の散文を変異させない**（.claude/rules/shell.md「散文に `>=` / `<=` を書かない」の
     原因: 行内の近似は複数行文字列を追えず、散文の比較演算子が定義上 100% 生存する）ことと、
     **python の行には python の規則を当てる**ことを見る。
     """

@@ -399,7 +399,7 @@ class SkipReasonValidationTest(ScriptTestBase):
     """動的層の `skip_reason` の語彙検証（`missing_coverage` / #132 と同型）.
 
     **期待値はスクリプトの `SKIP_REASONS` を読まず、doc（`## 16`）から独立に書く** —
-    検証機構の期待値をその機構自身で作ると、壊れていても全件 pass する（CLAUDE.md）。
+    検証機構の期待値をその機構自身で作ると、壊れていても全件 pass する（.claude/rules/tests.md）。
     """
 
     def _payload(self, field: str, value, *, fired=False) -> dict:
@@ -5437,7 +5437,7 @@ class RetroGenerationRecallTest(RetroFixture):
 
         **実データで陽性セルの 3/3 が偽陽性だった。** 0 件率は構造的に上振れし、
         しかも古い版ほど欠測が多いので「新しい世代ほど recall が落ちた」を機構が
-        自分で作り出す（CLAUDE.md「0 と欠測を潰さない」）。
+        自分で作り出す（review-retro.sh の「0 件と欠測を潰さない」）。
         """
         self._events([self._row("opus-5", 8, 3), self._row("opus-5", 7, 2),
                       self._row("opus-5", 9, None)])          # 旧版 = 報告件数なし
