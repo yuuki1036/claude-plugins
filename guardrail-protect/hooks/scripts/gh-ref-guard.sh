@@ -28,7 +28,7 @@ input=$(safe_hook_input)
 tool_name=$(jq -r '.tool_name // empty' <<< "$input" 2>/dev/null || true)
 cmd=$(jq -r '.tool_input.command // empty' <<< "$input" 2>/dev/null || true)
 
-# **matcher 単独に依存しない**（CLAUDE.md Gotchas の二重ゲート規約）。ただし
+# **matcher 単独に依存しない**（`.claude/rules/hooks.md` の二重ゲート規約）。ただし
 # tool_name が無いときは弾かない（payload に載せない CC 版でガードごと無効化しない）
 if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
   safe_hook_error Validation "not a Bash tool: ${tool_name}"
@@ -98,7 +98,7 @@ print("\n".join(out))
 # 非ゼロは契約違反＝異常であり、そこを握り潰すと**ガードが黙って無効化される**
 # （実測: 検出器を消すと rc=0 / 出力 0 バイトで、既存 `pre-commit-guard.sh` が同条件で
 # 出す `Unexpected` 通知が消えていた）。代入は `&& rc=0 || rc=$?` の形にする
-# （`VAR="$(...)"; RC=$?` は `set -e` 下で ERR trap を踏む / CLAUDE.md Gotchas）
+# （`VAR="$(...)"; RC=$?` は `set -e` 下で ERR trap を踏む / `.claude/rules/shell.md`）
 detection=$(printf '%s\n%s' "$cmd" "$body_file_contents" \
   | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-stale-refs.py" "$repo_root") && rc=0 || rc=$?
 if [ "$rc" -ne 0 ]; then

@@ -31,7 +31,7 @@ input=$(safe_hook_input)
 tool_name=$(jq -r '.tool_name // empty' <<< "$input" 2>/dev/null || true)
 cmd=$(jq -r '.tool_input.command // empty' <<< "$input" 2>/dev/null || true)
 
-# **matcher 単独に依存しない**（CLAUDE.md Gotchas の二重ゲート規約）。ただし
+# **matcher 単独に依存しない**（`.claude/rules/hooks.md` の二重ゲート規約）。ただし
 # **tool_name が無いときは弾かない** — payload に tool_name を載せない CC 版で
 # ガードごと無効化するのは、防ごうとしている暴発より悪い
 if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then

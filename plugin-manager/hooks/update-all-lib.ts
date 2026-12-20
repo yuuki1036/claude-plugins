@@ -67,7 +67,7 @@ export function parseConfig(text: string | null): Config {
   try {
     const d = JSON.parse(text) as Record<string, unknown>
     const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
-    // jq の `//` と違い、false をそのまま false として読む（CLAUDE.md の Gotcha）
+    // jq の `//` と違い、false をそのまま false として読む（`.claude/rules/shell.md`）
     return { autoMigrate: d.auto_migrate !== false, ignorePlugins: strs(d.ignore_plugins), ignoreMarketplaces: strs(d.ignore_marketplaces) }
   } catch {
     return def

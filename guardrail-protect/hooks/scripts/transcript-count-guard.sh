@@ -23,7 +23,7 @@ input=$(safe_hook_input)
 tool_name=$(jq -r '.tool_name // empty' <<< "$input" 2>/dev/null || true)
 cmd=$(jq -r '.tool_input.command // empty' <<< "$input" 2>/dev/null || true)
 
-# **matcher 単独に依存しない**（CLAUDE.md Gotchas の二重ゲート規約）
+# **matcher 単独に依存しない**（`.claude/rules/hooks.md` の二重ゲート規約）
 if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
   safe_hook_error Validation "not a Bash tool: ${tool_name}"
 fi

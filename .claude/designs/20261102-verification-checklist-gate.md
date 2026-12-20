@@ -65,7 +65,7 @@ tags: [issue-workflow, feature-dev, dev-workflow, ui-verify, verification, hook,
 - **置き場の gitignore**: `.claude/verification/.gitignore`（中身は `*`）は今は ui-verify の初回実行で作られる（`ui-verify/references/modes/verify.md` の (e)。分ける前は `ui-verify/SKILL.md:326`）。チェックリストは ui-verify より先に作られるので、記録スクリプトの `add` も同じ .gitignore を作る
 - **画面のファイルの判定は `UI_PATH_ERE` だけ**: `ui-paths.sh:10-13` は `UI_SCRIPT_ERE` を「hook には使わない」と明記している（画面に触れない .ts でも鳴る）。block する gate はなおさら使わない。ui-paths.sh の冒頭の「他所へ複製しない」は、正本を `.claude-plugin/lib/` に移して byte 検査で片方だけの修正を止める形に書き換える
 - **hook の fail-closed**: PreToolUse の hook は、exit 2 以外の非ゼロでも timeout でも止めずに通る（`guardrail-protect/README.md:182-186`）。safe-hook.sh の ERR trap と `safe_hook_error` はすべて exit 0 で終わる（`safe-hook.sh:72-90, 145-150`）。commit gate の hook は `public-leak-guard.sh:55-56` と同じく ERR trap を上書きし、safe-hook の縮退を使わない
-- hook は matcher / `if:` に単独で依存せず、tool_input で自己判定する（CLAUDE.md Gotchas）
+- hook は matcher / `if:` に単独で依存せず、tool_input で自己判定する（`.claude/rules/hooks.md`）
 - **既存 ADR との衝突**: ADR-20261020221214 の決定 1 は「スクショが要る回に chrome-devtools が起動できなければ、他の基盤で続けて証跡なし」とする。チェックリストの UI 項目に限り、この fallback を禁止する（新しい ADR で決定 1 の一部を supersede する。ADR 候補 1）。チェックリストが無い回の ui-verify の挙動は変えない
 
 ## 採用案

@@ -17,7 +17,7 @@ safe_hook_init "failure-journal:subagent-start-rule"
 
 INPUT=$(safe_hook_input)
 
-# hooks.json のイベント指定だけに頼らず、payload のイベント名で自己判定する（CLAUDE.md Gotchas）
+# hooks.json のイベント指定だけに頼らず、payload のイベント名で自己判定する（`.claude/rules/hooks.md`）
 EVENT=""
 if command -v jq >/dev/null 2>&1; then
   EVENT=$(jq -r '.hook_event_name // empty' <<< "$INPUT" 2>/dev/null || true)

@@ -170,7 +170,7 @@ jq -nc --arg ts "$ts" --arg u "$umbrella" --argjson subs "$subs_json" --arg ref 
 実在する別の issue を指しており、存在検査を通ってしまう）。`vNEXT` プレースホルダと同じく
 **書く側の手順**で消す型。
 
-**隣接するがサブ tag にしない型**: 「他者（subagent / スクリプト / 集計）の出力を検算せず典拠として採用」は 5 つ目のサブ tag にせず、既存 tag `misread-or-trusted-bad-output` に寄せる。還流先が CLAUDE.md の「subagent の事実主張は採用前に一次ソースへ当てる」で規約層に既存で、分割基準（還流先が 2 つ以上に割れる）を満たさないため。切り分けは**典拠が誰の出力か**: 自分が読んだ記録から断定 → `stale-record-read-as-current` / 他者の出力を検算せず採用 → `misread-or-trusted-bad-output`。新設すると既存の実績から引き剥がされて閾値に届かなくなる。**この判定は `redirects` に入れて起票側へ降ろす**（散文に書いても降りないのが本節の教訓）。
+**隣接するがサブ tag にしない型**: 「他者（subagent / スクリプト / 集計）の出力を検算せず典拠として採用」は 5 つ目のサブ tag にせず、既存 tag `misread-or-trusted-bad-output` に寄せる。還流先が CLAUDE.md の「コスト×精度パイプライン設計指針」の「subagent が報告した外部仕様・既定値・バージョン・数値は…一次ソースで確かめる」で規約層に既存で、分割基準（還流先が 2 つ以上に割れる）を満たさないため。切り分けは**典拠が誰の出力か**: 自分が読んだ記録から断定 → `stale-record-read-as-current` / 他者の出力を検算せず採用 → `misread-or-trusted-bad-output`。新設すると既存の実績から引き剥がされて閾値に届かなくなる。**この判定は `redirects` に入れて起票側へ降ろす**（散文に書いても降りないのが本節の教訓）。
 
 ## append 手順（正準）
 

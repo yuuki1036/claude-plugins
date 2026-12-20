@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.11.11] - 2026-12-20
+
+### Changed
+
+- リポジトリの CLAUDE.md を短くした（GitHub issue #694）。update-all の hook が指していた CLAUDE.md の Gotcha（jq の `//` で真偽値を読まない）は `.claude/rules/shell.md` へ移ったので、参照を直した
+
 ## [1.11.10] - 2026-12-08
 
 ### Fixed

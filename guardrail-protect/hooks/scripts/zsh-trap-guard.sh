@@ -35,7 +35,7 @@ cmd=$(jq -r '.tool_input.command // empty' <<< "$input" 2>/dev/null || true)
 # 語頭の = の検査を Claude Code の版で切り替えるのに使う（detect-zsh-traps.py の docstring）
 transcript=$(jq -r '.transcript_path // empty' <<< "$input" 2>/dev/null || true)
 
-# **matcher 単独に依存しない**（CLAUDE.md Gotchas の二重ゲート規約）
+# **matcher 単独に依存しない**（`.claude/rules/hooks.md` の二重ゲート規約）
 if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
   safe_hook_error Validation "not a Bash tool: ${tool_name}"
 fi
@@ -55,7 +55,7 @@ blocking=$(grep -v '^echo-escape	' <<< "$detection" | cut -f2- || true)
 advisory=$(grep '^echo-escape	' <<< "$detection" | cut -f2- || true)
 
 if [ -n "$blocking" ]; then
-  # `[ ] && …` を `$( )` の最後に置かない（CLAUDE.md Gotchas）
+  # `[ ] && …` を `$( )` の最後に置かない（`.claude/rules/shell.md`）
   lines=$(sed 's/^/  - /' <<< "$blocking")
   if [ -n "$advisory" ]; then lines="${lines}"$'\n'$(sed 's/^/  - /' <<< "$advisory"); fi
   cat >&2 <<EOF
