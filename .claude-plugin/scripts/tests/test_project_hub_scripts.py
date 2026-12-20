@@ -2199,11 +2199,26 @@ class CrossProjectTest(HubTestBase):
         self.cross("--mark")
         res = self.run_hub("inject", stdin=json.dumps({"session_id": SID_HUB, "source": "compact"}))
         self.assertEqual(res.returncode, 0, res)
-        # 同じ hub の pj3 の節も「なし」を出すので、assertIn では pj の節を見たことにならない
+        # cross の行しか増えていなければ、pj も pj3 も「生成後」の節を出さない
         self.assertNotRegex(res.stdout, r"増えた journal（kind 別）: [^\n]*cross", "cross の行を注入の数に入れない")
-        self.assertEqual(res.stdout.count("増えた journal（kind 別）: なし"), 2)
+        self.assertNotIn("state.md の生成後", res.stdout, "cross の行は増えた数に入れない（入れば節が出る）")
         state = (self.pdir / "state.md").read_text(encoding="utf-8")
         self.assertNotIn("|---|---|---|", state.split("## journal")[1], "cross の行しか無いときに空の表を出さない")
+
+    def test_pending_that_shrank_without_journal_rows_is_injected(self):
+        """report は journal を書かずに inbox から消えることがある（ingest が invalid・重複を片付ける）。
+        その回は state.md の件数が古いので、節を出して今の件数を示す（GitHub issue #694）."""
+        (self.pdir / "inbox").mkdir(exist_ok=True)
+        stray = self.pdir / "inbox" / "stray.json"
+        stray.write_text("{", encoding="utf-8")
+        self.ok("render", "--project", "pj")
+        self.assertIn("- 未取り込みの report: 1 件", (self.pdir / "state.md").read_text(encoding="utf-8"))
+        res = self.run_hub("inject", stdin=json.dumps({"session_id": SID_HUB, "source": "compact"}))
+        self.assertNotIn("state.md の生成後", res.stdout, "件数が state.md のままなら節を出さない")
+        stray.unlink()
+        res = self.run_hub("inject", stdin=json.dumps({"session_id": SID_HUB, "source": "compact"}))
+        self.assertIn("state.md の生成後", res.stdout)
+        self.assertIn("- 未取り込みの report: 0 件", res.stdout.split("state.md の生成後")[1])
 
     def test_an_unreadable_project_keeps_its_mark(self):
         self.work("pj2", SID_B, "worker-b", "#412", ["shared.txt"])
@@ -3706,7 +3721,11 @@ class DecisionsAndWaitingTest(HubTestBase):
                          "閉じた sub は外し、閉じられなかった sub は残す")
         state_md = (self.pdir / "state.md").read_text(encoding="utf-8")
         self.assertIn("sub が待っている PR: 1 件", state_md, "close-sub の記録だけで state.md の件数も waiting と揃える")
-        self.assertIn("閉じた（最後は ready_for_review）", state_md, "sub の表でも閉じた sub を作業中に見せない")
+        sub_table = state_md.split("## sub", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("（閉じた sub 1 件は表に出さない。登録は sessions/）", sub_table,
+                      "閉じた sub は件数だけ載せる（state.md は hub の SessionStart に毎回注入される）")
+        self.assertEqual(sum(1 for line in sub_table.splitlines() if line.startswith("| ") and "---" not in line), 2,
+                         "表は見出しと閉じられなかった sub の 1 行だけ（閉じた sub の行を出さない）")
         working = {s["session_id"]: s["working"] for s in self.ok("worktrees", "--project", "pj")["sessions"]}
         self.assertEqual((working[SID_A], working[SID_B]), (False, True),
                          "done でないまま閉じた sub を作業中に数えない（worktree と重なりの判定に残さない）")

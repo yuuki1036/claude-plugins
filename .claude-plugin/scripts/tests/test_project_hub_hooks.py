@@ -90,7 +90,7 @@ class InjectStateTest(HookTestCase):
         self.make_project(state=self.STATE)
         res = self.fire(source="compact")
         self.assertIn("- 表の本文", res.stdout)
-        self.assertIn("増えた journal（kind 別）: なし", res.stdout)
+        self.assertNotIn("state.md の生成後", res.stdout, "journal が増えず、未取り込みの件数も state.md のままの回は節ごと出さない")
 
     def test_subagent_compaction_in_the_hub_is_silent(self):
         """sub の payload の session_id は hub と同じ。agent_id があれば hub の状態を入れない（GitHub issue #486）."""
