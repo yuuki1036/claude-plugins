@@ -14,7 +14,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。
 - 機械層の検査の並びの正本は `machine-layer.sh`（exit 0 緑 / 1 検出 / 2 判定不能）。Stop hook（`auto-quality-check.sh`）と self-review の前段の両方がこれを呼ぶ
 - `.claude/` はリポジトリローカルの設定で、プラグインではない（git 追跡下）。`settings.json`（Stop hook と PR の即時マージの deny）、`rules/`、`review-oracles.sh` / `doc-checks.sh` / `mutation-test.sh`（どれも存在自体が opt-in の宣言）、`commands/` `skills/`（配布しない自前の /quality-check）、`adr/` `designs/`（この repo 自身の設計判断と設計書）
 - `docs/` は横断の設計指針（pipeline-design / rule-placement / skill-writing / event-bus / shared-state / testing-pitfalls / ssot-pin / plugin-eval / issue-workflow-migration と session-reports/）
-- `INDEX.md` はプラグイン詳細の一覧で、plugin.json との一致を検証される。下の表は記載漏れだけを検証される
+- `INDEX.md` はプラグイン詳細の一覧で、plugin.json との一致を検証される。下の表は `validate_ssot.py` が記載漏れを、`/quality-check` が数を確かめる
 
 ## プラグイン一覧
 
@@ -59,7 +59,7 @@ pip install jsonschema pyyaml
 - プラグインの内容を変えたら plugin.json の version を上げ、CHANGELOG.md（Keep a Changelog 形式。`feat` → Added / `fix` → Fixed / `refactor` → Changed / `chore` は原則省く）も同時に書く。上げないと使う側で更新が検知されない。pre-commit が止める
 - 主な経路は、CHANGELOG のエントリを `## [vNEXT]` の見出しで書いてから `bash .claude-plugin/scripts/bump-version.sh {plugin-name} --sync`（plugin.json / marketplace.json / INDEX.md / CHANGELOG.md を同時に更新し、vNEXT を patch の次版へ解決する。minor / major は level を指定）
 - 版の上げ幅は変更したファイルの種類で決める。commit type が `docs` で、変更が `*.md` と version / CHANGELOG だけなら PATCH。MINOR を当てると `plugin-manager:update-all` の利用者に「機能追加が入った」と誤った合図を送る（pre-commit は bump の有無しか見ない）
-- プラグイン配下の md / sh / py に書く版ラベルは `vNEXT` と書き、具体的な版番号を手書きしない（書く時点では値が確定しておらず、実測で 3 回再発した）。`bump-version.sh` がそのプラグイン配下だけを実版へ置き換え、`validate_plugin_quality.py` が bump 済みなのに残っている `vNEXT` を止める。行内コード・フェンスの中は置き換えも検出もされないので、`references/prompts/*.md` のようにフェンスで丸ごと囲った doc では版ラベルを使わず issue 番号で参照する。repo 直下の共通スクリプトと docs はプラグインの版に属さないので、版ラベルを持たせず issue 番号か設計ノートへのパスで参照する（経緯: `code-review/references/design-notes/pending-optimizations.md ## 9`）
+- プラグイン配下の md / sh / py に書く版ラベルは `vNEXT` と書き、具体的な版番号を手書きしない（書く時点では値が確定しておらず、実測で 3 回再発した）。`bump-version.sh` がそのプラグイン配下だけを実版へ置き換え、`validate_plugin_quality.py` が bump 済みなのに残っている `vNEXT` を止める。行内コード・フェンスの中は置き換えも検出もされないので、`references/prompts/focus/*.md` のようにフェンスで丸ごと囲った doc では版ラベルを使わず issue 番号で参照する。repo 直下の共通スクリプトと docs はプラグインの版に属さないので、版ラベルを持たせず issue 番号か設計ノートへのパスで参照する（経緯: `code-review/references/design-notes/pending-optimizations.md ## 9`）
 - plugin.json の version / description を変えたら marketplace.json も同期し、依存先が変わったら `_requirements` と `check-deps.sh` の両方を直す。どちらも `validate-ssot.sh` が止める
 
 ## プラグイン開発ルール

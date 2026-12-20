@@ -2,6 +2,7 @@
 paths:
   - "*/hooks/**"
   - ".claude-plugin/lib/safe-hook.sh"
+  - ".claude-plugin/scripts/auto-quality-check.sh"
   - ".claude-plugin/scripts/tests/hook_harness.py"
   - ".claude-plugin/scripts/tests/test_*_hooks.py"
 ---
