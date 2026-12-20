@@ -148,9 +148,9 @@ HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid 2>/dev/null)
 
 変更ファイルパスから対応する `{dir}/AGENTS.md` を探索し、該当層だけを reviewer プロンプトに同梱する。リポジトリ全体の AGENTS.md / CLAUDE.md を毎回フルロードせず、変更があった層のみ拾うことで reviewer 入力 token を典型 30〜50% 削減する。
 
-**探索は `triage-signals.sh` が Phase 0 で済ませている**（`## agents-md` セクション）。オーケストレーターは別途 bash を走らせず、ダイジェストのその行をそのまま使う。ロジック（変更ファイルの親ディレクトリから root まで遡って `AGENTS.md` / `CLAUDE.md` を拾い、`sort -u` する）はスクリプト側が正本。
+**探索は `triage-signals.sh` が Phase 0 で済ませている**（`## agents-md` セクション）。オーケストレーターは別途 bash を走らせず、ダイジェストのその行をそのまま使う。ロジック（変更ファイルの親ディレクトリから root まで遡って `AGENTS.md` / `CLAUDE.md` を拾い、`sort -u` する。`.claude/rules/` の規約は、frontmatter の `paths:` が変更ファイルに当たるものと `paths:` を持たないものを足す（`scripts/lib/rules_for_paths.py`））はスクリプト側が正本。
 
-ヒットした**ファイルのパス一覧**を、各 reviewer のプロンプトに `## 該当層の AGENTS.md / CLAUDE.md` セクションとして渡し、「最初に Read せよ」と明示する（`## 3.5`。既にディスク上にあるファイルなので本文をプロンプトへ転記しない — reviewer 体数ぶんの複製がそのまま消える）。オーケストレーター自身は読む必要がない。AGENTS.md が無いリポジトリでは `## agents-md` が空になるだけで no-op（後方互換）。
+ヒットした**ファイルのパス一覧**を、各 reviewer のプロンプトに `## 該当層の AGENTS.md / CLAUDE.md` セクション（`.claude/rules/` の規約を含む）として渡し、「最初に Read せよ」と明示する（`## 3.5`。既にディスク上にあるファイルなので本文をプロンプトへ転記しない — reviewer 体数ぶんの複製がそのまま消える）。オーケストレーター自身は読む必要がない。AGENTS.md / CLAUDE.md も、当たる `.claude/rules/` の規約も無いリポジトリでは `## agents-md` が空になるだけで no-op（後方互換）。
 
 ## 5. reviewer 起動の共通詳細
 

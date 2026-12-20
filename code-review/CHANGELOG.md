@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.191.0] - 2026-12-20
+
+### Added
+
+- **`triage-signals.sh` の `## agents-md` に、変更ファイルに効く `.claude/rules/` の規約を足した**（GitHub issue #694）。Claude Code は `.claude/rules/` の md を、frontmatter の `paths:` が当たるファイルを読んだときに読み込む（`paths:` が無ければ常に）。reviewer には AGENTS.md / CLAUDE.md だけを渡していたので、CLAUDE.md から `.claude/rules/` へ移った規約を reviewer が見ていなかった。`paths:` の glob が変更ファイルに当たる規約と、`paths:` を持たない規約のパスを足す（`scripts/lib/rules_for_paths.py`）。名前を変えたファイルは移動先のパスで当てる。`.claude/rules/` の外を指す symlink の規約は出さない（reviewer が Read するパスなので、repo の中の `.env` を指すものも含む）。規約は第三者の PR も持ち込むので、`{a,b}` の展開は 1 つの規約で 1,000 パターンまでにし、続く `**/` は 1 つに畳む。`paths:` の項目の YAML の行末コメントは glob に含めない。層の規約シグナル（layer-responsibility）の照合の相手には入れず、これまでどおり AGENTS.md / CLAUDE.md だけで数える。`scripts/lib/doc_locate.py` の複製も、`.claude/rules/` の下の md を規約（`rule`）に分ける正本に合わせた。`docs/.claude/rules/x.md` のように仕様の置き場の下にある規約も `rule` になり、仕様整合の照合元（spec）からは外れる
+
+### Changed
+
+- リポジトリの CLAUDE.md を短くした（GitHub issue #694）。ファイルの種類ごとの規約は `.claude/rules/` へ、Event Bus の表は `docs/event-bus.md` へ移った。消えた節を指していた参照を移り先へ直した（Gotchas の `set -e` の項目・推敲の足場・水準を先に測る規約・初回で偽陽性が出る warning を入れない規約）
+
 ## [2.190.2] - 2026-12-19
 
 ### Fixed

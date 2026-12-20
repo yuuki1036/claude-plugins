@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @1b8745f4 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#4 @5e6a3406 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @f7ee5c1f -->
+<!-- SSOT: code-review/references/orchestration-guide.md#4 @7e949c50 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @5fbf0bb9 -->
 <!-- SSOT: code-review/references/triage-guide.md#2.6 @cda7d57d -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
 ### 2. diff の保存とシグナルダイジェストの取得
@@ -26,7 +26,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 
 **`fetch-past-reviews.sh` がパスを出したら、Step 4 の共通ブロックに `past_reviews_file=<そのパス>` として入れる**（読み方の規約は reviewer-common.md「過去 PR の指摘」）。何も出さない回（コメント 0 件・GitHub に届かない repo）は入れない。`skip:` の 1 行は欠損観点ではないので `missing_coverage` に記録しない
 
-**`set -e` を張らないこと**（CLAUDE.md Gotchas の ERR trap family。前段が落ちても後段は無害に空で返る）。
+**`set -e` を張らないこと**（`.claude/rules/shell.md` の `set -e` の落とし穴。前段が落ちても後段は無害に空で返る）。
 
 出力セクションと使い道:
 
@@ -38,7 +38,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 | `## files` | 変更ファイルの `class`(core/test/doc/gen) × review の種類（`implementation` / `instruction` / `document`。gen は `-` / triage-guide.md `## 2.6`）× 増減行数 | 仕様整合・コメント整合の担当ファイル（種類の列は記録用で、構成の判定には使わない） |
 | `## focus-signals` | 観点判定表（triage-guide.md `## 3`）のヒット数と根拠ファイル | Step 3 のコメント整合の起動判定（`comment-accuracy` と `behavior-change` の行だけを見る） |
 | `## surface` | high-risk surface 判定（`db-write` / `money-numeric` / `authz`） | payload の `recall_skeptic.surface` に写すだけ（起動には使わない） |
-| `## agents-md` | 変更ファイル階層でヒットした AGENTS.md / CLAUDE.md のパス | Step 4 の共通ブロック（仕様整合・コメント整合の reviewer へパス渡し。orchestration-guide.md `## 4`） |
+| `## agents-md` | 変更ファイル階層でヒットした AGENTS.md / CLAUDE.md と、変更ファイルに効く `.claude/rules/` の規約のパス | Step 4 の共通ブロック（仕様整合・コメント整合の reviewer へパス渡し。orchestration-guide.md `## 4`） |
 | `## decision-docs` | `design_doc=`（design-doc が有効か）・`decision_docs_total=`（決定系 doc の総数）と、決定系 doc（RFC / ADR / design doc）ごとの追加した語を持つ行の数（10 件まで） | Step 3 の design-review 委譲の起動判定（`design-review-guide.md` の 1 節） |
 | `## issue-ids` | branch 名から抽出した Issue ID | Step 3 の plan の `--issue-id`（Issue ファイルは plan が探す） |
 
