@@ -283,6 +283,7 @@ REF_RE = re.compile(r"(\$\{CLAUDE_PLUGIN_ROOT\}|\{\{PLUGIN_ROOT\}\})(/[^\s)`'\"]
 #   2. INDEX.md イベント表（event 集合）
 #   3. INDEX.md 各プラグイン詳細の `**publishes**:` 行（plugin×event ペア）
 EVENT_BUS_DOC = ROOT / "docs" / "event-bus.md"
+EVENT_BUS_TABLE_SECTION = "イベント命名規約とイベント表"
 INDEX_MD = ROOT / "INDEX.md"
 EVENT_PUBLISH_RE = re.compile(r'event_bus_publish\s+"([a-z][a-z_]*:[a-z][a-z_]*)"')
 EVENT_TABLE_ROW_RE = re.compile(r"^\|\s*`([a-z][a-z_]*:[a-z][a-z_]*)`\s*\|")
@@ -1221,15 +1222,22 @@ def _collect_published_pairs() -> set[tuple[str, str]]:
     return pairs
 
 
-def _events_in_table(path: Path) -> set[str] | None:
-    """`| \\`event\\` | ...` 形式の表行から event 名集合を収集する（読めなければ None）."""
+def _events_in_table(path: Path, section: str | None = None) -> set[str] | None:
+    """`| \\`event\\` | ...` 形式の表行から event 名集合を収集する（読めなければ None）.
+
+    section を渡すと、その文字列で始まる `## ` 見出しの節（次の `## ` 見出しまで）だけを読む.
+    docs/event-bus.md は表の例を別の節にも置きうる長い文書なので、正本の表の節に限る.
+    """
     if not path.is_file():
         return None
-    return {
-        m.group(1)
-        for line in read_text(path).splitlines()
-        if (m := EVENT_TABLE_ROW_RE.match(line))
-    }
+    lines = read_text(path).splitlines()
+    if section is not None:
+        start = next((i for i, l in enumerate(lines) if l.startswith("## " + section)), None)
+        if start is None:
+            return set()
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+        lines = lines[start + 1:end]
+    return {m.group(1) for line in lines if (m := EVENT_TABLE_ROW_RE.match(line))}
 
 
 def _collect_index_publishes() -> set[tuple[str, str]] | None:
@@ -1263,7 +1271,7 @@ def check_event_bus_sync(errors: list[str]) -> None:
 
     # doc 1 & 2: event 集合の双方向照合
     for label, table in (
-        ("docs/event-bus.md イベント表", _events_in_table(EVENT_BUS_DOC)),
+        ("docs/event-bus.md イベント表", _events_in_table(EVENT_BUS_DOC, EVENT_BUS_TABLE_SECTION)),
         ("INDEX.md イベント表", _events_in_table(INDEX_MD)),
     ):
         if table is None:
