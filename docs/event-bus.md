@@ -1,6 +1,24 @@
-# Event Bus 規約 — 詳細（責務・デバッグ・設計判断）
+# Event Bus 規約（命名・イベント表・永続化・API・責務）
 
-CLAUDE.md「Event Bus 規約」の詳細版。イベント命名規約とイベント表（機械照合対象）は CLAUDE.md 側が正本。永続化フォーマットと API はここが正本（CLAUDE.md の常駐量を減らすため移した）。
+Claude Code の hook を Pub/Sub の Message Bus として使うための規約。Classmethod「Claude Code マルチエージェントオーケストレーションパターン」記事の Message Bus パターンをローカルで実装したもの。イベント命名規約・イベント表・永続化フォーマット・API はここが正本。イベント表は `validate_plugin_quality.py` の event-bus-sync が実際の `event_bus_publish` の呼び出しと照合する（2026-12-20 に CLAUDE.md から移した。CLAUDE.md には要点だけを残す）。
+
+## イベント命名規約とイベント表（正本）
+
+`<domain>:<verb-past>` の snake_case。プラグインプレフィックスは **付けない**（subscriber が publisher を意識しない疎結合設計）。
+
+| イベント | 発火タイミング | publisher | 主な subscriber |
+|---|---|---|---|
+| `issue:completed` | Issue ファイルの status が completed に遷移 | issue-workflow | **issue-workflow:retrospective**（実装済） |
+| `feature:implemented` | feature-dev Phase 7 完了 | **feature-dev**（実装済） | -（fire-and-forget） |
+| `commit:created` | git commit 成功（PostToolUse Bash matcher で検知） | **dev-workflow**（実装済） | **issue-workflow:issue-maintain**（実装済） |
+| `review:completed` | code-review Step 7（レポート出力後） | **code-review**（実装済） | **issue-workflow:issue-maintain**（実装済） |
+| `failure:logged` | 再発しうる失敗を journal に記録 | **failure-journal**（実装済） | **issue-workflow:retrospective**（実装済） |
+| `commit:receipt_checked` | git commit の後に、commit した内容を直近の self-review でレビューした内容と照合（記録だけ） | **code-review**（実装済） | -（`code-review/scripts/receipt-report.sh` で集計） |
+
+### 責務の要点（詳細は下の「Publisher の責務」「Subscriber の責務」）
+
+- Publisher: payload は最小限の JSON（識別子のみ、本文を含めない）。副作用がある場合は冪等性キーを含める
+- Subscriber: `event_bus_tail` で読み出し自前で dedup。Hook 内での重い処理は禁止（別 skill / agent に委譲）
 
 ## 永続化
 
