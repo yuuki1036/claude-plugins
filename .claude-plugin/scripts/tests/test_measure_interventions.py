@@ -2,7 +2,8 @@
 
 使い捨ての `projects/<slug>/<session>.jsonl` を組み立てて本物を走らせ、summary.json と events.jsonl を見る。
 期待値は各テストが fixture から独立に書く（スクリプトの集計関数で期待値を作らない）。
-CLI では入力を作りにくい分岐だけは `load_script()` で関数を直接呼ぶ（MarketplacePlugins / Helpers）。
+CLI では入力を作りにくい分岐だけは `load_script()` で関数を直接呼ぶ（MarketplacePlugins / Helpers / HookCommands と
+HookInjections の public_plugin のテスト）。
 """
 
 from __future__ import annotations
@@ -16,10 +17,17 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import git_env
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / ".claude-plugin" / "scripts" / "measure-interventions.py"
 SLUG = "-Users-someone-Projects-secret-app"
+PLUGINS_SLUG = "-Users-someone-Projects-claude-plugins"
+# 使い捨てのリポジトリで git commit を打つ環境。利用者のグローバル設定（署名・hooksPath）を読ませない
+GIT_TEST_ENV = dict(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t",
+                    GIT_COMMITTER_EMAIL="t@example.com", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
 def human(text, ts="2026-11-01T00:00:00Z", **kw):
@@ -67,8 +75,9 @@ class Base(unittest.TestCase):
         return d
 
     def run_script(self, *args, expect=0):
+        # スクリプトは repo の git の履歴を読むので、git hook の中から回しても外の GIT_DIR を継がない
         p = subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.root), "--out", str(self.out), *args],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60, env=git_env.scrub())
         self.assertEqual(p.returncode, expect, p.stderr)
         return p
 
@@ -657,6 +666,570 @@ class Helpers(unittest.TestCase):
         self.assertEqual(self.mod.classify_answer(q, ["A", "B"]), ("multi", False))
         self.assertEqual(self.mod.classify_answer(q, ["A", "C"]), ("free-text", False))
         self.assertEqual(self.mod.classify_answer(q, ["C"]), ("free-text", False))
+
+
+def attachment(atype, content, ts="2026-11-01T00:00:00Z", event="SessionStart", command=None, **kw):
+    att = {"type": atype, "hookEvent": event, "content": content}
+    if command is not None:
+        att["command"] = command
+    row = {"type": "attachment", "timestamp": ts, "attachment": att}
+    row.update(kw)
+    return row
+
+
+def skill(name, tid="k", ts="2026-11-01T00:00:01Z"):
+    return assistant(tool_use("Skill", tid, {"skill": name}), ts=ts)
+
+
+class SkillRoutes(Base):
+    def test_each_route(self):
+        self.write([
+            skill("dev-workflow:pr", "k0"),  # 人の発話の前
+            human("作業して"),
+            skill("dev-workflow:diagnose", "k1"),
+            skill("dev-workflow:commit", "k2"),
+            human("次"),
+            attachment("hook_success", "issue-workflow:start で始めてください", event="UserPromptSubmit"),
+            human("続けて"),
+            skill("issue-workflow:start", "k3"),
+            human("<command-name>/code-review:self-review</command-name>"),
+            skill("code-review:comment-polish", "k4"),
+        ])
+        s = self.summary("--names")
+        self.assertEqual(s["skill_routes"], {
+            "dev-workflow:pr": {"none": 1}, "dev-workflow:diagnose": {"prompt": 1}, "dev-workflow:commit": {"skill": 1},
+            "issue-workflow:start": {"hook": 1}, "code-review:self-review": {"slash": 1},
+            "code-review:comment-polish": {"skill": 1},
+        })
+        for k, c in s["skill_routes"].items():
+            self.assertEqual(sum(c.values()), s["skill_activations"][k])
+
+    def test_none_wins_over_chain_and_chain_wins_over_hook(self):
+        self.write([skill("dev-workflow:pr", "k0"), skill("dev-workflow:commit", "k1")], session="auto")
+        self.write([human("作業して"), skill("dev-workflow:pr", "k0"),
+                    attachment("hook_additional_context", ["dev-workflow:commit を使う"], event="PostToolUse"),
+                    skill("dev-workflow:commit", "k1")], session="chain")
+        s = self.summary("--names")
+        self.assertEqual(s["skill_routes"]["dev-workflow:commit"], {"none": 1, "skill": 1})
+
+    def test_injection_of_an_earlier_turn_is_not_a_hook_route(self):
+        self.write([
+            human("作業して"),
+            assistant(say("はい")),
+            attachment("hook_additional_context", ["dev-workflow:commit を使う"], event="PostToolUse"),
+            assistant(say("終わり")),
+            human("別の依頼"),
+            skill("dev-workflow:commit"),
+        ])
+        self.assertEqual(self.summary("--names")["skill_routes"], {"dev-workflow:commit": {"prompt": 1}})
+
+    def test_short_name_needs_a_word_boundary(self):
+        for text, route in (("self-review を回す", "prompt"), ("/review を回す", "hook")):
+            with self.subTest(text=text):
+                self.write([human("作業して"), attachment("hook_additional_context", [text], event="PreToolUse"),
+                            skill("code-review:review")])
+                self.assertEqual(self.summary("--names")["skill_routes"], {"code-review:review": {route: 1}})
+
+    def test_session_start_and_stop_injections_are_not_hook_routes(self):
+        self.write([
+            attachment("hook_success", "issue-workflow:start で始めてください"),
+            human("作業開始"),
+            skill("issue-workflow:start", "k1"),
+            assistant(say("終わり")),
+            attachment("hook_additional_context", ["/code-review:self-review を回す"], event="Stop"),
+            human("別の依頼"),
+            skill("code-review:self-review", "k2"),
+            attachment("hook_success", "issue-workflow:start を使う", event="SessionStart"),
+            skill("issue-workflow:start", "k3"),
+        ])
+        self.assertEqual(self.summary("--names")["skill_routes"], {
+            "issue-workflow:start": {"prompt": 1, "skill": 1}, "code-review:self-review": {"prompt": 1}})
+
+    def test_session_start_in_the_middle_of_a_turn_is_not_a_hook_route(self):
+        # compact の後の SessionStart は人の発話の後・連鎖の外に届く
+        self.write([human("作業して"), attachment("hook_success", "issue-workflow:start を使う", event="SessionStart"),
+                    skill("issue-workflow:start")])
+        self.assertEqual(self.summary("--names")["skill_routes"], {"issue-workflow:start": {"prompt": 1}})
+
+    def test_prompt_submit_injection_is_carried_one_turn_only(self):
+        self.write([attachment("hook_success", "issue-workflow:start で始めて", event="UserPromptSubmit"),
+                    human("次"), human("別件"), skill("issue-workflow:start")])
+        self.assertEqual(self.summary("--names")["skill_routes"], {"issue-workflow:start": {"prompt": 1}})
+
+    def test_short_slash_name_is_deduplicated_and_resume_is_not_none(self):
+        self.write([human("<command-name>/self-review</command-name>"), skill("code-review:self-review", "k1")],
+                   session="a")
+        self.write([human("This session is being continued from a previous conversation."),
+                    skill("dev-workflow:commit", "k2")], session="b")
+        s = self.summary("--names")
+        self.assertEqual(s["skill_routes"], {"self-review": {"slash": 1}, "dev-workflow:commit": {"prompt": 1}})
+
+    def test_slash_body_calling_the_same_skill_counts_once(self):
+        self.write([human("<command-name>/code-review:self-review</command-name>"), skill("code-review:self-review", "k1"),
+                    skill("code-review:self-review", "k2")])
+        s = self.summary("--names")
+        self.assertEqual(s["skill_routes"], {"code-review:self-review": {"slash": 1, "skill": 1}})
+        self.assertEqual(s["skill_activations"], {"code-review:self-review": 2})
+
+    def test_bare_short_name_in_prose_is_not_a_hook_route(self):
+        for text, route in (("code-review の計測が start されたまま", "prompt"), ("git commit を直接打たない", "prompt"),
+                            ("issue-workflow:start で始める", "hook"), ("/start で始める", "hook"),
+                            ("/issue-workflow:start で始める", "hook"), ("x-issue-workflow:start", "prompt")):
+            with self.subTest(text=text):
+                self.write([human("作業して"), attachment("hook_additional_context", [text], event="PreToolUse"),
+                            skill("issue-workflow:start")])
+                self.assertEqual(self.summary("--names")["skill_routes"], {"issue-workflow:start": {route: 1}})
+
+    def test_resume_does_not_break_the_chain(self):
+        self.write([human("作業して"), skill("dev-workflow:pr", "k0"),
+                    human("I hit my usage limit while you were working, but it has reset now."),
+                    skill("dev-workflow:commit", "k1")])
+        self.assertEqual(self.summary("--names")["skill_routes"]["dev-workflow:commit"], {"skill": 1})
+
+    def test_builtin_slash_has_no_route_and_outside_names_are_hidden(self):
+        self.write([human("<command-name>/clear</command-name>"), human("作業して"), skill("work-plugin:deploy")])
+        s = self.summary()
+        self.assertEqual(s["skill_routes"], {"(other-skill)": {"prompt": 1}})
+        self.assertNotIn("work-plugin", (self.out / "summary.md").read_text(encoding="utf-8"))
+
+    def test_duplicate_uuid_and_out_of_window_are_not_counted(self):
+        row = {**skill("dev-workflow:pr"), "uuid": "u1"}
+        self.write([human("作業して"), row], session="a")
+        self.write([human("作業して"), row, skill("dev-workflow:commit", ts="2026-10-01T00:00:00Z")], session="b")
+        s = self.summary("--names", "--since", "2026-10-15")
+        self.assertEqual(s["skill_routes"], {"dev-workflow:pr": {"prompt": 1}})
+
+
+class PhaseReads(Base):
+    def read(self, path, tid="r"):
+        return assistant(tool_use("Read", tid, {"file_path": path}))
+
+    def test_reads_with_and_without_version_dir(self):
+        self.write([
+            human("作業して"),
+            self.read("/x/cache/mp/feature-dev/1.2.0/skills/feature-dev/references/phase-1.3.md", "r1"),
+            self.read("/repo/feature-dev/skills/feature-dev/references/phase-5.md", "r2"),
+            self.read("/repo/x/skills/other/references/phase-1.md", "r3"),
+            self.read("/repo/feature-dev/skills/feature-dev/references/phase-1.md.bak", "r4"),
+            self.read("/repo/feature-dev/skills/feature-dev/references/phase-8.md", "r5"),
+            assistant(tool_use("Bash", "b", {"file_path": "/repo/feature-dev/skills/feature-dev/references/phase-2.md"})),
+        ])
+        reads = self.summary()["phase_reads"]
+        self.assertEqual({p: n for p, n in reads.items() if n}, {"1.3": 1, "5": 1, "8": 1})
+        self.assertEqual(len(reads), 20)  # 19 の phase（0 件を含む）と定数に無い phase 8
+        md = (self.out / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| 4.8 | 追加 | 0 |", md)
+        self.assertIn("| 1 |  | 0 |", md)
+        self.assertIn("| 8 |  | 1 |", md)
+
+
+class HookInjections(Base):
+    def test_types_and_empty_content(self):
+        self.write([
+            attachment("hook_success", ""), attachment("hook_success", "  \n"),
+            attachment("hook_success", "[doc-freshness] stale"),
+            attachment("hook_additional_context", [], event="PreToolUse"),
+            attachment("hook_additional_context", [" ", ""], event="PostToolUse"),
+            attachment("hook_non_blocking_error", "[doc-freshness] x"),
+            # PreToolUse の素の stdout は Claude の文脈に入らない
+            attachment("hook_success", "[doc-freshness] /code-review:self-review を回す", event="PreToolUse"),
+            human("作業して"),
+        ])
+        self.assertEqual(self.summary()["hook_injections"], {"doc-freshness": {"SessionStart": 1}})
+
+    def test_attribution_by_command_and_by_text(self):
+        self.write([
+            attachment("hook_success", "## 設計・計画の spec ルーティング",
+                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/inject-advisor-rule.sh"),
+            # 消えた indie-workflow / linear-workflow も持っていた command なので、command では引かない
+            # （この repo の git の全履歴が要る。CI は fetch-depth: 0 で取る）
+            attachment("hook_success", "⚠️ プラグイン排他警告",
+                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/inject-rules.sh"),
+            attachment("hook_success", "issue-workflow backend: local",
+                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/inject-rules.sh"),
+            # 本文の名前が command の持ち主と違えば本文を採る
+            attachment("hook_success", "[guardrail-protect] x",
+                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/inject-advisor-rule.sh"),
+            # 9 つのプラグインが同じ command を持つので、本文の表記で引く
+            attachment("hook_success", "## 依存チェック (writing-polish)\n- x",
+                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-deps.sh"),
+            attachment("hook_success", "## 自己訂正の候補記録（failure-journal）", command="command hook 4"),
+            attachment("hook_success", "## project-hub: 未取り込み", event="UserPromptSubmit"),
+            attachment("hook_additional_context", ["code-review の計測が start されたまま"], event="Stop"),
+            human("作業して"),
+        ])
+        self.assertEqual(self.summary()["hook_injections"], {
+            "spec-advisor": {"SessionStart": 1}, "(unattributed)": {"SessionStart": 1},
+            "issue-workflow": {"SessionStart": 1}, "guardrail-protect": {"SessionStart": 1},
+            "writing-polish": {"SessionStart": 1},
+            "failure-journal": {"SessionStart": 1}, "project-hub": {"UserPromptSubmit": 1},
+            "code-review": {"Stop": 1},
+        })
+
+    def test_list_content_counts_each_element(self):
+        self.write([
+            attachment("hook_additional_context", ["[doc-freshness] stale", "[guardrail-protect] x", "push 前に"],
+                       event="PostToolUse"),
+            attachment("hook_additional_context", [{"text": "[doc-freshness] y"}], event="PostToolUse"),
+            human("作業して"),
+        ])
+        self.assertEqual(self.summary()["hook_injections"], {
+            "doc-freshness": {"PostToolUse": 2}, "guardrail-protect": {"PostToolUse": 1},
+            "(unattributed)": {"PostToolUse": 1}})
+
+    def test_empty_list_elements_are_not_counted(self):
+        self.write([attachment("hook_additional_context", ["[doc-freshness] x", " "], event="PostToolUse"),
+                    human("作業して")])
+        self.assertEqual(self.summary()["hook_injections"], {"doc-freshness": {"PostToolUse": 1}})
+
+    def test_unattributed_is_counted_and_visible(self):
+        self.write([
+            attachment("hook_success", "push 前にセルフレビュー", command="command hook 3"),
+            attachment("hook_additional_context", ["[work-plugin] x"], event="PreToolUse"),
+            human("作業して"),
+        ])
+        s = self.summary()
+        self.assertEqual(s["hook_injections"], {"(unattributed)": {"SessionStart": 1, "PreToolUse": 1}})
+        md = (self.out / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("帰属不明: 2 件", md)
+        self.assertNotIn("work-plugin", md)
+
+    def test_public_plugin_hides_outside_names_but_not_unattributed(self):
+        mod = load_script()
+        self.assertEqual(mod.public_plugin("work-plugin", frozenset({"a"}), False), "(other)")
+        self.assertEqual(mod.public_plugin("work-plugin", frozenset({"a"}), True), "work-plugin")
+        self.assertEqual(mod.public_plugin("(unattributed)", frozenset({"a"}), False), "(unattributed)")
+        self.assertEqual(mod.public_plugin("(non-plugin)", frozenset({"a"}), False), "(other)")
+        self.assertEqual(mod.public_plugin("gone", frozenset({"a"}), False, frozenset({"gone"})), "gone")
+
+    def test_duplicate_uuid_out_of_window_and_sidechain(self):
+        row = attachment("hook_success", "[doc-freshness] x", uuid="u1")
+        self.write([row, human("作業して")], session="a")
+        self.write([row, attachment("hook_success", "[doc-freshness] x", ts="2026-10-01T00:00:00Z"),
+                    attachment("hook_success", "[doc-freshness] x", isSidechain=True), human("作業して")], session="b")
+        self.assertEqual(self.summary("--since", "2026-10-15")["hook_injections"], {"doc-freshness": {"SessionStart": 1}})
+
+    def test_hook_block_comes_from_line_wins(self):
+        self.write([
+            human("作業して"), assistant(tool_use("Bash", "b1")),
+            tool_result("b1", "PreToolUse:Bash hook error: [bash /x/.claude/plugins/cache/mp/guardrail-protect/0.8.0/"
+                              "hooks/scripts/g.sh]: だめ\n\nThis hook comes from the adr-keeper@mp plugin."),
+        ])
+        self.assertEqual(self.summary()["by_kind"].get("hook-block:adr-keeper"), 1)
+
+
+class Events(Base):
+    def log(self, *lines):
+        path = Path(self.tmp.name) / "events.jsonl"
+        path.write_text("\n".join(x if isinstance(x, str) else json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+        return path
+
+    def test_counts_in_window_unreadable_and_payload_kept_private(self):
+        self.write([human("作業して", ts="2026-11-01T00:00:00Z")])
+        ev = self.log(
+            {"ts": "2026-11-01T00:00:00Z", "plugin": "code-review", "event": "review:completed", "payload": {"x": "秘密"}},
+            {"ts": "2026-11-02T00:00:00Z", "plugin": "code-review", "event": "review:completed", "payload": {}},
+            {"ts": "2026-09-01T00:00:00Z", "plugin": "code-review", "event": "review:completed", "payload": {}},
+            {"plugin": "x", "event": "commit:created"},
+            "{broken", "[1]", {"ts": "2026-11-01T00:00:00Z", "payload": {}},
+        )
+        s = self.summary("--since", "2026-10-01", "--events", str(ev), str(ev))
+        self.assertEqual(s["events"], {"review:completed": 2})
+        self.assertEqual(s["unreadable_event_lines"], 3)
+        for name in ("summary.json", "summary.md"):
+            self.assertNotIn("秘密", (self.out / name).read_text(encoding="utf-8"))
+
+    def test_completion_rate(self):
+        self.write([human("作業して"), skill("code-review:review", "k1"), skill("code-review:self-review", "k2")])
+        ev = self.log({"ts": "2026-11-01T00:00:00Z", "plugin": "code-review:self-review", "event": "review:completed"},
+                      {"ts": "2026-11-01T00:00:00Z", "plugin": "issue-workflow", "event": "issue:completed"})
+        self.summary("--events", str(ev))
+        md = (self.out / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| review:completed | 1 | 2 | 50% |", md)
+        self.assertIn("| issue:completed | 1 | - | - |", md)
+
+    def test_lines_copied_into_a_worktree_log_are_counted_once(self):
+        self.write([human("作業して")])
+        line = {"ts": "2026-11-01T00:00:00Z", "plugin": "code-review", "event": "review:completed"}
+        main = self.log(line, line)  # 同じファイルの中の同じ行は、同じ秒に 2 回出たイベントとして数える
+        wt = Path(self.tmp.name) / "wt.jsonl"
+        wt.write_text(json.dumps(line) + "\n" + json.dumps({**line, "ts": "2026-11-02T00:00:00Z"}) + "\n", encoding="utf-8")
+        self.assertEqual(self.summary("--events", str(main), str(wt))["events"], {"review:completed": 3})
+
+    def test_event_names_outside_the_marketplace_are_hidden(self):
+        self.write([human("作業して")])
+        ev = self.log({"ts": "2026-11-01T00:00:00Z", "plugin": "work-plugin:x", "event": "billing:sent"},
+                      {"ts": "2026-11-01T00:00:00Z", "event": "noplugin:done"},
+                      {"ts": "2026-11-01T00:00:00Z", "plugin": "code-review", "event": "review:completed"},
+                      {"ts": "2026-11-01T00:00:01Z", "plugin": "work-plugin", "event": "review:completed"})
+        # 同じイベント名でも、マーケットプレイス外のプラグインの行は (other) に入る
+        self.assertEqual(self.summary("--events", str(ev))["events"], {"(other)": 3, "review:completed": 1})
+        self.assertEqual(self.summary("--events", str(ev), "--names")["events"],
+                         {"billing:sent": 1, "noplugin:done": 1, "review:completed": 2})
+
+    def test_events_with_merge_exit_2_and_with_project_warn(self):
+        self.write([human("作業して")])
+        ev = self.log({"ts": "2026-11-01T00:00:00Z", "event": "review:completed"})
+        p = self.run_script("--merge", str(ev), "--events", str(ev), expect=2)
+        self.assertIn("併用できません", p.stderr)
+        p = self.run_script("--project", "secret", "--events", str(ev))
+        self.assertIn("--project は events.jsonl を絞らない", p.stderr)
+
+    def test_missing_file_exits_2_and_absent_without_flag(self):
+        self.write([human("作業して")])
+        p = self.run_script("--events", str(Path(self.tmp.name) / "none.jsonl"), expect=2)
+        self.assertIn("Event Bus のログを読めません", p.stderr)
+        s = self.summary()
+        self.assertNotIn("events", s)
+        self.assertNotIn("unreadable_event_lines", s)
+
+
+class UsageMerge(Base):
+    run_machine = Merge.run_machine
+
+    def test_old_summary_merges_and_warns(self):
+        a = self.run_machine([human("作業して"), skill("dev-workflow:pr")], "m1", "--names")
+        old = json.loads(a.read_text(encoding="utf-8"))
+        for k in ("skill_routes", "phase_reads", "hook_injections", "procedures"):
+            old.pop(k)
+        b = Path(self.tmp.name) / "old.json"
+        b.write_text(json.dumps(old), encoding="utf-8")
+        p = self.run_script("--merge", str(a), str(b))
+        self.assertIn("古い版の集計", p.stderr)
+        s = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(s["skill_routes"], {"dev-workflow:pr": {"prompt": 1}})
+        self.assertEqual(s["skill_activations"], {"dev-workflow:pr": 2})
+
+    def test_events_on_only_some_machines_warn(self):
+        a = self.run_machine([human("作業して")], "m1")
+        b = Path(self.tmp.name) / "b.json"
+        with_events = json.loads(a.read_text(encoding="utf-8"))
+        with_events["events"] = {"review:completed": 1}
+        b.write_text(json.dumps(with_events), encoding="utf-8")
+        p = self.run_script("--merge", str(a), str(b))
+        self.assertIn("1 番目の summary に events が無い", p.stderr)
+        self.assertNotIn("events が無い", self.run_script("--merge", str(b), str(b)).stderr)
+
+    def test_only_old_summaries_render_without_usage_sections(self):
+        a = self.run_machine([human("作業して")], "m1")
+        old = json.loads(a.read_text(encoding="utf-8"))
+        for k in ("skill_routes", "phase_reads", "hook_injections", "procedures"):
+            old.pop(k)
+        a.write_text(json.dumps(old), encoding="utf-8")
+        p = self.run_script("--merge", str(a), str(a))
+        self.assertNotIn("古い版", p.stderr)
+        self.assertNotIn("起動経路", (self.out / "summary.md").read_text(encoding="utf-8"))
+
+    def test_usage_counts_add_up(self):
+        rows = [attachment("hook_success", "[doc-freshness] x"), human("作業して"), skill("dev-workflow:pr"),
+                assistant(tool_use("Read", "r", {"file_path": "/f/skills/feature-dev/references/phase-6.md"}))]
+        a = self.run_machine(rows, "m1")
+        b = self.run_machine(rows, "m2")
+        self.run_script("--merge", str(a), str(b))
+        s = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(s["skill_routes"], {"dev-workflow:pr": {"prompt": 2}})
+        self.assertEqual(s["phase_reads"]["6"], 2)
+        self.assertEqual(s["hook_injections"], {"doc-freshness": {"SessionStart": 2}})
+        self.assertIn("| 6 |  | 2 |", (self.out / "summary.md").read_text(encoding="utf-8"))
+
+
+class Procedures(Base):
+    def bash(self, cmd, tid="b"):
+        return assistant(tool_use("Bash", tid, {"command": cmd}))
+
+    def test_three_procedures(self):
+        self.write([
+            human("作業して"),
+            self.bash("git commit -m x", "c1"),
+            skill("dev-workflow:git-commit-helper"),
+            self.bash("cd /r/claude-plugins && git -C /r/claude-plugins commit -m y", "c2"),
+            self.bash("git commit-tree abc", "c3"),
+            self.bash("gh issue view 1 --json title,body,comments", "i1"),
+            self.bash("gh issue view 2 --comments", "i2"),
+            self.bash("gh issue view 3 --json state", "i3"),
+            self.bash("gh pr create --fill", "p1"),
+            assistant(tool_use("mcp__ccd_pr__set_auto_merge", "a1")),
+        ], session="s1", slug=PLUGINS_SLUG)
+        self.write([human("作業して"), assistant(tool_use("mcp__github__create_pull_request", "p2"))],
+                   session="s2", slug=PLUGINS_SLUG)
+        self.write([human("作業して"), self.bash("git commit -m z"), self.bash("gh pr create")], session="s3")
+        self.assertEqual(self.summary()["procedures"], {
+            "commit_via_helper": {"met": 1, "total": 2}, "issue_view_json": {"met": 1, "total": 2},
+            "pr_auto_merge": {"met": 1, "total": 2}})
+        self.assertIn("| pr_auto_merge | 1 | 2 | 50% |", (self.out / "summary.md").read_text(encoding="utf-8"))
+
+    def test_strings_in_heredocs_and_quotes_are_not_commands(self):
+        self.write([
+            human("作業して"),
+            self.bash("python3 - <<'EOF'\nrun('gh issue view 1')\ngit commit -m x\nEOF", "h1"),
+            self.bash("echo 'gh pr create' && echo \"git commit\"", "h2"),
+            self.bash("cat > f <<EOF\ngh pr create\nEOF\ngh issue view 2 --comments", "h3"),
+            self.bash("GIT_EDITOR=true git -c core.editor=true commit --amend", "h4"),
+            self.bash("for n in 1 2; do /opt/homebrew/bin/gh issue view $n --json body; done", "h5"),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.summary()["procedures"], {
+            "commit_via_helper": {"met": 0, "total": 1}, "issue_view_json": {"met": 1, "total": 2},
+            "pr_auto_merge": {"met": 0, "total": 0}})
+
+    def test_commits_in_throwaway_and_other_repos_are_out_of_scope(self):
+        self.write([
+            human("作業して"),
+            self.bash("cd $T && git init -q && git commit -qm init", "t1"),
+            self.bash("git -c user.email=a@b commit -qm base", "t2"),
+            self.bash("cd ~/.claude/review-metrics && git commit -qm vocab", "t3"),
+            self.bash("git -C /x/other commit -m y", "t4"),
+            self.bash("cd /Users/x/claude-plugins && git commit -m z", "t5"),
+            self.bash("cd .claude-plugin/scripts/tests && git commit -m r", "t6"),
+            self.bash('cd "/Users/x/claude-plugins" && git commit -m q', "t7"),
+            self.bash("git commit -m a && cd /tmp", "t8"),
+            self.bash('echo "x; cd /tmp"; git commit -m e', "t9"),
+        ], slug=PLUGINS_SLUG)
+        # t5〜t9 は repo の中（絶対パスに claude-plugins / 相対パス / 引用符つき / commit の後の cd / 文字列の中の cd）
+        self.assertEqual(self.summary()["procedures"]["commit_via_helper"], {"met": 0, "total": 5})
+
+    def test_commit_command_parsing_edge_cases(self):
+        self.write([
+            human("作業して"),
+            self.bash("cat <<EOF > msg.txt && git commit -F msg.txt\nbody\nEOF", "h1"),
+            self.bash("tr a b <<<x\ngit commit -m y", "h2"),
+            self.bash("cd /tmp/x && ls\ncd /Users/y/claude-plugins && git commit -m z", "h3"),
+            self.bash("cd /Users/y/claude-plugins && ls; cd /tmp/x && git commit -m w", "h4"),
+            self.bash("gh issue view 12 --comments; gh pr view 3 --json body", "h5"),
+        ], slug=PLUGINS_SLUG)
+        p = self.summary()["procedures"]
+        self.assertEqual(p["commit_via_helper"], {"met": 0, "total": 3})  # h4 は最後の cd が外
+        self.assertEqual(p["issue_view_json"], {"met": 0, "total": 1})
+
+    def test_auto_merge_in_a_resumed_session_counts_for_the_original_pr(self):
+        shared = [human("作業して", uuid="u1"), {**self.bash("gh pr create --fill", "p1"), "uuid": "u2"}]
+        self.write(shared, session="a", slug=PLUGINS_SLUG)
+        self.write(shared + [{**assistant(tool_use("mcp__ccd_pr__set_auto_merge", "a1")), "uuid": "u3"}],
+                   session="b", slug=PLUGINS_SLUG)
+        self.assertEqual(self.summary()["procedures"]["pr_auto_merge"], {"met": 1, "total": 1})
+
+    def test_commit_skill_of_another_plugin_is_not_the_helper(self):
+        self.write([human("作業して"), skill("other-plugin:commit"), self.bash("git commit -m a")], slug=PLUGINS_SLUG)
+        self.assertEqual(self.summary()["procedures"]["commit_via_helper"], {"met": 0, "total": 1})
+
+    def test_helper_by_slash_and_short_name(self):
+        self.write([human("<command-name>/dev-workflow:commit</command-name>"), self.bash("git commit -m a")],
+                   session="a", slug=PLUGINS_SLUG)
+        self.write([human("作業して"), skill("git-commit-helper"), self.bash("git commit -m b")],
+                   session="b", slug=PLUGINS_SLUG)
+        self.assertEqual(self.summary()["procedures"]["commit_via_helper"], {"met": 2, "total": 2})
+
+    def test_only_this_repo_and_its_worktrees_are_in_scope(self):
+        rows = [human("作業して"), self.bash("git commit -m a")]
+        self.write(rows, session="a", slug="-Users-x-my-claude-plugins-fork")
+        self.write(rows, session="b", slug=PLUGINS_SLUG + "--claude-worktrees-feat-1")
+        self.assertEqual(self.summary()["procedures"]["commit_via_helper"], {"met": 0, "total": 1})
+
+    def test_helper_before_the_window_counts_and_commits_outside_do_not(self):
+        self.write([human("作業して", ts="2026-10-01T00:00:00Z"),
+                    assistant(tool_use("Skill", "k", {"skill": "dev-workflow:commit"}), ts="2026-10-01T00:00:01Z"),
+                    assistant(tool_use("Bash", "c0", {"command": "git commit -m a"}), ts="2026-10-01T00:00:02Z"),
+                    assistant(tool_use("Bash", "c1", {"command": "git commit -m b"}), ts="2026-11-01T00:00:00Z")],
+                   slug=PLUGINS_SLUG)
+        self.assertEqual(self.summary("--since", "2026-10-15")["procedures"]["commit_via_helper"], {"met": 1, "total": 1})
+
+    def test_procedures_add_up_in_merge(self):
+        rows = [human("作業して"), self.bash("gh issue view 1 --json body")]
+        self.write(rows, session="m1", slug="-Users-m1-claude-plugins")
+        self.write(rows, session="m2", slug="-Users-m2-claude-plugins")
+        outs = []
+        for label in ("m1", "m2"):
+            out = Path(self.tmp.name) / label
+            subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.root), "--out", str(out),
+                            "--project", f"{label}-claude"], check=True, capture_output=True, timeout=60)
+            outs.append(str(out / "summary.json"))
+        self.run_script("--merge", *outs)
+        s = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(s["procedures"]["issue_view_json"], {"met": 2, "total": 2})
+
+
+class HookCommands(unittest.TestCase):
+    def test_exec_form_ambiguity_and_broken_files(self):
+        mod = load_script()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+
+            def put(plugin, body):
+                (root / plugin / "hooks").mkdir(parents=True)
+                (root / plugin / "hooks" / "hooks.json").write_text(body, encoding="utf-8")
+
+            def hooks(*cmds):
+                return json.dumps({"hooks": {"SessionStart": [{"hooks": list(cmds)}]}})
+
+            put("a", hooks({"type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/a.sh"]},
+                           {"type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dup.sh"]},
+                           {"type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dup.sh"]},
+                           {"type": "command"}, "not-a-dict",  # command の無い要素は読み飛ばす
+                           {"type": "command", "command": "sh", "args": ["x.sh", 1]}))  # 文字列でない args はつながない
+            put("a2", "{broken")  # a の直後に読む壊れたファイル。a の中身を使い回さない
+            put("b", hooks({"type": "command", "command": 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/b.sh"'},
+                           {"type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/common.sh"]}))
+            put("c", hooks({"type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/common.sh"]}))
+            put("d", "{broken")
+            with mock.patch.dict(os.environ, git_env.scrub(), clear=True):
+                got = mod.load_hook_commands(root)
+            self.assertEqual(got, {
+                "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/a.sh": "a",
+                "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/dup.sh": "a",
+                "sh": "a",
+                "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/b.sh": "b",
+            })
+            # 履歴の中の壊れた hooks.json も、前のファイルの中身を使い回さずに読み飛ばす
+            ok = json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "old.sh"}]}]}})
+            empty = Path(d) / "empty"
+            empty.mkdir()
+            self.assertEqual(mod.load_hook_commands(empty, removed=[("x", ok), ("y", "{broken")]), {"old.sh": "x"})
+
+    def test_hooks_of_removed_plugins_make_commands_ambiguous(self):
+        mod = load_script()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            env = git_env.scrub(**GIT_TEST_ENV)
+
+            def git(*a):
+                subprocess.run(["git", *a], cwd=root, env=env, check=True, capture_output=True)
+
+            def put(plugin, *scripts):
+                (root / plugin / "hooks").mkdir(parents=True, exist_ok=True)
+                hooks = [{"type": "command", "command": "bash", "args": [f"${{CLAUDE_PLUGIN_ROOT}}/hooks/scripts/{x}"]}
+                         for x in scripts]
+                (root / plugin / "hooks" / "hooks.json").write_text(
+                    json.dumps({"hooks": {"SessionStart": [{"hooks": hooks}]}}), encoding="utf-8")
+
+            git("init", "-q")
+            put("new", "rules.sh", "own.sh")
+            put("old", "rules.sh")
+            put("evals/fixture", "own.sh")  # 直下でない hooks.json は消えても持ち主に数えない
+            git("add", "-A")
+            git("commit", "-qm", "a")
+            git("rm", "-rq", "old", "evals")
+            git("commit", "-qm", "b")
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(mod.load_hook_commands(root), {"bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/own.sh": "new"})
+
+    def test_shallow_clone_warns(self):
+        mod = load_script()
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "src", Path(d) / "dst"
+            src.mkdir()
+            env = git_env.scrub(**GIT_TEST_ENV)
+
+            def git(*a, cwd=src):
+                subprocess.run(["git", *a], cwd=cwd, env=env, check=True, capture_output=True)
+
+            git("init", "-q")
+            for i in range(2):
+                (src / "a.txt").write_text(str(i), encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-qm", str(i))
+            git("clone", "-q", "--depth", "1", f"file://{src}", str(dst), cwd=d)
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertIsNone(mod.shallow_warning(src))
+                self.assertIn("浅い clone", mod.shallow_warning(dst) or "")
 
 
 if __name__ == "__main__":
