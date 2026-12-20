@@ -4052,7 +4052,9 @@ class EventBusSyncTest(unittest.TestCase):
     def _run(self, doc_events: tuple[str, ...] | None) -> list[str]:
         _write(self.root, "INDEX.md", self._table("review:completed", "commit:created"))
         if doc_events is not None:
-            _write(self.root, "docs/event-bus.md", "# Event Bus\n\n" + self._table(*doc_events))
+            _write(self.root, "docs/event-bus.md",
+                   "# Event Bus\n\n## イベント命名規約とイベント表（正本）\n\n" + self._table(*doc_events)
+                   + "\n## デバッグ\n\n" + self._table("example:shown"))
         errors: list[str] = []
         v.check_event_bus_sync(errors)
         return errors
@@ -4070,6 +4072,11 @@ class EventBusSyncTest(unittest.TestCase):
         errors = self._run(("review:completed", "commit:created", "issue:completed"))
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("issue:completed", errors[0])
+
+    def test_tables_outside_the_canonical_section_are_ignored(self):
+        """正本の節の外にある例の表（デバッグの節の `example:shown`）は照合しない."""
+        self.assertEqual(self._run(("review:completed", "commit:created")), [])
+        self.assertNotIn("example:shown", v._events_in_table(v.EVENT_BUS_DOC, v.EVENT_BUS_TABLE_SECTION))
 
     def test_missing_event_bus_doc_is_an_error(self):
         errors = self._run(None)
