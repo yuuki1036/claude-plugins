@@ -312,6 +312,41 @@ class StaleCheckTest(HookTestCase):
                 self._doc(root, f".claude/designs/d{i}.md", validated=days_ago(99))
             self.assertFired(self._run(root), "3 件")
 
+    def test_lists_only_the_five_most_overdue(self):
+        """件数が増えても通知に並べるのは閾値を超えた日数の多い 5 件まで。残りは件数だけ出す（GitHub issue #694）."""
+        with TempGitRepo() as root:
+            self._setup(root, {"sessionStartCheck": True, "thresholds": {"current": 1}})
+            for i in range(7):
+                self._doc(root, f".claude/designs/d{i}.md", validated=days_ago(10 + i))
+            res = self._run(root)
+            self.assertFired(res, "7 件")
+            ctx = res.context
+            listed = [f"d{i}.md" for i in range(7) if f"d{i}.md" in ctx]
+            self.assertEqual(listed, [f"d{i}.md" for i in range(2, 7)], "超えた日数の多い 5 件だけを並べる")
+            self.assertLess(ctx.index("d6.md"), ctx.index("d2.md"), "超えた日数の多い順に並べる")
+            self.assertIn("ほか 2 件", ctx)
+
+    def test_target_doc_far_over_its_short_threshold_is_not_cut(self):
+        """経過日数でなく閾値を超えた日数で選ぶ。閾値の短い target の doc が、経過日数の長い current の doc に押し出されない."""
+        with TempGitRepo() as root:
+            self._setup(root, {"sessionStartCheck": True, "thresholds": {"current": 60, "target": 15}})
+            for i in range(5):
+                self._doc(root, f".claude/designs/c{i}.md", validated=days_ago(61 + i))
+            self._doc(root, ".claude/designs/t.md", validated=days_ago(50), phase="target")
+            ctx = self._run(root).context
+            self.assertIn("t.md", ctx, "35 日超えの target を並べる")
+            self.assertNotIn("c0.md", ctx, "1 日超えの current が切られる")
+            self.assertIn("ほか 1 件", ctx)
+
+    def test_five_or_fewer_are_all_listed_without_the_rest_line(self):
+        with TempGitRepo() as root:
+            self._setup(root, {"sessionStartCheck": True, "thresholds": {"current": 1}})
+            for i in range(5):
+                self._doc(root, f".claude/designs/d{i}.md", validated=days_ago(10 + i))
+            ctx = self._run(root).context
+            self.assertTrue(all(f"d{i}.md" in ctx for i in range(5)))
+            self.assertNotIn("ほか", ctx)
+
     def test_broken_config_falls_back_to_defaults(self):
         """config が壊れていても走査が止まらない（既定閾値に倒す）."""
         with TempGitRepo() as root:

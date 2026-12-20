@@ -306,7 +306,7 @@ class InjectRulesTest(HookTestCase):
             res = self.run_hook({"hook_event_name": "SessionStart"}, cwd=root)
             self.assertNotIn("{PLUGIN_ROOT}", res.stdout)
             script = self.plugin_root / "scripts" / "business-days.py"
-            self.assertIn(f"python3 {script} count", res.stdout)
+            self.assertIn(f"`python3 {script}` の `count`", res.stdout)
             self.assertTrue(script.is_file())
 
     # --- subagent の compaction（GitHub issue #486）---

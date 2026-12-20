@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.11.4] - 2026-12-20
+
+### Changed
+
+- リポジトリの CLAUDE.md を短くした（GitHub issue #694）。ファイルの種類ごとの規約は `.claude/rules/` へ、Event Bus の表は `docs/event-bus.md` へ移った。hook スクリプトのコメントが指していた「CLAUDE.md Gotchas」を、移り先へ直した。二重ゲートは `.claude/rules/hooks.md`、`set -e` の項目は `.claude/rules/shell.md`。挙動は変えていない
+
 ## [0.11.3] - 2026-12-19
 
 ### Changed

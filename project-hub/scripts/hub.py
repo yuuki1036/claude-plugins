@@ -117,6 +117,7 @@ FACT_ID_RE = re.compile(r"F(\d+)")
 DEFAULT_NAME_RE = re.compile(r"\S+-\d+")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 STATE_HEADER_RE = re.compile(r"^<!-- project-hub-state generated_at=(\S+) journal_lines=(\d+) -->$")
+STATE_PENDING_RE = re.compile(r"^- 未取り込みの report: (\d+) 件")
 NAME_MAX = 200
 TITLE_MAX = 60
 TABLE_MAX = 30
@@ -2676,13 +2677,16 @@ def render_state(pdir: Path) -> tuple[str, int]:
     out += ["",
             "## sub",
             ""]
-    if sessions:
+    # 閉じた sub の行は出さず件数だけ載せる（state.md は hub の SessionStart に毎回注入するので、終わった sub で表を伸ばさない）
+    shown = [r for r in sessions if r.get("session_id") not in closed]
+    hidden = len(sessions) - len(shown)
+    if shown:
         # report の自由文（needs_lead / questions / follow_ups / claims）は写さず件数だけ載せる。
         # 作業側が読んだ外部の文面を、lead の承認なしに hub のコンテキストへ入れないため。
         # 中身は `hub.py reports` で見る
         out += ["| 名前 | Issue | 状態 | PR | ブランチ | 最終 report | 要判断・質問・follow-up・主張 | 不在 |",
                 "|---|---|---|---|---|---|---|---|"]
-        ordered = sorted(sessions, key=lambda r: (absent_since(r, absent) is not None,
+        ordered = sorted(shown, key=lambda r: (absent_since(r, absent) is not None,
                                                   str(r.get("issue")), str(r.get("name"))))
         for reg in ordered[:TABLE_MAX]:
             rep = latest.get(reg.get("session_id"))
@@ -2691,12 +2695,10 @@ def render_state(pdir: Path) -> tuple[str, int]:
                 "needs_lead", "questions", "follow_ups", "claims")) if rep else "-"
             renamed_to = current_name(reg, absent)
             sid = reg.get("session_id")
-            # 別の PJ へ移った sub・閉じた sub は、最後の report の状態のまま作業中に見せない
+            # 別の PJ へ移った sub は、最後の report の状態のまま作業中に見せない
             state = body.get("state")
             if sid in moved_to:
                 state = f"移った（→ {moved_to[sid]}）"
-            elif sid in closed:
-                state = "閉じた" if state == "done" else f"閉じた（最後は {state}）"
             out.append("| " + " | ".join([
                 cell(f"{reg.get('name')} → {renamed_to}" if renamed_to else reg.get("name")),
                 cell(reg.get("issue")), cell(state),
@@ -2704,8 +2706,10 @@ def render_state(pdir: Path) -> tuple[str, int]:
                 cell(report_pr(body.get("pr"))), cell(reg.get("branch")), cell(rep and rep.get("ts")),
                 counts, cell(absent_since(reg, absent))]) + " |")
         out += more_rows(ordered, "sessions/")
-    else:
+    elif not sessions:
         out.append("（登録なし。sub の report で登録される）")
+    if hidden:
+        out.append(f"（閉じた sub {hidden} 件は表に出さない。登録は sessions/）")
     if unreadable:
         out.append(f"（読めない登録 {len(unreadable)} 件: {cell(', '.join(unreadable), None)}）")
 
@@ -3431,11 +3435,17 @@ def inject_text(pdir: Path, config: dict, resumed_from: str | None = None, shim:
             continue
         kind = cell(row.get("kind"))
         counts[kind] = counts.get(kind, 0) + 1
-    summary = "・".join(f"{k} {v}" for k, v in sorted(counts.items())) or "なし"
-    out += ["", "### state.md の生成後",
-            f"- 増えた journal（kind 別）: {summary}",
-            f"- 未取り込みの report: {pending_count(pdir)} 件"
-            "（取り込みは `hub.py ingest`、外部の状態の集め直しと表の作り直しは `/project-hub:hub status`）"]
+    pending = pending_count(pdir)
+    # journal が増えず、未取り込みの件数も state.md に書いた値のままの回は節ごと出さない。
+    # 件数は journal を書かずに減ることがある（ingest が invalid や重複の report を片付ける）ので、0 件かでなく書いた値と比べる
+    # 件数だけで比べるので、片付いた分と同じ数の report が届いた回は節を出さない。届いた report は UserPromptSubmit の知らせが拾う
+    shown = next((int(m.group(1)) for line in (state or []) if (m := STATE_PENDING_RE.match(line))), None)
+    if counts or pending != (shown if shown is not None else 0):
+        summary = "・".join(f"{k} {v}" for k, v in sorted(counts.items())) or "なし"
+        out += ["", "### state.md の生成後",
+                f"- 増えた journal（kind 別）: {summary}",
+                f"- 未取り込みの report: {pending} 件"
+                "（取り込みは `hub.py ingest`、外部の状態の集め直しと表の作り直しは `/project-hub:hub status`）"]
     return "\n".join(out)
 
 

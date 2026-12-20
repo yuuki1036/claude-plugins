@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.23.0] - 2026-12-20
+
+### Added
+
+- `scripts/lib/doc_locate.py` の複製で、`.claude/rules/` の下の md を規約（`rule`）に分けるようにした（GitHub issue #694）。`.claude/rules/` は Claude Code が `paths:` で読み込む規約の置き場だが、doc-sync が見る文書に入っていなかった。doc-sync の SKILL.md の種別の説明も合わせて直した。仕様の置き場の下にある規約（`docs/.claude/rules/x.md` など）は spec から rule に変わる。discover と issue-maintain が指していた、CLAUDE.md から消えた節（起動した時点で実行が確定するメンテナンス系・モデルルーティング・Event Bus）への参照は移り先へ直した。follow-up と start の Shared State 規約の参照は `docs/shared-state.md` を指すようにした
+
+### Changed
+
+- **SessionStart で注入する規約（`rules/project-rules.md`）から、skill の手順の説明を外した**（GitHub issue #694）。規約は毎回のセッションと compaction の後に注入される。外したのは「作業フロー」の節（skill の一覧）・「セッション開始時」の手順・knowledge のコマンド一覧・follow-up の提案の雛形・日程のコマンド例。どれも skill の description かスクリプトの docstring にある。規約には、どの会話でも効く決まり（ブランチ名・Issue ファイル・スコープ・委譲の体数・follow-up の検知・日程を暗算しない・推敲）だけを残した。105 行から 75 行になった
+
 ## [1.22.3] - 2026-12-19
 
 ### Fixed

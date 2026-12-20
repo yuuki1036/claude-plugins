@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.13.1] - 2026-12-20
+
+### Changed
+
+- リポジトリの CLAUDE.md を短くした（GitHub issue #694）。ファイルの種類ごとの規約は `.claude/rules/` へ、Event Bus の表は `docs/event-bus.md` へ移った。`subagent-start-rule.sh` のコメントが指していた「CLAUDE.md Gotchas」を `.claude/rules/hooks.md` へ、journal のスキーマの説明が指していた見出しを今の CLAUDE.md の節へ直した。挙動は変えていない
+
 ## [0.13.0] - 2026-12-08
 
 ### Added

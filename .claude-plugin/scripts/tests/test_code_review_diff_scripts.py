@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 import json
 import tempfile
 import unittest
@@ -1979,6 +1980,108 @@ class TriageStartDirTest(DiffScriptTestBase):
         rows = self.section(self.digest_from(self.root / "sub"), "## agents-md")
         self.assertIn("CLAUDE.md", rows)
         self.assertIn("src/CLAUDE.md", rows)
+
+    def test_rules_are_listed_only_when_their_paths_match_a_changed_file(self):
+        """`.claude/rules/` は `paths:` が変更ファイルに当たるものと、`paths:` を持たないものだけを出す（GitHub issue #694）."""
+        self.write(".claude/rules/ts.md", "---\npaths:\n  - \"src/**/*.ts\"\n---\n# ts\n")
+        self.write(".claude/rules/sub/brace.md", "---\npaths: [\"{lib,src}/*.ts\"]\n---\n# brace\n")
+        self.write(".claude/rules/py.md", "---\npaths:\n  - \"**/*.py\"\n---\n# py\n")
+        self.write(".claude/rules/always.md", "# always\n")
+        self.add()
+        rows = self.section(self.digest_from(self.root / "sub"), "## agents-md")
+        for rule in (".claude/rules/ts.md", ".claude/rules/sub/brace.md", ".claude/rules/always.md"):
+            self.assertIn(rule, rows)
+        self.assertNotIn(".claude/rules/py.md", rows, "当たる変更ファイルが無い規約は渡さない")
+
+    def test_renamed_file_is_matched_by_its_new_path(self):
+        """rename は numstat の `a/{b.sh => c.sh}` の表記のままでは glob に当たらない。移動先で当てる."""
+        self.write(".claude/rules/sh.md", "---\npaths:\n  - \"**/*.sh\"\n---\n# sh\n")
+        self.write("tools/old.sh", "".join("echo %d\n" % i for i in range(20)))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+        self.git("mv", "tools/old.sh", "tools/new.sh")
+        with (self.root / "tools/new.sh").open("a", encoding="utf-8") as f:
+            f.write("echo end\n")
+        self.add()
+        res = self.run_in(TRIAGE, "--base", base, cwd=self.root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(".claude/rules/sh.md", self.section(res.stdout, "## agents-md"))
+
+    def test_rule_symlinked_outside_the_repo_is_not_listed(self):
+        """reviewer が Read するパスなので、repo の外を指す symlink の規約は出さない."""
+        outside = self.root.parent / (self.root.name + "-outside.md")
+        outside.write_text("secret\n", encoding="utf-8")
+        self.addCleanup(outside.unlink)
+        (self.root / ".claude/rules").mkdir(parents=True, exist_ok=True)
+        (self.root / ".claude/rules/leak.md").symlink_to(outside)
+        self.write(".claude/rules/inside.md", "# inside\n")
+        self.add()
+        rows = self.section(self.digest_from(self.root), "## agents-md")
+        self.assertIn(".claude/rules/inside.md", rows)
+        self.assertNotIn(".claude/rules/leak.md", rows)
+
+    def test_rules_do_not_feed_the_layer_signal(self):
+        """`.claude/rules/` は `## agents-md` にだけ足し、層の規約シグナルの照合の相手には入れない."""
+        self.write(".claude/rules/layer.md", "# layer\n- usecase/ に置く\n")
+        self.add()
+        out = self.digest_from(self.root)
+        self.assertIn(".claude/rules/layer.md", self.section(out, "## agents-md"))
+        self.assertFalse(any(r.startswith("layer-responsibility") for r in self.section(out, "## focus-signals")))
+
+
+class RulesForPathsTest(unittest.TestCase):
+    """`rules_for_paths.py` は第三者の PR が置いた規約も読むので、入力の形で止まらず、外のファイルを出さない."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        (self.root / ".claude/rules").mkdir(parents=True)
+        self.addCleanup(self.tmp.cleanup)
+
+    def rule(self, name: str, body: str) -> None:
+        (self.root / ".claude/rules" / name).write_text(body, encoding="utf-8")
+
+    def run_rules(self, *changed: str) -> list[str]:
+        res = subprocess.run([sys.executable, str(PLUGIN / "scripts/lib/rules_for_paths.py"), str(self.root)],
+                             input="\n".join(changed) + "\n", capture_output=True, text=True, timeout=20)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout.split()
+
+    def test_brace_bomb_and_repeated_globstars_finish(self):
+        self.rule("bomb.md", "---\npaths: [\"" + "{a,b}" * 25 + "\"]\n---\n")
+        self.rule("deep.md", "---\npaths:\n  - \"" + "**/" * 40 + "z\"\n---\n")
+        self.assertEqual(self.run_rules("x/" * 60 + "y"), [], "当たらず、時間切れにもならない")
+
+    def test_yaml_end_of_line_comments_are_ignored(self):
+        self.rule("block.md", "---\npaths:\n  - \"src/api/**\"  # API 層\n  - lib/*.py # lib\n---\n")
+        self.rule("inline.md", "---\npaths: [\"docs/*.md\"]  # 文書\n---\n")
+        self.assertEqual(self.run_rules("src/api/a.ts"), [".claude/rules/block.md"])
+        self.assertEqual(self.run_rules("lib/x.py"), [".claude/rules/block.md"])
+        self.assertEqual(self.run_rules("docs/a.md"), [".claude/rules/inline.md"])
+
+    def _lib(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("rules_for_paths", PLUGIN / "scripts/lib/rules_for_paths.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_brace_expansion_stops_at_the_limit_exactly(self):
+        lib = self._lib()
+        self.assertEqual(lib.expand_braces("{a,b,c,d}", 3), ["a", "b", "c"])
+        self.assertEqual(len(lib.expand_braces("{a,b}" * 11)), lib.MAX_PATTERNS)
+
+    def test_unclosed_quote_keeps_the_rest_of_the_item(self):
+        lib = self._lib()
+        self.assertEqual(lib.scalar('"src/a.py'), "src/a.py")
+        self.assertEqual(lib.scalar('"src/a.py"  # x'), "src/a.py")
+
+    def test_symlink_to_a_file_inside_the_repo_but_outside_rules_is_not_listed(self):
+        (self.root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+        (self.root / ".claude/rules/env.md").symlink_to(self.root / ".env")
+        self.rule("ok.md", "# ok\n")
+        self.assertEqual(self.run_rules("a.txt"), [".claude/rules/ok.md"])
 
 
 class TriageModelGenerationTest(DiffScriptTestBase):

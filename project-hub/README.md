@@ -267,7 +267,7 @@ sub・ListAgents・トラッカー由来の文面（report の本文・fact の�
 
 ## 注入
 
-- **hub のセッション**（SessionStart の stdin の `session_id` が `hub.json` と一致したとき。compaction の後の `source: compact` でも走る）: state.md と、その生成後に増えた journal の件数・未取り込みの report の件数
+- **hub のセッション**（SessionStart の stdin の `session_id` が `hub.json` と一致したとき。compaction の後の `source: compact` でも走る）: state.md と、その生成後に増えた journal の件数・未取り込みの report の件数（生成後に journal が増えず、未取り込みの件数も state.md のままの回は出さない）
 - **hub のセッションの発言ごと**（UserPromptSubmit）: inbox に未取り込みの report があるときだけ、取り込みのコマンドを注入する。sub の通知でも lead の発言でも発火するので、通知が届かなかった回も次の発言で拾う。hook は件数を見るだけで、report の文面は読まない
 - **sub**（SessionStart）: cwd の repo が active な PJ に入っていて、このセッションがまだ登録されていないときだけ、Issue の作業を始めたら `report hello` を置くよう案内する
 

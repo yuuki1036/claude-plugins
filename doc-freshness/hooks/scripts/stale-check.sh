@@ -56,7 +56,9 @@ date_to_ts() {
 # `now` も今日の 00:00:00 に揃える（age は必ず整数日になる）
 now=$(date_to_ts "$(date "+%Y-%m-%d")")
 
-stale_list=""
+# 通知に並べるのは閾値を超えた日数の多い順にこの件数まで（毎セッション注入するので、件数が増えても通知を伸ばさない / GitHub issue #694）
+STALE_LIST_MAX=5
+stale_rows=""
 stale_count=0
 
 for t in $TARGETS; do
@@ -89,8 +91,9 @@ for t in $TARGETS; do
 
     if [ "$age_days" -gt "$thresh" ]; then
       rel="${f#"$PROJECT_DIR"/}"
-      stale_list="${stale_list}
-  - ${rel}（phase: ${phase:-current}, ${age_days}日 > ${thresh}日）"
+      # 並べ替えのキーは閾値を超えた日数。経過日数で並べると、閾値の短い phase: target の doc が先に切られる
+      stale_rows="${stale_rows}$((age_days - thresh))	  - ${rel}（phase: ${phase:-current}, ${age_days}日 > ${thresh}日）
+"
       stale_count=$((stale_count + 1))
     fi
   done < <(find "$dir" -type f -name '*.md' 2>/dev/null)
@@ -99,6 +102,16 @@ done
 # stale が無ければ silent exit（ノイズを出さない）
 [ "$stale_count" -eq 0 ] && safe_hook_error Validation "no stale docs"
 
-safe_hook_emit_context "SessionStart" "[doc-freshness] stale な project doc が ${stale_count} 件あります（last-validated が phase 別閾値を超過）:${stale_list}
+stale_list=$(printf '%s' "$stale_rows" | sort -t '	' -k1,1 -rn | head -n "$STALE_LIST_MAX" | cut -f2- || true)
+shown=$stale_count
+rest=""
+if [ "$stale_count" -gt "$STALE_LIST_MAX" ]; then
+  shown=$STALE_LIST_MAX
+  rest="
+  - ほか $((stale_count - STALE_LIST_MAX)) 件（全件は /doc-freshness-check で一覧する）"
+fi
+
+safe_hook_emit_context "SessionStart" "[doc-freshness] stale な project doc が ${stale_count} 件あります（last-validated が phase 別閾値を超過。閾値を超えた日数の多い順に ${shown} 件）:
+${stale_list}${rest}
 
 内容を読み直して問題なければ last-validated を更新するか、/doc-freshness-check で一括対応してください。"

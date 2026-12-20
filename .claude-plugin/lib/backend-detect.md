@@ -4,7 +4,7 @@ issue-workflow の各スキルの Phase 0 に置く backend 検出手順の正�
 判定述語（「dir が存在し、かつ slug サブディレクトリを 1 つ以上持つ」）は hook 側の `hooks/lib/detect-backend.sh` と揃えている。
 区間の 2 には、worktree からメインのチェックアウトへ書く Edit / Write を止められたときの扱いも置いている（全スキルへ届けるため。hook は DATA_DIR を読むだけなので、hook 側に対応する実装は無い / GitHub #410）。
 
-- 消費サイト: `issue-workflow/skills/*/SKILL.md` のうち共通の Phase 0 を持つもの（`validate_plugin_quality.py` の `BACKEND_DETECT_CONSUMERS`）。
+- 消費サイト: `issue-workflow/skills/*/SKILL.md` のうち共通の Phase 0 を持つもの（`validate_plugin_quality.py` の `BACKEND_DETECT_GLOB` に当たり、区間の印（START か END）を持つもの）。
   init（backend を選ぶ側）・dashboard / linear-maintain（linear 専用のガード）は意図的に別の形なので対象外
 - 同期検証: `validate_plugin_quality.py` の backend-detect 同期チェック（Critical）。routing-axes と同じく区間を dedent 後に比較する
 - 変更手順: この正本を編集 → 全消費サイトの区間に同じ内容を反映 → `/quality-check` で同期確認。

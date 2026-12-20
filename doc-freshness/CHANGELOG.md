@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.5.7] - 2026-12-20
+
+### Changed
+
+- **SessionStart の stale 通知に並べる doc を、閾値を超えた日数の多い順に 5 件までにした**（GitHub issue #694）。通知は毎セッションの開始時に注入されるが、stale な doc をすべて並べていたので、件数が増えるほど長くなっていた。経過日数でなく閾値を超えた日数で選ぶ（経過日数で選ぶと、閾値の短い `phase: target` の doc が先に切られる）。6 件目からは「ほか N 件」と件数だけを出す。全件は `/doc-freshness-check` で見る
+- リポジトリの CLAUDE.md を短くした（GitHub issue #694）。ファイルの種類ごとの規約は `.claude/rules/` へ、Event Bus の表は `docs/event-bus.md` へ移った。`references/hook-config.md` が指していた規約（プラグイン内部 doc に frontmatter を付けない）の置き場を、移り先の `.claude/rules/skills.md` へ直した
+
 ## [0.5.6] - 2026-12-05
 
 ### Fixed

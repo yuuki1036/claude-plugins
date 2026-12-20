@@ -7,7 +7,7 @@ doc-freshness は手動走査（`/doc-freshness-check` スキル）に加えて�
 | hook | イベント | 役割 | 既定 |
 |---|---|---|---|
 | `frontmatter-guard.sh` | PostToolUse (Edit/Write/MultiEdit) | frontmatter 必須の project doc に `last-validated` / `phase` が欠落したら非ブロッキング警告 | 常時 on（対象 dir 限定） |
-| `stale-check.sh` | SessionStart | 対象 doc の stale をセッション開始時にまとめて 1 回警告（compaction の後と subagent では出さない） | **opt-in**（既定 off） |
+| `stale-check.sh` | SessionStart | 対象 doc の stale をセッション開始時にまとめて 1 回警告（並べるのは閾値を超えた日数の多い順に 5 件まで。compaction の後と subagent では出さない） | **opt-in**（既定 off） |
 
 > **決定的検証 > LLM 判定**（ルート CLAUDE.md「ルール配置の意思決定」）: frontmatter キーの存在は grep で書ける決定的判定なので Hook に置いて遵守率 100% に寄せる。昇格するのは「frontmatter 欠落の検知」のみで、stale 判定の閾値運用・修正提案は既存 skill 側に残す（hook は軽量読み出しに徹する）。
 
@@ -43,7 +43,7 @@ doc-freshness は手動走査（`/doc-freshness-check` スキル）に加えて�
 **なぜ `.claude/designs/` `.claude/adr/` `.claude/living-specs/` に限定するか**:
 
 - この 3 dir は adr-keeper / design-doc / project-hub（living spec）が鮮度 lint を委譲する「frontmatter 必須の project doc」置き場（skill Phase 1 の走査対象と一致）。
-- **プラグイン内部 doc（SKILL.md / references/ / README）は対象に含めない**。ルート CLAUDE.md の規約どおり、これらの鮮度はバージョンバンプ + CHANGELOG + pre-commit hook で管理され、`last-validated`（current 閾値）を付けると恒常 stale 化して逆効果になるため。
+- **プラグイン内部 doc（SKILL.md / references/ / README）は対象に含めない**。リポジトリの `.claude/rules/skills.md` の規約どおり、これらの鮮度はバージョンバンプ + CHANGELOG + pre-commit hook で管理され、`last-validated`（current 閾値）を付けると恒常 stale 化して逆効果になるため。
 - 別の project doc 置き場（例: `docs/adr/`）を使う場合は `hookTargets` で明示的に追加する。
 
 **委譲元プラグインを追加するときは、この 6 箇所を同時に更新する**（1 箇所でも漏れると、委譲を宣言した側は「鮮度 lint に守られている」と思い込むのに実際は走査されない silent な不成立になる。**0.1.0 で実際に踏み 0.2.0 で修正した**）:

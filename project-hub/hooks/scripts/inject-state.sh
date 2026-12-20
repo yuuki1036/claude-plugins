@@ -2,7 +2,7 @@
 # inject-state.sh — SessionStart hook（compaction の後も source=compact で走り、消えた状態の表を入れ直す。
 # PostCompact の stdout は context に入らないので登録しない / GitHub issue #543）
 # このセッションが project-hub の hub（stdin の session_id が hub.json と一致するか、開き直した同じ会話）のときだけ、
-# state.md と、その生成後に増えた journal の件数を注入する。それ以外のセッションでは黙る
+# state.md と、生成後に変わったもの（増えた journal の件数・未取り込みの件数）があればその節を注入する。それ以外のセッションでは黙る
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
 safe_hook_init "project-hub:inject-state"

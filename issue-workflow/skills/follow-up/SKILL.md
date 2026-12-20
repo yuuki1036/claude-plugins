@@ -77,7 +77,7 @@ created: YYYY-MM-DD
 ---
 ```
 
-> Shared State 規約（CLAUDE.md 参照）に従い、shared_state_type / producer / consumers / schema_version / last_updated を付与する。consumers は dashboard / issue-maintain など同 plugin 内の skill から参照される想定（plugin 名で記述）。既存ファイルは frontmatter 不在のままでも読める後方互換を保つ。
+> Shared State 規約（`docs/shared-state.md`）に従い、shared_state_type / producer / consumers / schema_version / last_updated を付与する。consumers は dashboard / issue-maintain など同 plugin 内の skill から参照される想定（plugin 名で記述）。既存ファイルは frontmatter 不在のままでも読める後方互換を保つ。
 
 ### 本文構造
 
