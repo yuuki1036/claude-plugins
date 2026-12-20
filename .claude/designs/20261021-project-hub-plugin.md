@@ -206,7 +206,7 @@ tags: [project-hub, multi-session, hooks, send-message, new-plugin]
 - [local] project-hub のファイルは project-hub だけが読み書きするので、Shared State の frontmatter（docs/shared-state.md）は付けない。他プラグインが読むようになったら付ける
 - [local] facts は追記のみ。訂正は新しい行で前の行の id を指す（hub の思い込みが作業側へ渡った経緯を後から辿れるように）。訂正の正本は facts だけにする
 - [local] inbox は取り込んだら `inbox/done/` へ移す（消さない）。順番は「journal に追記 → 移す」。途中で落ちても、journal に同じファイル名があれば取り込みを飛ばすので、取り込み直しても結果が変わらない
-- [local] 注入 hook は stdin の `session_id` で自己判定する（CLAUDE.md の「hooks.json の if:/matcher に単独依存しない」）
+- [local] 注入 hook は stdin の `session_id` で自己判定する（`.claude/rules/hooks.md` の「hooks.json の `if:` / `matcher` だけに頼らない」）
 - [local] state.md には report の自由文を写さない（作業側経由の文面を承認なしに hub へ注入しない）
 - [local] journal の kind と config の欄は、段階 ① に書き手か読み手がいるものだけにする。`merged` / `decide` は段階 ② で足す
 - [local] 宛先の方式の根拠は CC 2.1.302 のツール説明と 2026-10-21 の実測。SendMessage が安定した宛先（セッション ID など）を受け付けるようになる、または ListAgents の出力が構造化されたら見直す（cc-catch-up で SendMessage / ListAgents の変更を見つけたとき）
@@ -427,6 +427,13 @@ self-review（medium・reviewer 4 体）で MAJOR 4 件が出た。どれも、�
 - **既定は Desktop の hub でも `off`**（2026-11-27 決定）: Desktop の hub の既定が `on` だと、init の最後に hub 自身を PJ 名のグループへ移し、サイドバーの表示がグループを見せる表示に切り替わる。サイドバーをプロジェクトごとの表示にしている利用者は、init のたびに表示を手で戻していた。`--sidebar-group on` を渡したとき（lead がまとめたいと言ったとき）だけ `on` にする。repo hub（`hub repo`）も同じ init の経路なので同じく `off`
 - **採らなかった案**: init で聞く案（init の確認を 1 問増やす）と、利用者ごとの既定値を持つ案（project-hub の外に永続ファイルが 1 つ増える）
 - **変えないもの**: `on` の PJ の動き（#339）と、既に init した PJ の config（まとめたくない PJ は `hub sidebar-group off`）
+
+## 実装で決めたこと（常駐の注入を減らす・2026-12-20 / GitHub issue #694）
+
+hub の SessionStart の注入は会話のたびに読み込まれるので、増えない行を載せない。
+
+- **state.md の sub 表に閉じた sub の行を出さない**: 上の #461 では「閉じた（最後は <state>）」の行を残していた。今は行を出さず「閉じた sub N 件は表に出さない」と件数だけ載せる。登録は `sessions/` に残る
+- **「state.md の生成後」の節は、journal が増えたか、未取り込みの件数が state.md の値から変わった回だけ出す**: 生成後に journal が増えず、未取り込みの report の件数も state.md に書いた値のままの回は、節ごと省く。件数は 0 件かで判定せず、state.md に書いた値と比べる。ingest は invalid や重複の report を journal に書かずに inbox から移すので、0 件かで判定すると state.md の古い件数が残る
 
 ## 未解決事項 (open)
 

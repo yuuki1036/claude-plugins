@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.20.5] - 2026-12-20
+
+### Changed
+
+- **state.md の sub の表に、閉じた sub の行を出さない**（GitHub issue #694）。state.md は hub のセッションの SessionStart と compaction の後に毎回注入される。`close-sub --result accepted` で閉じた sub の行は「閉じた（最後は <state>）」と出していたが、閉じた sub が増えるほど表が伸びていた。行の代わりに「閉じた sub N 件は表に出さない」と件数だけを載せる。閉じた後に report を置いた sub（会話を開き直した）は、これまでどおり表に戻る
+- **hub の注入で、journal が増えず、未取り込みの件数も state.md のままの回は「state.md の生成後」の節を出さない**（GitHub issue #694）。増えた journal が無く、未取り込みの report が 0 件の回も「なし」「0 件」の 2 行を出していた。journal が増えず、未取り込みの件数も state.md に書いた値のままの回は、節ごと省く。件数は 0 件かでなく state.md に書いた値と比べる（ingest は invalid や重複の report を journal に書かずに inbox から移すので、0 件かで判定すると state.md の古い件数が残る）。README と設計書にも書いた
+
 ## [0.20.4] - 2026-11-29
 
 ### Changed
