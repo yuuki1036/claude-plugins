@@ -5,6 +5,12 @@
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に準拠し、
 [Semantic Versioning](https://semver.org/lang/ja/) に従う。
 
+## [0.13.1] - 2026-12-20
+
+### Fixed
+
+- structure-review の SKILL.md と writing-polish の references が、このプラグインの開発 repo にしか無い CLAUDE.md の節と `docs/` の文書を出典として名前で引いていた。別の repo では引いた先が無いので、出典の名前を消した。writing-polish の references には、引いていた原則の中身を短く書き足した（GitHub issue #726）。
+
 ## [0.13.0] - 2026-11-29
 
 ### Added
