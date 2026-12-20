@@ -49,6 +49,7 @@ import datetime as dt
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -94,6 +95,12 @@ EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 GROUP_ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
 # record の --from-resolve が引き継ぐ resolve の結果の有効期限（秒）。古い宛先を別の送信に流用しない
 RESOLVE_TTL = 1800
+# resolve の ok の出力と last_resolve.json に載せる照合の id。record は渡された id と合うときだけ引き継ぐ
+RESOLVE_ID_RE = re.compile(r"[0-9a-f]{8}")
+# record は SendMessage の後に走るので、引き継げない回も送り直させない
+RESOLVE_RECORD_RETRY = ("送った連絡は送り直さない。この送信をまだ記録していなければ、--from-resolve と --resolve-id を外して記録する。"
+                        "to は送った宛先を出した resolve の出力の name・ref から作る（rule が host_session なら host も入れる）。"
+                        "その resolve を --session で引いたときだけ、その値を session に入れる")
 # どれも fullmatch で使う（re.match + `$` は末尾の改行 1 つを通す）
 PROJECT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
@@ -1543,7 +1550,8 @@ def cmd_record(args) -> int:
     stdin の JSON: {subject, text, to?, error?, session?, sources?, started?, waiting_pr?}。
     `--basis` は承認なしに送った連絡の根拠（ADR-20261025152955）。`--basis source` は sources が無ければ書かない。
     `--text-file` は text を JSON に入れずにファイルで渡す（長い brief を JSON の文字列に書き直さない）。
-    `--from-resolve` は直前の resolve が決めた宛先（to・session）を引き継ぎ、使った後に消す（GitHub issue #328）。
+    `--from-resolve --resolve-id <id>` は、id の合う直前の resolve が決めた宛先（to・session）を引き継ぎ、使った後に消す
+    （GitHub issue #328 / #732）。
     kind tracker はトラッカーへの書き込みの記録で、config の tracker_write が with_approval の PJ だけ（GitHub issue #331）
     """
     pdir = project_dir(args.project)
@@ -1557,15 +1565,30 @@ def cmd_record(args) -> int:
             raise HubError(2, "text は JSON か --text-file のどちらかで渡す")
         body["text"] = read_body(args.text_file)
     resolve_path = pdir / "last_resolve.json"
+    if args.resolve_id is not None and not args.from_resolve:
+        # 照合が済んだと呼び手に思わせないよう、黙って捨てずに止める
+        raise HubError(2, "--resolve-id は --from-resolve と一緒に渡す。" + RESOLVE_RECORD_RETRY)
     if args.from_resolve:
         if args.kind not in ("relay", "brief") or args.result != "accepted":
             raise HubError(2, "--from-resolve は送った（accepted）relay / brief の記録にだけ付ける")
         if body.get("to") is not None or body.get("session") is not None:
-            raise HubError(2, "--from-resolve と to・session は一緒に渡さない（宛先は resolve の結果を使う）")
+            raise HubError(2, "--from-resolve と to・session は一緒に渡さない（宛先は resolve の結果を使う）。"
+                              + RESOLVE_RECORD_RETRY)
+        if args.resolve_id is None:
+            raise HubError(2, "--from-resolve には --resolve-id（送った to を出した resolve の出力の resolve_id）が要る。"
+                              + RESOLVE_RECORD_RETRY)
+        if not RESOLVE_ID_RE.fullmatch(args.resolve_id):
+            raise HubError(2, "--resolve-id は resolve の出力の resolve_id（16 進 8 桁）。" + RESOLVE_RECORD_RETRY)
         last = read_obj(resolve_path)
         if not last:
             raise HubError(2, "引き継ぐ resolve の結果が無い（resolve が ok 以外だったか、もう記録に使った）。"
-                              "宛先を引き直してから送る")
+                              "前の record が通っていれば記録済みなので、記録し直さない。" + RESOLVE_RECORD_RETRY)
+        if last.get("resolve_id") is None:
+            raise HubError(2, "引き継ぐ resolve の結果は前の版の resolve が書いたもので id を持たず、"
+                              "--resolve-id と突き合わせられない。" + RESOLVE_RECORD_RETRY)
+        if last.get("resolve_id") != args.resolve_id:
+            raise HubError(2, "引き継ぐ resolve の結果が --resolve-id の resolve のものではない（間に別の resolve を挟んだ）。"
+                              + RESOLVE_RECORD_RETRY)
         try:
             age = (dt.datetime.now(dt.timezone.utc)
                    - dt.datetime.strptime(str(last.get("ts")), "%Y-%m-%dT%H:%M:%SZ").replace(
@@ -1574,7 +1597,7 @@ def cmd_record(args) -> int:
             # 読めない ts は古いものとして扱う
             age = float("inf")
         if age > RESOLVE_TTL:  # mutation-ok(1): ts は秒単位で age は小数を持つので、ちょうど TTL に一致する回は作れない
-            raise HubError(2, f"引き継ぐ resolve の結果が古い（{RESOLVE_TTL // 60} 分を超えた）。宛先を引き直してから送る")
+            raise HubError(2, f"引き継ぐ resolve の結果が古い（{RESOLVE_TTL // 60} 分を超えた）。" + RESOLVE_RECORD_RETRY)
         body["to"], body["session"] = last.get("to"), last.get("session")
     subject, text, to, error = body.get("subject"), body.get("text"), body.get("to"), body.get("error")
     session, sources, started = body.get("session"), body.get("sources"), body.get("started")
@@ -2806,7 +2829,8 @@ def unresolved(reason: str, **extra) -> int:
 
 
 # hub → sub の resolve の間だけ持つ文脈（PJ の dir と --session）。決まった宛先を last_resolve.json に残し、
-# record --from-resolve が本文だけで記録できるようにする（GitHub issue #328）
+# record --from-resolve が本文だけで記録できるようにする（GitHub issue #328）。出力と last_resolve.json に同じ resolve_id を
+# 載せ、record は渡された id と合うときだけ引き継ぐ（間に別の resolve を挟んだ回に、後の宛先で記録しない / GitHub issue #732）
 RESOLVE_CTX: dict | None = None
 
 
@@ -2816,8 +2840,11 @@ def save_resolve(out: dict) -> None:
     to = {"name": out["name"], "ref": out.get("ref")}
     if out.get("host"):
         to["host"] = out["host"]
+    # out は呼び元がこの後に emit するので、resolve_id は出力にも載る
+    out["resolve_id"] = secrets.token_hex(4)
     write_json(RESOLVE_CTX["pdir"] / "last_resolve.json",
-               {"ts": now(), "to": to, "send_to": out["to"], "session": RESOLVE_CTX["session"]})
+               {"ts": now(), "resolve_id": out["resolve_id"], "to": to, "send_to": out["to"],
+                "session": RESOLVE_CTX["session"]})
 
 
 def clear_resolve() -> None:
@@ -3729,7 +3756,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--body-file", default="-")
     p.add_argument("--text-file", help="text を JSON に入れずにファイルで渡す")
     p.add_argument("--from-resolve", action="store_true",
-                   help="直前の resolve が決めた宛先（to・session）を引き継ぐ（送った relay / brief だけ。使うと消える）")
+                   help="直前の resolve が決めた宛先（to・session）を引き継ぐ（送った relay / brief だけ。使うと消える。"
+                        "--resolve-id が要る）")
+    p.add_argument("--resolve-id",
+                   help="--from-resolve で引き継ぐ resolve の出力の resolve_id（間に別の resolve を挟んでいれば合わずに止まる）")
 
     p = add("sent", cmd_sent, "承認なしに届けた連絡（basis の付いた accepted の送信）の一覧")
     p.add_argument("--unseen", action="store_true", help="lead にまだ見せていない分だけ（hub.json の印より後）")
