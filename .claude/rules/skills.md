@@ -18,5 +18,6 @@ paths:
 - 後から変えにくい判断を伴う方針確認は、SKILL.md のワークフローに `AskUserQuestion` の呼び出し仕様を書く。例外は起動した時点で実行が確定するメンテナンス系スキル（maintain 系等）で、問い直さず最後まで実行し、判断が要る検出は実行後のレポートに並べてチャットで指示を受ける（前提: 操作対象が git 管理下で戻せ、レポートで全件が見えること。外部送信・本番影響のような戻せない操作は従来どおり確認する）
 - agent のプロンプト本体は `references/prompts/` に 1 観点 1 ファイルで置き、オーケストレーターは Read せずパスだけを渡して agent 自身に読ませる（本文を転記すると、同じテキストを起動した体数ぶん書き出す）
 - 設計の「なぜ」（実測値・失敗の履歴・却下した代替案）は `references/design-notes/` に分け、実行時には読ませない。規範は各ガイドの本体に置く
+- 実行時に読む文書（skills/・commands/・agents/・references/・rules/）では、この repo の CLAUDE.md の節・`.claude/rules/`・`docs/` を出典として名前で引かない。利用者の repo には引いた先が無いので、要る中身を本文に書く。SSoT pin の宣言と `references/design-notes/` は実行時に読まないので対象外（GitHub issue #726。`validate_plugin_quality.py` の repo-local-ref が warning で知らせる）
 - skill の本文に bash を書き下ろさず、プラグインの `scripts/` へ寄せる（`lib/` に共通処理を置いてよい）
 - プラグイン内部の doc（SKILL.md / references/ / README）に doc-freshness の frontmatter を付けない（鮮度は版と CHANGELOG と pre-commit で管理しているので、`last-validated` は恒常的に stale になる）
