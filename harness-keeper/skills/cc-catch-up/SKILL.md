@@ -227,7 +227,7 @@ Phase 2 の新機能リストと Phase 3 のプラグインプロファイルを
 候補ごとに以下 4 択で確認（`pruning-heuristics.md` の「対話フロー」準拠）:
 
 - **削除する**（推奨・該当行/ファイルを削除）
-- **hook 化する**（決定的検証に格上げ → 新規 hook 作成は別途 `docs/rule-placement.md` の判定フローに従って行う）
+- **hook 化する**（決定的検証に格上げ → 新規 hook は、違反を if / grep / diff で判定できるかを確かめてから別の作業で作る）
 - **保留**（今回は触らない。次回も候補化）
 - **保持する**（永続的に剪定対象外としてマーク → `preservedConstraints` 追加）
 
@@ -242,7 +242,7 @@ Phase 2 の新機能リストと Phase 3 のプラグインプロファイルを
 3. 各 `CHANGELOG.md` に `### Removed` セクションで記録
 4. `.claude-plugin/marketplace.json` 同期
 5. state file の `prunedConstraints` / `preservedConstraints` に追記
-6. 剪定後は `/quality-check` と eval-runner 実行を案内
+6. 剪定後は `claude plugin validate <プラグインのディレクトリ>`（repo に品質チェックの command があればそれも）と eval-runner 実行を案内
 
 ### Phase 7: 状態更新
 
@@ -293,4 +293,4 @@ exit 1（schema 違反）の場合は state file を修正してから完了と�
 - Changelog 取得に失敗した場合は `plugin-features.md` ベースのフルスキャンにフォールバック
 - 改善適用時は既存の pre-commit hook（バージョンバンプ・CHANGELOG 必須）に従う
 - `marketplace.json` の同期を忘れないこと
-- 適用後は `/quality-check` での検証を推奨
+- 適用後は `claude plugin validate <プラグインのディレクトリ>`（repo に品質チェックの command があればそれも）での検証を推奨

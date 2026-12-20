@@ -216,6 +216,6 @@ CC Catch-Up の **Phase P（剪定モード）** が使用する判定基準。
 ## 注意事項
 
 - **モデルがまだ学習途上のサーフェスは剪定しない**: 新機能/新 API は挙動が安定するまで保守的に保持
-- **剪定後は必ず `/quality-check` と eval-runner を実行**: 退行検知
+- **剪定後は必ず `claude plugin validate <プラグインのディレクトリ>`（repo に品質チェックの command があればそれも）と eval-runner を実行**: 退行検知
 - **ロールバック容易性**: git 管理下なので commit 単位で巻き戻せる。剪定 commit は 1 件 1 ファイルに分けると安全
 - **剪定された制約が復活する場合**: state file の `prunedConstraints` から削除し、再度提案対象に戻す

@@ -83,8 +83,6 @@ fi
 | 違反が稀・低影響 | CLAUDE.md のみで OK |
 | 文脈依存（例外が多い） | CLAUDE.md + skill（hook 化困難） |
 
-判断基準は CLAUDE.md の "ルール配置の意思決定（決定的 hook > LLM 判定）" を参照。
-
 ## アンチパターン
 
 - **三層が乖離**: CLAUDE.md で禁止、skill で許容、hook なし → AI が混乱
