@@ -1646,6 +1646,132 @@ class PluginEnabledKeyOnlyTest(unittest.TestCase):
         self.assertEqual(offenders, [], "キーの有無だけで判定する行が残っている")
 
 
+class RepoLocalRefTest(unittest.TestCase):
+    """実行時に読む文書が repo にしか無い文書を名前で引く行の検出（GitHub issue #726）.
+
+    名前は一時 ROOT の CLAUDE.md の `##` 見出しと .claude/rules/・docs/ の中身から作られる.
+    鳴る条件と同じだけ黙る条件（利用者の CLAUDE.md を指す汎用の書き方・SSoT pin・対象外の置き場所）を確かめる.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name).resolve()
+        self.addCleanup(self._tmp.cleanup)
+        self._orig = v.ROOT
+        v.ROOT = self.root
+        self.addCleanup(lambda: setattr(v, "ROOT", self._orig))
+        (self.root / "CLAUDE.md").write_text(
+            "# x\n\n## セットアップ\n\n## ルール配置の意思決定（決定的 hook > LLM 判定）\n\n## 品質チェック手順\n\n## Gotchas\n",
+            encoding="utf-8")
+        (self.root / ".claude" / "rules").mkdir(parents=True)
+        (self.root / ".claude" / "rules" / "skills.md").write_text("x\n", encoding="utf-8")
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "pipeline-design.md").write_text("x\n", encoding="utf-8")
+        self.plugin = self.root / "demo"
+        (self.plugin / ".claude-plugin").mkdir(parents=True)
+        (self.plugin / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}', encoding="utf-8")
+
+    def _scan(self, rel: str, body: str) -> list[str]:
+        path = self.plugin / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+        warnings: list[str] = []
+        v.check_repo_local_refs(self.plugin, warnings)
+        return warnings
+
+    def test_quoted_section_name_warns_with_line_number(self):
+        warnings = self._scan("skills/x/SKILL.md", "# x\n判断は CLAUDE.md の「ルール配置の意思決定」に従う。\n")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("[repo-local-ref:demo]", warnings[0])
+        self.assertIn("demo/skills/x/SKILL.md:2 ", warnings[0])
+
+    def test_root_claude_md_warns(self):
+        self.assertEqual(len(self._scan("commands/x.md", "ルート CLAUDE.md の注記に従う。\n")), 1)
+
+    def test_root_with_no_and_backticks_warn(self):
+        self.assertEqual(len(self._scan("agents/a.md", "このリポジトリのルートの `CLAUDE.md` の表に足す。\n")), 1)
+
+    def test_repository_claude_md_warns(self):
+        self.assertEqual(len(self._scan("agents/b.md", "出典: リポジトリ CLAUDE.md の表。\n")), 1)
+
+    def test_long_section_name_without_quotes_warns(self):
+        self.assertEqual(len(self._scan("rules/r.md", "CLAUDE.md のルール配置の意思決定に従う。\n")), 1)
+
+    def test_section_name_of_exactly_min_length_warns_without_quotes(self):
+        """括弧なしで数える節名の長さの下限（8 字）ちょうどの節名も数える."""
+        self.assertEqual(len(self._scan("rules/s.md", "CLAUDE.md の品質チェック手順に従う。\n")), 1)
+
+    def test_double_corner_quotes_warn(self):
+        self.assertEqual(len(self._scan("skills/x/SKILL.md", "CLAUDE.md の『Gotchas』を読む。\n")), 1)
+
+    def test_dot_slash_docs_path_warns(self):
+        self.assertEqual(len(self._scan("skills/x/SKILL.md", "./docs/pipeline-design.md を読む。\n")), 1)
+
+    def test_english_root_and_curly_quotes_and_nested_docs_warn(self):
+        (self.root / "docs" / "reports").mkdir()
+        (self.root / "docs" / "reports" / "r1.md").write_text("x\n", encoding="utf-8")
+        self.assertEqual(len(self._scan("references/p.md", "Follow the root CLAUDE.md rule.\n")), 1)
+        self.assertEqual(len(self._scan("references/q.md", "CLAUDE.md の “Gotchas” を読む。\n")), 2)
+        self.assertEqual(len(self._scan("references/r.md", "docs/reports/r1.md を引く。\n")), 3)
+        self.assertEqual(len(self._scan("references/s.md", "[x](../../../CLAUDE.md#gotchas)\n")), 4)
+        self.assertEqual(len(self._scan("references/t.md", "CLAUDE.md の「Gotchas\" を読む。\n")), 4)
+
+    def test_fenced_heading_is_not_a_section_name(self):
+        (self.root / "CLAUDE.md").write_text("# x\n\n```\n## 例\n```\n\n## Gotchas\n", encoding="utf-8")
+        self.assertEqual(self._scan("skills/x/SKILL.md", "利用者の CLAUDE.md の「例」に従う。\n"), [])
+
+    def test_relative_link_to_docs_warns(self):
+        self.assertEqual(len(self._scan("skills/x/SKILL.md", "[判定フロー](../../../docs/pipeline-design.md)\n")), 1)
+
+    def test_user_project_root_and_repository_no_are_silent(self):
+        """持ち主を付けた「プロジェクト(の)ルート」「リポジトリの」「project root」は利用者の repo を指す."""
+        body = "プロジェクトルートの CLAUDE.md と、プロジェクトのルートの CLAUDE.md と、各リポジトリの CLAUDE.md と project root CLAUDE.md と Project root CLAUDE.md を監査する。\n"
+        self.assertEqual(self._scan("skills/x/SKILL.md", body), [])
+
+    def test_quoted_prefix_of_section_name_is_silent(self):
+        """閉じ括弧まで見る: 「セットアップ手順」は節「セットアップ」を引いていない."""
+        self.assertEqual(self._scan("skills/x/SKILL.md", "利用者の CLAUDE.md の「セットアップ手順」に従う。\n"), [])
+
+    def test_unquoted_gotchas_is_silent(self):
+        """Gotchas は多くの CLAUDE.md にある節名なので, 括弧で囲まなければ利用者の節として黙る."""
+        self.assertEqual(self._scan("skills/x/SKILL.md", "CLAUDE.md の Gotchas 節に失敗を足す提案をする。\n"), [])
+
+    def test_rules_path_warns(self):
+        self.assertEqual(len(self._scan("references/a.md", "`.claude/rules/skills.md` に従う。\n")), 1)
+
+    def test_docs_path_warns(self):
+        self.assertEqual(len(self._scan("skills/x/references/b.md", "（docs/pipeline-design.md の 10 原則）\n")), 1)
+
+    def test_names_absent_from_repo_are_silent(self):
+        """名前は repo の中身から作るので, repo に無い文書の名前は利用者側の文書として黙る."""
+        body = "`.claude/rules/api.md` と docs/setup.md を読む。CLAUDE.md の「ビルド手順」を見る。\n"
+        self.assertEqual(self._scan("skills/x/SKILL.md", body), [])
+
+    def test_generic_user_claude_md_is_silent(self):
+        body = "利用者の CLAUDE.md の規約を読む。CLAUDE.md のセットアップ手順があれば従う。\n"
+        self.assertEqual(self._scan("skills/x/SKILL.md", body), [])
+
+    def test_path_suffix_of_other_docs_dir_is_silent(self):
+        self.assertEqual(self._scan("skills/x/SKILL.md", "project/docs/pipeline-design.md を読む。\n"), [])
+
+    def test_ssot_pin_is_silent(self):
+        body = "<!-- SSOT: docs/pipeline-design.md#原則 @0123abcd -->\n"
+        self.assertEqual(self._scan("skills/x/SKILL.md", body), [])
+
+    def test_exempt_places_are_silent(self):
+        body = "docs/pipeline-design.md を参照。\n"
+        self.assertEqual(self._scan("references/design-notes/a.md", body), [])
+        self.assertEqual(self._scan("skills/x/references/design-notes/b.md", body), [])
+        # プラグイン直下の CHANGELOG と README は実行時に読まないので, 対象の glob に入れていない
+        self.assertEqual(self._scan("CHANGELOG.md", body), [])
+        self.assertEqual(self._scan("README.md", body), [])
+
+    def test_superseded_plugin_is_silent(self):
+        (self.plugin / ".claude-plugin" / "plugin.json").write_text(
+            '{"name": "demo", "_superseded_by": "other"}', encoding="utf-8")
+        self.assertEqual(self._scan("skills/x/SKILL.md", "docs/pipeline-design.md を参照。\n"), [])
+
+
 class AgentEffortTest(unittest.TestCase):
     """model を指定して effort を指定していない agent の検出（GitHub issue #483）.
 
