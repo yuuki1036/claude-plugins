@@ -175,7 +175,7 @@ sync: null                     # v1 未使用（予約）
 
 `last-validated` を機械更新しないのは doc-freshness の規定（`frontmatter-spec.md:16` 手動更新 / `:67` 自動更新はアンチパターン）に従うため。maintain の実行を「レビュー行為」と定義することで、`phase: target` の 15 日 stale は「15 日間 maintain を回していない＝実際に点検されていない」を正しく意味する。
 
-**表形式を選ぶ理由**: 仕様・OQ を Markdown 表にすると、確度集計と OQ 残数カウントが**機械パースで完結**する。CLAUDE.md のコスト×精度パイプライン指針の原則 #1（ファネル: 安価な機械判定を先頭に置く）と #8（外部オラクル: LLM に投げる前に機械判定で落とす）に沿う。bdd-spec が同値分割表を機械判定の第 1 段に置いているのと同型（`bdd-spec/skills/evaluate-spec/SKILL.md:177`）。パース手段は専用スクリプトを起こさず、skill 内の Grep / Bash で行う（doc-freshness・bdd-spec と同方式）。
+**表形式を選ぶ理由**: 仕様・OQ を Markdown 表にすると、確度集計と OQ 残数カウントが**機械パースで完結**する。CLAUDE.md のコスト×精度パイプライン指針の原則 #1（ファネル: 安価な機械判定を先頭に置く）と #8（外部オラクル: LLM に投げる前に機械判定で落とす）に沿う。bdd-spec が同値分割表を機械判定の第 1 段に置いているのと同型（`bdd-spec/skills/evaluate-spec/SKILL.md:177`）。パースは当初、専用スクリプトを起こさず skill 内の Grep / Bash で行っていた（doc-freshness・bdd-spec と同方式）。2026-12-21 決定で、hub の status から毎回回すために `project-hub/scripts/ls_check.py` に移した（`20261221-living-spec-ls-check-script.md`）。
 
 ### データモデル: 二重 append-only
 
@@ -241,7 +241,7 @@ stateDiagram-v2
 
 `${CLAUDE_EFFORT}` 分岐: `low` / `medium` は段 1-7 の機械判定のみ。`high` 以上で段 8 の LLM 判断を追加する。
 
-**段 6 の N は焼き込まない**。`.claude/doc-freshness.json` があれば `thresholds.target` を読み、無ければ 15 にフォールバックする。doc-freshness の閾値はプロジェクト側で上書きできる（`thresholds.md` が `"target": 30` / `60` を例示）ため、15 を固定すると上書きしたプロジェクトで即座に二重基準になる。フォールバックを持つことで doc-freshness 未導入でも動く（プラグイン独立を維持）。
+**段 6 の N は焼き込まない**。対象の living spec がある repo の `.claude/doc-freshness.json` があれば `thresholds.target` を読み、無ければ 15 にフォールバックする。doc-freshness の閾値はプロジェクト側で上書きできる（`thresholds.md` が `"target": 30` / `60` を例示）ため、15 を固定すると上書きしたプロジェクトで即座に二重基準になる。フォールバックを持つことで doc-freshness 未導入でも動く（プラグイン独立を維持）。
 
 ### doc-freshness との住み分け
 
@@ -321,7 +321,7 @@ living spec 側からプラグインを呼ばない。`/living-spec status` が�
 - [local] `last-validated` の更新主体を「`/living-spec-maintain` の実行＝レビュー行為」と定義する — doc-freshness が手動更新を要求し自動更新をアンチパターン化しているため機械化できない。maintain を更新点に定めることで、15 日 stale が「点検されていない」を正しく意味するようになる
 - [local] 仕様表の確度更新に `spec` サブコマンドを置く — `since` の発生源を機械に寄せないと段 6 の塩漬け検出が人手依存で劣化する（偽陽性・偽陰性が両方出る）
 - [local] doc-freshness 未導入時は fail-fast させず縮退 warning に留める — 失われるのはファイル単位の stale 検出のみで、living spec の中核価値は maintain 単体で成立するため。feature-dev Phase 6（品質ゲートが skip されると検証自体が無意味）とは重みが違う
-- [local] maintain の機械判定に専用スクリプトを起こさず skill 内の Grep / Bash で行う — bdd-spec・doc-freshness と同方式。design doc の抽象度では実装手段まで縛らない
+- [local] maintain の機械判定は専用スクリプトを起こさず skill 内の Grep / Bash で行う — bdd-spec・doc-freshness と同方式。design doc の抽象度では実装手段まで縛らない（2026-12-21 決定で取り下げ。`20261221-living-spec-ls-check-script.md`）
 
 ## 未解決事項 (open)
 
@@ -370,7 +370,7 @@ Issue 分解案（上から順に依存）:
 | 3 | [living-spec-workflow] `/living-spec init` の scaffold | `references/template.md` + frontmatter 生成（日付は Bash `date` 取得） |
 | 4 | [living-spec-workflow] `/living-spec oq` / `decision` / `spec` の採番と双方向参照 | D#/OQ# の機械採番、decision 時の OQ close + 双方向参照、spec の `since` 機械付与 |
 | 5 | [living-spec-workflow] `/living-spec status` の進捗ビュー | 確度集計（収束率 = 確定 ÷ 全項目）+ open OQ 残数 + 再開導線 |
-| 6 | [living-spec-workflow] `/living-spec-maintain` の 8 段検証 | 段 1-7 機械判定（Grep / Bash）+ 段 8 LLM（`${CLAUDE_EFFORT}` 分岐）+ doc-freshness 未導入時の縮退 warning |
+| 6 | [living-spec-workflow] `/living-spec-maintain` の 8 段検証 | 段 1-7 機械判定（Grep / Bash。2026-12-21 に `ls_check.py` へ移した）+ 段 8 LLM（`${CLAUDE_EFFORT}` 分岐）+ doc-freshness 未導入時の縮退 warning |
 
 **Issue 2 を 2 番目に置く理由**: doc-freshness 側は `.claude/adr/` / `.claude/designs/` の**ホワイトリスト方式**で、`.claude/living-specs/` は追加するまで除外側に落ちる。Issue 3（scaffold）完了時点から Issue 2 が終わるまでの間、living spec は `last-validated` / `phase` を持つのに誰も検証しない状態になる。doc-freshness には「Glob の `**` が dot ディレクトリを拾わず鮮度 lint 委譲が **silent に不成立だった**」という同型の前例があり（`doc-freshness/CHANGELOG.md`）、委譲を宣言した以上、成立を後回しにしない。
 
