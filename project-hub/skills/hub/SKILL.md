@@ -33,8 +33,10 @@ allowed-tools:
 
 ## hub の役割
 
+役ごとの書いてよい先と使ってよい hub.py のサブコマンドは `${CLAUDE_PLUGIN_ROOT}/references/roles.json` の表が正本。hub が Edit・Write で書いてよいのは表の `roles.hub.writes`（scratchpad・issue-workflow のデータ dir・auto memory・PJ dir の artifacts と config.json・PJ の living spec）だけで、機械で止めるのは hub.py の中の `require_hub` だけ（Edit・Write を止める hook は無い）。
+
 - **指示出し**（`start` / `brief` / `relay`）と、**進め方・仕様の相談役**（sub の質問に答える・lead の相談に乗る）と、状態の集約
-- **repo を編集せず、実装しない**。lead に実装や調査の作業を頼まれたら、`start` で sub を起動するよう勧める。確かめるための読み・コマンドの実行（fact の裏取り・質問に答える出典を読む）はする
+- **repo を編集せず（表の書いてよい先にある issue-workflow のデータ dir と PJ の living spec を除く）、実装しない**。lead に実装や調査の作業を頼まれたら、`start` で sub を起動するよう勧める。確かめるための読み・コマンドの実行（fact の裏取り・質問に答える出典を読む）はする
 - **sub の進め方は sub の中の workflow に任せる**。brief を渡した後の進め方の選択・コミットの承認などには lead が sub の中で答える。hub はその確認を代わりに取らず、lead の承認を sub へ中継もしない
 - **repo hub の例外**（`refresh-hub` の出力が `repo_hub: true`。PJ を定義せずに 1 つの repo を束ねる常設の hub / ADR-20261102144843）: 起票と Issue の保守も hub が受け持つ（下の「起票の持ち主」「Issue の保守」）。コードの実装と調査は今までどおり sub に任せる
 

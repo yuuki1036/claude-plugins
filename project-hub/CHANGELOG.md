@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.22.0] - 2026-12-21
+
+### Added
+
+- hub と sub の役割の表 `references/roles.json` を足した。役ごとに、Edit・Write で書いてよい先と、使ってよい hub.py のサブコマンドを並べる。hub の SKILL.md の「hub の役割」の節は、この表を指す。表で hub だけが使うとしたサブコマンド（hub を作る・付け替える init / takeover / reopen を除く）と、hub.py で `require_hub` を必ず通るサブコマンドが一致することは、回帰テストで検査する。hub のセッションの Edit・Write を止める PreToolUse hook は入れない（2026-12-21 決定）。手元の hub の会話 9 本で Edit・Write 599 件を数えると、役割の外の書き込みは 0 件だった。起票時の候補だけで止めていたら、living spec と knowledge への 14 件を誤って止めていた。hub が表の外へ書いた例を観測したら hook を入れる。Bash から書く経路は対象外（GitHub issue #734）。
+
+### Changed
+
+- brief が sub に渡す Issue ファイルの指示で、書き換えてよい欄に、issue-workflow の start が書く進め方の欄と更新履歴の 1 行を足した。brief は sub に start で始めさせるのに、start の書く欄を禁じていた（GitHub issue #734）。
+
 ## [0.21.1] - 2026-12-21
 
 ### Fixed
