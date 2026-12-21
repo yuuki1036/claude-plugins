@@ -19,7 +19,7 @@ allowed-tools:
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @d4757f02 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 # Living Spec Maintain
@@ -104,21 +104,23 @@ skip した段は**レポートに理由つきで明記する**（「段 9: skip
 
 ## Phase 1: 前処理
 
-`check-rules.md` の「前処理」が正本。**全段に先立って HTML コメント区間を除去する**:
+`check-rules.md` の「前処理」（HTML コメント区間の除去）は、Phase 2 の `ls_check.py` が全段に先立って行う。除去を省くと、テンプレや説明コメント内の記入例を実在の行・ID として数え、段 2 と段 3 が偽陽性を出す。指摘の行番号は元のファイルの行で出る。
 
-```bash
-perl -0777 -pe 's/<!--.*?-->//gs' "$F" > "$WORK"
-```
-
-除去を省くと、テンプレや説明コメント内の記入例を実在の行・ID として数え、段 2 と段 3 が偽陽性を出す。**以降の全段は除去後のテキストに対して判定する**。
-
-frontmatter・セクション見出しの抽出に失敗したら、**その時点で段 1 の Critical**として報告し、以降の段に進まない（fail-closed）。
+frontmatter・セクション見出しを取れなかった回は、出力が `parsed: false` になる。その findings（段 1 の Critical）だけを報告し、段 4 以降に進まない（fail-closed）。
 
 ---
 
 ## Phase 2: 機械判定（段 1-8）
 
-`check-rules.md` の各段の定義に従って判定する。判定は Bash（`perl` / `grep` / `jq` / `curl`）と Read で行う。全角文字を含む正規表現（前提の子 bullet など）は、`perl -CSD -Mutf8` のように文字単位で当てる（`format-spec.md` 9 節）。**専用スクリプトは起こさない**（bdd-spec / doc-freshness と同方式）。
+段 1-3・5-8 と「今も有効な決定」は、`check-rules.md` の実装である `ls_check.py` で判定する（判定の定義の正本は `check-rules.md`。hub の status からも同じスクリプトを呼べるようにして、判定を 1 か所に置く）:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ls_check.py" "<対象ファイル>"
+```
+
+- exit 0 は判定できた回（指摘の有無によらない）。出力の JSON を 4a に写す: `findings` は severity ごとの節へ（`message` と `fix`）、`skipped` は「skip した段」へ、`active_decisions` は「今も有効な決定」へ。段 1-3・5-8 の件数は `counts` を使い（数え直さない）、4a の指摘件数と 4b の確認文には段 4・段 9 の指摘を足す。段 6 の閾値と読んだ設定は `stale_days` に出る
+- exit 3 は対象のファイルが無い・読めない。stderr の理由を段 1 の Critical（fail-closed）として報告し、`parsed: false` の回と同じく段 4 以降に進まない（「今も有効な決定」は出さず、「Decision log を読めなかったので出していない」と書く）。それ以外の 0 でない exit（2 はスクリプトを開けない・引数の誤り、4 は想定外の失敗）はスクリプトの側の失敗で、living spec の指摘にせず、点検できなかったと報告する（問題なしと言わない）
+- 段 4 だけは `check-rules.md` の段 4 のとおり Bash の `curl` で判定する。URL は出力の `source_urls`（HTML コメントを除いた「参照ソース」の外部 URL と行番号）を使う（コメントアウトした古い URL を確かめない）
 
 | 段 | 何を見るか | severity |
 |---|---|---|
@@ -127,11 +129,11 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 | 3 | OQ ⇔ Decision の双方向参照・見直しの見出しの参照先（参照先が無い・番号が自分以上） | Critical |
 | 4 | 「参照ソース」の外部 URL の死リンク（内部相対リンクは doc-freshness に委譲） | Warning |
 | 5 | OQ の `status` と `関連 D#` の行内整合 | Warning |
-| 6 | 確度ラベル stale（N は `.claude/doc-freshness.json` の `thresholds.target`、無ければ 15）。仕様表が凍結済みなら塩漬けは判定せず、凍結後に更新された行だけを見る。先送りの行（phase が `先送り` か今の phase より後）は対象外 | Warning |
+| 6 | 確度ラベル stale（N は対象ファイルの repo の `.claude/doc-freshness.json` の `thresholds.target`、無ければ 15。読んだ設定は `stale_days.source` に出る）。仕様表が凍結済みなら塩漬けは判定せず、凍結後に更新された行だけを見る。先送りの行（phase が `先送り` か今の phase より後）は対象外 | Warning |
 | 7 | frontmatter `last_updated` がファイル内の最新日付より古い | Info |
 | 8 | 見直された Decision を、後の Decision の `根拠` が引いている / 出典の無い前提 | Warning |
 
-段 3・段 8 で読んだ見直しの見出しから、見直されていない Decision の一覧（今も有効な決定）を作り、4a に出す。
+見直されていない Decision の一覧（今も有効な決定）は、スクリプトの出力の `active_decisions` をそのまま 4a に出す（見出しを読み直して組み直さない）。
 
 **段 1-3 で Critical が 1 件でも出たら、段 9 に進まない**（ファネル）。段 4-8 は実行してよい（独立した観点で、まとめて直せるほうが手戻りが少ない）。
 
@@ -183,7 +185,7 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 見直しは見出しの目印（`D<m> の見直し`）だけで判定する。目印を書くようになる前の見直しと、書式から外れた目印（D# を読点で区切った・全角コロンなど）は拾えないので、もう見直された決定がこの一覧に残りうる。
 ```
 
-「今も有効な決定」の節は指摘の件数に数えず、指摘が 0 件でも出す。Decision が 0 件なら「Decision は 0 件」と書く（Decision log を読めたときだけ。Phase 1 の fail-closed で止まった回は一覧を出さず、「Decision log を読めなかったので出していない」と書く）。段 1-3 に Critical があっても出し、「Critical を直したら出し直す」を添える。
+`title` が null の行は見出しが壊れている（段 1 の Critical）ので、「D<n>: （見出しが壊れている）」と書く。「今も有効な決定」の節は指摘の件数に数えず、指摘が 0 件でも出す。Decision が 0 件なら「Decision は 0 件」と書く（Decision log を読めたときだけ。Phase 1 の fail-closed で止まった回と exit 3 の回は一覧を出さず、「Decision log を読めなかったので出していない」と書く）。段 1-3 に Critical があっても出し、「Critical を直したら出し直す」を添える。
 
 指摘が 0 件なら「問題なし」と報告する（**証拠を示す**: 実行した段と対象件数を出す。無言の PASS にしない）。
 
@@ -211,8 +213,8 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 
 ```
 1. Phase 0: 対象特定（--spec / 自動 / --all）+ doc-freshness 縮退判定 + ${CLAUDE_EFFORT} 分岐
-2. Phase 1: 前処理（HTML コメント除去。失敗したら段 1 Critical で fail-closed）
-3. Phase 2: 機械判定 段 1-8（段 1-3 に Critical が出たら段 9 に進まない）
+2. Phase 1: 前処理（HTML コメント除去。ls_check.py が行い、取れなければ段 1 Critical で fail-closed）
+3. Phase 2: 機械判定 段 1-8（段 1-3・5-8 は ls_check.py、段 4 は curl。段 1-3 に Critical が出たら段 9 に進まない）
 4. Phase 3: 段 9 LLM 判断（high 以上 かつ Critical 0 件のときのみ）
 5. Phase 4: レポート → Critical 0 件なら last-validated 更新を確認
 ```
@@ -221,7 +223,7 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 
 ## 注意事項
 
-- **前処理を省かない**: HTML コメント除去は `format-spec.md` 9 節が要求する入力契約。省くと段 2・段 3 が偽陽性を出す
+- **前処理を省かない**: HTML コメント除去は `format-spec.md` 9 節が要求する入力契約。省くと段 2・段 3 が偽陽性を出す（`ls_check.py` が行う。段 4 の URL を拾うときも、コメントの中の URL を数えない）
 - **fail-closed はパースにのみ適用する**: パース不能は「ファイルが壊れている」証拠なので Critical に倒す。**ネットワーク不達（段 4）は死リンクの証拠にならない**ので Info（未検証）に留める。ここを Critical/Warning に倒すと、オフラインで回すたびに全リンクが指摘になる
 - **欠番を詰めない**: 段 2 の Critical が指しているのは「欠番という状態」ではなく「行が消えた事実」。番号を詰めると事実が見えなくなる（`check-rules.md` 段 2）
 - **契約は format-spec が正本**: 表スキーマ・語彙・採番規約を check-rules 側に書き写さない。食い違ったら format-spec が正

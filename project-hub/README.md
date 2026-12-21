@@ -206,7 +206,7 @@ living spec は phase ごとに到達点を持ち、実行に入ったあとも�
 | 8 | 見直された Decision の引用・出典の無い前提 | Warning |
 | 9 | 現在地サマリと実態のズレ（LLM 判断・`high` 以上） | Info |
 
-段 1-3 で Critical が出たらファイルは壊れているので、段 9 には進まない。レポートには、見直されていない Decision の一覧（今も有効な決定）も出す。**検証を通過したときだけ** `last-validated` の更新を提案する（「内容を確認し問題ないと判断した日」なので、契約違反が残った状態で更新するのは意味に反する）。
+段 1-3・5-8 は `scripts/ls_check.py` が判定し、結果を JSON で返す（hub の status からも同じスクリプトを呼べるようにした）。段 1-3 で Critical が出たらファイルは壊れているので、段 9 には進まない。レポートには、見直されていない Decision の一覧（今も有効な決定）も出す。**検証を通過したときだけ** `last-validated` の更新を提案する（「内容を確認し問題ないと判断した日」なので、契約違反が残った状態で更新するのは意味に反する）。
 
 **直すのは人**。機械的に直すのは `last-validated`（承認つき）だけで、他は修正方針を示すに留める。特に段 2 の欠番は**番号を詰めて直さない** — Critical が指しているのは「欠番という状態」ではなく「行が消えた事実」で、詰めるとその事実が見えなくなる。
 
@@ -295,7 +295,7 @@ claude plugin install /path/to/claude-plugins/project-hub
 
 ## 依存
 
-- `python3`（必須）: 状態ファイルの読み書きと宛先の照合（`scripts/hub.py`）
+- `python3`（必須）: 状態ファイルの読み書きと宛先の照合（`scripts/hub.py`）・living spec の機械判定（`scripts/ls_check.py`）
 - `gh`（任意）: tracker が GitHub のときの Issue と PR の取得。`tracker_write: with_approval` の PJ では Issue の起票・本文の直しにも使う
 - Linear MCP（任意）: tracker が Linear のときの Issue の取得。`tracker_write: with_approval` の PJ では Issue の保存（`save_issue`）にも使う
 - issue-workflow の local backend（任意）: tracker が local のときの Issue ファイル（`hub.py` が直接読む。プラグインとしての依存は無い）。repo hub の tracker local では、起票に issue-create の `--create-only`、Issue の保守に issue-maintain を lead が hub の会話で呼ぶ（`--create-only` を持たない版では、hub が更新を勧める）
@@ -303,4 +303,4 @@ claude plugin install /path/to/claude-plugins/project-hub
 - doc-freshness（任意・0.4.0 以降）: living spec のファイル単位の鮮度 lint を委譲する。未導入でも living spec は動く
 ## テスト
 
-`.claude-plugin/scripts/tests/test_project_hub_scripts.py`（`hub.py` の CLI）と `test_project_hub_hooks.py`（注入 hook・未取り込みの知らせ・依存チェック）。どちらも `PROJECT_HUB_DIR` を使い捨ての dir に向ける。
+`.claude-plugin/scripts/tests/test_project_hub_scripts.py`（`hub.py` の CLI）と `test_project_hub_hooks.py`（注入 hook・未取り込みの知らせ・依存チェック）。どちらも `PROJECT_HUB_DIR` を使い捨ての dir に向ける。`test_project_hub_ls_check.py` は `ls_check.py` の CLI（段ごとの判定と、format-spec 9・10 節の正規表現との一致）。
