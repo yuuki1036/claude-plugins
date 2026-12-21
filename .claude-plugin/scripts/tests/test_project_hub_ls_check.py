@@ -510,6 +510,39 @@ class TestMutationGaps(LsCheckBase):
             self.assertEqual(headers, [f"{label}のヘッダ行が無い"])
 
 
+class TestThirdReviewFixes(LsCheckBase):
+    def test_heading_without_space_does_not_cascade(self):
+        text = doc(oq="| OQ1 | a | closed | D2 | 2026-12-01 |",
+                   decisions="\n\n".join([dec(1), dec(2, rel_oq="OQ1").replace("### D2: 決定", "###D2: 決定"), dec(3)]))
+        codes = {f["code"] for f in self.check(text)["findings"]}
+        self.assertIn("schema.dec_heading", codes)
+        self.assertFalse(codes & {"number.gap", "xref.missing", "xref.oneway", "schema.dec_order"}, codes)
+
+    def test_broken_basis_still_checked_for_citations(self):
+        text = doc(decisions="\n\n".join([dec(1), dec(2, title="D1 の見直し"),
+                                          dec(3).replace("- 根拠: 理由", "- 根拠:D1 を踏まえる")]))
+        codes = {f["code"] for f in self.check(text)["findings"]}
+        self.assertIn("schema.dec_value", codes)
+        self.assertIn("review.cited", codes)
+
+    def test_urls_keep_balanced_parentheses(self):
+        text = doc() + "\n## 参照ソース\n\n- https://en.wikipedia.org/wiki/Foo_(bar)\n- 仕様 (https://example.com/a).\n"
+        self.assertEqual([u["url"] for u in self.check(text)["source_urls"]],
+                         ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://example.com/a"])
+
+    def test_repeated_reference_is_reported_once(self):
+        text = doc(oq="| OQ1 | a | open | - | 2026-12-01 |", decisions=dec(1, rel_oq="OQ1, OQ1"))
+        self.assertEqual(len([f for f in self.check(text)["findings"] if f["code"] == "xref.oneway"]), 1)
+
+    def test_dotdot_path_still_finds_the_repo(self):
+        (self.repo / ".claude" / "doc-freshness.json").write_text('{"thresholds": {"target": 30}}', encoding="utf-8")
+        (self.specs / "sub").mkdir()
+        path = self.specs / "pj.md"
+        path.write_text(doc(), encoding="utf-8")
+        res = self.run_cli(str(self.specs / "sub" / ".." / "pj.md"), "--today", TODAY)
+        self.assertEqual(json.loads(res.stdout)["stale_days"]["value"], 30)
+
+
 class TestCli(LsCheckBase):
     def test_input_errors_exit_3_with_empty_stdout(self):
         bad = self.specs / "bad.md"
