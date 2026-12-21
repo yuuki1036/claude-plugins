@@ -19,7 +19,7 @@ allowed-tools:
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @6f82635e -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 # Living Spec Maintain
@@ -183,7 +183,7 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 見直しは見出しの目印（`D<m> の見直し`）だけで判定する。目印を書くようになる前の見直しと、書式から外れた目印（D# を読点で区切った・全角コロンなど）は拾えないので、もう見直された決定がこの一覧に残りうる。
 ```
 
-「今も有効な決定」の節は指摘の件数に数えず、指摘が 0 件でも出す。Decision が 0 件なら「Decision は 0 件」と書く。段 1-3 に Critical があっても出し、「Critical を直したら出し直す」を添える。
+「今も有効な決定」の節は指摘の件数に数えず、指摘が 0 件でも出す。Decision が 0 件なら「Decision は 0 件」と書く（Decision log を読めたときだけ。Phase 1 の fail-closed で止まった回は一覧を出さず、「Decision log を読めなかったので出していない」と書く）。段 1-3 に Critical があっても出し、「Critical を直したら出し直す」を添える。
 
 指摘が 0 件なら「問題なし」と報告する（**証拠を示す**: 実行した段と対象件数を出す。無言の PASS にしない）。
 

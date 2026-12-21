@@ -22,6 +22,7 @@ Claude Code はプラグインの利用状況を作者に返さない（https://
 
 あわせて `/skill-doctor` を `claude -p` で回し、テキストで残す。`/skill-doctor` の uses はそのマシンでの
 累計で、subagent の中の起動も数える。`skill_activations` は期間で絞った main transcript だけを数える。
+`/skill-doctor` が使えない機では省く（m2 では使えなかった。2026-12-20）。
 
 数えていないもの: subagent の中の起動 / `cleanupPeriodDays` で消えた transcript / 自分以外の利用者の利用。
 `phase_reads` には、この repo で feature-dev を直すときに読んだ phase も入る。
@@ -75,7 +76,8 @@ m2 から持ち出すのは `summary.json` と、`skill-doctor.txt` のうちこ
    - `reject:<tool>`（社内 MCP の tool 名に業務の語が入りうる）と `window` の日時
 
    業務の語があれば、件数はそのままにキーだけ汎用名へ書き換える
-4. `skill-doctor.txt` から、source がこのマーケットプレイスのプラグイン名の行だけを抜き出す
+4. `skill-doctor.txt` から、source がこのマーケットプレイスのプラグイン名の行だけを抜き出す（`/skill-doctor` が
+   使えなかったときは省く）
 5. 3 の `summary.json` と 4 の行を m1 のセッションに貼り付ける（m1 の Claude が m1 の出力 dir に
    `m2/summary.json` として保存する。repo の中には置かない）
 6. 後始末: `rm -r "$OUT"`
@@ -145,8 +147,8 @@ SKILL.md 55 件のうち 26 件。m1 だけの 28 件から、m2 で使われて
 | feature:implemented | 38 | 43 | 88% |
 | commit:receipt_checked | 108 | - | - |
 
-review:completed が起動の回数を超える理由は、まだ確かめていない。m2 の `/skill-doctor` との突き合わせも
-まだ行っていない。
+review:completed が起動の回数を超える理由は、まだ確かめていない。m2 では `/skill-doctor` が使えなかったので、
+`/skill-doctor` との突き合わせは m1 だけで行った（下の「`/skill-doctor` との食い違い」）。
 
 ## 結果（m1、2026-11-20 から 2026-12-20）
 

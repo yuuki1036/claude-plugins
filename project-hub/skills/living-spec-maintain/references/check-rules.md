@@ -1,12 +1,12 @@
 <!-- 正本依存（SSoT pin）。本ファイルは format-spec.md の、続く pin の節を言い換えている。正本の節が変わったら、その節を言い換えている箇所を確認して pin を打ち直す（`--update-ssot-pins` は repo 全体を一括で打ち直す） -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2 @b8e511ac -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#3 @d620c24e -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @32812059 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @f4d23c68 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#8 @bec4708d -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @6f82635e -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 # maintain 検証ルール（正本 / SSoT）
@@ -60,7 +60,7 @@ perl -0777 -pe 's/<!--.*?-->//gs' "$F" > "$WORK"
 | 両方 | ヘッダ行のセル名が 2 節（6 列か旧 4 列）/ 3 節の定義と完全一致しない |
 | frontmatter | 凍結の 2 行（`format-spec.md` 10 節）が壊れている: `spec_table:` の値が `frozen` でない / 2 行の片方しか無い / どちらかが 10 節の正規表現に一致しない（`D129` を引用符で囲んだ等）/ `current_phase:` の行が 10 節の正規表現に一致しない（`P0`・`phase2`・引用符つき等） |
 
-**子 bullet（`^ {2,}- `）は 6 bullet の個数・順序に数えない**。段 1 は中身も読まない（相互参照の段 3 は親の `関連 OQ` だけを見る。中身を読むのは段 8 だけで、`根拠` の子 bullet の `D<数値>` と、`前提: ` の子 bullet）。既存エントリへ後から足された子 bullet は append-only 違反だが、ファイル内の情報だけでは書いた時点を判別できないので検出しない（`git log -p` で確認する）
+**子 bullet（`^ {2,}- `）は 6 bullet の個数・順序に数えない**。段 1 は中身も読まない（相互参照の段 3 は親の `関連 OQ` だけを見る。中身を読むのは段 8 だけで、`根拠` の子 bullet の `D<数値>` と、`前提: ` の子 bullet を読む）。既存エントリへ後から足された子 bullet は append-only 違反だが、ファイル内の情報だけでは書いた時点を判別できないので検出しない（`git log -p` で確認する）
 
 **行が 0 件の表は正常**（`init` 直後の初期状態）。0 件を違反にしない。
 
@@ -129,7 +129,7 @@ OQ の `関連 D#` と Decision の `関連 OQ` が**双方向で一致**する�
 
 **これは `/living-spec decision` の Phase 5.6 が書き込み直後に自分で検証している項目**（凍結の行と見直しの行は除く。凍結は `/living-spec spec --freeze` が書き込む前に確かめる。見直しは decision の 3.6 が書く前に D# の実在を確かめ、`D<n>` は max+1 で採番するので、参照先は必ず自分より小さい）。ここで検出されるのは、(a) 手編集で片方だけ書いた、(b) decision が途中で失敗した、のどちらか。maintain は**事後の網**であって一次防御ではない。
 
-**修正方針**: 欠けている側を書き足す。**どちらが正か**は Decision log 側を優先する（append-only で編集禁止なので改竄されにくい）。見直しの行で見つかるのは書き損じなので、段 2 の重複の振り直しと同じく、見出しの D# を意図した番号に直す。意図した番号が無ければ、その目印を見出しから消す。どちらも `format-spec.md` 4 節が append-only の例外として認める直し方で、直してよいのは見出しの目印だけ（決定の中身と 6 bullet には触れない）。新しい Decision を書き足して合わせると、壊れた見出しが残って Critical が出続ける。意図が分からなければ `git log -p` で書いたときの経緯を確かめる。
+**修正方針**: 欠けている側を書き足す。**どちらが正か**は Decision log 側を優先する（append-only で編集禁止なので改竄されにくい）。見直しの行で見つかるのは書き損じなので、段 2 の重複の振り直しと同じく、見出しの D# を意図した番号に直す。意図した番号が無ければ、その目印を見出しから消す（区切りの `, ` と `: ` の扱いは `format-spec.md` 4 節）。どちらも `format-spec.md` 4 節が append-only の例外として認める直し方で、直してよいのは見出しの目印だけ（決定の中身と 6 bullet には触れない）。新しい Decision を書き足して合わせると、壊れた見出しが残って Critical が出続ける。意図が分からなければ `git log -p` で書いたときの経緯を確かめる。
 
 ---
 
@@ -218,18 +218,18 @@ frontmatter で仕様表の凍結が宣言され（`format-spec.md` 2.1 節・10
 
 ## 段 8: 見直された Decision の引用と前提の出典（Warning）
 
-入力は `format-spec.md` 9 節の「Decision 見直しの見出し」と「Decision 前提の子 bullet」で、範囲は Decision log の中だけ。見直しの見出しが挙げた D# のうち、段 3 で壊れていると判定したものは見直しとして数えない（同じ見出しの正しい D# は数える）。段 4-7 と同じく、段 1-3 に Critical があっても実行する。
+入力は `format-spec.md` 9 節の「Decision 見直しの見出し」と「Decision 前提の子 bullet」で、範囲は Decision log の中だけ。見直しの見出しが挙げた D# のうち、段 3 で壊れていると判定したものは見直しとして数えない（同じ見出しの正しい D# は数える）。段 2 で重複と判定した D# は、見直した側としても見直された側としても数えない（どちらのエントリか決まらない）。段 4-7 と同じく、段 1-3 に Critical があっても実行する。
 
 **それ自体が見直された Decision は a・b の対象から外す**（見直された決定はもう今の決定ではない。append-only なので、外さないと直せない Warning が残り続ける）。
 
 | 検出 | 意味 |
 |---|---|
 | a. 見直された Decision の引用 | D<m> を見直した D<n> があり、D<n> より番号が大きい Decision D<k> の `根拠` の行か、その子 bullet（前提の子 bullet を含む）に `D<m>` がある。D<n> 自身と、D<m> と D<n> の間の Decision は対象外（書いた時点で D<m> は有効だった） |
-| b. 出典の無い前提 | `^ {2,}- 前提[:：]` で始まる子 bullet（コロンの後の空白は問わない）が「Decision 前提の子 bullet」に一致しない（`出典: ` が無い）か、出典が前後の空白を落として `-`・`なし`・`不明`・`未確認` のどれか。括弧とコロンの全角・半角と行末の空白は問わない（正規表現が両方を受ける）。子 bullet の位置（`根拠` の下か）は問わない |
+| b. 出典の無い前提 | `^ {2,}- 前提[:：]` で始まる子 bullet（コロンの後の空白は問わない）が「Decision 前提の子 bullet」に一致しない（`出典: ` が無い）か、出典が前後の空白を落として空か `-`・`なし`・`不明`・`未確認` のどれか。括弧とコロンの全角・半角と行末の空白は問わない（正規表現が両方を受ける）。子 bullet の位置（`根拠` の下か）は問わない |
 
 - a の「その子 bullet」は、`- 根拠:` の行から、次のインデントの無い `- ` の行の手前まで。`出典` の行と、`根拠` 以外の bullet の下に置いた前提は見ない（2026-12-20 の決定。前提は `根拠` の下に書く / `format-spec.md` 4 節）。そこで見直された D<m> を引いていても a は出ない
 - D<k> の見直しの見出しが、D<k> より前に D<m> を見直した Decision をすべて挙げているときは、a の対象から外す。例: `### D5: D2 の見直し` の後の `### D7: D2 の見直し, D5 の見直し` が根拠で D2 を引くのは、見直されたことを知ったうえでの引用なので外す。1 本でも挙げていなければ外さない（下の枝分かれの合図になる）
-- `D<数値>` は、前が ASCII の英数字（`[A-Za-z0-9]`）でなく、後ろに数字が続かないものだけを拾う（`D20` の中から `D2` を拾わず、`方針はD2のまま` の `D2` は拾う）。正規表現では `(?<![A-Za-z0-9])D(\d+)(?!\d)` で、`\b` や `\w` は使わない（Unicode ではかなと漢字も `\w` に入る）
+- `D<数値>` は、前が ASCII の英数字とパス・ID の記号（`[A-Za-z0-9_./#-]`）でなく、後ろに数字が続かないものだけを拾う（`D20` の中から `D2` を拾わず、`方針はD2のまま` の `D2` は拾う）。正規表現では `(?<![A-Za-z0-9_./#-])D(\d+)(?!\d)` で、`\b` や `\w` は使わない（Unicode ではかなと漢字も `\w` に入る）
 - 同じ D<m> を 2 本以上の Decision が見直しているときは、上の見出しの除外だけを当てる（後の見直しが先の見直しを 1 本でも飛ばして D<m> を引いているなら、見直しが枝分かれした合図なので Warning にする）。指摘は (D<k>, D<m>) の組ごとに 1 件にまとめ、D<k> より前の見直しの D# を全部並べる
 
 **修正方針**（a）: D<k> が見直し（D<n>）の後も成り立つかを確かめる。成り立たなければ `/living-spec decision` の 3.6 で D<k> を選んで見直す（見直すと D<k> が対象から外れ、この Warning も消える）。成り立つなら残してよい（放置しても壊れない。毎回出る）。Warning を消すためだけに D<k> を見直さない（見直すと D<k> が今も有効な一覧から消え、成り立つ決定が無効に見える）。
@@ -241,7 +241,7 @@ frontmatter で仕様表の凍結が宣言され（`format-spec.md` 2.1 節・10
 Decision log の Decision のうち、見直しの見出しが挙げた D#（段 3 で壊れていると判定したものを除く）のどれでもないものを、番号順に並べてレポートに出す（SKILL.md の 4a）。指摘ではないので件数に数えない。
 
 - **限界の 1 行を必ず出す**: 見直しは見出しの目印だけで判定するので、目印を書くようになる前の見直しと、書式から外れた目印（D# を読点で区切った・全角コロン・`D2の見直し` のように空白が無い、など）は拾えず、もう見直された決定が一覧に残りうる。語で探した候補は出さない（LLM の判断になり、機械の段に混ぜると偽陽性が出る）
-- 段 1-3 に Critical があっても出し、「Critical を直したら出し直す」を添える（黙って省かない）
+- 段 1-3 に Critical があっても出し、「Critical を直したら出し直す」を添える（黙って省かない）。段 2 で重複と判定した D# は一覧に入れず、その旨を 1 行添える。Phase 1 の fail-closed で止まった回（Decision log を読めていない）は一覧を出さず、「Decision log を読めなかったので出していない」と書く（「Decision は 0 件」は Decision log を読めたときだけ）
 
 ---
 

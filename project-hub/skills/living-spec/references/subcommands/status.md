@@ -2,7 +2,7 @@
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2.1 @8de17e9c -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2.2 @e218d4ce -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @6f82635e -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
 
 ## Phase 7: status — 進捗ビュー
 

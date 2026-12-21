@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.21.1] - 2026-12-21
+
+### Fixed
+
+- **maintain の段 8 と見直しの目印の直し方の抜けを埋めた**（GitHub issue #737）。出典が空の前提も Warning にし、D# を拾うときにパスと ID の中の `D<n>`（`docs/D2-notes.md`・`ADR-D2`）を外す。段 2 で重複と判定した D# は見直しの判定と「今も有効な決定」から外し、Decision log を読めなかった回は一覧を出さない。目印を消すときの区切りの扱い（`, ` と `: `）を format-spec 4 節に書いた
+
 ## [0.21.0] - 2026-12-20
 
 ### Added
@@ -11,6 +17,12 @@
 - **見直しの見出しの目印に書き損じた D# だけは直してよいことにした**（GitHub issue #737）。format-spec 4 節の append-only に、前からあった段 2 の重複の振り直しと並ぶ例外として書いた。段 3 の Critical を直す手段で、意図した番号が無ければ目印を消す。決定の中身と bullet には触れない。あわせて、`/living-spec decision` の 3.6 と hub-living-spec が見直しを辿るときも、見出しの直後の目印で判定するようにした（`D12 の見直し` を D2 の見直しと取り違えない）
 - **maintain のレポートに「今も有効な決定」（見直されていない Decision の一覧）の節を出す**（GitHub issue #737）。指摘の件数には数えない
 - **Decision に前提の子 bullet `前提: <内容>（出典: <出典>）` を足した**（GitHub issue #737。任意）。`根拠` の下に前提ごとに 1 行置き、maintain の段 8 が出典の無い前提を Warning にする。`/living-spec decision` に 3.7 を足し、出典の無い前提があれば出典を聞く。子 bullet なので、6 bullet の固定順と段 1 は変わらない
+
+## [0.20.7] - 2026-12-20
+
+### Fixed
+
+- record の `--from-resolve` が、送った宛先の resolve と記録の対応を確かめていなかった。resolve A → resolve B → A を送る → record A の順だと、A の記録が B の宛先になった。同じ sub への連続の送信の歯止めと `sent --unseen` の一覧は、この記録を B の分として数えていた。resolve の ok の出力と `last_resolve.json` に `resolve_id` を付け、`--from-resolve` には `--resolve-id` を必須にした。id が合わなければ exit 2 で止まる。引き継げずに exit 2 で止まったときは送り直さず、宛先を渡して記録するよう、エラーの文面と relay の手順を直した。前の版の手順で `--resolve-id` を渡さずに呼んだ回も、同じ文面で止まる（GitHub issue #732）。
 
 ## [0.20.6] - 2026-12-20
 

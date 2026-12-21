@@ -21,11 +21,11 @@ allowed-tools:
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#1 @ece5e01c -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2 @b8e511ac -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#3 @d620c24e -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @32812059 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @f4d23c68 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @6f82635e -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#11 @c405084f -->
 

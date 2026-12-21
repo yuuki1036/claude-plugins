@@ -13,7 +13,7 @@ allowed-tools:
 <!-- 正本依存（SSoT pin）。本ファイルは format-spec.md の、続く pin の節を言い換えている。正本の節が変わったら、その節を言い換えている箇所を確認して pin を打ち直す（`--update-ssot-pins` は repo 全体を一括で打ち直す） -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#1 @ece5e01c -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2 @b8e511ac -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @32812059 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @f4d23c68 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 
 # hub と living spec の併用
@@ -123,7 +123,7 @@ hub が `questions` に出典で答えるとき（`approval_mode: auto`）、liv
 
 - 探し方は `/living-spec decision` の 3.6 と同じ（対象の語で見出しと `根拠`（子 bullet を含む）を引き、語を変えて 2〜3 回引く。名指しされた D# は必ず入れる）。decision の 3.6 は案が決まった後の確認なので、案を出す段の見落としは拾えない
 - 見つけた Decision と逆向きの案を出すなら、その Decision を見直す案だと明記する（lead が decision の 3.6 で見直しを選べるように）
-- 見つけた Decision が今の決定かは、hub が決めない。見つけた D<m> を見直した後の Decision（見出しの `D<n>: ` の直後の目印に `D<m> の見直し` があるもの。format-spec 9 節の「Decision 見直しの見出し」で判定し、`D12 の見直し` を D2 の見直しと取り違えない）があれば、そちらも並べ、見つけた見直しの D# でも同じように引いて、見直しが続く限り辿る。仕様表の行の `since` が Decision の `日付` より後なら、Decision の後に行が更新されている（同じ日はどちらが先か分からない）。`since` は確度の確かめ直し・確度の変更（昇格も、Decision なしで書ける `確定` からの逆行も）・phase や関連 Issue の更新のどれでも動くので、どれかは hub には分からない。`since` が `日付` と同じ日か後なら、行と Decision の両方を並べる
+- 見つけた Decision が今の決定かは、hub が決めない。見つけた D<m> を見直した後の Decision（見出しの `D<n>: ` の直後の目印に `D<m> の見直し` があるもの。format-spec 9 節の「Decision 見直しの見出し」で判定し、`D12 の見直し` を D2 の見直しと取り違えない）があれば、そちらも並べ、見つけた見直しの D# でも同じように引いて、見直しが続く限り辿る。仕様表の行の `since` が Decision の `日付` より後なら、Decision の後に行が更新されている（同じ日はどちらが先か分からない）。`since` は確度の確かめ直し・確度の変更（昇格も、Decision なしで書ける `確定` からの逆行も）・phase や関連 Issue の更新のどれでも動くので、どれで動いたかは hub には分からない。`since` が `日付` と同じ日か後なら、行と Decision の両方を並べる
 - 仕様表で `方向性(仮)` / `未定` のままの項目でも、後の Decision で決まっていることがある。検索で見つかったら、`未定` / `方向性(仮)` とだけ説明せず、見つけた Decision と行の `since` を並べて、仕様表を更新するかを lead に出す
 
 ## 先送り
