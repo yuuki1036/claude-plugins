@@ -1,0 +1,205 @@
+{
+  "_doc": "hub と sub の役割の表の正本（GitHub issue #734）。役ごとに、Edit・Write で書いてよい先と、使ってよい hub.py のサブコマンドを並べる。hub の SKILL.md の「hub の役割」の節はこの表を指す。commands の by・guard と hub.py の require_hub の呼び出しの一致は、このプラグインの開発元の回帰テストが検査する",
+  "notes": [
+    "機械で止めるのは hub.py の中だけ（require_hub）。hub のセッションの Edit・Write はこの表と SKILL.md の文面で縛り、PreToolUse hook では止めない（2026-12-21 決定）",
+    "hook を入れない根拠: 2026-12-21 に手元の hub の会話 9 本（5 PJ・2026-10-26 から 2026-12-21）の Edit・Write 599 件を数えると、すべて hub.writes のどれかに入り、役割の外の書き込みは 0 件だった。#734 の起票時の候補 5 つだけで止めると、living spec と knowledge の 14 件を誤って止めていた",
+    "hook を入れる条件: hub のセッションが hub.writes の外へ Edit・Write で書いた例を観測したとき。そのときは hook の入力の session_id がいずれかの PJ の hub.json の session_id と一致したときだけ、hub.writes の外の書き込みを止める形にする",
+    "Bash から書く経路（リダイレクト・python3 -c・sed -i など）は対象外。決定的に判定できる範囲が狭いので、この表の writes も Edit・Write・NotebookEdit の書き込み先だけを指す"
+  ],
+  "roles": {
+    "hub": {
+      "writes": [
+        {
+          "path": "scratchpad",
+          "why": "作業用の一時ファイル"
+        },
+        {
+          "path": "issue-workflow の {DATA_DIR}/ の下（knowledge・follow-up と、Issue ファイル）",
+          "why": "knowledge の記録と、Issue の進捗と状態の手直し（repo hub の Issue の保守など）"
+        },
+        {
+          "path": "~/.claude/projects/<repo>/memory/（auto memory）",
+          "why": "lead の指示・決まりの記憶"
+        },
+        {
+          "path": "~/.claude/project-hub/<PJ>/artifacts/",
+          "why": "調査の結果など、PJ に残す成果物"
+        },
+        {
+          "path": "~/.claude/project-hub/<PJ>/config.json",
+          "why": "承認の前置き・締めの手直し（ほかの状態ファイルは hub.py だけが書く）"
+        },
+        {
+          "path": "config.json の living_spec が指す .claude/living-specs/<slug>.md",
+          "why": "hub-living-spec の決まり（決定は lead が決めたときだけ・進捗はタイムラインへ）"
+        }
+      ],
+      "not": "repo のそれ以外のファイル（実装と調査は start で sub を起動して頼む）と、PJ dir の journal・facts・sessions・presence・state.md などの状態ファイル（hub.py のサブコマンドで書く）"
+    },
+    "sub": {
+      "writes": [
+        {
+          "path": "作業する worktree の repo のファイル",
+          "why": "実装"
+        },
+        {
+          "path": "tracker local の Issue ファイル（hub.py issue の path）の frontmatter の status と pr、issue-workflow の start が書く進め方の欄（work_mode・work_mode_by）と更新履歴の 1 行",
+          "why": "brief の指示と、brief が起動させる issue-workflow の start の手順"
+        },
+        {
+          "path": "issue-workflow の {DATA_DIR}/ の下の knowledge・follow-up",
+          "why": "issue-workflow の手順"
+        },
+        {
+          "path": "~/.claude/projects/<repo>/memory/（auto memory）",
+          "why": "lead の指示・決まりの記憶"
+        },
+        {
+          "path": "scratchpad",
+          "why": "作業用の一時ファイル"
+        }
+      ],
+      "not": "PJ dir（report は hub.py report で inbox に置く）と、Issue ファイルのそれ以外の本文（範囲・要件など。直すべきなら report の needs_lead に書く）"
+    }
+  },
+  "commands": {
+    "init": {
+      "by": "hub",
+      "guard": "none",
+      "why": "hub を作る（まだ hub.json が無い）"
+    },
+    "takeover": {
+      "by": "hub",
+      "guard": "none",
+      "why": "別のセッションの hub を今のセッションに付け替える"
+    },
+    "reopen": {
+      "by": "hub",
+      "guard": "none",
+      "why": "closed の PJ を戻す。hub のセッションが違えば takeover も兼ねる"
+    },
+    "refresh-hub": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "set-mode": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "set-tracker-write": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "set-sidebar-group": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "sidebar": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "set-living-spec": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "close": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "fact": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "record": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "ingest": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "close-sub": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "unregister": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "snapshot": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "presence": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "render": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "resolve": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "sent": {
+      "by": "any",
+      "guard": "require_hub_when",
+      "when": "--mark"
+    },
+    "todo": {
+      "by": "any",
+      "guard": "require_hub_when",
+      "when": "--add / --done"
+    },
+    "cross": {
+      "by": "any",
+      "guard": "require_hub_when",
+      "when": "--mark"
+    },
+    "hub-name": {
+      "by": "any",
+      "guard": "none"
+    },
+    "projects": {
+      "by": "any",
+      "guard": "none"
+    },
+    "facts": {
+      "by": "any",
+      "guard": "none"
+    },
+    "reports": {
+      "by": "any",
+      "guard": "none"
+    },
+    "decisions": {
+      "by": "any",
+      "guard": "none"
+    },
+    "waiting": {
+      "by": "any",
+      "guard": "none"
+    },
+    "issue": {
+      "by": "any",
+      "guard": "none"
+    },
+    "worktrees": {
+      "by": "any",
+      "guard": "none"
+    },
+    "report": {
+      "by": "sub",
+      "guard": "none"
+    },
+    "inject": {
+      "by": "hook",
+      "guard": "none"
+    },
+    "pending-hint": {
+      "by": "hook",
+      "guard": "none"
+    }
+  }
+}

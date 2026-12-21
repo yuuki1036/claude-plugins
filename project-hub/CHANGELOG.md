@@ -2,13 +2,23 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [0.21.2] - 2026-12-21
+## [0.22.1] - 2026-12-21
 
 ### Changed
 
 - **living-spec-maintain の段 1-3・5-8 の判定を、読むだけのスクリプト `scripts/ls_check.py` に移した**（GitHub issue #738）。結果を JSON（指摘の段・severity・行・直し方と、今も有効な決定の一覧）で返す。判定の定義の正本は check-rules.md のままで、hub の status からも同じスクリプトを呼べるようにするための変更。段 4（外部 URL）は Bash の curl のまま。「専用スクリプトは起こさない」の方針は取り下げた
 - **段 6 の閾値 N を、cwd ではなく対象の living spec がある repo の `.claude/doc-freshness.json` から読むようにした**（GitHub issue #738）。別の repo の living spec を絶対パスで点検した回に、cwd の repo の閾値を使っていた
 - **check-rules.md に、前の手順では決まっていなかった扱いを書いた**（GitHub issue #738）。暦として成り立たない日付（`2026-13-40`）は段 1 の Critical にし、`last_updated` が無い・2 行以上あるときは段 7 を skip したと出す。HTML コメントで 1 行にまとまった行は、始まった行の番号で報告する
+
+## [0.22.0] - 2026-12-21
+
+### Added
+
+- hub と sub の役割の表 `references/roles.json` を足した。役ごとに、Edit・Write で書いてよい先と、使ってよい hub.py のサブコマンドを並べる。hub の SKILL.md の「hub の役割」の節は、この表を指す。表で hub だけが使うとしたサブコマンド（hub を作る・付け替える init / takeover / reopen を除く）と、hub.py で `require_hub` を必ず通るサブコマンドが一致することは、回帰テストで検査する。hub のセッションの Edit・Write を止める PreToolUse hook は入れない（2026-12-21 決定）。手元の hub の会話 9 本で Edit・Write 599 件を数えると、役割の外の書き込みは 0 件だった。起票時の候補だけで止めていたら、living spec と knowledge への 14 件を誤って止めていた。hub が表の外へ書いた例を観測したら hook を入れる。Bash から書く経路は対象外（GitHub issue #734）。
+
+### Changed
+
+- brief が sub に渡す Issue ファイルの指示で、書き換えてよい欄に、issue-workflow の start が書く進め方の欄と更新履歴の 1 行を足した。brief は sub に start で始めさせるのに、start の書く欄を禁じていた（GitHub issue #734）。
 
 ## [0.21.1] - 2026-12-21
 

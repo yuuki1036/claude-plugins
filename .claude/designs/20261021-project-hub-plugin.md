@@ -435,6 +435,14 @@ hub の SessionStart の注入は会話のたびに読み込まれるので、�
 - **state.md の sub 表に閉じた sub の行を出さない**: 上の #461 では「閉じた（最後は <state>）」の行を残していた。今は行を出さず「閉じた sub N 件は表に出さない」と件数だけ載せる。登録は `sessions/` に残る
 - **「state.md の生成後」の節は、journal が増えたか、未取り込みの件数が state.md の値から変わった回だけ出す**: 生成後に journal が増えず、未取り込みの report の件数も state.md に書いた値のままの回は、節ごと省く。件数は 0 件かで判定せず、state.md に書いた値と比べる。ingest は invalid や重複の report を journal に書かずに inbox から移すので、0 件かで判定すると state.md の古い件数が残る
 
+## 実装で決めたこと（役割の表・2026-12-21 / GitHub issue #734）
+
+hub と sub の書いてよい先と使ってよいサブコマンドを、`project-hub/references/roles.json` の表にまとめた。
+
+- **hub は issue-workflow のデータ dir の Issue ファイルも書く**: 上の tracker local の節は「hub は Issue ファイルを書かない」としていた。表では、hub の書いてよい先にデータ dir 全体を入れた（2026-12-21 決定）。手元の hub の会話 9 本では、hub の Edit・Write 599 件のうち 96 件が Issue ファイルへの書き込みだった
+- **sub が書いてよい Issue ファイルの欄に、start の書く欄を足した**: 上の節は frontmatter の `status` と `pr` に限っていた。一方 brief は sub に issue-workflow の start で始めさせ、start は進め方の欄（`work_mode`・`work_mode_by`）と更新履歴の 1 行を書く。brief と表の両方で、この 2 つを書いてよい欄に入れた
+- **hook は入れない**: Edit・Write を止める PreToolUse hook は入れず、表・回帰テスト・SKILL.md の文面に留める（2026-12-21 決定）。入れる条件は表の notes にある
+
 ## 未解決事項 (open)
 
 - **3 回目の self-review（2026-10-21・security / bug-detection）で残した指摘**（G-V ループの上限に達し、BLOCKER だけ直す方針にしたため未修正）。確定タイミング: 段階 ① を 1 PJ で使う前
