@@ -15,7 +15,7 @@
    # brief: <Issue ID> 「<タイトル>」
    - 最初に: 会話の題に <Issue ID> を入れる（GitHub は `#308: 監査ログ` のように # 付きで）。そのうえで project-hub の report skill で state=hello を置く（--project <PJ>）。hub はこの題と登録で宛先を引く
    - 始め方: <tracker が linear か local なら「issue-workflow が使えれば、issue-workflow の start skill を <Issue ID> を引数に起動して始める。使えなければ Issue を読んで始める」／ github なら「Issue を読んで始める」（issue-workflow の start は `ABC-12` の形の ID しか受けない）>。進め方の確認には lead がこのセッションで答える
-   - （local のみ）Issue ファイル: <`hub.py issue` の path>。worktree には無い（gitignore されている）ので、読むのも frontmatter の `status` を書き換えるのもこの絶対パス。書き換えてよいのは frontmatter の `status` と `pr` だけで、本文は書き換えない（本文を直すべきだと思ったら needs_lead に書く）
+   - （local のみ）Issue ファイル: <`hub.py issue` の path>。worktree には無い（gitignore されている）ので、読むのも frontmatter の `status` を書き換えるのもこの絶対パス。書き換えてよいのは frontmatter の `status` と `pr`、issue-workflow の start が書く進め方の欄と更新履歴の 1 行だけ。ほかの本文は書き換えない（本文を直すべきだと思ったら needs_lead に書く）
    - （local の PJ と repo hub）Issue は起票しない（local は採番がぶつかる。repo hub は起票を hub に集めている）。新しい Issue の候補は report の follow_ups に書く
    - branch や worktree を作ったら、state=in_progress で report を置き直す（hub が触っているファイルを見られるのは、その後の登録から）
    - 外に出る文（repo の docs・トラッカー・PR の本文と返信・コミットメッセージ）に hub・lead・sub の語を書かない。決定は「<今日の日付> 決定」のように日付で書く
