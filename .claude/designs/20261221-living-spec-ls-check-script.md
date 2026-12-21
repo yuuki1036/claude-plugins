@@ -43,7 +43,7 @@ maintain は利用者が呼んだときにしか動かず、手元の living spe
 
 - CLI: `ls_check.py <path> [--today YYYY-MM-DD] [--repo-root DIR]`。読むだけで、ファイルには書かない
 - 出力（JSON）: `path`・`today`・`findings`（stage・severity・code・line・message・fix）・`counts`・`by_stage`・`skipped`・`freeze`・`stale_days`・`active_decisions`・`source_urls`（コメントを除いた「参照ソース」の外部 URL と行番号。`parsed: false` なら null）・`parsed`・`stages_run`
-- 出力の大きさ: status が毎回読むので、ID の数や大きさに比例して膨らませない。欠番は範囲でまとめ、並べる番号は 20 件までにする
+- 出力の大きさ: status が毎回読むので、欠番の一覧を ID の番号の大きさで膨らませない。欠番は範囲でまとめ、並べる番号は 20 件までにする
 - exit code:
   - 0: 判定できた（指摘の有無によらない）。frontmatter・必須セクションが取れない fail-closed も 0 にして、`parsed: false` と段 1 の Critical を返す
   - 2: 引数の誤り（argparse と、`--today` が日付として読めない回）。python3 がスクリプトを開けない回も 2 になるので、SKILL 側は living spec の指摘にしない
