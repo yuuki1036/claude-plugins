@@ -1,9 +1,9 @@
 <!-- 正本依存（SSoT pin）。本ファイルは format-spec.md の、続く pin の節を言い換えている。正本の節が変わったら、その節を言い換えている箇所を確認して pin を打ち直す（`--update-ssot-pins` は repo 全体を一括で打ち直す） -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2.1 @8de17e9c -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#3 @d620c24e -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @0375a0e6 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @f4d23c68 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#8 @bec4708d -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @3d83e7f4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 ## Phase 5: decision — Decision log への append と関連 OQ の close
@@ -25,13 +25,18 @@
    - header: 「覆す項目」
    - options: `確定` の行ごとに「<項目>（関連 Issue: <関連 Issue>）」（**先頭に「なし（確定を覆さない）」**。多くの決定は新しいことを決めるだけなので）。3 と同じく、項目の options は「なし」を除いて 3 件までにする。並べる順は、decision の text が名指しした項目、text の語と項目名の語が一致する行、残りは `since` の新しい順。並べきれなかった項目は question の文の末尾に項目名で並べ、選ぶなら Other に書いてもらう。Other で受けた項目は、仕様表に同じ項目名の `確定` の行があるかを確かめ、無ければ書き込む前に報告して聞き直す（4 の `関連 Issue` と 8 の報告を、この行から作るため）
    - `確定` の行が 0 件か凍結中なら**この確認を飛ばす**
-3.6. **同じ対象を決めた既存の Decision を探す**（GitHub issue #553）。decision の text（とユーザーが挙げた根拠）から対象の語を取り、コメント除去後の Decision log の見出しと `根拠` の bullet（その下の子 bullet を含む）を検索する。語の一致で探すので取りこぼしがある。語を変えて 2〜3 回引く（別名・上位の語・仕様表の項目名）。決定の text が `D<数値>` を名指ししていて、その Decision が log にあれば、検索の結果に関わらず候補に入れる。候補の D<m> を見直した後の Decision（見出しが `D<m> の見直し` を含むもの）も、見直しが続く限り辿って候補に入れる（古い方だけを選ばせると、同じ D<m> の見直しが 2 本に分かれる）。同じ対象を決めた Decision が 1 件以上あれば、AskUserQuestion で確認する（multiSelect。3・3.5 と同じ呼び出しにまとめてよい。検索は呼び出しの前に済ませる）:
+3.6. **同じ対象を決めた既存の Decision を探す**（GitHub issue #553）。decision の text（とユーザーが挙げた根拠）から対象の語を取り、コメント除去後の Decision log の見出しと `根拠` の bullet（その下の子 bullet を含む）を検索する。語の一致で探すので取りこぼしがある。語を変えて 2〜3 回引く（別名・上位の語・仕様表の項目名）。決定の text が `D<数値>` を名指ししていて、その Decision が log にあれば、検索の結果に関わらず候補に入れる。候補の D<m> を見直した後の Decision（見出しの `D<n>: ` の直後の目印に `D<m> の見直し` があるもの。format-spec 9 節の「Decision 見直しの見出し」で判定し、`D12 の見直し` を D2 の見直しと取り違えない）も、見直しが続く限り辿って候補に入れる（古い方だけを選ばせると、同じ D<m> の見直しが 2 本に分かれる）。同じ対象を決めた Decision が 1 件以上あれば、AskUserQuestion で確認する（multiSelect。3・3.5 と同じ呼び出しにまとめてよい。検索は呼び出しの前に済ませる）:
    - question: 「同じ対象を決めた Decision があります。この決定で見直す Decision を選んでください」
    - header: 「既存の D#」
-   - options: 見つけた Decision ごとに「`D<m>`: <見出し>（<日付>）」（**先頭に「なし（対象が別なので関係ない）」**）。AskUserQuestion の options は 4 件までなので、Decision の options は「なし」を除いて合計 3 件まで（名指しされたものを先に、残りは新しい順）にする。並べきれなかった D# は question の文の末尾に並べ、選ぶなら Other に書いてもらう。Other で受けた `D<数値>` は、`### D<数値>: ` の見出しが log にあるかを確かめ、無ければ書き込む前に報告して聞き直す（append-only なので、誤った D# を見出しに書くと直せない）
+   - options: 見つけた Decision ごとに「`D<m>`: <見出し>（<日付>）」（**先頭に「なし（対象が別なので関係ない）」**）。AskUserQuestion の options は 4 件までなので、Decision の options は「なし」を除いて合計 3 件まで（名指しされたものを先に、残りは新しい順）にする。並べきれなかった D# は question の文の末尾に並べ、選ぶなら Other に書いてもらう。Other で受けた `D<数値>` は、`### D<数値>: ` の見出しが log にあるかを確かめ、無ければ書き込む前に報告して聞き直す（誤った D# を見出しに書くと、maintain の段 3 が Critical にし、見出しを手で直すことになる。format-spec 4 節が認める append-only の例外だが、書く前に防ぐ）
    - 見つからなければ**この確認を飛ばす**
    - Decision が 100 件を超える living spec では、記憶だけでは拾えない。逆向きの決定を新しい Decision として重ねると、どちらが今の決定かが読めなくなる
-   - 3・3.5・3.6 を 1 回の呼び出しにまとめても問いは 3 つで、AskUserQuestion の 1 回 4 問の上限に収まる
+3.7. **決定の前提と出典を確かめる**（GitHub issue #737）。decision の text とユーザーが挙げた根拠から、前提（この決定が成り立つために正しくなければならない事実。外部の仕様・計測値・別の Decision など、後で変わりうるもの）を取り出す。text に無い前提は推測で足さない（4 の「推測で埋めず」と同じ規律）。出典は text と会話にあるものを使う。出典の無い前提が 1 つ以上あれば、AskUserQuestion で確認する（3・3.5・3.6 と同じ呼び出しにまとめてよい）:
+   - question: 「次の前提に出典がありません: <前提の先頭 30 字>, …。出典があれば Other に前提ごとに書いてください。前提ごとに扱いを分けるときも Other に書いてください（例: 前提 A は出典なしで書く、前提 B は書かない）」
+   - header: 「前提の出典」
+   - options: 「出典なしで書く（maintain が Warning にする）」/「前提として書かない」
+   - 前提が無いか、どの前提にも出典があれば**この確認を飛ばす**（前提は任意）
+   - 3・3.5・3.6・3.7 を 1 回の呼び出しにまとめても問いは 4 つで、AskUserQuestion の 1 回 4 問の上限に収まる
 4. **Decision log に append する**（4 節の形式。bullet のキーと順序は固定）:
    ```
    ### D<n>: <text を要約した見出し>
@@ -43,8 +48,9 @@
    - 関連 OQ: <OQ1, OQ3 形式。close しないなら ->
    - 関連 Issue: <ABC-12, #308 形式>
    ```
-   - 3.6 で Decision を選んだときは、見出しを `### D<n>: D<m> の見直し: <要約>` にする（複数なら `D2 の見直し, D5 の見直し: <要約>` と D# ごとに書く。hub-living-spec が `D<m> の見直し` の文字列で後の見直しを探すため）。見直される側の既存エントリには何も書き足さない（append-only）
+   - 3.6 で Decision を選んだときは、見出しを `### D<n>: D<m> の見直し: <要約>` にする（複数なら `D2 の見直し, D5 の見直し: <要約>` と D# ごとに書く）。目印は `D<n>: ` の直後に置き、スコープ外と重なるなら `### D<n>: D<m> の見直し: スコープ外: <要約>` にする。hub-living-spec と maintain の段 3・段 8 が、この目印で見直しを辿るため。見直される側の既存エントリには何も書き足さない（append-only）
    - 3.5 で項目を選んだときは、`根拠` の下に子 bullet `  - 覆した確定: <項目>, <項目>` を置く（選んだ項目名を仕様表の表記のまま並べる）。見出しや `根拠` の文に項目名が入るとは限らないので、hub-living-spec はこの文字列で、覆された `確定` の行を探す
+   - 3.7 で前提を得たら、`根拠` の下に子 bullet `  - 前提: <内容>（出典: <出典>）` を前提ごとに 1 行置く。出典なしで書くと決めた前提は `（出典: …）` ごと書かない（maintain の段 8 が Warning にする）
    - **`関連 Issue` の行は任意**（7 番目。4 節）。3.5 で選んだ項目の `関連 Issue` の和集合（`-` を除く）と、ユーザーが挙げた Issue を書く。どちらも無ければ**行ごと書かない**（`- 関連 Issue: -` を書かない）
    - `確信度` / `根拠` / `残` はユーザーの入力から埋める。読み取れなければ**推測で埋めず**、`確信度: 中` を既定にして `根拠` に与えられた文言をそのまま置く
    - 補足・内訳・但し書きは、該当する bullet の下にインデントした子 bullet で書いてよい（4 節）。散文の段落・引用ブロックは置かない
@@ -81,6 +87,6 @@
    仕様表の行は /living-spec spec <項目> <確度> で更新してください（内容は直接 Edit で直す）。
    ```
 
-> **スコープ外と分かった OQ**も decision で閉じる。見出しを `### D<n>: スコープ外: <要約>` にし、`根拠` に到達点の外だと判断した理由を書く。あわせて「進め方フェーズ」の「スコープ外」小見出しに 1 行残す（template.md のコメント参照）。
+> **スコープ外と分かった OQ**も decision で閉じる。見出しを `### D<n>: スコープ外: <要約>` にし（3.6 で Decision も選んだなら `### D<n>: D<m> の見直し: スコープ外: <要約>`。目印を先に置く）、`根拠` に到達点の外だと判断した理由を書く。あわせて「進め方フェーズ」の「スコープ外」小見出しに 1 行残す（template.md のコメント参照）。
 
 > **OQ の reopen は許容しない**（`format-spec.md` 3 節）。close 後に議論が再燃したら、`/living-spec oq` で**新しい OQ を起票**し、その問いの中で旧 OQ / D# を参照する。決定の履歴を線形に保つため。

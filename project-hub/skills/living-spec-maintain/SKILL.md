@@ -1,7 +1,7 @@
 ---
 name: living-spec-maintain
 description: >
-  living spec の整合と鮮度を 8 段のファネルで検証するスキル。表スキーマ・採番・OQ ⇔ Decision の双方向参照を機械判定し、死リンク・確度ラベルの塩漬けを検出する。通過したら last-validated を更新する。**収束率や open OQ を見るだけなら living-spec の status**（こちらは壊れていないかの検証）。
+  living spec の整合と鮮度を 9 段のファネルで検証するスキル。表スキーマ・採番・OQ ⇔ Decision の双方向参照・Decision の見直しの連なりを機械判定し、死リンク・確度ラベルの塩漬け・見直された Decision の引用・出典の無い前提を検出し、今も有効な決定を一覧で出す。通過したら last-validated を更新する。**収束率や open OQ を見るだけなら living-spec の status**（こちらは壊れていないかの検証）。
   トリガー: 「living spec の整合チェック」「living spec を点検」「OQ と Decision の参照が合ってるか」
   「確度ラベルの塩漬けを検出」「living spec の鮮度チェック」「living spec lint」「/living-spec-maintain」
 effort: medium
@@ -19,7 +19,7 @@ allowed-tools:
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @3d83e7f4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 # Living Spec Maintain
@@ -37,7 +37,7 @@ allowed-tools:
 
 ## 参照する規範（references）
 
-- `${CLAUDE_SKILL_DIR}/references/check-rules.md` — 段 1-8 の判定内容・severity・修正方針の**正本**
+- `${CLAUDE_SKILL_DIR}/references/check-rules.md` — 段 1-9 の判定内容・severity・修正方針の**正本**
 - `${CLAUDE_PLUGIN_ROOT}/skills/living-spec/references/format-spec.md` — 表スキーマ・語彙・採番規約・パース正規表現の**入力契約**
 
 > 契約（format-spec）と検知器（check-rules）を分けているのは、契約を検知器側に書き写すと二重管理になり、片方だけ更新されて「検知器が古い契約を守らせる」状態になるため。
@@ -47,12 +47,12 @@ allowed-tools:
 コスト×精度の 10 原則のうち:
 
 **採用**
-- **1（ファネル）**: 段 1-7 の機械判定を先頭に置き、段 8 の LLM 判断は通過分にだけ当てる。段 1-3 が 1 件でも出たらファイルが壊れているので段 8 に進まない（壊れた表の意味を論じさせても無駄）
-- **3（段階予算）**: `${CLAUDE_EFFORT}` → 段 8 の実行有無と対象ファイル数
+- **1（ファネル）**: 段 1-8 の機械判定を先頭に置き、段 9 の LLM 判断は通過分にだけ当てる。段 1-3 が 1 件でも出たらファイルが壊れているので段 9 に進まない（壊れた表の意味を論じさせても無駄）
+- **3（段階予算）**: `${CLAUDE_EFFORT}` → 段 9 の実行有無と対象ファイル数
 - **8（外部オラクル + fail-closed）**: 表パースが唯一のオラクル。パース不能なら Critical に倒す（「判定できなかった」を「問題なし」と報告しない）。ただし**段 4 のネットワーク不達には適用しない**（不達は死リンクの証拠にならない。オフラインで全リンクが Warning になる）
 
 **不採用**
-- **2（2 軸スコア化）**: 段 1-7 は機械判定で confidence が常に 100。段 8 も Info 固定。severity だけで報告閾値が決まるので、confidence をフィールドに持つ意味がない
+- **2（2 軸スコア化）**: 段 1-8 は機械判定で confidence が常に 100。段 9 も Info 固定。severity だけで報告閾値が決まるので、confidence をフィールドに持つ意味がない
 - **4（モデルルーティング）/ 5（暴走ガード）/ 7（敵対的独立検証）**: agent の fan-out を持たず単一コンテキストで完結する。反復も起票もしない
 - **6（証拠ラダー）**: 指摘の蓄積・昇格は failure-journal の責務
 
@@ -78,7 +78,7 @@ allowed-tools:
    `DOC_FRESHNESS=0` なら**fail-fast させず**、レポートの冒頭に 1 行 warning を出す:
    ```
    ⚠️ doc-freshness が有効ではありません（未導入または無効化）。ファイル単位の鮮度（last-validated / phase の stale）と
-      内部リンクの検証は行われません。living spec の整合チェック（段 1-7）は通常どおり実行します。
+      内部リンクの検証は行われません。living spec の整合チェック（段 1-8）は通常どおり実行します。
    ```
    `DOC_FRESHNESS=1` のときも、**バージョンは検証しない**ので次の 1 行を必ず添える:
    ```
@@ -94,11 +94,11 @@ allowed-tools:
 
 | 実行時 effort = `${CLAUDE_EFFORT}` | 構成 |
 |---|---|
-| `low` / `medium` | 段 1-7 の機械判定のみ。段 8 は skip |
-| `high` 以上 | 段 1-7 + **段 8（LLM 判断）** |
+| `low` / `medium` | 段 1-8 の機械判定のみ。段 9 は skip |
+| `high` 以上 | 段 1-8 + **段 9（LLM 判断）** |
 | `low` | `--all` 指定時も**最大 3 ファイル**まで（速度優先。打ち切った件数をレポートに明記する） |
 
-skip した段は**レポートに理由つきで明記する**（「段 8: skip（effort=medium）」）。黙って落とさない。
+skip した段は**レポートに理由つきで明記する**（「段 9: skip（effort=medium）」）。黙って落とさない。
 
 ---
 
@@ -116,29 +116,32 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 
 ---
 
-## Phase 2: 機械判定（段 1-7）
+## Phase 2: 機械判定（段 1-8）
 
-`check-rules.md` の各段の定義に従って判定する。判定は Bash（`perl` / `grep` / `jq` / `curl`）と Read で行う。**専用スクリプトは起こさない**（bdd-spec / doc-freshness と同方式）。
+`check-rules.md` の各段の定義に従って判定する。判定は Bash（`perl` / `grep` / `jq` / `curl`）と Read で行う。全角文字を含む正規表現（前提の子 bullet など）は、`perl -CSD -Mutf8` のように文字単位で当てる（`format-spec.md` 9 節）。**専用スクリプトは起こさない**（bdd-spec / doc-freshness と同方式）。
 
 | 段 | 何を見るか | severity |
 |---|---|---|
 | 1 | 表スキーマ違反（`format-spec.md` 9 節の適用範囲に従う。セクション別に対象が違う） | Critical |
 | 2 | 採番の重複・欠番 | Critical |
-| 3 | OQ ⇔ Decision の双方向参照 | Critical |
+| 3 | OQ ⇔ Decision の双方向参照・見直しの見出しの参照先（参照先が無い・番号が自分以上） | Critical |
 | 4 | 「参照ソース」の外部 URL の死リンク（内部相対リンクは doc-freshness に委譲） | Warning |
 | 5 | OQ の `status` と `関連 D#` の行内整合 | Warning |
 | 6 | 確度ラベル stale（N は `.claude/doc-freshness.json` の `thresholds.target`、無ければ 15）。仕様表が凍結済みなら塩漬けは判定せず、凍結後に更新された行だけを見る。先送りの行（phase が `先送り` か今の phase より後）は対象外 | Warning |
 | 7 | frontmatter `last_updated` がファイル内の最新日付より古い | Info |
+| 8 | 見直された Decision を、後の Decision の `根拠` が引いている / 出典の無い前提 | Warning |
 
-**段 1-3 で Critical が 1 件でも出たら、段 8 に進まない**（ファネル）。段 4-7 は実行してよい（独立した観点で、まとめて直せるほうが手戻りが少ない）。
+段 3・段 8 で読んだ見直しの見出しから、見直されていない Decision の一覧（今も有効な決定）を作り、4a に出す。
+
+**段 1-3 で Critical が 1 件でも出たら、段 9 に進まない**（ファネル）。段 4-8 は実行してよい（独立した観点で、まとめて直せるほうが手戻りが少ない）。
 
 ---
 
-## Phase 3: LLM 判断（段 8）
+## Phase 3: LLM 判断（段 9）
 
 **実行条件**: `${CLAUDE_EFFORT}` が `high` 以上 **かつ** 段 1-3 の Critical が 0 件。
 
-「## 現在地サマリ」の記述が、仕様表の確度・open OQ・Decision log の実態と食い違っていないかを読んで判断する（詳細は `check-rules.md` の段 8）。
+「## 現在地サマリ」の記述が、仕様表の確度・open OQ・Decision log の実態と食い違っていないかを読んで判断する（詳細は `check-rules.md` の段 9）。
 
 **断定できるズレだけを挙げる**。「もっと詳しく書けるのでは」のような好みは出さない（過剰指摘の抑制）。severity は Info 固定。
 
@@ -155,8 +158,8 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 
 **判定**: <問題なし | 要修正>
 **指摘件数**: Critical <n> 件 / Warning <n> 件 / Info <n> 件
-**実行した段**: 1-7（機械判定）<+ 8（LLM 判断）>
-**skip した段**: <あれば理由つきで。例: 段 8: skip（effort=medium） / 段 6（塩漬け判定）: skip（仕様表は凍結済み / D129） / 段 6: 先送りの 3 行を対象外（先送り 2 / P3 以降 1）>
+**実行した段**: 1-8（機械判定）<+ 9（LLM 判断）>
+**skip した段**: <あれば理由つきで。例: 段 9: skip（effort=medium） / 段 6（塩漬け判定）: skip（仕様表は凍結済み / D129） / 段 6: 先送りの 3 行を対象外（先送り 2 / P3 以降 1）>
 
 ### Critical
 1. [段 2][採番] OQ2 が欠番（OQ1, OQ3 は存在）
@@ -166,9 +169,21 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 2. [段 6][鮮度] 「権限モデル」が `未定` のまま 42 日（閾値 15 日）
    → /living-spec spec 権限モデル <確度> で見直すか、OQ に起票して論点を明示する
 
+3. [段 8][見直し] D9 の根拠が D2 を引いているが、D2 は D5, D7 で見直されている
+   → D9 が D5, D7 の後も成り立つかを確かめる。成り立たなければ /living-spec decision で D9 を見直す
+
 ### Info
-3. [段 7][frontmatter] last_updated が 2026-07-01 だが、ファイル内の最新 since は 2026-07-15
+4. [段 7][frontmatter] last_updated が 2026-07-01 だが、ファイル内の最新 since は 2026-07-15
+
+### 今も有効な決定（見直されていない Decision <n> 件 / 全 <N> 件）
+- D3: <見出しの要約>（<日付>）
+- D7: D2 の見直し, D5 の見直し: <要約>（<日付>）
+- D9: <見出しの要約>（<日付>）
+
+見直しは見出しの目印（`D<m> の見直し`）だけで判定する。目印を書くようになる前の見直しと、書式から外れた目印（D# を読点で区切った・全角コロンなど）は拾えないので、もう見直された決定がこの一覧に残りうる。
 ```
+
+「今も有効な決定」の節は指摘の件数に数えず、指摘が 0 件でも出す。Decision が 0 件なら「Decision は 0 件」と書く（Decision log を読めたときだけ。Phase 1 の fail-closed で止まった回は一覧を出さず、「Decision log を読めなかったので出していない」と書く）。段 1-3 に Critical があっても出し、「Critical を直したら出し直す」を添える。
 
 指摘が 0 件なら「問題なし」と報告する（**証拠を示す**: 実行した段と対象件数を出す。無言の PASS にしない）。
 
@@ -179,10 +194,10 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 - question: 「Critical はありません（Warning `<n>` 件 / Info `<n>` 件は残っています）。`last-validated` を今日に更新しますか？」
 - header: 「last-validated」
 - options:
-  1. label: 「更新する」 / description: 「`last-validated` を `<TODAY>` に更新する。doc-freshness の stale 判定がリセットされる<段 8 を skip した場合は「。段 8（現在地サマリのズレ）は未検証」を追記>」
+  1. label: 「更新する」 / description: 「`last-validated` を `<TODAY>` に更新する。doc-freshness の stale 判定がリセットされる<段 9 を skip した場合は「。段 9（現在地サマリのズレ）は未検証」を追記>」
   2. label: 「更新しない」 / description: 「点検結果だけ受け取る。`last-validated` は据え置く」
 
-> **`(Recommended)` を付けない**。`last-validated` は「人が内容を確認し問題ないと判断した日」で、判断するのは人。既定 effort（`medium`）では段 8（内容のズレを見る唯一の段）が skip されるので、機械が通したのは構造だけ。推奨を付けると「機械が OK と言った」に見える。
+> **`(Recommended)` を付けない**。`last-validated` は「人が内容を確認し問題ないと判断した日」で、判断するのは人。既定 effort（`medium`）では段 9（内容のズレを見る唯一の段）が skip されるので、機械が通したのは構造だけ。推奨を付けると「機械が OK と言った」に見える。
 
 承認されたら `date +%Y-%m-%d` で取得した日付を frontmatter の `last-validated` に Edit する。
 
@@ -197,8 +212,8 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 ```
 1. Phase 0: 対象特定（--spec / 自動 / --all）+ doc-freshness 縮退判定 + ${CLAUDE_EFFORT} 分岐
 2. Phase 1: 前処理（HTML コメント除去。失敗したら段 1 Critical で fail-closed）
-3. Phase 2: 機械判定 段 1-7（段 1-3 に Critical が出たら段 8 に進まない）
-4. Phase 3: 段 8 LLM 判断（high 以上 かつ Critical 0 件のときのみ）
+3. Phase 2: 機械判定 段 1-8（段 1-3 に Critical が出たら段 9 に進まない）
+4. Phase 3: 段 9 LLM 判断（high 以上 かつ Critical 0 件のときのみ）
 5. Phase 4: レポート → Critical 0 件なら last-validated 更新を確認
 ```
 
