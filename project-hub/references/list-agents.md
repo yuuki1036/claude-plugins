@@ -60,7 +60,7 @@ stdout の JSON の `status` で分岐する。JSON が出ない回もある。
 
 | 結果 | すること |
 |---|---|
-| `status: ok` | SendMessage の `to` には出力の `to` をそのまま使う（ふだんは名前だけ。同じ名前の行が他にもあるときだけ ` [ref]` が付く。`rule: host_session` なら会話の ID の `local_…`）。`warning`（登録名ではなく登録した時の ref で引いた・名前の中の Issue ID で引いた・前回の status で不在だった登録名で引いた）があれば、承認の画面に添える。report の `notify` の `rule: host_session` の `warning`（hub の会話を再開する）は、送る前に利用者に伝える（report の SKILL.md の 5） |
+| `status: ok` | SendMessage の `to` には出力の `to` をそのまま使う（ふだんは名前だけ。同じ名前の行が他にもあるときだけ ` [ref]` が付く。`rule: host_session` なら会話の ID の `local_…`）。hub の relay の resolve では、出力の `resolve_id` を、送った後の record に `--resolve-id` で渡す（hub の relay の 6）。`warning`（登録名ではなく登録した時の ref で引いた・名前の中の Issue ID で引いた・前回の status で不在だった登録名で引いた）があれば、承認の画面に添える。report の `notify` の `rule: host_session` の `warning`（hub の会話を再開する）は、送る前に利用者に伝える（report の SKILL.md の 5） |
 | `status: needs_lead`（hub → sub・auto の PJ） | **送らない**。warning の付く照合（名前の中の Issue ID・不在から戻った登録名・ref で引いた改名）で決まった宛先。`name`・`ref`・`warning` を lead に見せ、lead が選んだらその行の ref で引き直す（`--ref`）。`rule: host_session`（一覧に見えない sub の会話の ID）は、lead が送ってよいと言えば出力の `to` へ送る |
 | `status: auto_limit`（hub → sub・auto の PJ） | **送らない**。lead の言葉の伝達を挟まずに、同じ sub へ hub の判断の連絡が続いた。hub の SKILL.md の「自動の連絡」のとおり lead に出す |
 | `status: absent`（report の `notify` のみ） | **送らない**。hub の名前の行が一覧に無く、会話の ID でも送れない（理由は `reason`）。report の SKILL.md の 5 のとおり「hub の会話を開けば取り込まれる」と伝える |

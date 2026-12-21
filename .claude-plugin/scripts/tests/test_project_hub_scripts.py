@@ -3476,7 +3476,7 @@ class RawListAgentsTest(HubTestBase):
 
 
 class RecordFromResolveTest(HubTestBase):
-    """record は直前の resolve の宛先を引き継ぎ、本文はファイルで受けられる（GitHub issue #328）."""
+    """record は resolve_id の合う直前の resolve の宛先を引き継ぎ、本文はファイルで受けられる（GitHub issue #328 / #732）."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -3486,59 +3486,137 @@ class RecordFromResolveTest(HubTestBase):
         self.text = self.tmp / "brief.md"
         self.text.write_text("[hub の段取り]\n長い本文\n", encoding="utf-8")
 
-    def record_from_resolve(self, body: dict | None = None, *extra: str):
+    def resolve_id(self, *target: str, agents: list | None = None) -> str:
+        rc, out = self.resolve(*target, agents=agents or self.agents)
+        self.assertEqual(rc, 0, out)
+        return out["resolve_id"]
+
+    def record_from_resolve(self, rid: str, body: dict | None = None, *extra: str):
         return self.run_hub("record", "--project", "pj", "--kind", "relay", "--result", "accepted",
-                            "--from-resolve", *extra, stdin=json.dumps(body or {"subject": "#308"}))
+                            "--from-resolve", "--resolve-id", rid, *extra,
+                            stdin=json.dumps(body or {"subject": "#308"}))
+
+    def relay_rows(self) -> list[dict]:
+        return [r for r in self.journal(self.pdir) if r["kind"] == "relay"]
 
     def test_the_resolved_target_and_the_text_file_are_recorded_once(self):
-        self.assertEqual(self.resolve("--session", SID_A, agents=self.agents)[0], 0)
-        res = self.record_from_resolve(None, "--text-file", str(self.text))
+        rid = self.resolve_id("--session", SID_A)
+        res = self.record_from_resolve(rid, None, "--text-file", str(self.text))
         self.assertEqual(res.returncode, 0, res)
-        row = [r for r in self.journal(self.pdir) if r["kind"] == "relay"][-1]
+        row = self.relay_rows()[-1]
         self.assertEqual((row["body"]["to"], row["body"]["session"], row["body"]["text"]),
                          ({"name": "#308: 監査ログ", "ref": "r1"}, SID_A, "[hub の段取り]\n長い本文\n"))
         self.assertFalse((self.pdir / "last_resolve.json").exists(), "使った宛先は残さない")
-        res = self.record_from_resolve(None, "--text-file", str(self.text))
+        res = self.record_from_resolve(rid, None, "--text-file", str(self.text))
         self.assertEqual(res.returncode, 2, "同じ宛先を 2 回目の送信に流用しない")
 
+    def test_a_resolve_in_between_is_not_inherited(self):
+        # resolve A → resolve B → A を送る → record A の順で、A の記録が B の宛先にならない（GitHub issue #732）
+        res = self.report(sid=SID_B, name="#309: 別の作業", body=report_body(issue="#309"), self_ref="s9")
+        self.assertEqual(res.returncode, 0, res)
+        agents = [agent("#308: 監査ログ", "r1"), agent("#309: 別の作業", "s9")]
+        rid_a = self.resolve_id("--session", SID_A, agents=agents)
+        rid_b = self.resolve_id("--session", SID_B, agents=agents)
+        self.assertNotEqual(rid_a, rid_b)
+        res = self.record_from_resolve(rid_a, {"subject": "#308", "text": "t"})
+        self.assertEqual(res.returncode, 2, res)
+        self.assertIn("別の resolve", res.stderr)
+        self.assertIn("送り直さない", res.stderr, "record は送った後に走るので送り直させない")
+        self.assertEqual(self.relay_rows(), [], "合わない resolve の宛先で記録しない")
+        self.assertTrue((self.pdir / "last_resolve.json").exists(), "弾いた記録では B の宛先を消さない")
+        res = self.record_from_resolve(rid_b, {"subject": "#309", "text": "t"})
+        self.assertEqual(res.returncode, 0, res)
+        row = self.relay_rows()[-1]
+        self.assertEqual((row["body"]["to"], row["body"]["session"]), ({"name": "#309: 別の作業", "ref": "s9"}, SID_B))
+
+    def test_the_resolve_id_is_on_the_output_and_in_the_file(self):
+        rc, out = self.resolve("--session", SID_A, agents=self.agents)
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out["resolve_id"], r"\A[0-9a-f]{8}\Z")
+        saved = json.loads((self.pdir / "last_resolve.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["resolve_id"], out["resolve_id"])
+        self.assertNotEqual(self.resolve_id("--session", SID_A), out["resolve_id"], "resolve のたびに別の id")
+
+    def test_the_resolve_id_goes_only_with_from_resolve(self):
+        rid = self.resolve_id("--session", SID_A)
+        res = self.run_hub("record", "--project", "pj", "--kind", "relay", "--result", "accepted", "--from-resolve",
+                           stdin=json.dumps({"subject": "#308", "text": "t"}))
+        self.assertEqual(res.returncode, 2, res)
+        self.assertIn("--resolve-id", res.stderr)
+        self.assertIn("送り直さない", res.stderr, "前の版の手順で呼んだ回も送り直させない")
+        res = self.run_hub("record", "--project", "pj", "--kind", "relay", "--result", "accepted",
+                           "--resolve-id", rid, stdin=json.dumps(
+                               {"subject": "#308", "text": "t", "to": {"name": "#308: 監査ログ", "ref": "r1"},
+                                "session": SID_A}))
+        self.assertEqual(res.returncode, 2, "--from-resolve の無い --resolve-id は照合したと思わせるので止める")
+        self.assertIn("--from-resolve と一緒に", res.stderr)
+        self.assertIn("送り直さない", res.stderr)
+        for bad in ("x!", "ABCDEF12", rid[:7]):
+            with self.subTest(bad=bad):
+                res = self.record_from_resolve(bad, {"subject": "#308", "text": "t"})
+                self.assertEqual(res.returncode, 2, res)
+                self.assertIn("16 進 8 桁", res.stderr)
+                self.assertIn("送り直さない", res.stderr)
+        self.assertEqual(self.relay_rows(), [])
+        self.assertTrue((self.pdir / "last_resolve.json").exists(), "弾いた記録では宛先を消さない")
+
+    def test_a_file_without_an_id_is_not_inherited(self):
+        # id を持たない前の版の last_resolve.json は、どの id とも合わない
+        rid = self.resolve_id("--session", SID_A)
+        path = self.pdir / "last_resolve.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["resolve_id"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        res = self.record_from_resolve(rid, {"subject": "#308", "text": "t"})
+        self.assertEqual(res.returncode, 2, res)
+        self.assertIn("前の版の resolve", res.stderr)
+        self.assertIn("送り直さない", res.stderr, "送った後の record は送り直させない")
+
     def test_a_failed_resolve_leaves_nothing_to_inherit(self):
-        self.assertEqual(self.resolve("--session", SID_A, agents=self.agents)[0], 0)
-        self.assertEqual(self.resolve("--session", SID_A, agents=[agent("other", "z9")])[0], 1)
-        res = self.record_from_resolve({"subject": "#308", "text": "t"})
+        rid = self.resolve_id("--session", SID_A)
+        rc, out = self.resolve("--session", SID_A, agents=[agent("other", "z9")])
+        self.assertEqual(rc, 1)
+        self.assertNotIn("resolve_id", out, "送らない結果は id を持たない")
+        res = self.record_from_resolve(rid, {"subject": "#308", "text": "t"})
         self.assertEqual(res.returncode, 2, res)
         self.assertIn("引き継ぐ resolve の結果が無い", res.stderr)
+        self.assertIn("記録し直さない", res.stderr, "もう記録に使った回に 2 重に記録させない")
+        self.assertIn("送り直さない", res.stderr)
 
     def test_inputs_that_conflict_are_rejected(self):
-        self.assertEqual(self.resolve("--session", SID_A, agents=self.agents)[0], 0)
-        res = self.record_from_resolve({"subject": "#308", "text": "t", "to": {"name": "x", "ref": "a1"}})
+        rid = self.resolve_id("--session", SID_A)
+        res = self.record_from_resolve(rid, {"subject": "#308", "text": "t", "to": {"name": "x", "ref": "a1"}})
         self.assertEqual(res.returncode, 2, "宛先は resolve の結果だけを使う")
-        res = self.record_from_resolve({"subject": "#308", "text": "t"}, "--text-file", str(self.text))
+        self.assertIn("送り直さない", res.stderr)
+        res = self.record_from_resolve(rid, {"subject": "#308", "text": "t"}, "--text-file", str(self.text))
         self.assertEqual(res.returncode, 2, "text を 2 か所から受けない")
         res = self.run_hub("record", "--project", "pj", "--kind", "relay", "--result", "failed", "--from-resolve",
-                           stdin=json.dumps({"subject": "#308", "text": "t"}))
+                           "--resolve-id", rid, stdin=json.dumps({"subject": "#308", "text": "t"}))
         self.assertEqual(res.returncode, 2, "送れなかった記録には引き継がない")
         self.assertTrue((self.pdir / "last_resolve.json").exists(), "弾いた記録では宛先を消さない")
 
     def test_an_old_resolve_is_not_inherited(self):
         for ts in ("2000-01-01T00:00:00Z", "x"):
             with self.subTest(ts=ts):
-                self.assertEqual(self.resolve("--session", SID_A, agents=self.agents)[0], 0)
+                rid = self.resolve_id("--session", SID_A)
                 path = self.pdir / "last_resolve.json"
                 data = json.loads(path.read_text(encoding="utf-8"))
                 path.write_text(json.dumps({**data, "ts": ts}), encoding="utf-8")
-                res = self.record_from_resolve({"subject": "#308", "text": "t"})
+                res = self.record_from_resolve(rid, {"subject": "#308", "text": "t"})
                 self.assertEqual(res.returncode, 2, res)
                 self.assertIn("古い", res.stderr)
+                self.assertIn("送り直さない", res.stderr)
 
     def test_only_sent_relay_and_brief_inherit(self):
-        self.assertEqual(self.resolve("--session", SID_A, agents=self.agents)[0], 0)
+        rid = self.resolve_id("--session", SID_A)
         for kind in ("start", "tracker"):
             with self.subTest(kind=kind):
                 res = self.run_hub("record", "--project", "pj", "--kind", kind, "--result", "accepted",
-                                   "--from-resolve", stdin=json.dumps({"subject": "#308", "text": "t"}))
+                                   "--from-resolve", "--resolve-id", rid,
+                                   stdin=json.dumps({"subject": "#308", "text": "t"}))
                 self.assertEqual(res.returncode, 2, res)
         res = self.run_hub("record", "--project", "pj", "--kind", "brief", "--result", "accepted",
-                           "--from-resolve", stdin=json.dumps({"subject": "#308", "text": "t"}))
+                           "--from-resolve", "--resolve-id", rid, stdin=json.dumps({"subject": "#308", "text": "t"}))
         self.assertEqual(res.returncode, 0, res)
 
     def test_a_conversation_id_target_is_inherited_with_its_host(self):
@@ -3551,10 +3629,13 @@ class RecordFromResolveTest(HubTestBase):
         self.assertEqual(res.returncode, 0, res)
         res = self.run_hub("resolve", "--project", "pj", "--session", SID_A, "--peer-count", "1",
                            stdin=json.dumps(self.agents), env_extra={"CLAUDE_CODE_HOST_SESSION_ID": HUB_HOST})
-        self.assertEqual(json.loads(res.stdout)["rule"], "host_session", res)
-        res = self.record_from_resolve({"subject": "#308", "text": "t"})
+        out = json.loads(res.stdout)
+        self.assertEqual(out["rule"], "host_session", res)
+        saved = json.loads((self.pdir / "last_resolve.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["resolve_id"], out["resolve_id"])
+        res = self.record_from_resolve(out["resolve_id"], {"subject": "#308", "text": "t"})
         self.assertEqual(res.returncode, 0, res)
-        row = [r for r in self.journal(self.pdir) if r["kind"] == "relay"][-1]
+        row = self.relay_rows()[-1]
         self.assertEqual(row["body"]["to"], {"name": "#308: 監査ログ", "ref": "r1", "host": SUB_HOST})
 
 

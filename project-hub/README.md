@@ -256,7 +256,7 @@ ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}/
     inbox/done/                取り込み済みの report
     inbox/invalid/             取り込めなかった report（版のずれ・壊れたファイル。消さずに退避）
     todos.jsonl                hub 自身の残作業（add / done の追記のみ）
-    last_resolve.json          直前の ok の resolve の宛先（record --from-resolve が使って消す）
+    last_resolve.json          直前の ok の resolve の宛先と resolve_id（record --from-resolve が --resolve-id と突き合わせて使い、消す）
   bin/hub.py                   版に左右されない呼び口（hub のセッションの hook が、動いている版へ向けて書き直す）
 ```
 
