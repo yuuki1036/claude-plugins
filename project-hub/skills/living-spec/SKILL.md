@@ -18,14 +18,14 @@ allowed-tools:
 
 <!-- 正本依存（SSoT pin）。本ファイルは format-spec.md の、続く pin の節を言い換えている。正本の節が変わったら、その節を言い換えている箇所を確認して pin を打ち直す（`--update-ssot-pins` は repo 全体を一括で打ち直す） -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#0 @74e61f65 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#1 @650fbc07 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#1 @ece5e01c -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2 @b8e511ac -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#3 @d620c24e -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @0375a0e6 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @32812059 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @3d83e7f4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @6f82635e -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#11 @c405084f -->
 
@@ -175,8 +175,8 @@ frontmatter の `last_updated` を W1 の日付に Edit する。**`last-validat
 ```
 整合・鮮度チェックは別コマンドです: /living-spec-maintain
 
-段 1-7 の機械判定（表スキーマ / 採番 / 双方向参照 / 死リンク / 確度の塩漬け）と、
-段 8 の LLM 判断（現在地サマリのズレ）を実行します。
+段 1-8 の機械判定（表スキーマ / 採番 / 双方向参照と見直しの参照先 / 死リンク / 確度の塩漬け / 見直された Decision の引用と前提の出典）と、
+段 9 の LLM 判断（現在地サマリのズレ）を実行します。
 ```
 
 > **このスキルで検証ロジックを即興実装しない**。maintain の段 1-8 は `format-spec.md` の全規約を機械判定する設計で、場当たりの検証は「通ったから正しい」という誤った安心を生む。`living-spec-maintain` スキルに委ねる。

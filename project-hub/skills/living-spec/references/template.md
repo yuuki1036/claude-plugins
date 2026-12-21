@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。本ファイルは format-spec.md の、続く pin の節を言い換えている。正本の節が変わったら、その節を言い換えている箇所を確認して pin を打ち直す（`--update-ssot-pins` は repo 全体を一括で打ち直す） -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#1 @650fbc07 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#1 @ece5e01c -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#2 @b8e511ac -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#3 @d620c24e -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @0375a0e6 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @32812059 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
@@ -70,7 +70,7 @@ current_phase: P1
 
 ## Decision log
 
-<!-- append-only。既存エントリの編集・削除は禁止。
+<!-- append-only。既存エントリの編集・削除は禁止（例外: maintain が Critical にした見出しの D# の直し 2 つ。format-spec.md 4 節）。
      エントリの形式は format-spec.md の「4. Decision log スキーマ」を参照する
      （見出し + 固定順の 6 bullet。補足はインデントした子 bullet で）。
      ここに記入例を置かないのは、例が採番と相互参照のパースに拾われてしまうため。
@@ -84,7 +84,8 @@ current_phase: P1
      「まだ詰められないこと」… 到達点に向かう途中にあるが、まだ問いとして書けないもの。
          問いとして書けるようになったら OQ に起票し、ここから消す
      「スコープ外」… 到達点の外だと判断したもの（1 行ずつ、理由つき）。
-         既存の OQ がスコープ外だと分かったら、decision で閉じて見出しを「スコープ外: 〜」にし、ここにも 1 行残す -->
+         既存の OQ がスコープ外だと分かったら、decision で閉じて見出しを「スコープ外: 〜」にし、ここにも 1 行残す。
+         Decision も見直すなら、目印を先に置いて「D<m> の見直し: スコープ外: 〜」にする -->
 
 ## タイムライン
 

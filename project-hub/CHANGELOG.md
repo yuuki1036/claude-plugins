@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.21.0] - 2026-12-20
+
+### Added
+
+- **living-spec-maintain が Decision の見直しの連なりを検査する**（GitHub issue #737）。`/living-spec decision` の 3.6 が書く見直しの見出し（`### D<n>: D<m> の見直し: <要約>`）を、format-spec の 9 節に正規表現で定め、maintain の入力契約にした。段 3 は、見直しの見出しが挙げる D# が Decision log に無いものと、番号が自分以上のものを Critical にする。見直しの向きが古い方への一方向に限られるので、連なりは循環しない。目印を書くようになる前の Decision は見直していないものとして扱い、この限界をレポートに 1 行出す
+- **maintain に段 8（見直された Decision の引用・出典の無い前提。Warning）を足し、LLM 判断の段を段 9 に繰り下げた**（GitHub issue #737）。D<m> を見直した Decision より番号が大きい Decision の `根拠`（子 bullet を含む）が D<m> を引いていれば Warning にする。それ自体が見直された Decision は、引用と前提の出典のどちらの Warning からも外す。見直しの見出しが、それより前の D<m> の見直しをすべて挙げている Decision も、引用の Warning から外す
+- **見直しの見出しの目印に書き損じた D# だけは直してよいことにした**（GitHub issue #737）。format-spec 4 節の append-only に、前からあった段 2 の重複の振り直しと並ぶ例外として書いた。段 3 の Critical を直す手段で、意図した番号が無ければ目印を消す。決定の中身と bullet には触れない。あわせて、`/living-spec decision` の 3.6 と hub-living-spec が見直しを辿るときも、見出しの直後の目印で判定するようにした（`D12 の見直し` を D2 の見直しと取り違えない）
+- **maintain のレポートに「今も有効な決定」（見直されていない Decision の一覧）の節を出す**（GitHub issue #737）。指摘の件数には数えない
+- **Decision に前提の子 bullet `前提: <内容>（出典: <出典>）` を足した**（GitHub issue #737。任意）。`根拠` の下に前提ごとに 1 行置き、maintain の段 8 が出典の無い前提を Warning にする。`/living-spec decision` に 3.7 を足し、出典の無い前提があれば出典を聞く。子 bullet なので、6 bullet の固定順と段 1 は変わらない
+
 ## [0.20.6] - 2026-12-20
 
 ### Fixed

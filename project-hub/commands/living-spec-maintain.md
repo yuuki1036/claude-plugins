@@ -1,5 +1,5 @@
 ---
-description: "living spec の整合と鮮度を 8 段のファネルで検証する。収束率や open OQ を見るだけなら living-spec の status（こちらは壊れていないかの検証） トリガー: 「living spec の整合チェック」「living spec を点検」「OQ と Decision の参照が合ってるか」 「確度ラベルの塩漬けを検出」「living spec の鮮度チェック」「living spec lint」「/living-spec-maintain」"
+description: "living spec の整合と鮮度を 9 段のファネルで検証する（Decision の見直しの連なり・見直された Decision の引用・出典の無い前提も見て、今も有効な決定を一覧にする）。収束率や open OQ を見るだけなら living-spec の status（こちらは壊れていないかの検証） トリガー: 「living spec の整合チェック」「living spec を点検」「OQ と Decision の参照が合ってるか」 「確度ラベルの塩漬けを検出」「living spec の鮮度チェック」「living spec lint」「/living-spec-maintain」"
 user_invocable: true
 allowed-tools:
   - AskUserQuestion
@@ -26,8 +26,8 @@ allowed-tools:
 
 1. Phase 0: 対象特定 + doc-freshness の縮退判定 + `${CLAUDE_EFFORT}` 分岐
 2. Phase 1: 前処理（HTML コメント区間の除去。失敗したら段 1 Critical で fail-closed）
-3. Phase 2: 機械判定 段 1-7（段 1-3 に Critical が出たら段 8 に進まない）
-4. Phase 3: 段 8 の LLM 判断（`high` 以上 かつ Critical 0 件のときのみ）
+3. Phase 2: 機械判定 段 1-8（段 1-3 に Critical が出たら段 9 に進まない）
+4. Phase 3: 段 9 の LLM 判断（`high` 以上 かつ Critical 0 件のときのみ）
 5. Phase 4: レポート → Critical 0 件なら `last-validated` の更新を確認
 
 判定ルールの正本は `skills/living-spec-maintain/references/check-rules.md`、入力契約（表スキーマ・語彙・採番規約・パース正規表現）の正本は `skills/living-spec/references/format-spec.md` です。
