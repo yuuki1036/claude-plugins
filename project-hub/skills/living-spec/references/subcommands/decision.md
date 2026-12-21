@@ -3,7 +3,7 @@
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#3 @d620c24e -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#4 @f4d23c68 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#8 @bec4708d -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @d4757f02 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 ## Phase 5: decision — Decision log への append と関連 OQ の close

@@ -25,7 +25,7 @@ allowed-tools:
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @d4757f02 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#11 @c405084f -->
 

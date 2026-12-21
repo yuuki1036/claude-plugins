@@ -18,7 +18,7 @@ allowed-tools:
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @d4757f02 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 **まず `${CLAUDE_PLUGIN_ROOT}/skills/living-spec/SKILL.md` を Read し、その手順に従う**（同名の command と skill は `Skill` tool で呼んでもこの本文が返り、SKILL.md には到達しない。`${CLAUDE_PLUGIN_ROOT}` が展開されていなければ `~/.claude/plugins/installed_plugins.json` の `project-hub@…` の `installPath` を使う — cache を `ls` して選ばない（辞書順で旧版を掴む）。記憶から手順を再現しない / GitHub issue #219）。

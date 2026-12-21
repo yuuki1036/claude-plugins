@@ -19,7 +19,7 @@ allowed-tools:
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#5 @74977fc6 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @d4757f02 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 # Living Spec Maintain
@@ -133,7 +133,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ls_check.py" "<対象ファイル>"
 | 7 | frontmatter `last_updated` がファイル内の最新日付より古い | Info |
 | 8 | 見直された Decision を、後の Decision の `根拠` が引いている / 出典の無い前提 | Warning |
 
-段 3・段 8 で読んだ見直しの見出しから、見直されていない Decision の一覧（今も有効な決定）を作り、4a に出す。
+見直されていない Decision の一覧（今も有効な決定）は、スクリプトの出力の `active_decisions` をそのまま 4a に出す（見出しを読み直して組み直さない）。
 
 **段 1-3 で Critical が 1 件でも出たら、段 9 に進まない**（ファネル）。段 4-8 は実行してよい（独立した観点で、まとめて直せるほうが手戻りが少ない）。
 

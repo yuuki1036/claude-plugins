@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -82,8 +83,9 @@ PREMISE_START_RE = re.compile(r"^ {2,}- 前提[:：]")
 NO_SOURCE = ("", "-", "なし", "不明", "未確認")
 LAST_UPDATED_RE = re.compile(r"^last_updated: (\d{4}-\d{2}-\d{2})$", re.ASCII)
 DATE_ARG_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)
-# URL に使える ASCII の文字だけを取る（全角の括弧や後ろの日本語を URL に含めない）
-URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+")
+# URL の ASCII の文字を取る（全角の括弧や後ろの日本語を URL に含めない）。半角の括弧は URL の中の `(...)` を
+# 残すために受け、閉じ括弧が開き括弧より多いぶんは末尾から外す（`（https://x/a）` ではなく `(https://x/a)` と書いた回）
+URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#@!$&*+,;=%()\[\]']+")
 
 FIX = {
     "parse.frontmatter": "frontmatter（先頭の --- から次の --- まで）を format-spec.md 10 節の形に直す",
@@ -135,6 +137,14 @@ def ids(text: str, prefix: str) -> list[int]:
     if text == "-":
         return []  # mutation-ok: 外しても findall が "-" から何も拾わず [] になる。意図を読めるように残す
     return [int(m) for m in re.findall(rf"{prefix}(\d+)", text)]
+
+
+def trim_url(url: str) -> str:
+    url = url.rstrip(".,;:'")
+    for open_, close in (("(", ")"), ("[", "]")):
+        while url.endswith(close) and url.count(close) > url.count(open_):
+            url = url[:-1].rstrip(".,;:'")
+    return url
 
 
 def strip_comments(text: str) -> list[tuple[int, str]]:
@@ -204,7 +214,7 @@ class Checker:
                 sections[current].append((no, line))
                 if current == "参照ソース":
                     # 段 4 は curl で LLM が回す。コメントを除いた後の URL を渡し、前処理を 2 か所に書かない
-                    self.source_urls += [{"line": no, "url": u.rstrip(".,;:、。")} for u in URL_RE.findall(line)]
+                    self.source_urls += [{"line": no, "url": trim_url(u)} for u in URL_RE.findall(line)]
         for name in REQUIRED_SECTIONS:
             found = heads.get(name, [])
             if not found:
@@ -296,7 +306,8 @@ class Checker:
         for no, line in lines:
             if not line.strip():
                 continue
-            if line.startswith("### "):
+            # `###D2:` のように空白を欠いた見出しも新しいエントリとして始める（前の Decision に bullet を混ぜない）
+            if line.startswith("###") and not line.startswith("####"):
                 close()
                 loose = LOOSE_D_RE.match(line)
                 head = RE["dec_head"].match(line)
@@ -324,6 +335,9 @@ class Checker:
                 m = RE[key].match(line)
                 if m is None:
                     self.add(1, "schema.dec_value", no, f"「{key}」の値の形に一致しない: {line.strip()}")
+                    if key == "根拠":
+                        # 段 8 は段 1 の Critical があっても回すので、形の崩れた 根拠 の引用も見る
+                        entry["basis"].append((no, line[len("- 根拠:"):]))
                     continue
                 if key == "日付":
                     entry["date"] = m.group(1)
@@ -445,7 +459,7 @@ class Checker:
                 prev = i
             if gaps:
                 shown = ", ".join(f"{prefix}{i}" for i in present[:20]) + (f" ほか {len(present) - 20} 件" if len(present) > 20 else "")
-                self.add(2, "number.gap", anchor, f"{', '.join(gaps[:20])}{f' ほか {len(gaps) - 20} 区間' if len(gaps) > 20 else ''} が欠番（{shown} は存在）")
+                self.add(2, "number.gap", anchor, f"{', '.join(gaps[:20])}{f' ほか {len(gaps) - 20} 件' if len(gaps) > 20 else ''} が欠番（{shown} は存在）")
         return dups
 
     # --- 段 3 -------------------------------------------------------------
@@ -454,7 +468,8 @@ class Checker:
         # 見出しから D# を取れないエントリは段 1 が既に Critical にしており、参照の主語を書けないので見ない
         entries = [e for e in entries if e["id"] is not None]
         for e in entries:
-            for oq in e["rel_oq"] or []:
+            # 同じ参照を 2 回書いても指摘は 1 件にする
+            for oq in dict.fromkeys(e["rel_oq"] or []):
                 if oq not in oq_ids:
                     self.add(3, "xref.missing", e["line"], f"D{e['id']} が参照する OQ{oq} が存在しない")
                     continue
@@ -465,7 +480,7 @@ class Checker:
                     self.add(3, "xref.oneway", e["line"],
                              f"D{e['id']} は OQ{oq} を閉じたとしているが、OQ{oq} は status が {r['status']} で、関連 D# に D{e['id']} を{lists}")
         for r in oq_rows:
-            for d in r["rel_d"]:
+            for d in dict.fromkeys(r["rel_d"]):
                 if d not in d_ids:
                     self.add(3, "xref.missing", r["line"], f"OQ{r['id']} が参照する D{d} が存在しない")
                     continue
@@ -608,8 +623,8 @@ def load_stale_days(path: Path, repo_root: str | None) -> dict:
     if repo_root:
         root = Path(repo_root)
     else:
-        # symlink を辿らずに判定する。辿ると、共有の dir へのリンクで別の repo の設定を読む
-        p = path.absolute()
+        # symlink を辿らずに判定する（辿ると、共有の dir へのリンクで別の repo の設定を読む）。`..` だけは畳む
+        p = Path(os.path.abspath(path))
         if p.parent.name != "living-specs" or p.parent.parent.name != ".claude":
             return {"value": DEFAULT_STALE_DAYS, "source": "既定（living spec が .claude/living-specs/ の下に無く、repo を決められない）"}
         root = p.parent.parent.parent

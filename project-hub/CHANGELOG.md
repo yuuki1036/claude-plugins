@@ -2,11 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [0.22.1] - 2026-12-21
+## [0.23.0] - 2026-12-21
+
+### Added
+
+- **living-spec-maintain の段 1-3・5-8 の判定を、読むだけのスクリプト `scripts/ls_check.py` に移した**（GitHub issue #738）。結果を JSON（指摘の段・severity・行・直し方と、今も有効な決定の一覧）で返す。判定の定義の正本は check-rules.md のままで、hub の status からも同じスクリプトを呼べるようにするための変更。段 4（外部 URL）は Bash の curl のまま。「専用スクリプトは起こさない」の方針は取り下げた
 
 ### Changed
 
-- **living-spec-maintain の段 1-3・5-8 の判定を、読むだけのスクリプト `scripts/ls_check.py` に移した**（GitHub issue #738）。結果を JSON（指摘の段・severity・行・直し方と、今も有効な決定の一覧）で返す。判定の定義の正本は check-rules.md のままで、hub の status からも同じスクリプトを呼べるようにするための変更。段 4（外部 URL）は Bash の curl のまま。「専用スクリプトは起こさない」の方針は取り下げた
 - **段 6 の閾値 N を、cwd ではなく対象の living spec がある repo の `.claude/doc-freshness.json` から読むようにした**（GitHub issue #738）。別の repo の living spec を絶対パスで点検した回に、cwd の repo の閾値を使っていた
 - **check-rules.md に、前の手順では決まっていなかった扱いを書いた**（GitHub issue #738）。暦として成り立たない日付（`2026-13-40`）は段 1 の Critical にし、`last_updated` が無い・2 行以上あるときは段 7 を skip したと出す。HTML コメントで 1 行にまとまった行は、始まった行の番号で報告する
 

@@ -6,7 +6,7 @@
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#6 @afdfb988 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#7 @e4e38744 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#8 @bec4708d -->
-<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @cd2906c4 -->
+<!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#9 @d4757f02 -->
 <!-- SSOT: project-hub/skills/living-spec/references/format-spec.md#10 @fe9a7606 -->
 
 # maintain 検証ルール（正本 / SSoT）
@@ -41,7 +41,7 @@
 
 ## 前処理（全段に先立つ・必須）
 
-`format-spec.md` 9 節が要求する **HTML コメント区間の除去**を最初に行う。次の perl は除去の定義で、`scripts/ls_check.py` が同じ除去を行う（maintain の手順で重ねて回さない）。
+`format-spec.md` 9 節が要求する **HTML コメント区間の除去**を最初に行う。次の perl は除去の定義で、`scripts/ls_check.py` も同じように除去する（maintain の手順で重ねて回さない）。
 
 ```bash
 perl -0777 -pe 's/<!--.*?-->//gs' "$F" > "$WORK"
