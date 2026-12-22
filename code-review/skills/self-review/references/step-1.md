@@ -34,7 +34,7 @@ if [ -n "$BASE" ]; then
   # `--staged` 指定時は `--base "$BASE"` を `--staged` に置き換える
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/md-prose-lines.sh" --base "$BASE" --count
 
-  # 前回の self-review の Step 7 で直した指摘のうち、今回の diff に入った分（GitHub issue #298）。
+  # 前回の self-review の Step 7 で直した指摘のうち、今回の diff に入った分と、直し残し（diff の外でも出る / #755）（GitHub issue #298）。
   # `--prior-findings` の分も合わせて出す（#313）。triage-signals.sh が書いた diff を読むのでこの順序。
   # 該当が無ければ何も出さない
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" match ${PRIOR_ARG:+--extra} ${PRIOR_ARG:+"$PRIOR_ARG"}
@@ -48,7 +48,7 @@ else
 fi
 ```
 
-**`## prior-fixes` が出たら（前回の指摘への修正 / GitHub issue #298）** → Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 1 節。前回の対象のファイルは組み込みのレビューの範囲に入れ（Step 2）、観点が `spec-compliance` の行は仕様整合の reviewer に、`comment-accuracy` の行はコメント整合の reviewer に `prior_fixes:` としてインラインで渡す（共通ブロックに入れない / #313）。`--prior-findings` の分もこの節に合流している（出なければ読まない）
+**`## prior-fixes` が出たら（前回の指摘への修正 / GitHub issue #298）** → Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 1 節。前回の対象のファイルは組み込みのレビューの範囲に入れ（Step 2。diff に入っていない直し残しは除き、メインが確かめる）、観点が `spec-compliance` の行は仕様整合の reviewer に、`comment-accuracy` の行はコメント整合の reviewer に `prior_fixes:` としてインラインで渡す（共通ブロックに入れない / #313）。`--prior-findings` の分もこの節に合流している（出なければ読まない）
 
 **`set -e` を張らないこと**、そして**分岐を `[ 条件 ] && コマンド` で書かないこと**。base が決まらないとき `base-branch.sh` は exit 2 を返すので、`set -e` 下では `BASE_OUT=$(...)` の行でシェルごと落ち、**以降の 4 本を実行せずに終わる**。`if` なら BASE が空でも 0 で終わり、`FATAL:` の 1 行が出力に残る。`[ 条件 ] && コマンド` は条件が偽なら exit 1 を返すので、`set -e` の下で関数か `$( )` の最後に置くとシェルごと落ちる。
 
@@ -88,7 +88,7 @@ return 仕様（**dual format**: 人間可読 markdown ＋ 機械可読 JSON、m
 
 直前の修正の前（feature-dev の G-V ループ）やレビューした時点（Phase 6.9）の作業ツリーの tree を受け、その後に変えた分（delta）を主な対象にする。delta は Step 1 の triage-signals.sh が作る。対象のファイルは、diff 全体に入るファイルと、起点の tree から変わったファイル（base の状態へ戻したファイルを含む。いま未追跡のものは除く）。`--prior-findings` は前回の対象（`[{file, line, focus, title}]`。形の正本は prior-fixes-guide.md の 4 節）で、`## prior-fixes` に合流する。**付けるのは利用者か呼び出し元 skill の手順だけ**で、利用者が「self-review 回して」としか言っていない回にモデルが推して足さない（`--rereview` と同じ / #300）。例外は Step 7 の報告の「レビューを通していない修正」が出した `--since=<fix_base>` で、利用者がその修正を確かめる回し直しを指示した回はモデルが付けてよい（報告が回し方として示した値で、前回の構成から推したものではない / GitHub issue #446）。
 
-- Step 1 の `## delta` が `scope_mode=delta` なら、delta のパスと前回の対象のファイルを組み込みのレビューの target に渡す（Step 2 の `builtin-target.sh`。両方とも 0 件なら組み込みを呼ばない）。仕様整合の reviewer には共通ブロックの `delta_file` で delta を主に読ませる
+- Step 1 の `## delta` が `scope_mode=delta` なら、delta のパスと前回の対象のファイル（diff に入っていない直し残しを除く）を組み込みのレビューの target に渡す（Step 2 の `builtin-target.sh`。両方とも 0 件なら組み込みを呼ばない）。仕様整合の reviewer には共通ブロックの `delta_file` で delta を主に読ませる
 - `scope_mode=full` と `fallback=` が出た回は、理由を Step 6 の **範囲** の行に書いて diff 全体で続ける（`pr` / `staged` / `bad-tree-id` / `tree-not-found` / `prior-findings-unreadable` / `delta-diff-failed`）
 
 **`--focus` / `--exclude`（同一セッションでの重複レビュー回避）:**

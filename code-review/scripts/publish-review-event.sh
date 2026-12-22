@@ -1653,7 +1653,7 @@ if (is_builtin_core and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
             "`⚠️ 計測: コメント整合の起動の申告が transcript と合わない（#701）`\n"
             % (str(_ca["fired"]).lower(), _ca_agents)
         )
-    # 起動しなかったのが正当なのは、見る差分が無い回（none を出すのは delta の回で delta と前回の対象がどちらも 0 件のときだけ）と、
+    # 起動しなかったのが正当なのは、見る差分が無い回（none を出すのは delta の回で、delta と `--prior-files` のファイルがどちらも 0 件のときだけ）と、
     # self-review の Step 4 の 4.3（review は Step 5 の 5.3）どおり失敗として申告した回（Skill の呼び出し自体が失敗すると fork が作られない）。
     # 失敗の申告は包む agent が transcript にいる回だけ認め、いない回は手順外に数える（#691）
     _wrapper_ran = isinstance(_lw, dict) and isinstance(_lw.get("agents"), int) and _lw["agents"] >= 1
@@ -1805,7 +1805,7 @@ else
 fi
 
 # ---- 前回の指摘への修正の記録を消す（self-review のみ / GitHub issue #298） ----------
-# 消すのは今回の diff に入った分だけ（この回の Step 1 が照合して reviewer に渡した分）。diff に入らなかった
+# 消すのは今回の diff に入った分だけ（この回の Step 1 が照合して reviewer に渡した分）で、直し残しは消さない。diff に入らなかった
 # 分は渡っていないので残す。この回の Step 7 で指摘を直せば、その分を記録し直す（Step 7 は publish の後）。
 # publish の成否には依らない
 if [ "$PLUGIN" = "code-review:self-review" ]; then

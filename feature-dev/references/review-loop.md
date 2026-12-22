@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。Step 3.2 の再レビューの引数と「範囲の行が無ければ旧版」の判定は、code-review の self-review の Step 6（`skills/self-review/references/step-6.md`）「6. レポート出力」の範囲の行と prior-fixes-guide.md「4.」の形を要約したもの。正本が変わったら Step 3.2 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @55020643 -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#4 @f5c76a67 -->
+<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @8c69d481 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @7cbe5aee -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @975a6480 -->
 # Quality Review — Generator-Verifier Loop（Phase 6 の詳細手順）
 
 Phase 6 の手順（`skills/feature-dev/references/phase-6.md`）は「self-review へ委譲 → 致命指摘を auto-fix ループで潰す」の骨格だけを持つ。本ファイルは (1) self-review 出力の構造化 findings 消費契約（dual format）と、(2) Generator-Verifier ループの初期化・実行・集計の読み方の手順を持つ。ループの判断（対象の選別・delta・regression・予算・範囲外の変更）は `scripts/gv-loop.py` が持つ。Phase 6 Step 2 / Step 3 から参照される。

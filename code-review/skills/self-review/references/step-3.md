@@ -30,12 +30,12 @@
        already verified (do not re-report): {{ exclude or "none" }}
        ```
 
-     - **前回の指摘への修正**: `## prior-fixes` の行のうち観点が `spec-compliance` の行だけを `prior_fixes:` としてインラインで並べる（読み方は reviewer-common.md「前回の指摘への修正」）
+     - **前回の指摘への修正**: `## prior-fixes` の行のうち観点が `spec-compliance` の行だけを（diff に入っていない直し残しは除く。Step 2 の 2.2）`prior_fixes:` としてインラインで並べる（読み方は reviewer-common.md「前回の指摘への修正」）
    - **コメント整合（Step 2.2 で起動すると決めた回）**: comment-accuracy の reviewer を `model: opus`・`effort: high` で 1 体起動する（`--reviewer-model` は効かない。替わるのは spec-compliance の行だけ）。出すのはコードとコメントの食い違い（A 系統。severity 付き）だけで、文面の推敲（B 系統）は上のコメント推敲の agent が出す（comment-accuracy.md が文体を担当外と決めている）
      - **Read させる**: `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-accuracy.md`、共通ブロック。`pr-context-rules.md` と `session-context.md` は渡さない（仕様と照らす観点ではない）
      - **担当ファイル**: diff の全ファイル（`--since` の回は delta のファイルを先に挙げる）。diff の外のコメントは、comment-accuracy.md の「挙動変更の波及」の手順で reviewer が自分で grep する
      - **スコープの注入**: 仕様整合と同じ 2 行（`review focus` / `already verified`）
-     - **前回の指摘への修正**: `## prior-fixes` の行のうち観点が `comment-accuracy` の行だけを `prior_fixes:` としてインラインで並べる
+     - **前回の指摘への修正**: `## prior-fixes` の行のうち観点が `comment-accuracy` の行だけを（diff に入っていない直し残しは除く。Step 2 の 2.2）`prior_fixes:` としてインラインで並べる
    - <!-- COMMENT-POLISH: attach --> **コメント推敲（Step 2.2 で起動すると決めた回）**: 専任の agent を 1 体 `model: opus`・`effort: high` で起動し、`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` と共通ブロックを Read させる（B 系統は Focus テンプレートではないので、reviewer の起動とは別に渡す。渡し漏れは機能の silent な不発になるため、comment-polish 連結チェックが宣言とパスの両方を Critical で検証する）。severity を付けない別枠の `## コメント推敲提案` だけを返させる
    - **Markdown 推敲の相乗り**: Step 2.2 で起動すると決めた回は、推敲 agent 1 体（`model: opus`, `effort: high`、プロンプトは `${CLAUDE_PLUGIN_ROOT}/references/prompts/md-polish.md` をパス渡し）を **この一括発行に含める**。`agents` の内訳には数えない。組み立てと結果の扱いは `md-polish-guide.md` の 2・3 節
 
