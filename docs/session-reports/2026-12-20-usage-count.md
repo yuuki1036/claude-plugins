@@ -54,7 +54,8 @@ python3 .claude-plugin/scripts/measure-interventions.py --merge m1/summary.json 
 ```
 
 期間の指定が揃っていない・伏せ字なしの summary を含む・片方が古い版の集計（`skill_routes` などが無い）・
-片方にだけ `events` がある、のどれかなら WARN が出る。`--merge` と `--events` は一緒に使えない。
+片方にだけ `events` がある・手順の達成率の数え方の版（`procedures_version`）が違う、のどれかなら WARN が出る。
+版が違うときは、両方のマシンを同じ版のスクリプトで数え直してから足す。`--merge` と `--events` は一緒に使えない。
 浅い clone で数えると、消えたプラグインの hooks.json を履歴から読めず、stderr に WARN が出る。そのときは
 `git fetch --unshallow` の後に数え直す。
 
@@ -258,7 +259,7 @@ none が多いのは、別のセッションから起動したセッション（
 ### CLAUDE.md の手順の達成率（m1。m2 は同じスクリプトで数えて足す）
 
 `docs/rule-placement.md` の遵守率（CLAUDE.md で約 80%）は前提の値で、まだ測っていない。そこで、origin/main の
-`CLAUDE.md` から、transcript の tool 呼び出しだけで守ったかが決まる手順を 3 本選び、claude-plugins の main
+`CLAUDE.md` から、transcript の tool の呼び出しと結果だけで守ったかが決まる手順を 3 本選び、claude-plugins の main
 transcript で数えた。判定は `procedures` としてスクリプトに入れてあり、m2 でも同じ数え方で回る（2026-12-20
 決定。普段の作業の多くは m2 なので、m1 だけでは判断の材料として弱い）。
 
@@ -268,12 +269,27 @@ transcript で数えた。判定は `procedures` としてスクリプトに入�
 | issue について述べる前に `gh issue view <N> --json title,body,comments` で本文を読む（Gotchas）`issue_view_json` | 本文を読む `gh issue view` が `--json` で body を引いていた。`--comments` だけ・素の view は非遵守。body を引かない `--json`（state だけなど）は対象外 | 250/250（100%） |
 | PR を出したら auto-merge を有効にする（ブランチ運用）`pr_auto_merge` | `gh pr create` か、名前が create_pull_request で終わる MCP の tool で PR を作った呼び出しごとに、同じセッションか、その行を resume で写したセッションで、その後に set_auto_merge を呼んだ | 121/122（99%） |
 
-どの判定も、heredoc の本文と引用符の中を除き、コマンドの位置にあるものだけを数える。除く前は、本文に書いた
+**数え方を直した後の値（2026-12-22 に m1 で数え直し。期間は同じ 2026-11-20〜12-20 / #758）**: 上の表は、失敗した
+呼び出しと `--help`・`--dry-run` も数え、1 つの Bash に並んだコマンドは最初の 1 つだけを見ていた。auto-merge は、1 回の設定で
+同じセッションの PR をすべて達成にしていた。成功した呼び出しのコマンドを 1 つずつ数え、auto-merge を PR の URL で
+結び付けると、次のとおり。「直す前」は、直す前のスクリプトで同じ日に数えた値。
+結果の行が無い呼び出しと、作った PR の URL を決められない回は数えない。auto-merge は、最後に成功した設定で決める。
+
+| 手順 | 直す前 | 直した後 |
+|---|---|---|
+| `commit_via_helper` | 298/300（99%） | 403/412（98%） |
+| `issue_view_json` | 255/255（100%） | 264/264（100%） |
+| `pr_auto_merge` | 126/127（99%） | 117/119（98%） |
+
+3 本とも 80% を上回ることは変わらない。コミットの非遵守 9 件は、1 回の Bash に並べた 9 コミットだった。m2 の値を
+足すときは、直した後のスクリプトで数える（数え方の版が違う集計を足すと、`--merge` が警告する）。
+
+どの判定も、heredoc の本文・シェルコメント・引用符の中を除き、コマンドの位置にあるものだけを数える。除く前は、本文に書いた
 コマンドの例（report の出典欄・テストの文字列）まで非遵守に入り、`gh issue view` の非遵守 11 件はすべてこれ
 だった。コミットの非遵守は、除いた後も 23 件中 21 件が使い捨てのリポジトリか別のリポジトリでのコミットだった
 ので、それも対象から外した。
 
-選んだ理由: どれも tool 呼び出しの有無と引数だけで決まり、LLM の判定が要らない。3 本とも 80% を上回った。
+選んだ理由: どれも tool の呼び出しと結果だけで決まり、LLM の判定が要らない。3 本とも 80% を上回った。
 ただし CLAUDE.md だけの効き目ではない。コミットは dev-workflow の `commit-route-check.sh` が、`gh issue view` は
 guardrail-protect の `gh-read-guard.sh` が同じことを促している。auto-merge は、別のセッションから起動するときの
 指示にも毎回書いている。
