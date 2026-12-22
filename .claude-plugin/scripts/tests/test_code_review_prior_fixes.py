@@ -215,6 +215,88 @@ class PriorFixesTest(PriorFixesFixture):
                           "src/b.ts:?\t?\t",
                           "src/c.ts:1\tx\t1 行目は有効"])
 
+    def test_what_was_left_unfixed_is_listed_in_a_fourth_column(self):
+        """一部だけ直した指摘の残りを次の回に出す。`remaining` の無い指摘の行は 3 列のまま（GitHub issue #755）."""
+        r = self.record([dict(self.FIX_A, remaining=["存在を照らしていない — 参照先を\n読めない", "件数の\t上限"]),
+                         self.FIX_B])
+        self.assertEqual(r.stdout.splitlines(), ["recorded=2", "partial=1"])
+        self.write("src/a.ts", "x\n")
+        self.write("src/other.ts", "y\n")
+        self.assertEqual(self.match().splitlines()[2:],
+                         ["src/a.ts:3\tbug-detection\t種類 X のときだけ下げる\t"
+                          "直し残し: 存在を照らしていない — 参照先を 読めない / 件数の 上限",
+                          "src/other.ts:9\terror-handling\t握りつぶし"])
+
+    def test_remaining_accepts_a_string_and_ignores_empty_or_broken_values(self):
+        cases = ((" 残り ", "\t直し残し: 残り"), ([], ""), ("", ""), (["", "  "], ""), (None, ""), (5, ""),
+                 ({"text": "x"}, ""), ([1, "有効", None], "\t直し残し: 有効"))
+        self.write("src/a.ts", "x\n")
+        for value, suffix in cases:
+            with self.subTest(value=value):
+                r = self.record([dict(self.FIX_A, remaining=value)])
+                self.assertEqual(r.stdout.splitlines(), ["recorded=1"] + (["partial=1"] if suffix else []))
+                self.assertEqual(self.match().splitlines()[2],
+                                 "src/a.ts:3\tbug-detection\t種類 X のときだけ下げる" + suffix)
+
+    def test_each_remaining_item_is_cut_at_its_limit_and_later_items_survive(self):
+        self.record([dict(self.FIX_A, remaining=["い" * 600, "あ" * 601, "次の問題"])])
+        self.write("src/a.ts", "x\n")
+        self.assertTrue(self.match().splitlines()[2].endswith(
+            "\t直し残し: " + "い" * 600 + " / " + "あ" * 599 + "…" + " / 次の問題"))
+
+    LEFT_ROW = "src/a.ts:3\tbug-detection\t種類 X のときだけ下げる\t直し残し: 残り"
+
+    def test_what_was_left_is_listed_outside_the_diff_and_survives_clear(self):
+        """直していないファイルは diff に入らないので、直し残しは diff で絞らない。消すのは次の record."""
+        self.record([dict(self.FIX_A, remaining=["残り"]), self.FIX_B])
+        self.write("src/c.ts", "y\n")
+        listed = ["## prior-fixes", "recorded=2 in_diff=0 left_outside_diff=1", self.LEFT_ROW]
+        self.assertEqual(self.match().splitlines(), listed)
+        self.prior("clear")
+        self.assertEqual(self.match().splitlines(), listed)
+        self.write("src/a.ts", "x\n")
+        self.match()
+        self.prior("clear")
+        self.assertEqual(self.match().splitlines()[1:], ["recorded=2 in_diff=1", self.LEFT_ROW])
+
+    def test_recording_only_what_was_left_keeps_the_unreviewed_fixes(self):
+        """直した指摘が 0 件の回に直し残しの理由だけを書き換えても、まだ見直していない修正は残る."""
+        self.record([dict(self.FIX_A, remaining=["残り"]), self.FIX_B])
+        self.assertEqual(self.record([dict(self.FIX_A, remaining=["別の理由"])]).stdout.splitlines(),
+                         ["recorded=2", "partial=1"])
+        self.write("src/other.ts", "y\n")
+        self.assertEqual(self.match().splitlines()[2:],
+                         ["src/a.ts:3\tbug-detection\t種類 X のときだけ下げる\t直し残し: 別の理由",
+                          "src/other.ts:9\terror-handling\t握りつぶし"])
+        self.record([self.FIX_B])
+        self.assertEqual(self.match().splitlines()[1], "recorded=1 in_diff=1")
+
+    def test_cut_or_dropped_text_is_warned_about(self):
+        r = self.record([dict(self.FIX_A, title="あ" * 201, remaining=["い" * 601] + ["残り"] * 10)])
+        for word in ("`title` を 200 字で切った", "`remaining` を 600 字で切った", "`remaining` の 1 個を捨てた"):
+            self.assertIn(word, r.stderr)
+        self.write("src/a.ts", "x\n")
+        self.assertIn("\t" + "あ" * 199 + "…\t直し残し: ", self.match())
+        self.assertEqual(self.record([dict(self.FIX_A, title="あ" * 200, remaining=["い" * 600] * 10)]).stderr, "")
+
+    def test_the_separator_inside_a_remaining_item_is_replaced(self):
+        self.record([dict(self.FIX_A, remaining=["作成 / 更新 — 権限が無い", "a/b"])])
+        self.write("src/a.ts", "x\n")
+        self.assertTrue(self.match().splitlines()[2].endswith("\t直し残し: 作成 ／ 更新 — 権限が無い / a/b"))
+
+    def test_over_the_limit_keeps_what_was_left_and_warns(self):
+        r = self.record([dict(self.FIX_B, line=i) for i in range(1, 51)] + [dict(self.FIX_A, remaining=["残り"])])
+        self.assertEqual(r.stdout.splitlines(), ["recorded=50", "partial=1"])
+        self.assertIn("1 件を捨てた", r.stderr)
+        self.write("src/a.ts", "x\n")
+        self.assertIn(self.LEFT_ROW, self.match())
+
+    def test_unusable_remaining_values_are_warned_about(self):
+        for value, warned in (([{"problem": "x"}], True), ({"text": "x"}, True), (5, True), (["残り", 1], True),
+                              (["残り"], False), ("残り", False), ([], False), (None, False)):
+            with self.subTest(value=value):
+                self.assertEqual("remaining" in self.record([dict(self.FIX_A, remaining=value)]).stderr, warned)
+
     def test_a_relative_path_is_taken_from_the_repo_root_wherever_it_runs(self):
         """相対パスは repo のルート相対として記録する（サブディレクトリから呼んでも直さない）."""
         (self.root / "sub").mkdir()
@@ -330,6 +412,23 @@ class PriorFindingsExtraTest(PriorFixesFixture):
                          ["## prior-fixes", "recorded=1 extra=1 in_diff=2",
                           "src/other.ts:9\terror-handling\t握りつぶし",
                           "src/a.ts:3\tbug-detection\t種類 X のときだけ下げる"])
+
+    def test_extra_with_remaining_is_listed_too(self):
+        self.write("src/a.ts", "x\n")
+        r = self.match_extra([dict(self.FIX_A, remaining=["残り"])])
+        self.assertEqual(r.stdout.splitlines()[2:],
+                         ["src/a.ts:3\tbug-detection\t種類 X のときだけ下げる\t直し残し: 残り"])
+
+    def test_a_left_over_row_does_not_hide_another_finding_on_the_same_line(self):
+        """直し残しのある行は、同じ行・同じ観点の別の指摘と互いに捨て合わない."""
+        self.record([dict(self.FIX_A, remaining=["残り"])])
+        self.write("src/a.ts", "x\n")
+        other = {**self.FIX_A, "title": "別の指摘"}
+        r = self.match_extra([other, dict(other, remaining=["別の残り"]), dict(self.FIX_A, remaining=["残り"])])
+        self.assertEqual(r.stdout.splitlines()[2:],
+                         ["src/a.ts:3\tbug-detection\t種類 X のときだけ下げる\t直し残し: 残り",
+                          "src/a.ts:3\tbug-detection\t別の指摘",
+                          "src/a.ts:3\tbug-detection\t別の指摘\t直し残し: 別の残り"])
 
     def test_the_same_file_line_focus_is_one_line(self):
         """記録分と同じ file:line:focus は記録分の 1 行だけにする（観点が違えば別の行）."""
