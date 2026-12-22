@@ -15,9 +15,9 @@
 # 出力: JSON（stdout）。exit 0 集計成功 / 2 判定不能（jq 不在・引数不正）
 set -euo pipefail
 
-JOURNAL=".claude/failure-journal/journal.jsonl"
-REMED=".claude/failure-journal/remediations.jsonl"
-SPLITS=".claude/failure-journal/splits.jsonl"
+JOURNAL=""
+REMED=""
+SPLITS=""
 DAYS=30
 THRESHOLD=3
 NOW=""
@@ -26,12 +26,16 @@ usage() {
   cat <<'USAGE'
 usage: retro-aggregate.sh [options]
 
-  --journal PATH        journal.jsonl のパス（既定: .claude/failure-journal/journal.jsonl）
-  --remediations PATH   remediations.jsonl のパス（既定: .claude/failure-journal/remediations.jsonl）
-  --splits PATH         splits.jsonl のパス（既定: .claude/failure-journal/splits.jsonl）
+  --journal PATH        journal.jsonl のパス（既定: 台帳の置き場の journal.jsonl）
+  --remediations PATH   remediations.jsonl のパス（既定: 台帳の置き場の remediations.jsonl）
+  --splits PATH         splits.jsonl のパス（既定: 台帳の置き場の splits.jsonl）
   --days N              集計窓の日数（既定: 30）
   --threshold N         閾値（既定: 3）
   --now ISO8601         現在時刻。省略時は date -u。テストで窓を固定するために使う
+
+台帳の置き場は .claude/failure-journal/。worktree ではメインのチェックアウト側、
+サブディレクトリではそこの台帳を先に見て、記録が無ければ、worktree の側や repo の根を見る
+（決め方は lib/paths.sh の fj_journal_dir）。候補のうち読まなかった台帳にしか無い行があれば、stderr に警告する
 
 出力 JSON の各 tag 行:
   count_window            窓内の全発生（分母）
@@ -45,6 +49,7 @@ usage: retro-aggregate.sh [options]
   split_not_adopted       分割を宣言したのに宣言日以降も umbrella へ起票されている
 
 出力 JSON のトップレベル:
+  sources                 集計に使ったファイルのパス（ファイルが無くてもパスは出す）
   skipped_invalid         ファイル別の読み飛ばした行数（JSON でない / tag・timestamp・umbrella・
                           declared_at の欠落）。0 でなければ集計から漏れた記録がある
 USAGE
@@ -76,6 +81,9 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 2
 fi
 
+# shellcheck source=lib/paths.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/paths.sh"
+
 for _pair in "days:${DAYS}" "threshold:${THRESHOLD}"; do
   case "${_pair#*:}" in
     ''|*[!0-9]*)
@@ -89,6 +97,13 @@ case "$NOW" in
   [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
   *) printf -- '--now は ISO8601 UTC（末尾 Z）で指定してください: %s\n' "$NOW" >&2; exit 2 ;;
 esac
+
+if [ -z "$JOURNAL" ] || [ -z "$REMED" ] || [ -z "$SPLITS" ]; then
+  JOURNAL_DIR="$(fj_journal_dir)"
+  JOURNAL="${JOURNAL:-${JOURNAL_DIR}/journal.jsonl}"
+  REMED="${REMED:-${JOURNAL_DIR}/remediations.jsonl}"
+  SPLITS="${SPLITS:-${JOURNAL_DIR}/splits.jsonl}"
+fi
 
 # 不正な行が混ざっても集計を落とさない（journal は手書き append される）。**読み飛ばした行は
 # 数えて出す**（GitHub issue #266）— 旧スキーマ（`ts` / `tags[]`）の 6 行が一度も集計されて
@@ -104,6 +119,9 @@ jq -n \
   --argjson days "$DAYS" \
   --argjson threshold "$THRESHOLD" \
   --arg now "$NOW" \
+  --arg journal "$JOURNAL" \
+  --arg remediations "$REMED" \
+  --arg splits "$SPLITS" \
   --slurpfile occ_raw <(_stream "$JOURNAL") \
   --slurpfile rem_raw <(_stream "$REMED") \
   --slurpfile spl_raw <(_stream "$SPLITS") '
@@ -121,6 +139,7 @@ def iso: try fromdateiso8601 catch null;
 | {
     window: {days: $days, since: $since, now: $now},
     threshold: $threshold,
+    sources: {journal: $journal, remediations: $remediations, splits: $splits},
     skipped_invalid: {
       journal: (($occ_raw | length) - ($occ | length)),
       remediations: (($rem_raw | length) - ($rem | length)),

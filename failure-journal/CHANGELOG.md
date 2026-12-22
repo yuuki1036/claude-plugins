@@ -2,6 +2,24 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.14.0] - 2026-12-22
+
+### Added
+
+- `memory-feedback.sh list` の `changed` の項目に、前回のレビューの日時・verdict・target を `previous` として出すようにした（GitHub issue #629）。本文が直された feedback を見せ直すとき、前に何と判断したかが分かる
+- 台帳の置き場を選んだとき、選ばなかった置き場（worktree の側・repo のサブディレクトリなど）にしか無い行があれば、dir とファイルごとの行数を警告するようにした。分割宣言がそこにだけあれば、`tag-split-lookup.sh` は「分割なし」と答えずに exit 2（判定不能）で終わる
+- `retro-aggregate.sh` の出力に、集計に使ったファイルのパス（`sources`）を足した
+- 注入ルールに次の 3 点を足した（GitHub issue #743）
+  - 会議の記録の帰属は、参加者の一覧と書き起こしで確かめる
+  - 空や null の結果を「無い」と読まない
+  - 既定や方針を変える案を出す前に、その既定を決めた決定を引く
+
+### Fixed
+
+- worktree で `/retro` を回すと、worktree に残った古い台帳の複製を集計していた（GitHub issue #727）。新しい発生が入らないので、「還流後に再発なし」と読める出力になる。`retro-aggregate.sh` と `tag-split-lookup.sh` の既定のパスと、手順書の台帳の置き場を、メインのチェックアウト側に揃えた。メイン側に記録が無く、worktree 側にあれば、worktree 側を読む。メイン側を読むとき、worktree のセッションが自分の側に書いた記録と候補はまだ集計に入らず、`/retro` を回しても候補の催促が消えない。submodule の worktree では submodule のチェックアウト側を読む。`--separate-git-dir` の repo の worktree ではメイン側を特定できないので、警告を出して worktree 側を読む（git dir の名前が `.git` なら見分けられず、警告も出ない）
+- bare repo や submodule の worktree で、memory のレビュー記録（`memory-reviews.jsonl`）を無関係な dir に書き、memory も別の場所で探していた。記録は、submodule のチェックアウトか、worktree どうしで共有される dir（bare repo ならその repo の dir）に置く。memory は Claude Code 2.1.354 で観測した置き場で探す
+- memory と transcript の置き場を探す slug の規則が 2 つあり、結果がロケールでも変わっていた（GitHub issue #629）。導出を `scripts/lib/paths.sh` にまとめ、Claude Code 2.1.354 で観測した規則（英数字以外を UTF-16 の 1 単位につき 1 個の `-` に置き換える）に揃えた。空白や日本語を含むパスでも、サルベージが transcript を見つける。200 字を超える slug と、濁点を分けて持つ（NFD の）パスには対応していない
+
 ## [0.13.2] - 2026-12-20
 
 ### Fixed

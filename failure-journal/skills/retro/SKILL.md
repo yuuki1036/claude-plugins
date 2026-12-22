@@ -30,7 +30,15 @@ failure journal を集計し、再発する失敗パターンを検出して規�
 
 ## Phase 0: journal 読み込み
 
-1. journal パス: `.claude/failure-journal/journal.jsonl`
+1. 台帳の置き場を引く:
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/project-paths.sh" journal-dir
+   ```
+   - 以降、journal / candidates / remediations / splits を読む・書く箇所は、`.claude/failure-journal/` をこの出力のパスに読み替える。この手順書のほか、参照先の `references/` と `../log-failure/references/journal-schema.md` のコマンドも同じ。worktree ではメインのチェックアウト側を指す（メイン側に記録が無く、worktree 側にあれば worktree 側）。repo のサブディレクトリでは、そこに記録があればそこ、無ければ根を指す。相対パスのまま読むと、worktree に残った古い複製を集計して「再発なし」と誤読する（GitHub issue #727）
+   - メイン側への書き込みを Claude Code に止められたら、別の手段で書かずに、書けなかった行をレポートに並べる
+   - 「読まなかった台帳に行があります」の警告が出たら、その dir とファイルごとの行数をレポートに書く。行数は、読んだ台帳に無い行だけを数えたもの（レビュー済みの候補は除く。「読めない」はファイルを読めなかった）。その行は集計にも候補のレビューにも入らず、候補の催促（SessionStart hook）も消えない
+   - 「メインのチェックアウトを特定できない」の警告が出たら（`--separate-git-dir` の repo の worktree）、古い複製を読んでいる可能性があるとレポートに書く
+   - exit 2 は判定不能（jq 不在）。原因を報告して終了する
 2. **journal の Read は retro 実行中のみ**（fingerprint の AI 出力汚染を避ける運用。README 参照）
 3. ファイルが存在しない or 空でも終了しない（Phase 0.5 のサルベージで起票される可能性があるため）。空の場合はその旨を記録して Phase 0.5 へ進む
 
@@ -59,7 +67,7 @@ log-failure は手動起票のため、**Claude が自己訂正した失敗は�
 
 手順の詳細は `references/transcript-salvage.md`。要点:
 
-1. `~/.claude/projects/<cwd の / を - に置換>/` 配下の transcript を、集計窓と同じ期間で対象にする
+1. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/project-paths.sh" transcript-dir` が出す dir の transcript を、集計窓と同じ期間で対象にする
 2. assistant 発話を抽出する。**`isSidechain != true` で subagent の発話を除外**（除外しないと agent プロンプトが大量に誤検出される）
 3. 自己訂正シグナルを grep で絞る
 4. **LLM で REAL / NOISE を分類**する（grep の precision は約 35%）。判定軸は log-failure と同じ「同じ状況で再発しうるか」の単一基準
@@ -102,9 +110,9 @@ candidates とサルベージが拾うのは Claude が自分で訂正した失�
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/memory-feedback.sh" list
    ```
-   - memory の置き場は `~/.claude/projects/<slug>/memory`。slug はメインのチェックアウトの絶対パスの英数字以外（`/`・`.`・空白など）を `-` に置き換えたもの（worktree で回してもメイン側の memory を引く）。台帳もメインのチェックアウトの `.claude/failure-journal/memory-reviews.jsonl` に置く。Claude Code の設定で置き場を変えているなら `--memory-dir` で渡す
+   - memory の置き場は `~/.claude/projects/<slug>/memory`。worktree で回しても、通常の repo ではメイン側の memory を引く。submodule や bare repo での置き場と slug の規則は `scripts/lib/paths.sh` の `fj_memory_dir` と `fj_slug` にある。台帳もメインのチェックアウトの `.claude/failure-journal/memory-reviews.jsonl` に置く（メインを引けない worktree では `fj_reviews_dir` の置き場）。Claude Code の設定で置き場を変えているなら `--memory-dir` で渡す
    - **`exists: false` は黙って飛ばさず、`memory_dir` を提示する**（slug の導出ミスが「feedback 0 件」に化けるのを防ぐ。Phase 0.6 のディレクトリ不在と同じ扱い）
-   - `already_reviewed` は前の retro で見せた件数で、その feedback は `items` に出ない。`changed: true` の項目は、見せた後に本文が直された feedback（直した内容を見せ直す）
+   - `already_reviewed` は前の retro で見せた件数で、その feedback は `items` に出ない。`changed: true` の項目は、見せた後に本文が直された feedback（直した内容を見せ直す）。前回の判断は `previous`（`reviewed_at` / `verdict` / `target`）に出る
    - exit 2 は判定不能（jq・sha256 のコマンドが無い）。原因を報告して Phase 1 へ進む
    - `items` が 0 件なら、その旨（と `already_reviewed`）を 1 行記録して Phase 1 へ
 2. `items` の各ファイルを Read し、昇格先を 1 つ選ぶ（Phase 4 の 2 の軸（規約 / hook / skill）に、事後条件と昇格させない `none` を足したもの）:
@@ -114,7 +122,7 @@ candidates とサルベージが拾うのは Claude が自分で訂正した失�
    - `convention`: 恒常的に参照したい規約・背景（置き場は Phase 4 の 2 と同じ決め方。グローバル CLAUDE.md は提案しない）
    - `none`: 好み・口調・この会話だけの約束など、昇格させる型ではない
    - 既に同じ内容の hook・規約・事後条件がある（還流済み）と分かったら、`none` にしてその場所を添える
-3. 一覧（ファイル名・`description`・昇格先・根拠 1 行。`changed: true` は印を付ける）を提示し、**承認を得る**。memory の本文はレポートに写さず、`description` と昇格先の根拠で示す
+3. 一覧（ファイル名・`description`・昇格先・根拠 1 行。`changed: true` は印と前回の判断（`previous`）を付ける）を提示し、**承認を得る**。memory の本文はレポートに写さず、`description` と昇格先の根拠で示す
 4. **レビューした全項目を台帳に書く**（承認した項目は `accepted`、見送った項目は `rejected`）。書かないと次の retro で同じ feedback がまた出る:
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/memory-feedback.sh" mark --file '<file>' --digest <digest> --verdict accepted --target <昇格先>
@@ -149,6 +157,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/retro-aggregate.sh"
 ```
 
 - 窓日数の上書きは `--days N`（Phase 1 で決めた値）
+- 出力の `sources` が Phase 0 で引いた置き場を指しているかを確かめる。違えば（retro の途中で別のセッションが台帳に書くと変わりうる）、Phase 0 の置き場のファイルを `--journal` / `--remediations` / `--splits` で渡して集計し直す
 - **exit 2 は判定不能**（jq 不在・引数不正）で「失敗 0 件」ではない。原因を報告して終了する
 - **`skipped_invalid` が 0 でなければ、ファイル別の件数をレポートに出す**（読み飛ばした行は集計に入っていない。旧スキーマの行が黙って漏れていた / GitHub issue #266）
 

@@ -15,21 +15,35 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+import git_env
+
 ROOT = Path(__file__).resolve().parents[3]
 AGGREGATE = ROOT / "failure-journal" / "scripts" / "retro-aggregate.sh"
 LOOKUP = ROOT / "failure-journal" / "scripts" / "tag-split-lookup.sh"
+PATHS = ROOT / "failure-journal" / "scripts" / "project-paths.sh"
+FEEDBACK = ROOT / "failure-journal" / "scripts" / "memory-feedback.sh"
 # PATH を絞るテストのために解決しておく（絞ってから探すと bash 自身が引けない）
 BASH = shutil.which("bash") or "/bin/bash"
 
 NOW = "2026-08-30T12:00:00Z"
 # NOW から 30 日窓の境界（テスト側で独立に算出した値。スクリプトの計算とは別経路）
 WINDOW_SINCE = "2026-07-31T12:00:00Z"
+
+
+def isolated_env(**extra: str) -> dict[str, str]:
+    """既定のパスが実 repo の台帳を指さない env（使い捨て dir を cwd にして使う）."""
+    env = git_env.scrub(os.environ.copy())
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env.update(extra)
+    return env
 
 
 def occ(ts: str, tag: str) -> str:
@@ -79,7 +93,8 @@ class AggregateTestCase(unittest.TestCase):
         if now is not None:
             cmd += ["--now", now]
         cmd += args or []
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=self.dir,
+                              env=isolated_env() if env is None else env)
 
     def tags(self, proc: subprocess.CompletedProcess[str]) -> dict[str, dict]:
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -345,7 +360,8 @@ class SplitLookupTest(unittest.TestCase):
                          encoding="utf-8")
             cmd += ["--splits", str(p)]
         cmd += args or []
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=self.dir,
+                              env=isolated_env() if env is None else env)
 
     def splits(self, proc: subprocess.CompletedProcess[str]) -> list[dict]:
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -569,6 +585,367 @@ class SplitFieldTest(AggregateTestCase):
         t = self.tags(self.run_agg([occ("2026-08-25T00:00:00Z", "other")], [],
                                    splits=[spl(self.DECL, "umb")]))
         self.assertNotIn("umb", t)
+
+
+class JournalLocationTest(unittest.TestCase):
+    """既定で読む台帳の置き場（GitHub issue #727）.
+
+    壊れ方が「古い複製を集計して再発なしと読める」なので、メインと worktree に違う中身を置いて
+    どちらを読んだかを件数で見分ける。
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        # macOS の一時 dir は symlink の下にあり、git は実体のパスを返す
+        self.dir = Path(self._tmp.name).resolve()
+        self.repo = self.dir / "repo"
+        self.repo.mkdir()
+
+    def git(self, *args: str, cwd: Path | None = None) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", *args],
+                       cwd=cwd or self.repo, check=True, capture_output=True, timeout=60,
+                       env=isolated_env())
+
+    def init_repo(self) -> None:
+        self.git("init", "-q")
+        self.git("commit", "-q", "--allow-empty", "-m", "init")
+
+    def add_worktree(self) -> Path:
+        wt = self.dir / "wt"
+        self.git("worktree", "add", "-q", "--detach", str(wt))
+        return wt
+
+    def put_ledger(self, root: Path, count: int, umbrella: str) -> Path:
+        d = root / ".claude" / "failure-journal"
+        d.mkdir(parents=True)
+        (d / "journal.jsonl").write_text(
+            (occ("2026-08-20T00:00:00Z", "alpha") + "\n") * count, encoding="utf-8")
+        (d / "splits.jsonl").write_text(spl("2026-08-01T00:00:00Z", umbrella) + "\n",
+                                        encoding="utf-8")
+        return d
+
+    def put_empty_ledger(self, root: Path) -> Path:
+        d = root / ".claude" / "failure-journal"
+        d.mkdir(parents=True)
+        for name in ("journal", "candidates", "remediations", "splits"):
+            (d / f"{name}.jsonl").touch()
+        return d
+
+    def read_from(self, cwd: Path, **env: str) -> tuple[dict, str, str]:
+        def run(script: Path, *args: str) -> str:
+            p = subprocess.run([BASH, str(script), *args], cwd=cwd, capture_output=True, text=True,
+                               timeout=60, env=isolated_env(**env))
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return p.stdout
+        return (json.loads(run(AGGREGATE, "--now", NOW)),
+                self.looked_up(cwd, **env),
+                run(PATHS, "journal-dir").rstrip("\n"))
+
+    def looked_up(self, cwd: Path, **env: str) -> str:
+        """照会が答えた umbrella。読まなかった側にしか無い宣言で止まったときは、答えずに示した splits のパス."""
+        p = subprocess.run([BASH, str(LOOKUP)], cwd=cwd, capture_output=True, text=True,
+                           timeout=60, env=isolated_env(**env))
+        if p.returncode == 2:
+            self.assertEqual(p.stdout, "")
+            return re.search(r"宣言があります。(\S+) だけで", p.stderr).group(1)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return ",".join(x["umbrella"] for x in json.loads(p.stdout)["splits"])
+
+    def assert_reads(self, cwd: Path, ledger: Path, count: int, umbrella: str, **env: str) -> None:
+        agg, looked_up, journal_dir = self.read_from(cwd, **env)
+        self.assertEqual([t["count_window"] for t in agg["tags"]], [count])
+        self.assertEqual(agg["sources"], {
+            "journal": str(ledger / "journal.jsonl"),
+            "remediations": str(ledger / "remediations.jsonl"),
+            "splits": str(ledger / "splits.jsonl")})
+        self.assertEqual(looked_up, umbrella)
+        self.assertEqual(journal_dir, str(ledger))
+
+    def test_worktree_reads_the_main_checkout(self):
+        self.init_repo()
+        main = self.put_ledger(self.repo, 3, "main-umbrella")
+        wt = self.add_worktree()
+        self.put_ledger(wt, 1, "stale-umbrella")
+        stopped_at = str(main / "splits.jsonl")
+        self.assert_reads(wt, main, 3, stopped_at)
+        self.assert_reads(self.dir, main, 3, stopped_at, CLAUDE_PROJECT_DIR=str(wt))
+
+    def test_worktree_without_a_main_ledger_reads_its_own(self):
+        self.init_repo()
+        wt = self.add_worktree()
+        self.assert_reads(wt, self.put_ledger(wt, 2, "own"), 2, "own")
+
+    def test_reviewing_memory_does_not_switch_the_ledger(self):
+        """mark がメイン側に作る dir には memory-reviews.jsonl しか無い."""
+        self.init_repo()
+        wt = self.add_worktree()
+        own = self.put_ledger(wt, 2, "own")
+        p = subprocess.run(
+            [BASH, str(FEEDBACK), "mark", "--file", "a.md", "--digest", "0" * 64,
+             "--verdict", "rejected"],
+            cwd=wt, capture_output=True, text=True, timeout=60, env=isolated_env())
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(
+            (self.repo / ".claude" / "failure-journal" / "memory-reviews.jsonl").is_file())
+        self.assert_reads(wt, own, 2, "own")
+
+    def test_worktree_subdirectory_finds_the_worktree_root(self):
+        self.init_repo()
+        wt = self.add_worktree()
+        own = self.put_ledger(wt, 2, "own")
+        (wt / "pkg").mkdir()
+        self.assert_reads(wt / "pkg", own, 2, "own")
+
+    def test_empty_ledger_does_not_hide_a_filled_one(self):
+        """SessionStart hook は、セッションを始めた dir に空の台帳を作る."""
+        self.init_repo()
+        self.put_empty_ledger(self.repo)
+        wt = self.add_worktree()
+        own = self.put_ledger(wt, 2, "own")
+        self.assert_reads(wt, own, 2, "own")
+
+    def test_empty_subdirectory_ledger_does_not_hide_the_root(self):
+        self.init_repo()
+        root = self.put_ledger(self.repo, 3, "root")
+        self.put_empty_ledger(self.repo / "pkg")
+        self.assert_reads(self.repo / "pkg", root, 3, "root")
+
+    def test_candidates_alone_do_not_hide_the_records(self):
+        self.init_repo()
+        main = self.put_empty_ledger(self.repo)
+        (main / "candidates.jsonl").write_text('{"verdict":null}\n', encoding="utf-8")
+        wt = self.add_worktree()
+        own = self.put_empty_ledger(wt)
+        self.assertEqual(self.read_from(wt)[2], str(main))
+        (own / "journal.jsonl").write_text(occ("2026-08-20T00:00:00Z", "alpha") + "\n",
+                                           encoding="utf-8")
+        self.assertEqual(self.read_from(wt)[2], str(own))
+
+    def test_unread_ledgers_are_reported(self):
+        self.init_repo()
+        root = self.put_ledger(self.repo, 3, "root")
+        sub = self.put_empty_ledger(self.repo / "pkg")
+        self.assertEqual(self.journal_dir_stderr(self.repo / "pkg"), "")
+        (sub / "candidates.jsonl").write_text('{"verdict":null}\n' * 2, encoding="utf-8")
+        self.assertEqual(self.read_from(self.repo / "pkg")[2], str(root))
+        self.assertEqual(self.journal_dir_stderr(self.repo / "pkg"),
+                         f"警告: 読まなかった台帳に行があります: {sub}（candidates=2）\n")
+        (sub / "journal.jsonl").write_text(occ("2026-08-19T00:00:00Z", "alpha") + "\n",
+                                           encoding="utf-8")
+        self.assertEqual(self.read_from(self.repo / "pkg")[2], str(sub))
+        self.assertEqual(self.journal_dir_stderr(self.repo / "pkg"),
+                         f"警告: 読まなかった台帳に行があります: {root}（journal=3 splits=1）\n")
+        # 根で始めたセッションは、サブディレクトリの台帳を候補にしない
+        self.assertEqual(self.journal_dir_stderr(self.repo), "")
+
+    def test_rows_also_in_the_chosen_ledger_are_not_reported(self):
+        self.init_repo()
+        root = self.put_ledger(self.repo, 3, "root")
+        pkg = self.put_empty_ledger(self.repo / "pkg")
+        (root / "candidates.jsonl").write_text(
+            '{"ts":"t1","summary":"日本語 \\\\ a","verdict":"rejected"}\n', encoding="utf-8")
+        copied = '{"ts":"t1","summary":"日本語 \\\\ a","verdict":null}\n'
+        (pkg / "candidates.jsonl").write_text(copied, encoding="utf-8")
+        self.assertEqual(self.journal_dir_stderr(self.repo / "pkg"), "")
+        (pkg / "candidates.jsonl").write_text(
+            copied + '{"ts":"t2","summary":"b","verdict":null}\n', encoding="utf-8")
+        self.assertEqual(self.journal_dir_stderr(self.repo / "pkg"),
+                         f"警告: 読まなかった台帳に行があります: {pkg}（candidates=1）\n")
+
+    def test_reviewed_or_reformatted_candidates_are_not_reported(self):
+        self.init_repo()
+        root = self.put_ledger(self.repo, 3, "root")
+        pkg = self.put_empty_ledger(self.repo / "pkg")
+        (root / "candidates.jsonl").write_text(
+            json.dumps({"ts": "t1", "summary": "日本語", "verdict": "rejected"}) + "\n", encoding="utf-8")
+        (pkg / "candidates.jsonl").write_text(
+            '{"ts":"t1","summary":"日本語","verdict":null}\n'
+            '{"ts":"t2","summary":"b","verdict":"accepted"}\n', encoding="utf-8")
+        self.assertEqual(self.journal_dir_stderr(self.repo / "pkg"), "")
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限の無いファイルも読める")
+    def test_unreadable_ledger_does_not_hide_the_chosen_one(self):
+        self.init_repo()
+        root = self.put_ledger(self.repo, 3, "root")
+        pkg = self.put_empty_ledger(self.repo / "pkg")
+        locked = pkg / "candidates.jsonl"
+        locked.write_text('{"verdict":null}\n', encoding="utf-8")
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o600)
+        self.assertEqual(self.read_from(self.repo / "pkg")[2], str(root))
+        self.assertIn("candidates=読めない", self.journal_dir_stderr(self.repo / "pkg"))
+
+    def test_unread_split_declaration_is_not_answered_as_no_split(self):
+        self.init_repo()
+        root = self.put_ledger(self.repo, 3, "root")
+        pkg = self.put_empty_ledger(self.repo / "pkg")
+        copy = pkg / "splits.jsonl"
+        copy.write_bytes((root / "splits.jsonl").read_bytes())
+        self.assertEqual(self.lookup_raw(self.repo / "pkg").returncode, 0)
+        copy.write_bytes(b"")
+        (pkg / "journal.jsonl").write_text(
+            occ("2026-08-19T00:00:00Z", "alpha") + "\n", encoding="utf-8")
+        out = self.lookup_raw(self.repo / "pkg")
+        self.assertEqual((out.returncode, out.stdout), (2, ""))
+        self.assertIn("読まなかった台帳にしか無い分割宣言", out.stderr)
+
+    def test_main_is_preferred_when_every_ledger_is_empty(self):
+        self.init_repo()
+        main = self.put_empty_ledger(self.repo)
+        wt = self.add_worktree()
+        self.put_empty_ledger(wt)
+        self.assertEqual(self.read_from(wt)[2], str(main))
+
+    def test_bare_repo_worktree_ignores_the_parent_directory(self):
+        """common dir の親は、bare では無関係な置き場."""
+        self.init_repo()
+        self.git("clone", "-q", "--bare", str(self.repo), str(self.dir / "bare.git"))
+        wt = self.dir / "wt"
+        self.git("worktree", "add", "-q", "--detach", str(wt), cwd=self.dir / "bare.git")
+        self.put_ledger(self.dir, 3, "unrelated")
+        self.assert_reads(wt, self.put_ledger(wt, 2, "own"), 2, "own")
+
+    def test_submodule_worktree_reads_the_submodule_checkout(self):
+        self.init_repo()
+        sup = self.dir / "sup"
+        self.git("init", "-q", str(sup))
+        self.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add",
+                 str(self.repo), "sub", cwd=sup)
+        wt = self.dir / "wt"
+        self.git("worktree", "add", "-q", "--detach", str(wt), cwd=sup / "sub")
+        main = self.put_ledger(sup / "sub", 3, "main-umbrella")
+        self.put_ledger(wt, 1, "stale-umbrella")
+        self.assert_reads(wt, main, 3, str(main / "splits.jsonl"))
+
+    def test_unknown_main_checkout_is_reported(self):
+        """--separate-git-dir の repo は、git に作業ツリーの場所が残らない."""
+        src, wt = self.dir / "src", self.dir / "wt"
+        self.git("init", "-q", f"--separate-git-dir={self.dir / 'sgd'}", str(src))
+        self.git("commit", "-q", "--allow-empty", "-m", "init", cwd=src)
+        self.git("worktree", "add", "-q", "--detach", str(wt), cwd=src)
+        self.assert_reads(wt, self.put_ledger(wt, 2, "own"), 2, "own")
+        self.assertIn("特定できない", self.journal_dir_stderr(wt))
+        self.assertEqual(self.journal_dir_stderr(src), "")
+
+    def lookup_raw(self, cwd: Path) -> subprocess.CompletedProcess:
+        return subprocess.run([BASH, str(LOOKUP)], cwd=cwd, capture_output=True, text=True,
+                              timeout=60, env=isolated_env())
+
+    def journal_dir_stderr(self, cwd: Path) -> str:
+        return subprocess.run([BASH, str(PATHS), "journal-dir"], cwd=cwd, capture_output=True,
+                              text=True, timeout=60, check=True, env=isolated_env()).stderr
+
+    def test_memory_paths_of_unusual_repos(self):
+        """memory_dir の期待値は Claude Code 2.1.354 を各構成で起動して観測した dir 名."""
+        self.init_repo()
+        (self.repo / "pkg").mkdir()
+        self.git("worktree", "add", "-q", "--detach", str(self.dir / "repowt"))
+        sup = self.dir / "sup"
+        self.git("init", "-q", str(sup))
+        self.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add",
+                 str(self.repo), "sub", cwd=sup)
+        self.git("worktree", "add", "-q", "--detach", str(self.dir / "subwt"), cwd=sup / "sub")
+        for bare, wt in (("b.git", "bwt"), ("proj/.git", "proj/main")):
+            self.git("clone", "-q", "--bare", str(self.repo), str(self.dir / bare))
+            self.git("worktree", "add", "-q", "--detach", str(self.dir / wt), cwd=self.dir / bare)
+        base = re.sub("[^A-Za-z0-9]", "-", str(self.dir))
+        # cwd: (memory の slug の末尾, レビューの台帳を置く根)
+        cases = {
+            "repo/pkg": ("-repo", "repo"),
+            "repowt": ("-repo", "repo"),
+            "sup/sub": ("-sup-sub", "sup/sub"),
+            "subwt": ("-sup--git-modules-sub", "sup/sub"),
+            "bwt": ("-b-git", "b.git"),
+            "proj/main": ("-proj", "proj"),
+        }
+        for cwd, (slug, root) in cases.items():
+            with self.subTest(cwd=cwd):
+                def run(*args: str) -> str:
+                    return subprocess.run([BASH, str(FEEDBACK), *args], cwd=self.dir / cwd,
+                                          capture_output=True, text=True, timeout=60, check=True,
+                                          env=isolated_env(HOME="/h")).stdout
+                self.assertEqual(json.loads(run("list"))["memory_dir"],
+                                 f"/h/.claude/projects/{base}{slug}/memory")
+                reviews = self.dir / root / ".claude" / "failure-journal" / "memory-reviews.jsonl"
+                reviews.unlink(missing_ok=True)
+                run("mark", "--file", "a.md", "--digest", "0" * 64, "--verdict", "rejected")
+                self.assertTrue(reviews.is_file())
+
+    def test_normal_checkout_reads_its_own(self):
+        self.init_repo()
+        self.assert_reads(self.repo, self.put_ledger(self.repo, 2, "own"), 2, "own")
+
+    def test_subdirectory_ledger_wins_over_the_root(self):
+        """サブディレクトリで始めたセッションの台帳はそこにある（SessionStart hook が作る）."""
+        self.init_repo()
+        root = self.put_ledger(self.repo, 3, "root")
+        sub = self.put_ledger(self.repo / "pkg", 1, "sub")
+        (self.repo / "other").mkdir()
+        self.assert_reads(self.repo / "pkg", sub, 1, str(sub / "splits.jsonl"))
+        self.assert_reads(self.repo / "other", root, 3, "root")
+        wt = self.add_worktree()
+        (wt / "pkg").mkdir()
+        self.assert_reads(wt / "pkg", sub, 1, str(sub / "splits.jsonl"))
+
+    def test_outside_git_reads_the_current_directory(self):
+        self.assert_reads(self.repo, self.put_ledger(self.repo, 2, "own"), 2, "own")
+
+    def test_explicit_option_wins(self):
+        self.init_repo()
+        self.put_ledger(self.repo, 3, "main")
+        other = self.dir / "other.jsonl"
+        other.write_text(occ("2026-08-20T00:00:00Z", "beta") + "\n", encoding="utf-8")
+        p = subprocess.run([BASH, str(AGGREGATE), "--now", NOW, "--journal", str(other)],
+                           cwd=self.repo, capture_output=True, text=True, timeout=60,
+                           env=isolated_env())
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual([t["tag"] for t in out["tags"]], ["beta"])
+        self.assertEqual(out["sources"]["journal"], str(other))
+        self.assertEqual(out["sources"]["splits"],
+                         str(self.repo / ".claude" / "failure-journal" / "splits.jsonl"))
+
+
+class TranscriptDirTest(unittest.TestCase):
+    """slug の規則（GitHub issue #629）.
+
+    期待値は Claude Code 2.1.354 を実際に起動して観測した dir 名の写し（パスの先頭だけ替えた）。
+    AZ の行だけは観測ではなく、英数字の範囲の両端とそのすぐ外の文字の確認用。
+    """
+
+    CASES = {
+        "/w/a b/日本_x.y": "-w-a-b----x-y",
+        "/w/e/😀z": "-w-e---z",
+        "/w/AZ/az09/@[`{:": "-w-AZ-az09------",
+        "/w/.claude/worktrees/x-1": "-w--claude-worktrees-x-1",
+    }
+
+    def run_paths(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([BASH, str(PATHS), *args], cwd="/", capture_output=True, text=True,
+                              timeout=60, env=isolated_env(HOME="/h", **env))
+
+    def test_slug_is_independent_of_the_locale(self):
+        for path, slug in self.CASES.items():
+            for loc in ("C", "en_US.UTF-8"):
+                with self.subTest(path=path, locale=loc):
+                    p = self.run_paths("transcript-dir", CLAUDE_PROJECT_DIR=path, LC_ALL=loc)
+                    self.assertEqual(p.stdout, f"/h/.claude/projects/{slug}\n", p.stderr)
+
+    def test_unknown_subcommand_is_undecidable(self):
+        for args in ([], ["nope"]):
+            with self.subTest(args=args):
+                p = self.run_paths(*args)
+                self.assertEqual((p.returncode, p.stdout), (2, ""))
+                self.assertIn("usage", p.stderr)
+
+    def test_missing_jq_is_undecidable(self):
+        with tempfile.TemporaryDirectory() as empty:
+            p = subprocess.run([BASH, str(PATHS), "transcript-dir"], capture_output=True, text=True,
+                               timeout=60, env={"PATH": empty})
+        self.assertEqual((p.returncode, p.stdout), (2, ""))
+        self.assertIn("jq", p.stderr)
 
 
 if __name__ == "__main__":

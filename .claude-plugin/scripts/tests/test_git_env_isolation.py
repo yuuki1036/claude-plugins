@@ -38,6 +38,8 @@ TESTS_DIR = Path(__file__).resolve().parent
 REPRESENTATIVES = {
     "test_failure_journal_memory_feedback.py":
         "test_failure_journal_memory_feedback.MemoryFeedbackTestCase.test_default_paths_use_main_checkout_from_worktree",
+    "test_failure_journal_scripts.py":
+        "test_failure_journal_scripts.JournalLocationTest.test_submodule_worktree_reads_the_submodule_checkout",
     "test_code_review_metrics_update.py":
         "test_code_review_metrics_update.StateTest.test_commits_since_previous_main_touching_code_review_only",
     "test_doc_locate.py":

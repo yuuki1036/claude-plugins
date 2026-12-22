@@ -13,16 +13,17 @@
 # 壊れた行を飛ばすのとは非対称だが意図的で、あちらは落ちてもレポートの 1 フィールドが
 # 欠けるだけで済む。
 #
-# 出力: JSON（stdout）。exit 0 回答（宣言 0 件を含む） / 2 判定不能（jq 不在・壊れた行・引数不正）
+# 出力: JSON（stdout）。exit 0 回答（宣言 0 件を含む） / 2 判定不能（jq 不在・壊れた行・読まなかった宣言・引数不正）
 set -euo pipefail
 
-SPLITS=".claude/failure-journal/splits.jsonl"
+SPLITS=""
 
 usage() {
   cat <<'USAGE'
 usage: tag-split-lookup.sh [options]
 
-  --splits PATH   splits.jsonl のパス（既定: .claude/failure-journal/splits.jsonl）
+  --splits PATH   splits.jsonl のパス（既定: .claude/failure-journal/splits.jsonl。
+                  置き場の決め方は lib/paths.sh の fj_journal_dir）
   -h, --help      この使い方
 
 出力 JSON:
@@ -34,7 +35,7 @@ usage: tag-split-lookup.sh [options]
 
 exit code:
   0  回答した（宣言 0 件を含む）
-  2  判定不能（jq 不在 / 壊れた行 / 引数不正）。「分割なし」と読まないこと
+  2  判定不能（jq 不在 / 壊れた行 / 読まなかった台帳にしか無い宣言 / 引数不正）。「分割なし」と読まないこと
 USAGE
 }
 
@@ -54,6 +55,19 @@ done
 if ! command -v jq >/dev/null 2>&1; then
   printf 'jq が見つかりません（分割宣言を照会できません）\n' >&2
   exit 2
+fi
+
+# shellcheck source=lib/paths.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/paths.sh"
+
+if [ -z "$SPLITS" ]; then
+  JOURNAL_DIR="$(fj_journal_dir)"
+  SPLITS="${JOURNAL_DIR}/splits.jsonl"
+  if fj_has_unread_splits "$JOURNAL_DIR"; then
+    printf '読まなかった台帳にしか無い分割宣言があります。%s だけで答えると「分割なし」に化けるので中断します\n' \
+      "$SPLITS" >&2
+    exit 2
+  fi
 fi
 
 if [ ! -f "$SPLITS" ]; then

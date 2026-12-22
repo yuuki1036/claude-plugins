@@ -29,17 +29,20 @@ usage: memory-feedback.sh list [--memory-dir DIR] [--reviews PATH]
                                （accepted では --target が必須。none は rejected とだけ組む）
                                [--reviews PATH] [--now ISO8601]
 
-  --memory-dir DIR  memory の置き場（既定: ~/.claude/projects/<slug>/memory。slug はメインの
-                    チェックアウトの絶対パスの英数字以外を - に置き換えたもの）
-  --reviews PATH    台帳のパス（既定: メインのチェックアウトの .claude/failure-journal/memory-reviews.jsonl）
+  --memory-dir DIR  memory の置き場（既定: ~/.claude/projects/<slug>/memory。slug の元の
+                    dir と規則は lib/paths.sh の fj_memory_dir と fj_slug）
+  --reviews PATH    台帳のパス（既定: メインのチェックアウトの .claude/failure-journal/memory-reviews.jsonl。
+                    メインを引けない worktree では lib/paths.sh の fj_reviews_dir）
 
 list の出力 JSON:
   memory_dir        探した memory の置き場
   exists            memory_dir があったか（false なら items は空。slug の導出を疑う）
   feedback_total    metadata.type: feedback のファイル数
   already_reviewed  そのうち、今の digest で台帳に載っているもの（items に出さない）
-  items[]           file / name / description / digest / changed
-                    （changed: 同じファイルを前の digest でレビュー済み = 本文が直された）
+  items[]           file / name / description / digest / changed / previous
+                    （changed: 同じファイルを前の digest でレビュー済み = 本文が直された。
+                    previous: changed の項目の前回のレビュー {reviewed_at, verdict, target}。
+                    台帳にその値が無ければ null。changed でなければ previous 自体が null）
 USAGE
 }
 
@@ -61,33 +64,8 @@ _sha256() {
   fi
 }
 
-# worktree のセッションでも、Claude Code はメインのチェックアウトの slug で memory を置く
-# （m1 の実測: worktree のセッションの memory が -Users-...-claude-plugins/memory だった）。
-# worktree のパスで slug を作ると別の（存在しない）置き場を探して「feedback 0 件」に化ける。
-# 台帳も同じ根に置く: worktree ごとに台帳が分かれると、見せ済みの feedback が別の worktree で毎回出る
-# linked worktree のときだけ common dir の親をメインとみなす。それ以外（通常の checkout・submodule・
-# --separate-git-dir）は common dir の親が作業ツリーとは限らないので、作業ツリーの根をそのまま使う
-_main_root() {
-  local root gitdir common
-  root="${CLAUDE_PROJECT_DIR:-$PWD}"
-  if gitdir="$(git -C "$root" rev-parse --path-format=absolute --git-dir 2>/dev/null)" \
-    && common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
-    if [ "$gitdir" != "$common" ]; then
-      root="$(dirname "$common")"
-    else
-      root="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$root")"
-    fi
-  fi
-  printf '%s\n' "$root"
-}
-
-# slug は英数字以外をすべて - に置き換える（m1 の実測: パスの空白も - になっていた）
-_default_memory_dir() {
-  printf '%s/.claude/projects/%s/memory\n' "$HOME" "$(_main_root | sed 's|[^A-Za-z0-9]|-|g')"
-}
-
 _default_reviews() {
-  printf '%s/.claude/failure-journal/memory-reviews.jsonl\n' "$(_main_root)"
+  printf '%s/memory-reviews.jsonl\n' "$(fj_reviews_dir)"
 }
 
 # frontmatter（先頭行の --- から次の --- まで）から name / description / feedback かを読む。
@@ -125,7 +103,7 @@ cmd_list() {
       *) printf '不明な引数: %s\n' "$1" >&2; usage >&2; exit 2 ;;
     esac
   done
-  [ -n "$MEMORY_DIR" ] || MEMORY_DIR="$(_default_memory_dir)"
+  [ -n "$MEMORY_DIR" ] || MEMORY_DIR="$(fj_memory_dir)"
   [ -n "$REVIEWS" ] || REVIEWS="$(_default_reviews)"
 
   local exists=false items="" total=0 f fm fb name desc digest
@@ -157,7 +135,7 @@ cmd_list() {
   if [ -f "$REVIEWS" ]; then
     jq -cR 'select(test("\\S")) | (fromjson? // empty)
       | select(type == "object" and (.file | type) == "string" and (.digest | type) == "string")
-      | {file, digest}' -- "$REVIEWS" > "$REVIEWED_FILE"
+      | {file, digest, reviewed_at, verdict, target}' -- "$REVIEWS" > "$REVIEWED_FILE"
   fi
 
   printf '%s' "$items" | jq -s \
@@ -167,14 +145,20 @@ cmd_list() {
     --slurpfile reviewed "$REVIEWED_FILE" '
     . as $all
     | ($reviewed | map(.file + "\t" + .digest)) as $seen
-    | ($reviewed | map(.file) | unique) as $seen_files
     | ($all | map(select(((.file + "\t" + .digest) as $k | $seen | index($k)) == null))) as $todo
     | {
         memory_dir: $memory_dir,
         exists: $exists,
         feedback_total: $total,
         already_reviewed: (($all | length) - ($todo | length)),
-        items: ($todo | map(. + {changed: (.file as $f | ($seen_files | index($f)) != null)}))
+        # 台帳は append-only なので、同じファイルの最後の行が前回のレビュー
+        items: ($todo | map(
+          .file as $f
+          | ($reviewed | map(select(.file == $f)) | last) as $prev
+          | . + {
+              changed: ($prev != null),
+              previous: (if $prev == null then null else ($prev | {reviewed_at, verdict, target}) end)
+            }))
       }'
 }
 
@@ -235,6 +219,9 @@ if ! command -v jq >/dev/null 2>&1; then
   printf 'jq が見つかりません（判定不能）\n' >&2
   exit 2
 fi
+
+# shellcheck source=lib/paths.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/paths.sh"
 
 case "${1:-}" in
   list) shift; cmd_list "$@" ;;
