@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.191.2] - 2026-12-22
+
+### Fixed
+
+- **`.claude/rules/` の規約の `paths:` に、コメントだけの行・複数行に分けた配列・カンマ区切りの文字列があると、変更ファイルに当たる規約が reviewer に渡らなかった**（GitHub issue #756）。3 つとも読むようにした。`paths:` が空か、読めない形の規約は、外さずに `## agents-md` へ出す（Claude Code も、frontmatter を YAML として読めない規約を `paths:` の無い規約として読み込む）。読めなかった規約と理由は、`triage-signals.sh` の新しい節 `## rules-unreadable` に出し、構成表の下に載せる
+
 ## [2.191.1] - 2026-12-20
 
 ### Fixed

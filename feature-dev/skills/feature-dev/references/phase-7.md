@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @f3b43484 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @7cbe5aee -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 4. の変異テストの分岐（回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（聞かずに回すことは Phase 7 自身の決定 / GitHub issue #444）。正本が変わったら Phase 7 の 4. を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 2 回目の self-review を回すかの分岐（`次の一手:` が `決定的な検証` の回・`不明（…）` の扱い）は code-review の review-guide-format.md「回し直すかの判断」を要約したもの。正本が変わったら Phase 7 のその分岐を確認して pin を打ち直す -->
@@ -22,6 +22,7 @@
    - **一括修正** (Phase 6 Step 4 の 6.): Step 4 が出した `一括修正:` の行（直した件数の severity 別と見送り件数）を出し（Phase 6.9 の回し直しで直した分と見送った分も足す。Step 4 が `対象なし` だった回は回し直しの件数で行を作る）、見送った指摘があれば fingerprint と理由を添える。Step 4 と Phase 6.9 の回し直しのどちらでも一括修正をしなかった回は省く
    - **コメント精査** (Phase 6.7): 適用件数 / ID 除去件数（Phase 6.9 の回し直しで適用した分も足す）、または「精査対象のコメント変更なし」。コメントの未精査を添える: ブロックを適用し、Fix Mode・Step 4 の一括修正・Phase 6.9 の回し直しの修正でコメントを足した・変えた回は「修正で足したコメントは未精査」（phase-6.7.md と phase-6.9.md の手順）。未追跡のファイル（`git ls-files --others --exclude-standard` が出すもの。run の前からあるものも含み、この run で作ったものと区別しない。Phase 6.9 の `untracked_files=` は Phase 6 より後の分しか数えないので使わない）がある回は、そのファイル名を並べて「未追跡のファイルのコメントは未精査（comment-polish は未追跡のファイルを読まない）」
    - **BDD spec の未解消指摘** (Phase 1.4): 再評価後も 🔴 が残った回だけ、件数と内容を出す（Phase 1.4 は聞かずに進めるため、ここで初めて利用者に見える）
+   - **未確認のライブラリ仕様** (Phase 4 / Phase 5 の `delta-proposal`): 採用した案か修正が、確かめられなかった仕様に依存する回だけ。ライブラリ名・依存する仕様・確かめられなかった理由を出す
    - **レビュー後の変更** (Phase 6.9): 「**N ファイル・M 行（未レビュー）**」（ファイル名も並べる。「静的オラクルだけ回す」を選んで緑だった回は「（未レビュー・静的オラクルは緑）」。緑以外で進んだ回は「（未レビュー）」とし、静的オラクルの行に書く）/「確認できなかった」/「未追跡 N ファイル（self-review の対象外）」（`check` の `untracked_files=` が 1 以上。self-review をもう一度回した回も残す / GitHub issue #313）の回だけ。回し直しの self-review が失敗した回があれば、その回数を添える（組み込みのレビューだけが失敗した回も数える。失敗した回は記録し直さないので、その差は未レビューのまま残る）。「なし」「再レビュー済み」は省く。値は Phase 6.9 の時点のもので、3. の読み合わせで入れる修正は含まない（それは 4. の 2 回目の self-review が見る）
    - **worktree** (Phase 4.8 で分離した場合のみ): worktree のパスとブランチ、後片付けは teardown / worktree-gc に委ねる旨
    - **Design doc follow-up** (Phase 4.5 で `DESIGN_DOC_PATH` がある場合のみ): 実装が完了したので、doc の frontmatter を `phase: target → current` に更新するよう案内する（実装と設計が乖離した箇所があれば doc への追記 or supersede も）。更新は design-doc プラグイン側の運用（ユーザー操作）に委ねる

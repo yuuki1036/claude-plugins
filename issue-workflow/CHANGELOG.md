@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.23.2] - 2026-12-22
+
+### Fixed
+
+- discover の独立検証の回数が、同じ SKILL.md の中で食い違っていた（GitHub issue #760）。effort が xhigh / max の行だけ「曖昧判定は再検証」とあった。暴走ガードは候補 1 件につき 1 体・1 ラウンドまでで、曖昧な候補は `backlog.md` へ降ろすと決めている。再検証の記述を消して 1 ラウンドに揃え、中身が同じになった high と xhigh / max の行をまとめた
+
 ## [1.23.1] - 2026-12-20
 
 ### Fixed

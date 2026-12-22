@@ -27,9 +27,17 @@
    - 関連する過去の落とし穴があれば設計の Critical Details に反映させ、採用した知見は出典 (`title`) を明記させる
    - 詳細は `agents/code-architect.md` の "Vault Knowledge Injection" セクション
 
-2. Review all approaches and form your opinion on which fits best for this specific task
+   **Library docs injection**: 新規・変更で外部ライブラリの利用が含まれる場合、architect を起動する**前に**、メインコンテキストが context7 で仕様を引き、結果を `LIBRARY_DOCS` として持つ。使うのは MCP ツールの `resolve-library-id` → `query-docs`（deferred なら ToolSearch で `context7` を探して読み込む）:
+   - 引くのは公開されているライブラリの、設計を左右する点（使う API・廃止や破壊的変更・推奨パターン）だけ。社内 scope や private registry のパッケージは引かない（名前が外部のサービスに送られる）。query にも業務のコードや固有名詞を書かない
+   - プロジェクトが使っている版（manifest / lockfile。新しく入れるライブラリは入れる予定の版）を確かめ、その版を指定して引く。指定した版が無いと近い版の文書が返るので、実際に返った版を控える
+   - `LIBRARY_DOCS` が非空なら、各 architect の prompt に `Library Docs:` ブロックとして要点（ライブラリ名と、返った文書の版 / 確かめた仕様 / 出典）を列挙する。プロジェクトの版と違えば、それも書く。文書の本文は貼らない
+   - 必要なライブラリは起動の前にまとめて引き、同じ内容を引き直さない。fallback の単体起動・4. の案の作り直し・Phase 5 の `delta-proposal` にも同じ `LIBRARY_DOCS` を渡す。作り直しと `delta-proposal` で、まだ引いていないライブラリ・版・API が要るようになったら、起動の前にその分だけ引いて足す
+   - 引けなかったライブラリ（社内のパッケージ・該当する文書が無い・エラー）は、名前を挙げて「未確認」と書き、引けた分と一緒に渡す。context7 が無い・使う権限が拒否された・1 つも引けなかった回は、`LIBRARY_DOCS=""` として何も渡さない。どちらも理由を 1 行 notify し、止まらずに進む
+   - 詳細は `agents/code-architect.md` の "Library Docs Injection" セクション
+
+2. Review all approaches and form your opinion on which fits best for this specific task。案の Critical Details に未確認のライブラリの仕様があれば、上の Library docs injection の決まりに従ってメインコンテキストが確かめ、結果を `LIBRARY_DOCS` に足す。結果で案が成り立たなくなれば、3. の提示にそう書いて推奨から外す。確かめられなければ、3. の提示に未確認として出す（Phase 7 の申し送りにも出す）
 3. Present to user: brief summary of each approach, trade-offs comparison (include **depth / locality / seam placement** per approach — the axes in `${CLAUDE_PLUGIN_ROOT}/references/module-design.md`), **your recommendation with reasoning**, concrete implementation differences
-4. **Ask user which approach they prefer**。案の作り直しを求められて architect を起動し直すときも、1. と同じ注入（`Exploration results:` を含む）で起動する
+4. **Ask user which approach they prefer**。案の作り直しを求められて architect を起動し直すときも、1. と同じ注入（`Exploration results:` と `Library Docs:` を含む）で起動する
 
 **Partial failure tolerance**: If individual architects fail and at least 1 succeeded, continue with the successful results. If all architects failed, fall back to a single architect invocation with `minimal-changes` focus before surfacing the issue.
 

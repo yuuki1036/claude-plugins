@@ -5,6 +5,20 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.18] - 2026-12-22
+
+### Changed
+
+- code-review の self-review の Step 1 にある出力の節の一覧に、`## rules-unreadable` が加わった（GitHub issue #756）。Step 1 を要約している `references/review-loop.md` と Phase 6 / 6.9 / 7 の SSoT pin を打ち直した。要約の中身は変わらない
+
+## [2.33.17] - 2026-12-22
+
+### Fixed
+
+- 手順書どうしの食い違い 2 か所を直した（GitHub issue #760）
+  - Phase 1.4 で重大な指摘が直しきれずに残った回だけ、行き先が Phase 4 になっていて、Phase 1.5〜3 を飛ばすと読めた。ほかの回と同じく Phase 1.5 へ進む。残った指摘は今までどおり Phase 7 のサマリに出す
+  - トリアージガイドは architect に context7 での仕様の確認を許可していたが、architect は Glob・Grep・Read しか持たず、呼べなかった。Phase 4 で architect を起動する前にメインコンテキストがまとめて引き、要点を `Library Docs:` として渡す手順にした（案の作り直しと Phase 5 の `delta-proposal` にも同じ要点を渡す）。社内のパッケージは名前が外部に送られるので引かない。context7 が無い環境では飛ばして進む。確かめられなかった仕様は Phase 4 の提示と Phase 7 の申し送りに出す。context7 は任意の依存として `_requirements` に宣言した。agent の tools には足していない（MCP の tool 名は利用者の設定で変わるため）
+
 ## [2.33.16] - 2026-12-20
 
 ### Fixed

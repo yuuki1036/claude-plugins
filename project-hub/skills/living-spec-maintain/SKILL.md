@@ -120,7 +120,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ls_check.py" "<対象ファイル>"
 
 - exit 0 は判定できた回（指摘の有無によらない）。出力の JSON を 4a に写す: `findings` は severity ごとの節へ（`message` と `fix`）、`skipped` は「skip した段」へ、`active_decisions` は「今も有効な決定」へ。段 1-3・5-8 の件数は `counts` を使い（数え直さない）、4a の指摘件数と 4b の確認文には段 4・段 9 の指摘を足す。段 6 の閾値と読んだ設定は `stale_days` に出る
 - exit 3 は対象のファイルが無い・読めない。stderr の理由を段 1 の Critical（fail-closed）として報告し、`parsed: false` の回と同じく段 4 以降に進まない（「今も有効な決定」は出さず、「Decision log を読めなかったので出していない」と書く）。それ以外の 0 でない exit（2 はスクリプトを開けない・引数の誤り、4 は想定外の失敗）はスクリプトの側の失敗で、living spec の指摘にせず、点検できなかったと報告する（問題なしと言わない）
-- 段 4 だけは `check-rules.md` の段 4 のとおり Bash の `curl` で判定する。URL は出力の `source_urls`（HTML コメントを除いた「参照ソース」の外部 URL と行番号）を使う（コメントアウトした古い URL を確かめない）
+- 段 4 だけは `check-rules.md` の段 4 のとおり Bash の `curl` で判定する。URL は出力の `source_urls`（HTML コメントを除いた「参照ソース」の外部 URL と行番号）を使う（コメントアウトした古い URL を確かめないため）。`request_url` をシングルクォートで囲んで渡す（`null` なら確かめない）。`truncated: true` の URL は、途中で切ったことを Info で報告する
 
 | 段 | 何を見るか | severity |
 |---|---|---|

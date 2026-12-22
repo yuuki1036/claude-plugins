@@ -80,8 +80,9 @@ architect は常に最低 1 体必要。複数観点を起動する条件:
 ### 外部ライブラリ最新仕様の参照
 
 新規・変更で外部ライブラリ（React, Next.js, Prisma, Vue, FastAPI 等）の利用が含まれる場合、
-architect に公式 skill `context7` を経由した最新仕様確認を許可する
-（モデル学習データの cutoff を越える破壊的変更の誤判定を避けるため）。
+Phase 4 で architect を起動する前に、メインコンテキストが context7 で最新の仕様を引き、要点を各 architect に渡す
+（モデル学習データの cutoff を越える破壊的変更の誤判定を避けるため）。architect は Glob / Grep / Read しか持たず、自分では引けない。
+手順は `skills/feature-dev/references/phase-4.md` の "Library docs injection"。Phase 1.7 では引かない。
 
 ## 4. Stage 2: 体数・フォーカス決定
 
