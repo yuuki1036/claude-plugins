@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.53.0] - 2026-12-22
+
+### Added
+
+- pr-creator を通らずに `gh pr create` を実行しようとすると、skill を通すよう知らせる hook（GitHub issue #744）。止めはしない。起動してから PR を作るまでは、間に何度発言があっても通ったとみなす
+- PR を既定で draft にする設定 `pr_draft_default`（`.claude/dev-workflow.json`）。`true` にすると pr-creator が draft で作り、`--draft` の無い `gh pr create` と `gh pr ready` を hook が 1 回止めて、利用者が ready を指示したかを Claude に確かめさせる。書いてあるのに読めない回も 1 回止める。設定が無ければ、これまでどおり ready で作り、止めない。確認には `jq` が要る（任意の依存に足した）
+
+### Changed
+
+- pr-creator が、作成前の確認で draft か ready かとその根拠を示す。承認を取る問いにはデスクトップアプリの `create_pr` ボタンを使わない（ボタンが `--draft` を付けない指示を送り、draft と案内した PR が ready になっていた）
+
 ## [1.52.4] - 2026-12-22
 
 ### Changed

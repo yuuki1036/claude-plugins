@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# command-match.sh — Bash のコマンド文字列から、コマンドの位置にある git のサブコマンドを探す（GitHub issue #650）
+# command-match.sh — Bash のコマンド文字列から、コマンドの位置にある git / gh pr のサブコマンドを探す（GitHub issue #650）
 #
 #   ARGS=$(command_match_git "$COMMAND" commit) || safe_hook_error Validation "not a git commit command"
 #
@@ -11,8 +11,8 @@
 # heredoc でシェルに渡したコマンド（`bash <<'EOF'`）、
 # 下の一覧に無いコマンドを前に置いた形、変数や alias に入れた git。
 
-# 行頭と git の間に許すもの: 予約語・環境変数の代入・別のコマンドを起動するコマンドとそのオプション・
-# 数値（`timeout -k 5 60`）・値が分からない語（`?` と変数）・git のパス。`echo git push` のように引数として
+# 行頭と git / gh の間に許すもの: 予約語・環境変数の代入・別のコマンドを起動するコマンドとそのオプション・
+# 数値（`timeout -k 5 60`）・値が分からない語（`?` と変数）・git / gh のパス。`echo git push` のように引数として
 # 並んだだけのものは合わない
 __COMMAND_MATCH_POS='^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=[^[:space:]]*|[?]|[$][A-Za-z_][A-Za-z0-9_]*|!|[{]|function[[:space:]]+[^[:space:]]+|then|do|else|elif|if|while|until|env|command|exec|eval|time|nohup|nice|sudo|doas|g?timeout|xargs|stdbuf|caffeinate|setsid|ionice|arch|noglob|mise([[:space:]]+(x|exec)([[:space:]]+[^[:space:]]+)*[[:space:]]+--)?|direnv[[:space:]]+exec[[:space:]]+[^[:space:]]+|(uv|poetry|pipenv)[[:space:]]+run|nix[[:space:]]+(develop|shell)([[:space:]]+[^[:space:]-][^[:space:]]*)*|(-[ugCksPIdaE]|--(user|group|unset|chdir|signal|kill-after|max-procs))[[:space:]]+[^[:space:]]+|-[^[:space:]]+|[0-9]*[.]?[0-9]+[smhd]?)[[:space:]]+)*([^[:space:]]*/)?'
 
@@ -127,4 +127,10 @@ __command_match_calls() {
 # Usage: command_match_git <command> <サブコマンドの ERE>
 command_match_git() {
   __command_match_calls "$1" "git[[:space:]]+((-C|-c|--git-dir|--work-tree|--namespace)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*($2)"
+}
+
+# Usage: command_match_gh_pr <command> <サブコマンドの ERE>（例: 'create|new'。`new` は create の別名）
+command_match_gh_pr() {
+  local opts='((-R|--repo)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*'
+  __command_match_calls "$1" "gh[[:space:]]+${opts}pr[[:space:]]+${opts}($2)"
 }

@@ -2,7 +2,7 @@
 # commit-route-check.sh — PreToolUse hook (Bash: git commit)
 # git-commit-helper を通らずに git commit しようとしたら、skill を通すよう知らせる（止めない / GitHub issue #633）
 #
-# skill を通ったかは transcript で見る（detect_commit_route.py）。止めないのは、組み込みの /ship のように
+# skill を通ったかは transcript で見る（detect_skill_route.py）。止めないのは、組み込みの /ship のように
 # skill を使わない正当なコミットがあり、transcript の境界の判定を外した回まで止めてしまうため（2026-12-09 決定）。
 # hooks.json の `if:` は `$()`・`$VAR` を含むコマンドなどで commit でなくても合う（CC の仕様）ので、
 # command をスクリプト内でも判定する（二重ゲート）。
@@ -23,8 +23,8 @@ command_match_git "$COMMAND" commit >/dev/null || safe_hook_error Validation "no
 
 command -v python3 &>/dev/null || safe_hook_error Dependency "python3 not found"
 # 判定器が落ちたら（transcript の形が変わった等）黙らず Unexpected で知らせる。`set -e` 下なので `||` リストで受ける
-ROUTE=$(python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect_commit_route.py" <<< "$INPUT" 2>/dev/null) && RC=0 || RC=$?
-[ "$RC" -eq 0 ] || safe_hook_error Unexpected "detect_commit_route.py exited with ${RC}"
+ROUTE=$(python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect_skill_route.py" commit <<< "$INPUT" 2>/dev/null) && RC=0 || RC=$?
+[ "$RC" -eq 0 ] || safe_hook_error Unexpected "detect_skill_route.py exited with ${RC}"
 [ "$ROUTE" = "bypassed" ] || safe_hook_error NotFound "commit is routed through git-commit-helper or undecidable"
 
 safe_hook_emit_context "PreToolUse" \

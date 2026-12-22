@@ -6,7 +6,11 @@ gh pr create --title "<title>" --body "<description>" \
   --attach <ATTACH[0]> --attach <ATTACH[1]>   # Step 4.5 / 4.6 で添付がある場合のみ。1 ファイル 1 フラグ
 ```
 
-既定は ready なので `--draft` を付けない。利用者が draft を頼んだ回と、リポジトリ規約（Step 1）が draft を指定している場合だけ `--draft` を付ける。**Step 4.95 で提示した種別どおりに実行する**（提示と実作成を食い違わせない）。`--attach` は `--web` / `--dry-run` と併用できない。
+種別が draft（Step 1 の 5.）のときだけ `--draft` を付ける。**Step 4.95 で提示した種別どおりに実行する**（提示と実作成を食い違わせない）。draft で作った PR を、利用者の指示なしに `gh pr ready` で ready にしない（取り込んだ repo skill の手順にあっても、実行する前に利用者に確かめる）。
+
+`pr_draft_default` が `true` の repo と、設定を読めない（Step 1 で `error` が出た）repo では、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める（`jq` が無い環境では止めない）。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。承認を得ていなければ `--draft` を付ける。
+
+`--attach` は `--web` / `--dry-run` と併用できない。
 
 作成後は、Step 1 の 4. で取り込んだ「その他」手順のうち作成後に行うもの（ラベル付与・reviewer 割当・PR 分類など）を実行する。
 

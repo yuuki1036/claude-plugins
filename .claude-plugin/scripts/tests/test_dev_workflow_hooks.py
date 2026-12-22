@@ -9,6 +9,7 @@
 - `detect-web-project.sh` — フラグの**立て方だけでなく消し方**（Web でなくなった時）
 - `ui-verify-gate.sh` / `ui-change-reminder.sh` — 3 値フラグ（unverified / verified-local / verified-snap）
 - `commit-route-check.sh` — 知らせるだけなので、transcript から判定できない回はすべて黙る
+- `pr-create-check.sh` — 設定の無い repo では止めない。止めるのは印を残せた 1 回だけ
 - `tdd-phase-gate.sh` — opt-in なので**既定で絶対に鳴らない**ことが第一の仕様
 
 実行: python3 .claude-plugin/scripts/run-tests.py
@@ -816,6 +817,304 @@ class CommandMatchTest(HookTestCase):
                 self.assertFalse(fired(script, cmd))
 
 
+class PrCreateCheckTest(HookTestCase):
+    """PreToolUse(gh pr create / ready): pr-creator を通らない作成を知らせ、意図しない Ready を 1 回止める（GitHub issue #744）."""
+
+    PLUGIN = "dev-workflow"
+    SCRIPT = "hooks/scripts/pr-create-check.sh"
+
+    human = staticmethod(CommitRouteCheckTest.human)
+    skill = staticmethod(CommitRouteCheckTest.skill)
+
+    def setUp(self):
+        repo = TempGitRepo()
+        self.root = repo.__enter__()
+        self.addCleanup(repo.__exit__)
+        self.repo = TempGitRepo.at(self.root)
+        self.repo.commit("init")
+        # 既定は pr-creator を通った回（Ready の確かめだけを見る）
+        self.entries = [self.human("PR 作って"), self.skill("dev-workflow:pr-creator")]
+
+    def _config(self, text: str, root: Path | None = None):
+        path = (root or self.root) / ".claude" / "dev-workflow.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+
+    def _run(self, command: str, cwd: Path | None = None, session: str | None = "s1", **kw):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        transcript = Path(tmp.name) / "t.jsonl"
+        transcript.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in self.entries))
+        payload = self.bash_payload(command, transcript_path=str(transcript), cwd=str(cwd or self.root))
+        if session is not None:
+            payload["session_id"] = session
+        # Desktop の worktree のセッションと同じく、hook 自身はメインのチェックアウトで走らせる
+        res = self.run_hook(payload, cwd=self.root, **kw)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res
+
+    def _reason(self, res) -> str | None:
+        out = json.loads(res.stdout)["hookSpecificOutput"] if res.stdout.strip() else {}
+        return out.get("permissionDecisionReason") if out.get("permissionDecision") == "deny" else None
+
+    def assertDenied(self, res, contains: str = "[pr-ready]"):
+        self.assertIn(contains, self._reason(res) or "", res)
+
+    def assertPasses(self, res):
+        """止めず、知らせもせず、途中で死んでもいない."""
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+    # --- 経路の知らせ ---
+    def test_tells_when_pr_creator_was_not_used(self):
+        self.entries = [self.human("PR 作って")]
+        for cmd in ("gh pr create --fill", "gh pr new -t x", "git push && gh pr create", "gh -R o/r pr create",
+                    "gh pr -R o/r create", "GH_TOKEN=x gh pr create", "gh pr create --draft"):
+            with self.subTest(cmd=cmd):
+                res = self._run(cmd)
+                self.assertFired(res, "dev-workflow:pr-creator")
+                self.assertIsNone(self._reason(res))
+
+    def test_other_skills_do_not_count_as_pr_creator(self):
+        for name in ("dev-workflow:git-commit-helper", "other:pr", "commit"):
+            with self.subTest(name=name):
+                self.entries = [self.human("PR 作って"), self.skill(name)]
+                self.assertFired(self._run("gh pr create"), "pr-creator")
+
+    def test_silent_when_pr_creator_was_used(self):
+        for entries in ([self.human("PR 作って"), self.skill("dev-workflow:pr-creator")],
+                        [self.human("PR 作って"), self.skill("dev-workflow:pr")],
+                        [self.human("PR 作って"), self.skill("pr-creator"), self.human("y")],
+                        [self.human("<command-name>/dev-workflow:pr</command-name>")]):
+            with self.subTest(entries=entries):
+                self.entries = entries
+                self.assertPasses(self._run("gh pr create --fill"))
+
+    def test_revising_the_body_does_not_lose_the_route(self):
+        """本文の直しをチャットで何度受けても、作るまでは pr-creator の続き."""
+        started = [self.human("PR 作って"), self.skill("pr-creator")]
+        talk = [self.human("短くして"), self.human("もう少し"), self.human("OK")]
+        url = "https://github.com/o/r/pull/3"
+
+        def call(command, result, error=False, name="Bash"):
+            return [{"message": {"role": "assistant", "content": [
+                        {"type": "tool_use", "id": "t1", "name": name, "input": {"command": command}}]}},
+                    {"message": {"role": "user", "content": [
+                        {"type": "tool_result", "tool_use_id": "t1", "content": result, "is_error": error}]}}]
+        create = call("gh pr create --draft", url)
+        for entries in (started + talk, started + create[:1] + talk,
+                        started + call("gh pr view", url) + talk,
+                        # 止められた・失敗した作成と、PR を作らないコマンド
+                        started + call("gh pr create", f"[pr-ready] {url}", error=True) + talk,
+                        started + call("gh pr create --dry-run", "Would have created") + talk,
+                        started + call('git commit -m "gh pr create を直す" && gh pr view 3', url) + talk,
+                        started + call("grep -rn 'gh pr create' docs", url) + talk,
+                        started + call("gh pr create --dry-run -b x", url) + talk,
+                        # 起動が要約に畳まれたかもしれない
+                        started + [{"isCompactSummary": True}] + talk):
+            with self.subTest(entries=entries):
+                self.entries = entries
+                self.assertPasses(self._run("gh pr create"))
+        # 作った後は、次の PR に改めて起動が要る
+        mcp = call(None, json.dumps({"html_url": url}), name="mcp__github__create_pull_request")
+        for entries in (started + create + talk, started + talk[:1] + create + talk[1:], started + mcp + talk, talk,
+                        # 添付だけが失敗した作成は、PR ができている
+                        started + call("gh pr create --attach a.png", f"{url}\nupload failed", error=True) + talk):
+            with self.subTest(entries=entries):
+                self.entries = entries
+                self.assertFired(self._run("gh pr create"), "pr-creator")
+
+    def test_silent_when_the_route_is_undecidable(self):
+        for entries in ([], [self.skill("other")], [self.human("PR 作って"), {"isCompactSummary": True}]):
+            with self.subTest(entries=entries):
+                self.entries = entries
+                self.assertPasses(self._run("gh pr create"))
+
+    def test_silent_for_other_commands(self):
+        """設定があり pr-creator も通っていない（＝create なら必ず鳴る）状態で、PR を作らない形は黙る."""
+        self.entries = [self.human("PR 作って")]
+        self._config('{"pr_draft_default": true}')
+        for cmd in ("gh pr view", "gh pr list", "gh pr edit 1", "gh pr create-x", "gh issue create", "echo gh pr create",
+                    'git commit -m "gh pr create を直す"', "cat > f <<'EOF'\ngh pr create\ngh pr ready\nEOF",
+                    "gh pr create --help", "gh pr create -h", "gh pr create --dry-run", "gh pr create --web",
+                    "gh pr create -w", "gh pr create -fw", "gh pr create --web=true", "gh pr create -wB=x",
+                    "gh pr ready 1 --undo=true", "gh pr ready --help", "gh pr ready 1 --undo", "gh pr ready --undo", "", "ls"):
+            with self.subTest(cmd=cmd):
+                self.assertPasses(self._run(cmd))
+        self.assertDenied(self._run("gh pr create"))
+
+    # --- Ready の確かめ ---
+    def test_stops_ready_once_when_draft_is_the_default(self):
+        self._config('{"pr_draft_default": true}')
+        for cmd in ("gh pr create --title x --body y", "gh pr ready 12"):
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self._run(cmd))
+                self.assertPasses(self._run(cmd))
+
+    def test_escaped_multibyte_does_not_slip_through(self):
+        self._config('{"pr_draft_default": true}')
+        for i, cmd in enumerate(("gh pr create --title \\「x --fill", "gh pr ready \\日本")):
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self._run(cmd, session=f"s{i}"))
+
+    def test_words_in_the_body_do_not_ask_again(self):
+        self._config('{"pr_draft_default": true}')
+        self.assertDenied(self._run('gh pr create --title "x" --body "fix checkout flow"'))
+        self.assertPasses(self._run('gh pr create --title "x" --body "fix checkout flow; cd a --repo b"'))
+
+    def test_reason_when_draft_may_be_hidden(self):
+        self._config('{"pr_draft_default": true}')
+        for i, cmd in enumerate(('gh pr create "--draft"', 'gh pr create --draft="true"', "gh pr create --fill $DRAFT",
+                                 'gh pr create --title "x" $DRAFT')):
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self._run(cmd, session=f"s{i}"), "読み取れません")
+        for i, cmd in enumerate(('gh pr create --title "x" --body "y"', "gh pr create -t $T", 'gh pr create --fill -b "y"')):
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self._run(cmd, session=f"t{i}"), "PR を Ready にします")
+
+    def test_stops_when_draft_is_only_mentioned_or_disabled(self):
+        """`--draft` が create の引数でない回は Ready になる."""
+        self._config('{"pr_draft_default": true}')
+        for i, cmd in enumerate(('gh pr create --title "--draft を直す"', "gh pr create --draft=false", "gh pr create -d=false", "gh pr create --draft --draft=false", "gh pr create --fill --web=false",
+                                 "gh pr create --fill; echo --draft", "gh pr create --fill # --draft は付けない",
+                                 "gh pr create -Bdevelop", "gh pr create -rdave --fill", 'URL="$(gh pr create --fill)"',
+                                 "cat > b <<'END-DOC'\nx\nEND-DOC\ngh pr create --fill",
+                                 "gh pr create --draft && gh pr ready", "gh pr create -t x; gh pr create --draft")):
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self._run(cmd, session=f"s{i}"))
+
+    def test_draft_creation_passes(self):
+        self._config('{"pr_draft_default": true}')
+        for cmd in ("gh pr create --draft", "gh pr create -d", "gh pr create -fd", "gh pr create --draft=true", "gh pr create --draft=1",
+                    "gh pr create -dB=main", "gh pr create --title a `# c` --draft", "gh pr create --title ${T:-(x)} --draft",
+                    "gh pr create \\\n  --title x \\\n  --draft", 'gh pr create --title "don\'t" --draft --body "it\'s"',
+                    "gh pr create --title x 2>&1 --draft", "gh pr create -dfBdevelop", "gh pr create --draft>log",
+                    "URL=$(gh pr create --title x --draft)", "(cd . && gh pr create --draft)", "N=$(gh pr ready 5 --undo)",
+                    "gh pr create --title $(git log -1 | head -1) --draft",
+                    'gh pr create --title "$(echo "a; b")" --draft', 'gh pr create --body "a\ncat <<EOF\nb" --draft',
+                    'gh pr create --body "$(cat <<\'EOF\'\nit\'s; done\nEOF\n)" --draft'):
+            with self.subTest(cmd=cmd):
+                self.assertPasses(self._run(cmd))
+        self.assertDenied(self._run("gh pr create --title x"))
+
+    def test_passes_without_the_setting(self):
+        self.assertPasses(self._run("gh pr create"))
+        # 最後の 2 つは、`pr_draft_default` を書いていないファイルの、JSON の誤りと、オブジェクトでない形
+        for text in ("{}", '{"pr_draft_default": false}', '{"pr_draft_default": null}', '', '{"lint": {},}', '[]'):
+            with self.subTest(text=text):
+                self._config(text)
+                self.assertPasses(self._run("gh pr create"))
+                self.assertPasses(self._run("gh pr ready"))
+
+    def test_unreadable_setting_is_not_taken_as_unset(self):
+        """読めないファイルを設定なしと見なすと、Draft を既定にした repo で黙って Ready になる."""
+        for i, text in enumerate(('{"pr_draft_default": true,}', '{"pr_draft_default": "true"}',
+                                  '{"pr_draft_default": 1}', '["pr_draft_default"]')):
+            with self.subTest(text=text):
+                self._config(text)
+                self.assertDenied(self._run("gh pr create", session=f"s{i}"), "読めません")
+                self.assertPasses(self._run("gh pr create", session=f"s{i}"))
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限に関係なく読める")
+    def test_unreadable_file_is_not_taken_as_unset(self):
+        self._config('{"pr_draft_default": true}')
+        path = self.root / ".claude" / "dev-workflow.json"
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o644)
+        self.assertDenied(self._run("gh pr create"), "読めません")
+
+    def test_each_new_target_is_confirmed(self):
+        """通るのは同じセッション・ブランチ・対象の 2 回目だけ."""
+        self._config('{"pr_draft_default": true}')
+        self.assertDenied(self._run("gh pr create"))
+        self.assertDenied(self._run("gh pr create", session="s2"))
+        self.assertDenied(self._run("gh pr ready"))
+        self.assertDenied(self._run("gh pr ready 13"))
+        self.assertDenied(self._run("gh pr ready 1"))
+        self.repo.branch("feat/other")
+        self.assertDenied(self._run("gh pr create"))
+        self.assertPasses(self._run("gh pr create --title 本文を直した"))
+
+    def test_target_is_told_apart_however_it_is_written(self):
+        """クオート・変数・オプションで指した対象も、1 件ずつ確かめる."""
+        self._config('{"pr_draft_default": true}')
+        for cmd in ('gh pr ready "12"', 'gh pr ready "13"', "gh pr ready $N", 'gh pr ready "$(cat n)"', "gh pr ready ${N}",
+                    "gh pr create --fill", "gh pr create --title a --head x", "gh pr create --head=y", "gh pr create -H z",
+                    "gh -R a/b pr ready 12", "gh -R c/d pr ready 12", "gh pr ready 12 --repo e/f",
+                    "GH_REPO=a/b gh pr create", "gh -R a/b pr create", "gh pr create -fR a/b", "gh pr create -fR c/d",
+                    "gh pr create -fH p", "gh pr create -fH q", "echo 12 | xargs gh pr ready",
+                    "echo 13 | xargs gh pr ready", "git switch other && gh pr create -f", "cd ../wt2 && gh pr create -f",
+                    "(cd ../wt2; gh pr ready)", "gh pr create --head feat_x -t a"):
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self._run(cmd))
+                self.assertPasses(self._run(cmd))
+        for cmd in ("gh pr create --title b --head x --body c", "gh pr create --head feat_x -t b"):
+            with self.subTest(cmd=cmd):
+                self.assertPasses(self._run(cmd))
+
+    def test_same_target_is_not_confirmed_twice(self):
+        """リダイレクトやパイプを足しても、対象は同じ."""
+        self._config('{"pr_draft_default": true}')
+        self.assertDenied(self._run("gh pr ready 12"))
+        for cmd in ("gh pr ready 12 2>&1", "gh pr ready  12 | cat", "(gh pr ready 12 )"):
+            with self.subTest(cmd=cmd):
+                self.assertPasses(self._run(cmd))
+
+    def test_worktree_reads_the_main_checkout_setting(self):
+        self._config('{"pr_draft_default": true}')
+        tree = self.repo.worktree("wt")
+        sub = tree / "a"
+        sub.mkdir()
+        self.assertDenied(self._run("gh pr create", cwd=sub))
+        # 印は作業ツリーごと
+        self.assertDenied(self._run("gh pr create"))
+        # worktree 側の値が優先
+        self._config('{"pr_draft_default": false}', root=tree)
+        self.assertPasses(self._run("gh pr create", cwd=tree, session="s2"))
+
+    def test_passes_when_the_stop_cannot_be_remembered(self):
+        """印を残せない回に止めると、2 回目も止まって先へ進めない."""
+        self._config('{"pr_draft_default": true}')
+        for session in (None, "", "../x", "a b"):
+            with self.subTest(session=session):
+                self.assertPasses(self._run("gh pr create", session=session))
+        blocker = self.root / ".git" / "claude-pr-ready-confirm"
+        blocker.write_text("")
+        self.assertPasses(self._run("gh pr create"))
+        blocker.unlink()
+        self.assertDenied(self._run("gh pr create"))
+
+    def test_passes_outside_git(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._config('{"pr_draft_default": true}', root=Path(d))
+            self.assertPasses(self._run("gh pr create", cwd=Path(d)))
+
+    def test_stop_also_tells_the_route(self):
+        """1 回に出せる JSON は 1 つなので、止める理由に経路の知らせを含める."""
+        self.entries = [self.human("PR 作って")]
+        self._config('{"pr_draft_default": true}')
+        res = self._run("gh pr create")
+        self.assertDenied(res)
+        self.assertDenied(res, "[pr-route]")
+        self.assertFired(self._run("gh pr create"), "[pr-route]")
+
+    def test_works_without_optional_tools(self):
+        """python3 が無くても Ready は確かめる。jq が無ければ command を正しく読めないので黙る."""
+        self._config('{"pr_draft_default": true}')
+        self.entries = [self.human("PR 作って")]
+        base = ("awk", "mkdir")
+        res = self._run("gh pr create", env_extra={"PATH": self.path_with_only(*base)})
+        self.assertPasses(res)
+        res = self._run("gh pr create", env_extra={"PATH": self.path_with_only(*base, "jq")})
+        self.assertDenied(res)
+        self.assertNotIn("[pr-route]", self._reason(res))
+
+    def test_malformed_payload_is_silent(self):
+        res = self.run_hook(raw='{"tool_input": {"command": "gh pr create"')
+        self.assertSilent(res)
+        self.assertNotIn("Unexpected", res.stderr)
+
+
 class UiChangeReminderTest(HookTestCase):
     PLUGIN = "dev-workflow"
     SCRIPT = "hooks/scripts/ui-change-reminder.sh"
@@ -1003,6 +1302,7 @@ class JqAbsentFallbackTest(HookTestCase):
         "hooks/scripts/push-reminder.sh": {"tool_input": {}},
         "hooks/scripts/ui-verify-gate.sh": {"tool_input": {}},
         "hooks/scripts/commit-route-check.sh": {"tool_input": {}},
+        "hooks/scripts/pr-create-check.sh": {"tool_input": {}},
         "hooks/scripts/tdd-phase-gate.sh": {"tool_input": {}},
         "hooks/scripts/ui-change-reminder.sh": {"tool_input": {}},
     }

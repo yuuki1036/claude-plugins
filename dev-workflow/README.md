@@ -42,7 +42,7 @@ worktree-setup / worktree-teardown はコマンドを持たず、トリガーフ
 - UI PR の Screenshots は、このチェックアウトが今のブランチに切り替わった後に撮った ui-verify の撮影を使い（`scripts/pick-screenshot-dir.sh` が選ぶ）、無ければ snap で撮る。前に別のブランチで撮った画面は添付しない
 - 処理の流れや集計の範囲を変える PR では、変更の要点を 1〜2 枚の図にして添付するかを提案（UI 変更の有無は問わない。`--no-diagrams` で止める）。図の型は主題ごとに選ぶ: 状態の移り変わりは状態遷移図、層をまたぐ呼び出しの順と分岐はシーケンス図、流れ・範囲は箱と矢印。JSON の定義から `scripts/diagram-svg.py` が SVG を組み、`scripts/svg-to-png.sh` で PNG にする
 - 添付できるかは `scripts/attach-check.sh` が決める（gh の `--attach` 対応・書き込み権限）。guardrail-protect が有効で、base リポジトリが private と確定しないときも添付を外す（public-leak-guard が `gh pr create` ごと止めるため）。外した回は、理由と PR 作成後の手動での添付をレポートで案内する
-- 既定は ready の PR として作成（draft を頼まれたか、リポジトリ規約が draft を指定すれば draft）
+- 既定は ready の PR として作成（draft を頼まれたか、リポジトリ規約か設定の `pr_draft_default` が draft を指定すれば draft）
 
 **トリガー例**: 「PR 作って」「プルリクエスト作成」「/pr」
 
@@ -132,6 +132,23 @@ git commit が成功すると、PostToolUse hook（`git commit *` matcher）が 
 ## コミットの経路の確認
 
 git-commit-helper（または `/commit`）を通らずに `git commit` しようとすると、PreToolUse hook（`commit-route-check.sh`）が skill を通すよう知らせる（止めない）。利用者の直近 2 つの発言より後に skill を起動していれば知らせない。判定は transcript で行い、判定できない回は知らせない。
+
+## PR 作成の経路と draft / ready の確認
+
+PreToolUse hook（`pr-create-check.sh`）が `gh pr create` と `gh pr ready` を見る。
+
+- pr-creator（または `/pr`）を通らずに `gh pr create` を実行しようとすると、skill を通すよう知らせる（止めない）。起動の後にまだ PR を作っていなければ、間に何度発言があっても通ったとみなす（pr-creator を途中でやめた後も同じ）。それ以外の判定はコミットの経路と同じ
+- PR を既定で draft にする設定がある所では、`--draft` の無い `gh pr create` と、`gh pr ready`（`--undo` を除く）を 1 回止め、利用者が ready を指示したかを Claude に確かめさせる。確かめた後に同じコマンドを実行すれば通る。別のセッション・作業ツリー・ブランチ・PR（`gh pr ready` の引数、`gh pr create` の `--head`）では改めて止める。対象を見分けられない形（`gh pr ready` の引数や `--head` の値をクオートや変数で書いた形と、`-R`・`xargs`・`cd`・`git switch` などを含むコマンド）は、コマンドを書き換えるたびに止める。止めるのは 1 回なので、利用者が ready を断った後に同じ対象をもう一度実行すると通る
+
+設定は `.claude/dev-workflow.json` に書く。pr-creator もこの設定に従い、PR を draft で作る。設定が無ければ既定は ready のままで、止めることもない。worktree のファイルに `pr_draft_default` が無ければ、メインのチェックアウトのものを読む。
+
+```json
+{ "pr_draft_default": true }
+```
+
+`pr_draft_default` を書いてあるのに読めない回（JSON の誤り・真偽値でない値・読み取り権限が無い）は、設定なしとみなさない。pr-creator は種別を利用者に聞き、hook は 1 回止める。
+
+hook の判定には `jq` が要る（無ければ止めない）。`cd` で別のリポジトリへ移ってから作る形や `-R` で別のリポジトリを指す形でも、Claude の作業ディレクトリのリポジトリの設定で判断する。GitHub MCP で作る PR は見ない。`/usr/bin/gh` のように `gh` で始まらない形で hook が起動するかは確かめていない。
 
 ## 使い方
 

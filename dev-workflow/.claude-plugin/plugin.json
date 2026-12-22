@@ -1,6 +1,6 @@
 {
   "name": "dev-workflow",
-  "version": "1.52.4",
+  "version": "1.53.0",
   "description": "Git 操作・PR 作成・UI 動作確認・バグ診断・worktree 並列環境セットアップの開発ワークフロー。原子性重視のコミット、承認ゲート付き PR 作成、chrome-devtools MCP による UI 自動化、feedback loop 駆動の 6 Phase バグ診断、worktree 単位の DB / port 分離を提供する。",
   "author": {
     "name": "yuki"
@@ -35,6 +35,12 @@
       "type": "cli_tool",
       "required": true,
       "description": "GitHub CLI"
+    },
+    {
+      "name": "jq",
+      "type": "cli_tool",
+      "required": false,
+      "description": "PR を Ready にする前の確認と、設定 pr_draft_default の読み取り（無ければ確認しない）"
     },
     {
       "name": "linear",
