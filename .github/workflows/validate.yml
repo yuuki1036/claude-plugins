@@ -13,12 +13,18 @@ jobs:
     # 回帰テストは CI だけで回す（2026-11-08 決定。pre-commit からは外した / GitHub issue #436）。
     # macOS を足すのは、開発機と同じ OS の差（bash 3.2・BSD の sed / grep・ロケール）を拾うため。
     # 以前はこれを pre-commit が開発機で拾っていた。公開 repo なので macOS の runner に料金はかからない
+    #
+    # main への push では macOS を回さない（2026-12-22 決定）。マージ前に PR の側で両方の OS を回しており、
+    # 実行機も不足しやすい（下の runs-on）。PR どうしの組み合わせで macOS でだけ壊れた回は、次の PR の CI で見つかる
     strategy:
       # 片方が落ちても、もう片方の結果を最後まで出す（OS 差なのか共通の失敗なのかを見分ける）
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+    # macOS は Intel の実行機で回す（2026-12-22 決定）。その日、arm64（`macos-latest` の実体）の実行機が足りず、
+    # 15 分待っても割り当てられない job が 13 回取り消されて、PR が止まった。matrix の値を `macos-latest` の
+    # まま残すのは、必須のチェック名を変えないため
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
