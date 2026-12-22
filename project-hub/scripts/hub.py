@@ -11,6 +11,7 @@ root: ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}
   init / takeover / refresh-hub / set-mode / close / reopen / projects   PJ と hub の登録・送る前の承認の方式
                                                            （init --repo-hub は PJ を定義せずに repo を束ねる repo hub）
   set-tracker-write                                        hub がトラッカーに書いてよいか
+  ls-check                                                 PJ の living spec の機械判定（前回と違うときだけ ls_check.py を回す）
   set-sidebar-group / sidebar                              サイドバーのグループにまとめるか・まとめる相手と結果の記録
   fact / facts / record / sent                             facts と brief・relay・start・トラッカーへの書き込みの記録・
                                                            承認なしに送った連絡
@@ -46,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -1325,6 +1327,75 @@ def cmd_set_living_spec(args) -> int:
     write_json(pdir / "config.json", config)
     write_state(pdir)
     emit({"project": args.project, "living_spec": config.get("living_spec"), "previous": previous})
+    return 0
+
+
+def cmd_ls_check(args) -> int:
+    """PJ の living spec の機械判定を前回と違うときだけ回し、lead に出す 1 行（無ければ null）を返す.
+
+    段 6 は since から判定日までの経過日数で塩漬けを見る。中身だけを比べると、ファイルが変わらないまま閾値を
+    超えた行が出てこないので、閾値と日付も前回と比べる（GitHub issue #738）
+    """
+    pdir = project_dir(args.project)
+    require_hub(pdir, args.session_id)
+    spec = load_config(pdir).get("living_spec")
+    out = {"project": args.project, "living_spec": spec, "status": "no_living_spec", "line": None}
+    if not isinstance(spec, str) or not spec:
+        emit(out)
+        return 0
+    try:
+        # PYTHONSAFEPATH の環境では、スクリプトの dir が sys.path に入らない
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import ls_check  # hook（inject など）の経路では要らないので、先頭で import しない
+        # 判定は ls_check.py が、1 行の文面はこのファイルが決めるので、どちらを直した版でも前回の結果を使わない
+        rules = hashlib.sha256(Path(ls_check.__file__).read_bytes() + Path(__file__).read_bytes()).hexdigest()
+    except Exception as e:
+        return emit_ls_failed(out, e)
+    path, record = Path(spec), pdir / "ls_check.json"
+    try:
+        today = dt.date.today()
+        # 判定より先に読む。間に書き換わっても、次の回に中身が違うと分かって回し直せる
+        key = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+               "stale_days": ls_check.load_stale_days(path, None)["value"], "date": today.isoformat(),
+               "rules": rules}
+        try:
+            previous = read_obj(record)
+        except HubError:  # 壊れた記録で止めると、書き直す回が来ない
+            previous = {}
+        if previous.get("key") == key and "line" in previous:
+            # 前の回が lead に出す前に途切れていても消えないよう、残っている指摘はそのまま返す
+            emit({**out, "status": "unchanged", "line": previous["line"]})
+            return 0
+        result = ls_check.check(path, today)
+    except (OSError, ls_check.InputError) as e:
+        emit({**out, "status": "unreadable", "line": f"living spec を読めない（{cell(str(e), None)}）"})
+        return 0
+    except Exception as e:
+        return emit_ls_failed(out, e)
+    stages = [f"段 {s} {ls_check.SEVERITY[int(s)]} {n}" for s, n in result["by_stage"].items() if n]
+    line = f"living spec の機械判定: {len(result['findings'])} 件（{'・'.join(stages)}）" if stages else None
+    # 判定できなかった段を黙って落とすと「指摘なし」と区別できない。凍結や先送りで対象外にした分は出さない
+    if not result["parsed"]:
+        missed = "段 2 以降は、書式が壊れていて判定していない"
+    else:
+        why = {6: "段 6 の凍結後の更新は、凍結の決定が重複しているか日付を読めず",
+               7: "段 7 は、last_updated が無いか、日付でないか、2 行以上あり"}
+        undecided = [f"{why[s['stage']]}判定していない" for s in result["skipped"] if s["undecided"]]
+        missed = "。".join(undecided)
+    if missed:
+        line = f"{line or 'living spec の機械判定: 0 件'}。{missed}"
+    try:
+        write_json(record, {"key": key, "line": line, "checked": now()})
+    except OSError as e:  # 記録できないだけで、見つかった指摘を捨てない
+        line = f"{line or 'living spec の機械判定: 0 件'}。結果を記録できない（{cell(str(e), None)}）"
+    emit({**out, "status": "checked", "counts": result["counts"], "by_stage": result["by_stage"],
+          "skipped": result["skipped"], "line": line})
+    return 0
+
+
+def emit_ls_failed(out: dict, e: Exception) -> int:
+    emit({**out, "status": "failed",
+          "line": f"living spec の機械判定ができなかった（{cell(f'{type(e).__name__}: {e}', None)}）"})
     return 0
 
 
@@ -3724,6 +3795,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("set-living-spec", cmd_set_living_spec, "PJ の living spec を結ぶ（config の living_spec）")
     p.add_argument("--path", required=True, help="living spec のファイル（.claude/living-specs/<slug>.md）。- で外す")
+
+    add("ls-check", cmd_ls_check,
+        "PJ の living spec の機械判定。中身・段 6 の閾値・日付・判定のスクリプトのどれかが前回と違うときだけ回す（status は checked / "
+        "unchanged / unreadable / failed / no_living_spec。line は lead に出す 1 行で、無ければ null）")
 
     add("close", cmd_close, "config の status を closed にする")
     p = add("reopen", cmd_reopen,

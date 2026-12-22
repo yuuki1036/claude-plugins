@@ -189,8 +189,9 @@ class Checker:
         self.findings.append({"stage": stage, "severity": SEVERITY[stage], "code": code, "line": line,
                               "message": message, "fix": FIX[code]})
 
-    def skip(self, stage: int, reason: str) -> None:
-        self.skipped.append({"stage": stage, "reason": reason})
+    def skip(self, stage: int, reason: str, undecided: bool = False) -> None:
+        """undecided は、対象外にしたのではなく、書式の不備か番号の重複で判定できなかった回."""
+        self.skipped.append({"stage": stage, "reason": reason, "undecided": undecided})
 
     # --- 構造 -------------------------------------------------------------
 
@@ -523,7 +524,7 @@ class Checker:
             entry = next((e for e in entries if e["id"] == d), None)
             frozen_on = to_date(entry["date"]) if entry else None
             if d in dup_d or frozen_on is None:
-                self.skip(6, f"段 6（凍結後の更新）: skip（凍結の D{d} が重複しているか、日付を読めない）")
+                self.skip(6, f"段 6（凍結後の更新）: skip（凍結の D{d} が重複しているか、日付を読めない）", undecided=True)
                 return
             for r in spec_rows:
                 since = to_date(r["since"])
@@ -561,10 +562,10 @@ class Checker:
     def check_last_updated(self, state, spec_rows, oq_rows, entries):
         lu = state["last_updated"]
         if state["last_updated_lines"] > 1:
-            self.skip(7, f"段 7: skip（frontmatter の last_updated が {state['last_updated_lines']} 行ある）")
+            self.skip(7, f"段 7: skip（frontmatter の last_updated が {state['last_updated_lines']} 行ある）", undecided=True)
             return
         if lu is None:
-            self.skip(7, "段 7: skip（frontmatter の last_updated が無いか、日付でない）")
+            self.skip(7, "段 7: skip（frontmatter の last_updated が無いか、日付でない）", undecided=True)
             return
         dated = [(to_date(r["since"]), r["line"], "since") for r in spec_rows + oq_rows]
         dated += [(to_date(e["date"]), e["line"], "Decision の日付") for e in entries]

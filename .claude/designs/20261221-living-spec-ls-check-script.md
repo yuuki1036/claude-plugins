@@ -1,9 +1,9 @@
 ---
 id: 20261221-living-spec-ls-check-script
-title: living spec の機械判定を ls_check.py にする（#738 PR1）
+title: living spec の機械判定を ls_check.py にする（#738）
 status: draft
-phase: target
-last-validated: 2026-12-21
+phase: current
+last-validated: 2026-12-22
 supersedes: []
 superseded-by: null
 issue: "GitHub #738"
@@ -12,7 +12,7 @@ adrs: []
 tags: [project-hub, living-spec, maintain]
 ---
 
-# living spec の機械判定を ls_check.py にする（#738 PR1）
+# living spec の機械判定を ls_check.py にする（#738）
 
 ## TL;DR
 
@@ -25,7 +25,7 @@ maintain は利用者が呼んだときにしか動かず、手元の living spe
 ## ゴール / 非ゴール
 
 - **ゴール**: 段 1〜3・5〜8 と今も有効な決定を、1 回の呼び出しで JSON に返すスクリプトを作り、maintain の Phase 2 をそれに差し替える
-- **非ゴール**: 段 4（外部 URL の HTTP 確認）と段 9（LLM の判断）はスクリプトに入れない。段 4 はネットワークに依存し、段 9 は判断なので機械にできない。hub skill の status から呼ぶ部分は PR2 で行う
+- **非ゴール**: 段 4（外部 URL の HTTP 確認）と段 9（LLM の判断）はスクリプトに入れない。段 4 はネットワークに依存し、段 9 は判断なので機械にできない。`/living-spec decision` の後には回さない
 
 ## 確定した前提
 
@@ -43,7 +43,7 @@ maintain は利用者が呼んだときにしか動かず、手元の living spe
 
 - CLI: `ls_check.py <path> [--today YYYY-MM-DD] [--repo-root DIR]`。読むだけで、ファイルには書かない
 - 出力（JSON）: `path`・`today`・`findings`（stage・severity・code・line・message・fix）・`counts`・`by_stage`・`skipped`・`freeze`・`stale_days`・`active_decisions`・`source_urls`（コメントを除いた「参照ソース」の外部 URL と行番号。`parsed: false` なら null）・`parsed`・`stages_run`
-- 出力の大きさ: status が毎回読むので、欠番の一覧を ID の番号の大きさで膨らませない。欠番は範囲でまとめ、並べる番号は 20 件までにする
+- 出力の大きさ: maintain が JSON をそのまま読むので、欠番の一覧を ID の番号の大きさで膨らませない。欠番は範囲でまとめ、並べる番号は 20 件までにする
 - exit code:
   - 0: 判定できた（指摘の有無によらない）。frontmatter・必須セクションが取れない fail-closed も 0 にして、`parsed: false` と段 1 の Critical を返す
   - 2: 引数の誤り（argparse と、`--today` が日付として読めない回）。python3 がスクリプトを開けない回も 2 になるので、SKILL 側は living spec の指摘にしない
@@ -54,7 +54,13 @@ maintain は利用者が呼んだときにしか動かず、手元の living spe
 - 段 6 の N: living spec のある repo（`.claude/living-specs/` の 2 つ上か、`--repo-root`）の `.claude/doc-freshness.json` の `thresholds.target`（正の整数）。無ければ 15。経過日数が N を超えた行を出す
 - 呼び出し元:
   - maintain の Phase 2 が段 1〜3・5〜8 をこのスクリプトで判定し、段 4 は従来の curl のまま。URL は出力の `source_urls` から取る
-  - PR2 の hub.py は `check()` を import して呼ぶ
+  - hub.py の `ls-check`（PR2）は `check()` を import して呼ぶ。hub skill の status の 9.6 が、タイムラインに書いた後に（書くものが無かった回も）毎回呼ぶ
+
+### hub.py の `ls-check`（PR2）
+
+- 前回との比較: living spec の中身の sha256・段 6 の閾値・判定した日付・スクリプト（`ls_check.py` と hub.py）の sha256 と、出した `line` を PJ の dir の `ls_check.json` に持つ。`line` のほかの 4 つがすべて同じなら回さない。段 6 は経過日数で判定するので、中身だけを比べると、ファイルが変わらないまま閾値を超えた行が出てこない（2026-12-22 決定）。スクリプトの sha256 は、判定や文面を直した版に更新した日に旧版の結果を返さないために比べる
+- 出力の `status`: `checked` / `unchanged` / `unreadable`（CLI の exit 3 にあたる）/ `failed`（exit 4 にあたる）/ `no_living_spec`。どれも exit 0。`unreadable` と `failed` は記録を書かず、次の status で回し直す。判定できたのに記録を書けなかった回は `checked` のまま、`line` に記録できない理由を添え、次の status で回し直す
+- 出力の `line`: 利用者に出す 1 行。件数と段、または判定できなかった理由。書式の不備か番号の重複で判定できなかった段（`parsed: false` の段 2 以降と、`skipped` の `undecided` が true のもの）があれば、その旨も添える。凍結・先送りで段 6 の対象から外した分は添えず、`checked` の回の `skipped` にだけ出す。`unchanged` は前回の `line` を返す（前の回が利用者に出す前に途切れても、残っている指摘が消えないように）。指摘も添える事柄も無い回と `no_living_spec` は null
 
 ## 検討した代替案
 
