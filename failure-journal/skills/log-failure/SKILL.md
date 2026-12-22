@@ -24,9 +24,13 @@ allowed-tools:
 
 ## Phase 0: journal パス確認
 
-1. journal パス: `.claude/failure-journal/journal.jsonl`
-2. SessionStart hook が初期化済みのはずだが、念のため Bash で親ディレクトリの存在を確認し、無ければ `mkdir -p .claude/failure-journal` する
-3. ファイルが無ければ空ファイルを用意（`: >`）
+1. 書く台帳の置き場を引く（無ければ作る）:
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/project-paths.sh" write-dir
+   ```
+   - 以降の `.claude/failure-journal/` は、この出力のパスに読み替える。worktree ではメインのチェックアウト側を指す（worktree の側に書いた行は、worktree を消すと失われる / GitHub issue #751）。メインを引けないか書けないときは、今の作業ディレクトリの側になる
+   - worktree の側に残っている以前の記録は、ここでは移さない（その worktree で `/retro` を回すと、メイン側の台帳が読まれれば警告で知らせ、メイン側に行が無いか、worktree の側にだけ記録があれば、worktree の側を集計する）
+   - exit 2 は、jq が無いか、台帳を作れないか、追記で開けないとき。原因を報告して終える
 
 ---
 
@@ -67,7 +71,7 @@ allowed-tools:
   | `sub_tags[].mechanism` のどれかが今回の現象に当たる | **そのサブ tag を使う**。journal に 0 件でも正当な寄せ先 |
   | `redirects[].when` に当たる | umbrella でもサブ tag でもなく `redirects[].tag` を使う（別ファミリ） |
   | どの `mechanism` にも当たらない | 無理に既存サブ tag へ寄せず、新しいサブ tag を tag 規約に沿って提案して使う。Phase 5 で「分割済み umbrella に当てはまるサブ tag が無かった（現象: …）」と報告する（宣言の追加は `/retro` のレビューで行う） |
-  | exit 2（判定不能） | **append は止めない。**「分割なし」と読まず、理由（jq 不在 / 壊れた行）を Phase 5 で報告する |
+  | exit 2（判定不能） | **append は止めない。**「分割なし」と読まず、理由（jq 不在 / 読めない台帳 / 壊れた行 / 読まなかった台帳にしか無い宣言）を Phase 5 で報告する。stderr に直し方が出ていれば、それも添える（宣言の追記は `/retro` で承認を得て行い、ここではしない） |
 
 - 既存 journal に類似 tag があれば（Read で確認）、表記揺れを避けるため既存 tag への寄せを提案する。**ただし上の照会で `umbrella` として挙がった tag には寄せない** — 宣言済みサブ tag は journal に 0 件なので、journal だけを見ると構造的に umbrella しか候補にならない（GitHub issue #195）
 
@@ -86,9 +90,11 @@ jq -nc \
   --arg tag "$tag" \
   --arg ph "$phenomenon" \
   '{timestamp:$ts,tag:$tag,phenomenon:$ph,context:{}}' \
-  >> .claude/failure-journal/journal.jsonl
+  >> "${dir:?}/journal.jsonl"
 ```
 
+- `dir` は Phase 0 で引いた置き場。シェルの変数は Bash の呼び出しをまたいで残らないので、同じ呼び出しの中で `dir="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/project-paths.sh" write-dir)"` と引いてから追記する
+- 書き込みを Claude Code に止められたら、別の手段で書かずに、書けなかった行を Phase 5 で報告する
 - `>>` で append のみ。既存行は絶対に編集・削除しない
 - `phenomenon` は現象の簡潔な説明（1〜2 文）。本文や長文ログは入れない
 - `context` は将来拡張用の空オブジェクト（Phase 1 では `{}` 固定）
@@ -119,7 +125,7 @@ fi
 
 tag: spec-skipped-without-rationale
 現象: spec.md を生成せずに実装へ進んだ
-→ .claude/failure-journal/journal.jsonl に append
+→ <Phase 0 で引いた置き場>/journal.jsonl に append
 → event: failure:logged (tag のみ) を publish
 
 3 回以上再発したら /retro で還流提案が出ます。

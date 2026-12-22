@@ -37,7 +37,8 @@ candidates 方式を採る理由: 失敗の大半は Claude の自己訂正で�
 ## journal の保存と運用
 
 - 保存先: `.claude/failure-journal/journal.jsonl`（SessionStart hook で自動初期化）
-- worktree で `/retro` を回すと、メインのチェックアウト側の台帳を集計する（メイン側に記録が無く、worktree 側にあれば、worktree 側を読む）。読まなかった台帳の行は集計に入らず、候補の催促も消えない。メイン側・今の dir・今の作業ツリーの根のうち、読まなかった側にしか無い行があれば警告を出す（ほかの worktree の台帳は見ない）。`--separate-git-dir` の repo の worktree ではメイン側を特定できないので、警告を出して worktree 側を読む。git dir の名前が `.git` なら見分けられず、警告も出ない
+- worktree のセッションの自己申告と `/log-failure` は、メインのチェックアウト側の台帳に書く（GitHub issue #751）。worktree の側に書いた行は、worktree を消すと失われる。メイン側を特定できない構成（bare repo と worktree だけ・`--separate-git-dir`）と、hook がメイン側の台帳を開けない環境では、worktree の側に書く。hook は書けても Claude の Bash がメイン側に書けない環境（sandbox など）でも、自己申告は worktree の側に書くよう注入ルールで案内する。追記先が作業ディレクトリの外になるので、権限モードによっては確認が出る。断ると、その候補は残らない。`--separate-git-dir` でも git dir の名前が `.git` だと通常のチェックアウトと見分けられず、git dir の親に台帳を作る（この構成の worktree では使わない）
+- worktree で `/retro` を回すと、メインのチェックアウト側の台帳を集計する（メイン側に記録が無く、worktree 側にあれば、worktree 側を読む）。読まなかった台帳の行は集計に入らず、それがメイン側なら候補の催促も消えない。worktree の側に残った行（以前の版が書いた行と、メイン側に書けない環境で書いた行）は、メイン側へ自動では移らない。hook がメイン側の台帳を開ける環境では、催促の件数にも入らない。メイン側・今の dir・今の作業ツリーの根のうち、読まなかった側にしか無い行があれば警告を出す（ほかの worktree の台帳は見ない）。`--separate-git-dir` の repo の worktree ではメイン側を特定できないので、警告を出して worktree 側を読む。git dir の名前が `.git` なら見分けられず、警告も出ない
 - 形式: JSON Lines、**append-only**（既存行の編集・削除は禁止）
 - スキーマ:
   ```json

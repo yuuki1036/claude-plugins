@@ -36,7 +36,8 @@ failure journal を集計し、再発する失敗パターンを検出して規�
    ```
    - 以降、journal / candidates / remediations / splits を読む・書く箇所は、`.claude/failure-journal/` をこの出力のパスに読み替える。この手順書のほか、参照先の `references/` と `../log-failure/references/journal-schema.md` のコマンドも同じ。worktree ではメインのチェックアウト側を指す（メイン側に記録が無く、worktree 側にあれば worktree 側）。repo のサブディレクトリでは、そこに記録があればそこ、無ければ根を指す。相対パスのまま読むと、worktree に残った古い複製を集計して「再発なし」と誤読する（GitHub issue #727）
    - メイン側への書き込みを Claude Code に止められたら、別の手段で書かずに、書けなかった行をレポートに並べる
-   - 「読まなかった台帳に行があります」の警告が出たら、その dir とファイルごとの行数をレポートに書く。行数は、読んだ台帳に無い行だけを数えたもの（レビュー済みの候補は除く。「読めない」はファイルを読めなかった）。その行は集計にも候補のレビューにも入らず、候補の催促（SessionStart hook）も消えない
+   - 「読まなかった台帳に行があります」の警告が出たら、その dir とファイルごとの行数をレポートに書く。行数は、読んだ台帳に無い行だけを数えたもの（レビュー済みの候補は除く。「読めない」はファイルを読めなかった）。その行は集計にも候補のレビューにも入らない。SessionStart hook が数えるのはセッション中に書く側の台帳（worktree ではメインのチェックアウト側）なので、読まなかったのがそちらなら、候補の催促も消えない
+   - worktree の側に残った行は、この手順では移さない。移すかは利用者が決める
    - 「メインのチェックアウトを特定できない」の警告が出たら（`--separate-git-dir` の repo の worktree）、古い複製を読んでいる可能性があるとレポートに書く
    - exit 2 は判定不能（jq 不在）。原因を報告して終了する
 2. **journal の Read は retro 実行中のみ**（fingerprint の AI 出力汚染を避ける運用。README 参照）
@@ -52,8 +53,10 @@ log-failure は手動起票のため、**Claude が自己訂正した失敗は�
 2. 各候補を log-failure と同じ単一基準（**同じ状況で再発しうるか**）で REAL / NOISE に分類し、一覧提示して承認を得る
 3. 承認された REAL は tag 規約（`../log-failure/references/journal-schema.md`）に従って tag を付与し journal へ append する。`timestamp` は候補の `ts` を使う。既存 journal とは tag の意味的一致で重複排除する
    - tag は `bash "${CLAUDE_PLUGIN_ROOT}/scripts/tag-split-lookup.sh"` の分割宣言に従い、umbrella ではなくサブ tag に寄せる。diagnose の行は `ts` が宣言より前になりうるので、umbrella に寄せても集計の split_not_adopted に出ない
+   - 照会の exit 2 は判定不能で、「分割なし」と読まない。読まなかった台帳にしか無い宣言が理由なら、stderr に出た dir の `splits.jsonl` から、足りない行を示して承認を得る。承認後に、stderr の「直し方」が示す `splits.jsonl` へそのまま追記し、照会し直す（宣言として読めない行は追記しない）。ほかの理由（壊れた行など）は、そのままレポートに書く
    - diagnose の行は phenomenon の末尾に `（由来 <短縮 sha>）` を残す。同じ sha の行は、同じバッチ内でも既存 journal とも 1 件として扱う（同じバグを別のセッションで診断し直すと、同じ原因の行がもう 1 つ書かれる）
 4. **レビューした全行に verdict を書き戻す**（`accepted` / `rejected`）。却下候補が次回 retro で再浮上するのを防ぐ（旧 transcript サルベージ設計の既知の穴への対処）
+   - 書き戻しは、ファイルの読み直しから置き換えまでを 1 回の Bash で行う（同じ dir の一時ファイルに書き、`mv` で置き換える）。`jq -R` で 1 行ずつ読み、JSON として読めない行は元の文字列のまま残す。`mv` は `&&` でつなぎ、jq が成功したときだけ行う（途中までの出力で置き換えると、それより後の候補が消える）。変えるのは、レビューした行（`ts` と `summary` が一致する行）の verdict だけ。台帳はほかの worktree のセッションと共有なので、最初に読んだ内容で上書きすると、レビュー中に追記された行が消える。書いた後に、レビューした全行に verdict が付いたかを数えて確かめる
    - `candidates.jsonl` は journal と違い append-only ではない。ただし許可されるのは **verdict フィールドの書き戻しのみ**（行の削除・summary の書き換えはしない）
 
 > candidates が 1 件以上あった場合、Phase 0.6 のサルベージは既定でスキップする（自己申告ルールが機能している環境では、precision 35% の transcript 走査を重ねる価値が薄い）。
@@ -295,7 +298,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/retro-aggregate.sh"
 
 ## 注意事項
 
-- **副作用は承認後のみ**: Phase 0.5 / 0.6 の journal append・verdict 書き戻し、Phase 0.7 の台帳（memory-reviews.jsonl）への append、Phase 6 の還流アクション・remediations append のみが書き込み。いずれも承認を経る。Phase 1〜5 は read-only
+- **副作用は承認後のみ**: Phase 0.5 / 0.6 の journal append・verdict 書き戻し・splits への追記、Phase 0.7 の台帳（memory-reviews.jsonl）への append、Phase 6 の還流アクション・remediations / splits への append のみが書き込み。いずれも承認を経る。Phase 1〜5 は read-only
 - **サルベージの自動 append 禁止**: 検知は grep で決定的だが precision は約 35%。誤起票は閾値集計を直接汚すため、必ず一覧提示 → 承認を挟む
 - **journal / candidates は retro 実行中のみ Read**: 集計のために読むのは本スキル実行中だけ。常時 Read すると fingerprint が AI の出力に汚染され集計が不安定になる（candidates への **append** はセッション中いつでもよい — 自己申告ルールの責務。Read だけを禁じる）
 - **memory は読むだけ**: Phase 0.7 は memory のファイルを書き換えない。見せた記録は台帳に置き、台帳にも本文を写さない（ファイル名と digest だけ）
