@@ -67,6 +67,6 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/builtin-target.sh" --base "<## meta の base
 ```
 
 - `md-polish` の行は Markdown 推敲を判定した回は必ず出す（md-polish-guide.md の 1 節）。`design-review` の行は `## decision-docs` に doc の行がある回は起動しない回も含めて必ず出す（design-review-guide.md の 1 節）
-- Step 1 で `base_source=default` や `WARN: ⚠️ base:` が出た回は、表の下にその 1 行を載せる
+- Step 1 で `base_source=default` や `WARN: ⚠️ base:` が出た回は、表の下にその 1 行を載せる。`## rules-unreadable` が出た回も、その行を同じ所に載せる
 
 **次は Step 3**（SKILL.md に戻り、その見出しを見る）

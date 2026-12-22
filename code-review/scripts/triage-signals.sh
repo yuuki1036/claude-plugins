@@ -547,14 +547,17 @@ if [ -f "$WT/CLAUDE.md" ]; then echo "CLAUDE.md"; fi
 }
 # `.claude/rules/` の規約は、変更ファイルを触ったときに読み込まれるものだけ（`paths:` が無ければ常に）。
 # `## agents-md` にだけ足し、層の規約シグナルの照合の相手には入れない（GitHub issue #694 より前と同じ数え方）。
-# rename は `a/{b.sh => c.sh}` の表記のままでは glob に当たらないので、with_kinds が移動先に直した列を渡す
+# rename は `a/{b.sh => c.sh}` の表記のままでは glob に当たらないので、with_kinds が移動先に直した列を渡す。
+# `paths:` を読めなかった規約には、タブで始まる行（パスと理由）が続く
 rules_md_list() {
 if [ -d "$WT/.claude/rules" ]; then
   printf '%s\n' "$CLASSIFIED" | with_kinds | cut -f6 | python3 "$HERE/lib/rules_for_paths.py" "$WT" 2>/dev/null || true
 fi
 }
 AGENTS_MD=$(agents_md_list)
-RULES_MD=$(rules_md_list)
+RULES_ROWS=$(rules_md_list)
+RULES_MD=$(printf '%s\n' "$RULES_ROWS" | awk '!/^\t/')
+RULES_UNREADABLE=$(printf '%s\n' "$RULES_ROWS" | awk 'sub(/^\t/, "")')
 
 # 層の規約シグナル（triage-guide `## 3` の layer-responsibility）。上の AGENTS.md / CLAUDE.md
 # のうち、**ディレクトリ名（`usecase/` 等）と役割語を同じ行に持つ行**を数える。
@@ -789,6 +792,11 @@ if [ -n "$DECISION_DOCS" ]; then printf '%s\n' "$DECISION_DOCS" | head -10; fi
 echo "## agents-md"
 if [ -n "$AGENTS_MD" ]; then printf '%s\n' "$AGENTS_MD"; fi
 if [ -n "$RULES_MD" ]; then printf '%s\n' "$RULES_MD"; fi
+# `## agents-md` は reviewer が Read するパスの一覧なので、理由は別の節で出す（GitHub issue #756）
+if [ -n "$RULES_UNREADABLE" ]; then
+  echo "## rules-unreadable"
+  printf '%s\n' "$RULES_UNREADABLE"
+fi
 
 echo "## host-deps"
 # 子 agent は `isolation: "worktree"` の worktree に入るため、gitignore 対象の依存

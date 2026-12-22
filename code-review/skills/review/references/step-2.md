@@ -1,7 +1,7 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @1b8745f4 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#4 @7e949c50 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#4 @34aa6ee5 -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @5fbf0bb9 -->
 <!-- SSOT: code-review/references/triage-guide.md#2.6 @cda7d57d -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
@@ -39,6 +39,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 | `## focus-signals` | 観点判定表（triage-guide.md `## 3`）のヒット数と根拠ファイル | Step 3 のコメント整合の起動判定（`comment-accuracy` と `behavior-change` の行だけを見る） |
 | `## surface` | high-risk surface 判定（`db-write` / `money-numeric` / `authz`） | payload の `recall_skeptic.surface` に写すだけ（起動には使わない） |
 | `## agents-md` | 変更ファイル階層でヒットした AGENTS.md / CLAUDE.md と、変更ファイルに効く `.claude/rules/` の規約のパス | Step 4 の共通ブロック（仕様整合・コメント整合の reviewer へパス渡し。orchestration-guide.md `## 4`） |
+| `## rules-unreadable` | `paths:` を読めなかった `.claude/rules/` の規約のパスと理由（タブ区切り。1 件も無ければ節ごと出ない）。規約は外さず `## agents-md` にも出している | Step 3 の構成表の下に載せる（利用者が規約の `paths:` を直せるように）。agent へは渡さない |
 | `## decision-docs` | `design_doc=`（design-doc が有効か）・`decision_docs_total=`（決定系 doc の総数）と、決定系 doc（RFC / ADR / design doc）ごとの追加した語を持つ行の数（10 件まで） | Step 3 の design-review 委譲の起動判定（`design-review-guide.md` の 1 節） |
 | `## issue-ids` | branch 名から抽出した Issue ID | Step 3 の plan の `--issue-id`（Issue ファイルは plan が探す） |
 
