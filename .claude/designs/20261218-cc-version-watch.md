@@ -54,7 +54,7 @@ GitHub #706。#691 で self-review の中核を組み込みの `/code-review` �
   - downgraded: 1 行で終える（記録しない）
   - first: 基準を記録して終える
   - changed: baseline から current までの差分キャッチアップで Phase 1〜5 を回し、`reports/` に Write して `record` する。CHANGELOG を取れなかった回は、記録せずに終える
-- Phase 3 で `builtin-callers` を回す。Phase 5 の書式に「組み込みの /code-review」の節を足す（`callers=0` の回は出さない。exit 2 の回は判定できなかったと 1 行書く）
+- Phase 3 で `builtin-callers` を回す。Phase 5 の書式に「組み込みの /code-review」の節を足す（`callers=0` の回は出さない。exit 2 の回は判定できなかったと 1 行書く）。節には、前に見落としの回帰を実測したモデルと今のモデルを比べる「モデルの世代」の行も出す（2026-12-22 決定 / GitHub #749）
 - 予定タスクのプロンプトは `/harness-keeper:catch-up --unattended` にし、README に書く。プロンプトの中では `${CLAUDE_PLUGIN_ROOT}` が展開されないので、版の比較は skill の入口でスクリプトが行う
 
 ### code-review（minor）

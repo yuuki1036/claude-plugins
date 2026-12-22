@@ -12,8 +12,8 @@ CC Catch-Up の **Phase P（剪定モード）** が使用する判定基準。
 
 以下のいずれかで Phase P を起動する:
 
-1. **モデル世代アップデート検知**: state file の `lastCatchUpModel` と現在のモデルファミリが異なる
-   - 例: `claude-opus-4-8` → `claude-opus-5`、`claude-sonnet-4-6` → `claude-sonnet-5`
+1. **モデル世代アップデート検知**: state file の `lastCatchUpModel` と現在のモデル ID が異なる（小数点の後ろまで見る。比べ方は SKILL.md の Phase 0 の 5）
+   - 例: `claude-opus-4-8` → `claude-opus-5`、`claude-opus-5-5` → `claude-opus-5-6`
 2. **ユーザー明示**: Phase 0 の AskUserQuestion で「剪定モード」を選択
 3. **定期実行**: 前回剪定から 90 日以上経過（state file の `lastPruningDate`）
 
@@ -188,7 +188,7 @@ CC Catch-Up の **Phase P（剪定モード）** が使用する判定基準。
 ```json
 {
   "lastCatchUpVersion": "2.1.114",
-  "lastCatchUpModel": "claude-opus-5",
+  "lastCatchUpModel": "claude-opus-5-6",
   "lastCatchUpDate": "2026-04-22",
   "lastPruningDate": "2026-04-22",
   "appliedFeatures": [...],
