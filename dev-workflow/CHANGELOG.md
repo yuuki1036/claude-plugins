@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.52.3] - 2026-12-22
+
+### Fixed
+
+- diagnose を worktree で使うと、failure-journal への候補が worktree の側に書かれ、worktree と一緒に消えていた（GitHub issue #751）。追記先を、メインのチェックアウトの台帳から順に探すようにした。メイン側に書けない環境（sandbox など）では、今までどおり worktree の側に書く。追記の処理は手順書から `scripts/append-journal-candidate.sh` に移し、failure-journal が未導入かどうかもその中で見分ける
+
 ## [1.52.2] - 2026-12-20
 
 ### Fixed
