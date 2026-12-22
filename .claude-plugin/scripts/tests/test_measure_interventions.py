@@ -55,6 +55,10 @@ def tool_result(tid, content, ts="2026-11-01T00:00:02Z", **kw):
     return row
 
 
+def pr_url(n):
+    return f"https://github.com/o/claude-plugins/pull/{n}"
+
+
 def wrap(ask, *labels):
     return tool_use("mcp__ccd_turn__wrap_up", "w", {"recap": "r", "ask": ask, "actions": [{"label": x} for x in labels]})
 
@@ -1034,8 +1038,27 @@ class UsageMerge(Base):
 
 
 class Procedures(Base):
-    def bash(self, cmd, tid="b"):
-        return assistant(tool_use("Bash", tid, {"command": cmd}))
+    def write(self, rows, **kw):
+        """bash / auto_merge / call が返す [呼び出しの行, 結果の行] を並べ直して書く."""
+        return super().write([x for r in rows for x in (r if isinstance(r, list) else [r])], **kw)
+
+    def call(self, name, inp, tid, out="", error=False, ts=None):
+        """tool の呼び出しと結果の 2 行。is_error は Bash ならいつも、MCP の tool なら失敗のときだけ付く（m1 の記録の形）."""
+        kw = {"ts": ts} if ts else {}
+        result = tool_result(tid, out, **kw)
+        if error or name == "Bash":
+            result["message"]["content"][0]["is_error"] = error
+        return [assistant(tool_use(name, tid, inp), **kw), result]
+
+    def bash(self, cmd, tid="b", out="", **kw):
+        return self.call("Bash", {"command": cmd}, tid, out, **kw)
+
+    def auto_merge(self, n, tid="a", enabled=True, **kw):
+        return self.call("mcp__ccd_pr__set_auto_merge", {"enabled": enabled, "url": pr_url(n), "merge_method": "merge"},
+                         tid, [{"type": "text", "text": f"Auto-merge is enabled for o/claude-plugins#{n}"}], **kw)
+
+    def procedures(self, *args):
+        return self.summary(*args)["procedures"]
 
     def test_three_procedures(self):
         self.write([
@@ -1047,12 +1070,13 @@ class Procedures(Base):
             self.bash("gh issue view 1 --json title,body,comments", "i1"),
             self.bash("gh issue view 2 --comments", "i2"),
             self.bash("gh issue view 3 --json state", "i3"),
-            self.bash("gh pr create --fill", "p1"),
-            assistant(tool_use("mcp__ccd_pr__set_auto_merge", "a1")),
+            self.bash("gh pr create --fill", "p1", pr_url(1) + "\n"),
+            self.auto_merge(1),
         ], session="s1", slug=PLUGINS_SLUG)
-        self.write([human("作業して"), assistant(tool_use("mcp__github__create_pull_request", "p2"))],
+        self.write([human("作業して"), self.call("mcp__github__create_pull_request", {"title": "t"}, "p2",
+                                             json.dumps({"number": 2, "html_url": pr_url(2)}))],
                    session="s2", slug=PLUGINS_SLUG)
-        self.write([human("作業して"), self.bash("git commit -m z"), self.bash("gh pr create")], session="s3")
+        self.write([human("作業して"), self.bash("git commit -m z"), self.bash("gh pr create", out=pr_url(3))], session="s3")
         self.assertEqual(self.summary()["procedures"], {
             "commit_via_helper": {"met": 1, "total": 2}, "issue_view_json": {"met": 1, "total": 2},
             "pr_auto_merge": {"met": 1, "total": 2}})
@@ -1101,11 +1125,210 @@ class Procedures(Base):
         self.assertEqual(p["issue_view_json"], {"met": 0, "total": 1})
 
     def test_auto_merge_in_a_resumed_session_counts_for_the_original_pr(self):
-        shared = [human("作業して", uuid="u1"), {**self.bash("gh pr create --fill", "p1"), "uuid": "u2"}]
+        create, created = self.bash("gh pr create --fill", "p1", pr_url(1))
+        shared = [human("作業して", uuid="u1"), {**create, "uuid": "u2"}, {**created, "uuid": "u3"}]
         self.write(shared, session="a", slug=PLUGINS_SLUG)
-        self.write(shared + [{**assistant(tool_use("mcp__ccd_pr__set_auto_merge", "a1")), "uuid": "u3"}],
-                   session="b", slug=PLUGINS_SLUG)
+        self.write(shared + self.auto_merge(1), session="b", slug=PLUGINS_SLUG)
         self.assertEqual(self.summary()["procedures"]["pr_auto_merge"], {"met": 1, "total": 1})
+
+    def test_failed_calls_are_not_counted(self):
+        self.write([
+            human("作業して"),
+            self.bash("git commit -m a", "c1", "Exit code 1", error=True),
+            self.bash("gh issue view 1 --comments", "i1", "Exit code 1", error=True),
+            self.bash("gh pr create --fill", "p1", f"Exit code 1\na pull request already exists:\n{pr_url(1)}", error=True),
+            self.bash("gh pr create --fill", "p2", pr_url(2)),
+            self.auto_merge(2, error=True),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures(), {
+            "commit_via_helper": {"met": 0, "total": 0}, "issue_view_json": {"met": 0, "total": 0},
+            "pr_auto_merge": {"met": 0, "total": 1}})
+
+    def test_calls_without_a_result_are_not_counted(self):
+        call_only = [self.bash("git commit -m a", "c1")[0], self.bash("gh issue view 1 --json body", "i1")[0],
+                     self.bash("gh pr create --fill", "p1")[0]]
+        self.write([human("作業して"), *call_only, self.bash("gh pr create --fill", "p2", pr_url(2)), self.auto_merge(2)[0]],
+                   slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures(), {
+            "commit_via_helper": {"met": 0, "total": 0}, "issue_view_json": {"met": 0, "total": 0},
+            "pr_auto_merge": {"met": 0, "total": 1}})
+
+    def test_auto_merge_counts_only_for_the_pr_it_points_to(self):
+        self.write([
+            human("作業して"),
+            self.bash("gh pr create --fill", "p1", pr_url(1)),
+            self.bash("gh pr create --fill", "p2", pr_url(2)),
+            self.auto_merge(2),
+            self.auto_merge(99, "a2"),  # このセッションで作っていない PR
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["pr_auto_merge"], {"met": 1, "total": 2})
+
+    def test_auto_merge_from_an_unrelated_session_does_not_count(self):
+        self.write([human("作業して"), self.bash("gh pr create --fill", "p1", pr_url(1))], session="a", slug=PLUGINS_SLUG)
+        self.write([human("作業して"), self.auto_merge(1)], session="b", slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["pr_auto_merge"], {"met": 0, "total": 1})
+
+    def test_last_successful_auto_merge_setting_decides(self):
+        self.write([
+            human("作業して"),
+            self.bash("gh pr create --fill", "p1", pr_url(1)),
+            self.auto_merge(1, "a1"), self.auto_merge(1, "a2", enabled=False), self.auto_merge(1, "a3"),
+            self.bash("gh pr create --fill", "p2", pr_url(2)),
+            self.auto_merge(2, "a4"), self.auto_merge(2, "a5", enabled=False), self.auto_merge(2, "a6", error=True),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["pr_auto_merge"], {"met": 1, "total": 2})
+
+    def test_created_pr_is_taken_from_the_line_with_only_its_url(self):
+        self.write([
+            human("作業して"),
+            # ほかの出力に混ざった PR の URL は、作った PR ではない
+            self.bash("cat notes.md; gh pr create --fill", "p1", f"前の PR は {pr_url(8)} を見る\n{pr_url(1)}\n"),
+            self.auto_merge(1, "a1"),
+            # どれが作った PR か決められない回は数えない
+            self.bash("gh pr list --json url -q '.[].url'; gh pr create --fill", "p2", f"{pr_url(9)}\n{pr_url(2)}"),
+            self.bash("gh pr create --fill >/dev/null", "p3"),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["pr_auto_merge"], {"met": 1, "total": 1})
+
+    def test_every_pr_created_in_a_loop_is_counted(self):
+        self.write([
+            human("作業して"),
+            self.bash("for b in a b; do gh pr create --head $b --fill; done", "p1", f"{pr_url(1)}\n{pr_url(2)}\n"),
+            self.bash("cat heads | xargs -n1 gh pr create --fill --head", "p2", f"{pr_url(3)}\n{pr_url(4)}\n"),
+            self.bash("if true; then for a in x y; do echo; done; for a in x y; do for b in z; do echo; done; "
+                      "gh pr create --head $a; done; fi", "p4", f"{pr_url(6)}\n{pr_url(7)}\n"),
+            self.auto_merge(2),
+            # 作成がループの外なら、URL の数で決める
+            self.bash("for n in 8 9; do gh pr view $n --json url -q .url; done; gh pr create --fill", "p3",
+                      f"{pr_url(8)}\n{pr_url(9)}\n{pr_url(5)}"),
+            self.bash("for n in 8 9; do gh pr view $n & done; wait; gh pr create --fill", "p5",
+                      f"{pr_url(8)}\n{pr_url(9)}\n{pr_url(5)}"),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["pr_auto_merge"], {"met": 1, "total": 6})
+
+    def test_copied_older_setting_does_not_override_the_last_one(self):
+        def at(rows, uuid, ts):
+            return [{**row, "uuid": f"{uuid}{i}", "timestamp": ts} for i, row in enumerate(rows)]
+
+        created = at(self.bash("gh pr create --fill", "p1", pr_url(1)), "c", "2026-11-01T00:00:01Z")
+        enabled = at(self.auto_merge(1, "a1"), "e", "2026-11-01T00:00:02Z")
+        disabled = at(self.auto_merge(1, "a2", enabled=False), "d", "2026-11-01T00:00:03Z")
+        for name, first, second in (("copy-last", created + enabled + disabled, created + enabled),
+                                    ("copy-first", created + enabled, created + enabled + disabled)):
+            with self.subTest(name):
+                self.write(first, session="a", slug=PLUGINS_SLUG)
+                self.write(second, session="b", slug=PLUGINS_SLUG)
+                self.assertEqual(self.procedures()["pr_auto_merge"], {"met": 0, "total": 1})
+
+    def test_help_and_dry_run_are_not_counted(self):
+        self.write([
+            human("作業して"),
+            self.bash("gh pr create --help 2>&1 | grep attach; gh pr list --json url -q '.[].url'", "p1", pr_url(1)),
+            self.bash("gh pr create --fill \\\n  --dry-run", "p2", pr_url(2)),
+            self.bash("git commit --dry-run -m a; git commit -h; x=$(gh issue view --help)", "c1"),
+            # 本文とコメントの中の語は引数ではない
+            self.bash('git commit -m "-h"', "c2"),
+            self.bash("git commit -m '#758: a' # --dry-run は済み; git commit -m b", "c3"),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures(), {
+            "commit_via_helper": {"met": 0, "total": 2}, "issue_view_json": {"met": 0, "total": 0},
+            "pr_auto_merge": {"met": 0, "total": 0}})
+
+    def test_every_command_in_one_bash_is_counted(self):
+        self.write([
+            human("作業して"),
+            self.bash("gh issue view 1 --json body; gh issue view 2 --comments\ngh issue view 3 --json state", "i1"),
+            self.bash("git add a && git commit -m a && git add b && git commit -m b; cd /tmp/x && git commit -m c", "c1"),
+            self.bash("gh pr create --head a --fill && gh pr create --head b --fill", "p1", f"{pr_url(1)}\n{pr_url(2)}\n"),
+            self.auto_merge(2),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures(), {
+            "commit_via_helper": {"met": 0, "total": 2}, "issue_view_json": {"met": 1, "total": 2},
+            "pr_auto_merge": {"met": 1, "total": 2}})
+
+    def test_arguments_on_a_continued_line_are_read(self):
+        self.write([
+            human("作業して"),
+            self.bash("gh issue view 1 \\\n  --json body", "i1"),
+            self.bash("gh issue view 1 --json title,\\\nbody", "i2"),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["issue_view_json"], {"met": 2, "total": 2})
+
+    def test_arguments_after_a_command_substitution_are_read(self):
+        self.write([
+            human("作業して"),
+            self.bash("gh issue view $(cat n | head -1) --json title,body", "i1"),
+            self.bash("x=$(gh issue view 2 --comments) --json body", "i2"),  # 閉じ括弧の後は別のコマンド
+            self.bash("gh pr create --head $(git branch --show-current) --dry-run", "p1", pr_url(1)),
+        ], slug=PLUGINS_SLUG)
+        p = self.procedures()
+        self.assertEqual(p["issue_view_json"], {"met": 1, "total": 2})
+        self.assertEqual(p["pr_auto_merge"], {"met": 0, "total": 0})
+
+    def test_commands_after_shell_words_and_repo_option_are_found(self):
+        self.write([
+            human("作業して"),
+            self.bash("if git commit -m a; then echo ok; fi", "c1"),
+            self.bash("! git commit -m b", "c2"),
+            self.bash("{ git commit -m c; }", "c3"),
+            self.bash("gh -R o/r issue view 1 --json body", "i1"),
+            self.bash("gh issue --repo=o/r view 2 --json body", "i2"),
+            self.bash("echo 3 4 | xargs -n 1 gh issue view --json body", "i3"),
+            self.bash("echo 5 | xargs -I{} gh issue view {} --json body", "i4"),
+            self.bash("echo 6 | xargs -d ',' gh issue view --json body", "i6"),
+            self.bash("gh -Ro/r issue view 7 --json body", "i7"),
+            self.bash("echo gh -R o/r issue view 6", "i5"),  # コマンドの位置にない
+        ], slug=PLUGINS_SLUG)
+        p = self.procedures()
+        self.assertEqual(p["commit_via_helper"], {"met": 0, "total": 3})
+        self.assertEqual(p["issue_view_json"], {"met": 6, "total": 6})
+
+    def test_retry_after_or_is_one_command(self):
+        self.write([
+            human("作業して"),
+            self.bash("git commit -m a || git commit -m a", "c1"),
+            self.bash("git diff --quiet || git commit -m b", "c2"),
+            self.bash("git commit -m c || true; git commit -m d", "c3"),
+            self.bash("git commit -m e 2>&1 || git commit -m e", "c4"),
+            self.bash("git commit --dry-run -m f || git commit -m f", "c5"),
+            self.bash("gh issue view 1 2>&1 --json body", "i1"),
+        ], slug=PLUGINS_SLUG)
+        p = self.procedures()
+        self.assertEqual(p["commit_via_helper"], {"met": 0, "total": 6})
+        self.assertEqual(p["issue_view_json"], {"met": 1, "total": 1})
+
+    def test_quotes_inside_a_command_substitution_do_not_hide_later_commands(self):
+        self.write([
+            human("作業して"),
+            self.bash("git commit -m \"$(printf \"fix # 758\")\" && git commit -m b", "c1"),
+            self.bash("git commit -m 'don'\\''t' && git commit -m 'b'", "c2"),
+            self.bash("echo \"cost $( \" && git commit -m c", "c3"),  # 閉じない `$(` は文字として読む
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["commit_via_helper"], {"met": 0, "total": 5})
+
+    def test_directory_of_another_command_does_not_apply_to_the_commit(self):
+        self.write([
+            human("作業して"),
+            self.bash("git -C /tmp/x commit -m a; git commit -m b", "c1"),
+            self.bash("(cd /tmp/x && git commit -m a) && git commit -m b", "c2"),
+            self.bash("cd /tmp/x && (git commit -m a)", "c3"),
+        ], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["commit_via_helper"], {"met": 0, "total": 2})
+
+    def test_call_copied_while_running_is_counted_once(self):
+        call, result = self.bash("git commit -m a && gh pr create --fill", "b1", pr_url(1))
+        call["uuid"], result["uuid"] = "u1", "u2"
+        self.write([call], session="a", slug=PLUGINS_SLUG)
+        for session in ("b", "c"):
+            self.write([call, result], session=session, slug=PLUGINS_SLUG)
+        p = self.procedures()
+        self.assertEqual(p["commit_via_helper"], {"met": 0, "total": 1})
+        self.assertEqual(p["pr_auto_merge"], {"met": 0, "total": 1})
+
+    def test_pr_created_by_mcp_is_taken_from_html_url(self):
+        out = json.dumps({"html_url": pr_url(2), "body": f"follow-up of {pr_url(1)}"})
+        self.write([human("作業して"), self.call("mcp__github__create_pull_request", {}, "p1", out)], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["pr_auto_merge"], {"met": 0, "total": 1})
 
     def test_commit_skill_of_another_plugin_is_not_the_helper(self):
         self.write([human("作業して"), skill("other-plugin:commit"), self.bash("git commit -m a")], slug=PLUGINS_SLUG)
@@ -1127,8 +1350,8 @@ class Procedures(Base):
     def test_helper_before_the_window_counts_and_commits_outside_do_not(self):
         self.write([human("作業して", ts="2026-10-01T00:00:00Z"),
                     assistant(tool_use("Skill", "k", {"skill": "dev-workflow:commit"}), ts="2026-10-01T00:00:01Z"),
-                    assistant(tool_use("Bash", "c0", {"command": "git commit -m a"}), ts="2026-10-01T00:00:02Z"),
-                    assistant(tool_use("Bash", "c1", {"command": "git commit -m b"}), ts="2026-11-01T00:00:00Z")],
+                    self.bash("git commit -m a", "c0", ts="2026-10-01T00:00:02Z"),
+                    self.bash("git commit -m b", "c1", ts="2026-11-01T00:00:00Z")],
                    slug=PLUGINS_SLUG)
         self.assertEqual(self.summary("--since", "2026-10-15")["procedures"]["commit_via_helper"], {"met": 1, "total": 1})
 
@@ -1145,6 +1368,22 @@ class Procedures(Base):
         self.run_script("--merge", *outs)
         s = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(s["procedures"]["issue_view_json"], {"met": 2, "total": 2})
+        self.assertEqual(s["procedures_version"], 2)
+
+    def test_merge_warns_when_the_counting_versions_differ(self):
+        self.write([human("作業して"), self.bash("gh issue view 1 --json body")], slug=PLUGINS_SLUG)
+        new = self.summary()
+        old = {k: v for k, v in new.items() if k != "procedures_version"}  # 版の欄が無い、前の数え方の集計
+        paths = []
+        for name, body in (("new", new), ("new2", new), ("old", old)):
+            paths.append(Path(self.tmp.name) / f"{name}.json")
+            paths[-1].write_text(json.dumps(body), encoding="utf-8")
+        self.assertNotIn("数え方の版", self.run_script("--merge", str(paths[0]), str(paths[1])).stderr)
+        self.assertIn("数え方の版が揃っていない", self.run_script("--merge", str(paths[0]), str(paths[2])).stderr)
+        mixed = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        self.assertIsNone(mixed["procedures_version"])
+        paths[0].write_text(json.dumps(mixed), encoding="utf-8")
+        self.assertIn("数え方の版が揃っていない", self.run_script("--merge", str(paths[0]), str(paths[0])).stderr)
 
 
 class HookCommands(unittest.TestCase):
