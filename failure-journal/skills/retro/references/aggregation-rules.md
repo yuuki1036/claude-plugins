@@ -29,11 +29,13 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/retro-aggregate.sh" --days 60 --threshold 3
 
 | オプション | 既定 |
 |---|---|
-| `--journal PATH` | `.claude/failure-journal/journal.jsonl` |
-| `--remediations PATH` | `.claude/failure-journal/remediations.jsonl` |
-| `--splits PATH` | `.claude/failure-journal/splits.jsonl` |
+| `--journal PATH` | 台帳の置き場の `journal.jsonl` |
+| `--remediations PATH` | 台帳の置き場の `remediations.jsonl` |
+| `--splits PATH` | 台帳の置き場の `splits.jsonl` |
 | `--days N` / `--threshold N` | 30 / 3 |
 | `--now ISO8601` | `date -u`（テストで窓を固定するため） |
+
+台帳の置き場は `.claude/failure-journal/`。worktree ではメインのチェックアウト側を読む（そちらに記録が無く、worktree 側にあれば worktree 側）。サブディレクトリでは、メイン側の同じ位置の台帳を根より先に見る。使ったパスを出力の `sources` に出す。候補のうち読まなかった台帳にしか無い行があれば、stderr に警告する（候補は、メイン側・今の dir・今の作業ツリーの根。ほかの worktree やサブディレクトリの台帳は見ない）。
 
 exit code は **0 集計成功 / 2 判定不能**（jq 不在・引数不正）。2 のときは「失敗 0 件」と読まずに原因を報告する。
 
@@ -43,6 +45,7 @@ exit code は **0 集計成功 / 2 判定不能**（jq 不在・引数不正）�
 {
   "window": {"days": 30, "since": "2026-07-31T12:00:00Z", "now": "2026-08-30T12:00:00Z"},
   "threshold": 3,
+  "sources": {"journal": "/path/to/repo/.claude/failure-journal/journal.jsonl", "remediations": "…", "splits": "…"},
   "skipped_invalid": {"journal": 0, "remediations": 0, "splits": 0},
   "tags": [
     {"tag": "delegated-run-without-isolation",

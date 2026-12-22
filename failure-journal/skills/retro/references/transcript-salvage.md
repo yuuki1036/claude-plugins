@@ -36,12 +36,10 @@ log-failure は手動起票のため、**人間が失敗に気づいて想起し
 
 ## transcript の所在
 
-`~/.claude/projects/<slug>/*.jsonl`。`<slug>` はプロジェクトの絶対パスの **`/` と `.` の両方**を `-` に置換したもの。
+`~/.claude/projects/<slug>/*.jsonl`。`<slug>` はセッションを始めたディレクトリの絶対パスから作る。規則は `scripts/lib/paths.sh` の `fj_slug` にまとめてあるので、ここで `sed` を書き下ろさない（GitHub issue #629）。`${CLAUDE_PLUGIN_ROOT}` は Bash の環境には無いので、プラグインの実パスに置き換えて実行する。セッションを始めた dir で実行する（`cd` した後だと別の slug になる）。
 
 ```bash
-# `.` も変換すること（/Users/foo/.claude → -Users-foo--claude）
-slug="$(echo "${CLAUDE_PROJECT_DIR:-$PWD}" | sed 's|[/.]|-|g')"
-tdir="$HOME/.claude/projects/$slug"
+tdir="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/project-paths.sh" transcript-dir)"
 
 # 不在なら黙ってスキップせず必ず知らせる（誤った slug は「失敗 0 件」に化けるため）
 if [ ! -d "$tdir" ]; then
@@ -50,7 +48,7 @@ if [ ! -d "$tdir" ]; then
 fi
 ```
 
-> **`.` の変換を落とすと事故る。** `sed 's|/|-|g'` だけだと `.claude` を含むパスで実在しない dir を指し、`find` がエラーを握り潰して**「シグナル 0 件」＝正常終了に見える**。SKILL.md の「dir 不在ならスキップ」規定と組み合わさると無言で機能が死ぬ。
+> **slug がずれても、エラーにはならない。** 実在しない dir を指すと `find` がエラーを握り潰し、「シグナル 0 件」の正常終了に見える。上の不在の確認を省かない。
 
 対象は **retro の集計窓と同じ期間**に更新された transcript のみ（既定 30 日）。窓の起点は次で算出する（走査手順で使う `$since_date`）:
 
@@ -140,5 +138,6 @@ append の手順・スキーマは log-failure の `references/journal-schema.md
 - **却下した候補は記録されず、次回以降も再浮上する**。重複排除は journal との突合のみなので、NOISE と判定した候補（precision 35% ＝ 候補の約 2/3）は毎回再レビュー対象になる。同じ窓で繰り返し実行すると同じ候補群を何度も捌くことになる
 - **`/retro 60` のように窓を広げてもサルベージ側は伸びない**。transcript は `cleanupPeriodDays`（既定 30 日）で削除されるため、journal 集計が 60 日でもサルベージの被覆は約 30 日で頭打ちになり、両者の期間が非対称になる
 - **正規表現は日本語前提**。英語セッション主体の環境では recall が落ちる
+- **transcript はセッションを始めた dir ごとに別の dir に置かれる**。走査するのは今の dir で始めたセッションの分だけなので、ほかの worktree やサブディレクトリで始めたセッションの失敗は入らない。memory は、通常の repo ならメインのチェックアウトの dir にまとまる（例外は `scripts/lib/paths.sh` の `fj_memory_dir`）
 - transcript は `~/.claude/projects/` 配下のローカルファイルで、**マシンローカル**。複数マシン運用では各マシンで個別にサルベージが必要
 - 走査対象が大きいとコストが嵩む。窓を絞る（`/retro 7`）ことで軽量化できる

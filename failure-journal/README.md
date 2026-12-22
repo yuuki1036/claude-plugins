@@ -37,6 +37,7 @@ candidates 方式を採る理由: 失敗の大半は Claude の自己訂正で�
 ## journal の保存と運用
 
 - 保存先: `.claude/failure-journal/journal.jsonl`（SessionStart hook で自動初期化）
+- worktree で `/retro` を回すと、メインのチェックアウト側の台帳を集計する（メイン側に記録が無く、worktree 側にあれば、worktree 側を読む）。読まなかった台帳の行は集計に入らず、候補の催促も消えない。メイン側・今の dir・今の作業ツリーの根のうち、読まなかった側にしか無い行があれば警告を出す（ほかの worktree の台帳は見ない）。`--separate-git-dir` の repo の worktree ではメイン側を特定できないので、警告を出して worktree 側を読む。git dir の名前が `.git` なら見分けられず、警告も出ない
 - 形式: JSON Lines、**append-only**（既存行の編集・削除は禁止）
 - スキーマ:
   ```json

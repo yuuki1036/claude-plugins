@@ -62,7 +62,7 @@ jq -nc --arg ts "$ts" --arg tag "$tag" --arg target "$target" --arg ref "$ref" \
 
 `/retro` Phase 0.7 が auto memory の feedback（人が直した内容）を昇格候補として見せたときに、その結果を 1 行 append する。次の retro は、今の本文と同じ digest の行がある feedback を出さない（GitHub issue #430）。
 
-- パス: メインのチェックアウトの `.claude/failure-journal/memory-reviews.jsonl`（append-only。worktree で回しても同じ台帳を使う）
+- パス: メインのチェックアウトの `.claude/failure-journal/memory-reviews.jsonl`（append-only。worktree で回しても同じ台帳を使う。bare repo などメインを引けない worktree では、`scripts/lib/paths.sh` の `fj_reviews_dir` が返す、worktree どうしで共有される dir に置く）
 - スキーマ: `{"reviewed_at":"<ISO8601 UTC>","file":"<memory のファイル名>","digest":"<本文の sha256>","verdict":"accepted|rejected","target":"convention|postcondition|hook|skill|none"}`
   - `target` は昇格先。`accepted` の行には必ず書き、`rejected` の行では省いてよい。`none` は `rejected` の行にだけ書く
   - **本文は書かない**。memory はマシンごと・プロジェクトごとに repo の外にあり、台帳から本文を辿れなくてよい
@@ -98,7 +98,7 @@ jq -nc --arg ts "$ts" --arg tag "$tag" --arg target "$target" --arg ref "$ref" \
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/tag-split-lookup.sh"
 ```
 
-exit 0 が回答（宣言 0 件を含む）、exit 2 は判定不能（jq 不在・壊れた行・引数不正）。**exit 2 を「分割なし」と読まない。**
+exit 0 が回答（宣言 0 件を含む）、exit 2 は判定不能（jq 不在・壊れた行・読まなかった台帳にしか無い宣言・引数不正）。**exit 2 を「分割なし」と読まない。**
 
 > **壊れた行で止める（fail-loud）のは意図的**。宣言を 1 行落とすと「分割されていない」に化けて起票側が黙って umbrella へ寄せ、issue #195 の状態へ戻る。集計側（`retro-aggregate.sh`）が壊れた行を飛ばすのと非対称なのは、あちらは落ちてもレポートの 1 フィールドが欠けるだけだから。
 
