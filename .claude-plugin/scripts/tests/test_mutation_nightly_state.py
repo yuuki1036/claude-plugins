@@ -549,6 +549,49 @@ class AdvanceTest(unittest.TestCase):
                 self.assertEqual(json.loads((d / "out.json").read_text(encoding="utf-8"))["base"], want_base)
 
 
+class CheckRanTest(unittest.TestCase):
+    """check-ran — 失敗した晩の理由が生存だけのときに限って exit 0（それ以外は run を赤のまま残す）."""
+
+    def run_check(self, summary) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "s.json"
+            if summary is not None:
+                path.write_text(summary if isinstance(summary, str) else json.dumps(summary), encoding="utf-8")
+            return subprocess.run([sys.executable, str(SCRIPT), "check-ran", "--summary", str(path)],
+                                  capture_output=True, text=True, env=scrub())
+
+    def summary(self, **over) -> dict:
+        return {"survived": 1, "aborted": False, "unexecuted_budget": 0,
+                "keys_all": ["a", "b"], "keys_executed": ["a"], **over}
+
+    def test_survivors_alone_are_not_a_failure(self):
+        for name, summary in (("回し切った", self.summary()),
+                              ("予算で打ち切った（翌晩に持ち越す）", self.summary(unexecuted_budget=5))):
+            with self.subTest(name):
+                self.assertEqual(self.run_check(summary).returncode, 0)
+
+    def test_a_night_that_did_not_run_stays_red(self):
+        for name, summary, why in (
+                ("集計が無い", None, "集計が無いか壊れている"),
+                ("JSON でない", "{", "集計が無いか壊れている"),
+                ("キーが無い", {"survived": 1, "aborted": False}, "集計が無いか壊れている"),
+                ("中断した", self.summary(aborted=True), "中断した"),
+                ("中断の有無が分からない", self.summary(aborted=None), "中断した"),
+                ("生存 0", self.summary(survived=0), "生存が無いのに"),
+                ("生存が数でない", self.summary(survived=True), "生存が無いのに"),
+                ("生存の欄が文字列", self.summary(survived="1"), "生存が無いのに")):
+            with self.subTest(name):
+                res = self.run_check(summary)
+                self.assertEqual(res.returncode, 1, res.stderr)
+                self.assertIn("::error::", res.stdout)
+                self.assertIn(why, res.stdout)
+
+    def test_the_summary_argument_is_required(self):
+        res = subprocess.run([sys.executable, str(SCRIPT), "check-ran"], capture_output=True, text=True,
+                             env=scrub())
+        self.assertEqual(res.returncode, 2)
+
+
 class WorkflowWiringTest(unittest.TestCase):
     """スクリプトの定数とワークフローの配線が食い違うと、毎晩黙って 24h 窓へ戻る."""
 
@@ -609,6 +652,19 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertIn('"${state_args[@]}"', rep)
         self.assertIn("${STATE_LOST:+--state-lost}", rep)
         self.assertIn("${STATE_HOLD:+--state-held}", rep)
+
+    def test_a_failed_night_is_red_unless_the_survivors_were_reported(self):
+        """continue-on-error で生存の晩を緑にする分、書けなかった晩・回せなかった晩を赤に戻す step が要る."""
+        self.assertIn("continue-on-error: true", self.step("mutation-test"))
+        self.assertEqual(len(re.findall(r"(?m)^ +continue-on-error:", self.yml)), 1)
+        self.assertIn("id: report\n", self.step("report"))
+        last = self.step("fail-unless-reported")
+        # report より前に置くと steps.report.outcome が空になり、生存の晩が毎回赤になる
+        self.assertLess(self.yml.index("- name: report\n"), self.yml.index("- name: fail-unless-reported\n"))
+        for needle in ("!cancelled()", "steps.mut.outcome == 'failure'",
+                       "REPORT_OUTCOME: ${{ steps.report.outcome }}", '"$REPORT_OUTCOME" != success',
+                       "mutation-nightly-state.py check-ran --summary mutation-summary.json"):
+            self.assertIn(needle, last)
 
     def test_no_env_sentinel_is_compared_with_zero(self):
         """`if:` は型が違えば数値に寄せ、未設定の env（null）は 0 になる。`env.X != '0'` は未設定の晩に偽で、
