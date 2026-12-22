@@ -26,6 +26,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 STAGES = (1, 2, 3, 5, 6, 7, 8)
 SEVERITY = {1: "Critical", 2: "Critical", 3: "Critical", 5: "Warning", 6: "Warning", 7: "Info", 8: "Warning"}
@@ -83,9 +84,24 @@ PREMISE_START_RE = re.compile(r"^ {2,}- 前提[:：]")
 NO_SOURCE = ("", "-", "なし", "不明", "未確認")
 LAST_UPDATED_RE = re.compile(r"^last_updated: (\d{4}-\d{2}-\d{2})$", re.ASCII)
 DATE_ARG_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)
-# URL の ASCII の文字を取る（全角の括弧や後ろの日本語を URL に含めない）。半角の括弧は URL の中の `(...)` を
-# 残すために受け、閉じ括弧が開き括弧より多いぶんは末尾から外す（`（https://x/a）` ではなく `(https://x/a)` と書いた回）
-URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#@!$&*+,;=%()\[\]']+")
+HTTP = r"(?i:https?)://"
+# 「参照ソース」の URL。前の候補から順に試す
+URL_RE = re.compile(
+    # リンクの表示名。URL が書いてあっても、確かめるのは宛先だけにする（`https://a.example/...` のような略記もある）
+    rf"\[(?:[^\[\]]|\[[^\[\]]*\])*(?=\]\(\s*<?{HTTP})"
+    # `<URL>` と `](URL)` は閉じる記号までが URL なので、日本語も含める。空白を書けるのは `](<URL>)` だけ
+    rf"|\]\(\s*<(?P<dest>{HTTP}[^<>]+)>"
+    # `<URL|表示名>` は Slack から貼った形。表の中では `|` を `\|` と書く
+    rf"|<(?P<angle>{HTTP}(?:[^\s<>|\\]|\\(?!\|))+)(?:\\?\|[^<>]*)?>"
+    rf"|\]\(\s*(?P<link>{HTTP}(?:[^\s()<>\\]|\\\S|\((?:[^\s()<>]|\([^\s()<>]*\))*\))+)(?=\s*\)|\s+[\"'(])"
+    # 囲みの無い URL は ASCII の文字だけを取る（全角の括弧や後ろの日本語を URL に含めない）
+    rf"|(?P<bare>{HTTP}[A-Za-z0-9\-._~:/?#@!$&*+,;=%()\[\]']*)")
+# 囲みの無い URL の後ろに空白なしで続く、リンクか括弧書きの URL
+NEXT_LINK_RE = re.compile(rf"\[[^\[\]]*\]\(\s*<?{HTTP}|\({HTTP}")
+# `*` や `)` の直後にこれが続けば、記法の閉じではなく URL の途中とみなす
+URL_GOES_ON = r"\.?[A-Za-z0-9/%?=&#-]"
+BARE_TAIL_RE = re.compile(r"(?:[.,;:'*(\[]|~~)+$")
+ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
 FIX = {
     "parse.frontmatter": "frontmatter（先頭の --- から次の --- まで）を format-spec.md 10 節の形に直す",
@@ -139,12 +155,97 @@ def ids(text: str, prefix: str) -> list[int]:
     return [int(m) for m in re.findall(rf"{prefix}(\d+)", text)]
 
 
-def trim_url(url: str) -> str:
-    url = url.rstrip(".,;:'")
-    for open_, close in (("(", ")"), ("[", "]")):
-        while url.endswith(close) and url.count(close) > url.count(open_):
-            url = url[:-1].rstrip(".,;:'")
-    return url
+def cut_bare_url(raw: str, before: str) -> str:
+    """囲みの無い URL を、隣の記法の手前で切る。before は同じ行の、URL より前の部分."""
+    # URL の中にも `**` や `_` はありうるので、URL の直前で開いた強調だけを閉じる
+    marks = re.findall(r"\*+|_+|~~", re.sub(r"^\s*[*+-]\s", "", before))
+    if marks and before.endswith(marks[-1]) and marks.count(marks[-1]) % 2:
+        mark, ch = re.escape(marks[-1]), re.escape(marks[-1][0])
+        if m := re.search(rf"(?<!{ch}){mark}(?!{ch}|{URL_GOES_ON})", raw):
+            raw = raw[:m.start()]
+    if m := NEXT_LINK_RE.search(raw):
+        raw = raw[:m.start()]
+    # `?u=https://a,https://b` のカンマは値の区切りとみなす
+    if (m := re.search(rf"[,;]+(?={HTTP})", raw)) and not re.search(rf"={HTTP}", raw[:m.start()]):
+        raw = raw[:m.start()]
+    opened: list[int] = []
+    for i, ch in enumerate(raw):
+        if ch in "([":
+            opened.append(i)
+        elif ch in ")]":
+            pair = "()" if ch == ")" else "[]"
+            if opened and raw[opened[-1]] == pair[0]:
+                opened.pop()
+            elif before.count(pair[0]) > before.count(ch) or not re.match(URL_GOES_ON, raw[i + 1:]):
+                raw = raw[:i]
+                break
+    if opened and opened[0] < len(raw):
+        raw = raw[:opened[0]]
+    return BARE_TAIL_RE.sub("", raw)
+
+
+def ascii_host(host: str) -> str:
+    """日本語などのホスト名を xn-- の形にする."""
+    labels = []
+    for label in re.split("[.。．｡]", host):
+        if re.search("[ßς\u200c\u200d]", label):
+            # 標準の idna は旧規格で、ß を ss に変えるなど別のドメインにしてしまう
+            labels.append("xn--" + label.lower().encode("punycode").decode("ascii"))
+        else:
+            labels.append(label.encode("idna").decode("ascii") if label else "")
+    return ".".join(labels)
+
+
+def request_url(url: str) -> str | None:
+    """curl に渡す形。ASCII だけにし、シェルのシングルクォートを閉じる ' と curl が展開する [] {} も %XX にする.
+
+    ホストの [] は IPv6 のアドレスなので残す。ホストが無ければ確かめようがないので None。
+    """
+    scheme, user, host, port, rest = re.fullmatch(
+        rf"({HTTP})((?:[^/?#]*@)?)([^/?#]*?)((?::\d*)?)((?:[/?#].*)?)", url).groups()
+    if not host:
+        return None
+    if not host.isascii():
+        try:
+            host = ascii_host(host)
+        except UnicodeError:
+            pass  # ホスト名として成り立たない。下で %XX にして渡す
+    return (scheme + quote(user, safe="%:@") + quote(host, safe="%:[]") + port
+            + quote(rest, safe="%/:?#@!$&*+,;=()~"))
+
+
+def is_truncated(url: str, dropped: str, after: str) -> bool:
+    """囲みの無い URL の直後の文字が、URL の続きか本文かを決められないか.
+
+    dropped は URL の末尾から外した文字、after はその後ろの行末まで。
+    """
+    # 強調の閉じや引用符を外した回は、そこで URL が終わっている。`Category:日本` のような記号と開き括弧は続きでもありうる
+    if not re.fullmatch(r"[.,;:]*|[(\[](?!.*://).*", dropped):
+        return False
+    # 句読点と括弧は isalnum が偽で、URL の終わりとみなす
+    if after[:1].isalnum() or after[:1] in ("{", "\\"):
+        return True
+    # `A・B` のような名前の途中の記号と、`/「設計」` のように値が始まる位置のかぎ括弧は、続きに数える
+    return bool(re.match(rf"[・〜～](?!{HTTP})\w", after) or (url[-1] in "/=" and re.match("[「『【〈《〔]", after)))
+
+
+def find_urls(line: str) -> list[dict]:
+    found = []
+    pos = 0
+    while m := URL_RE.search(line, pos):
+        pos = m.end()
+        truncated = False
+        if m["bare"]:
+            url = cut_bare_url(m["bare"], line[:m.start()])
+            pos = m.start() + len(url)
+            truncated = is_truncated(url, m["bare"][len(url):], line[m.end():])
+            if url.endswith("://") and not truncated:
+                continue
+        elif not (url := ESCAPE_RE.sub(r"\1", m["dest"] or m["angle"] or m["link"] or "")):
+            continue
+        url = url.replace("&amp;", "&")
+        found.append({"url": url, "request_url": request_url(url), "truncated": truncated})
+    return found
 
 
 def strip_comments(text: str) -> list[tuple[int, str]]:
@@ -215,7 +316,7 @@ class Checker:
                 sections[current].append((no, line))
                 if current == "参照ソース":
                     # 段 4 は curl で LLM が回す。コメントを除いた後の URL を渡し、前処理を 2 か所に書かない
-                    self.source_urls += [{"line": no, "url": trim_url(u)} for u in URL_RE.findall(line)]
+                    self.source_urls += [{"line": no, **u} for u in find_urls(line)]
         for name in REQUIRED_SECTIONS:
             found = heads.get(name, [])
             if not found:
