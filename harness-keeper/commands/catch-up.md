@@ -9,6 +9,7 @@ allowed-tools:
   - Bash
   - AskUserQuestion
   - Agent
+  - ToolSearch
 argument-hint: "[version-range | --unattended]"
 ---
 

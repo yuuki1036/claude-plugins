@@ -17,7 +17,7 @@
   ],
   "properties": {
     "lastCatchUpVersion": {
-      "description": "前回キャッチアップ時の Claude Code バージョン（差分範囲の起点）",
+      "description": "CHANGELOG を読み終えたとみなせる Claude Code の版（差分範囲の起点。前回の回で動いていた版より古いことがある）",
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },

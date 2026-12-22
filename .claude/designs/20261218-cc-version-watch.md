@@ -3,7 +3,7 @@ id: 20261218-cc-version-watch
 title: CC の版の見張り（cc-catch-up の無人モードと組み込み /code-review の版ごとの集計）
 status: approved
 phase: current
-last-validated: 2026-12-18
+last-validated: 2026-12-22
 supersedes: []
 superseded-by: null
 issue: "#706"
@@ -24,7 +24,7 @@ GitHub #706。#691 で self-review の中核を組み込みの `/code-review` �
 
 ## ゴール / 非ゴール
 
-- **ゴール**: 予定タスクから cc-catch-up を無人で回せるようにする。版が上がった日だけ動き、組み込みの `/code-review` への影響をレポートに出す。metrics-update で、版ごとの組み込みの動きを前の版と比べられるようにする
+- **ゴール**: 予定タスクから cc-catch-up を無人で回せるようにする。差分キャッチアップは版が上がった日だけ回し、組み込みの `/code-review` への影響をレポートに出す（デスクトップアプリのツールの比較は毎回 / GitHub #740）。metrics-update で、版ごとの組み込みの動きを前の版と比べられるようにする
 - **非ゴール**:
   - 予定タスクそのものは作らない。持続する設定なので、利用者が承認してから置く
   - recall fixture の回し直し（#706 の 5.）。有料なので、回すかはそのときに決める
@@ -33,7 +33,7 @@ GitHub #706。#691 で self-review の中核を組み込みの `/code-review` �
 
 ## 確定した前提
 
-- 引数は `--unattended`。command（`harness-keeper/commands/catch-up.md`）と skill（`harness-keeper/skills/cc-catch-up/SKILL.md`）の両方に書く。無人モードは差分キャッチアップだけを回し、Phase 5 のレポートで終える。Phase 6 の適用・Phase P・Phase 7 の本体 state の更新はしない
+- 引数は `--unattended`。command（`harness-keeper/commands/catch-up.md`）と skill（`harness-keeper/skills/cc-catch-up/SKILL.md`）の両方に書く。無人モードは、デスクトップアプリのツールの比較（毎回）と差分キャッチアップ（版が上がった回）だけを回し、レポートで終える。Phase 6 の適用・Phase P・Phase 7 の本体 state の更新はしない
 - `builtin_run.cc_version` は、版が混在した回は None になる（`code-review/scripts/publish-review-event.sh:1608`）
 - 版は fork の transcript からしか集めていない（`code-review/scripts/measure-tokens.sh:456`・`:883`）。そのため、組み込みを起動しなかった回は版を持たない
 - 報告件数の分布には `builtin_review.returned` を使う（契約は `code-review/skills/self-review/references/step-4.md:60-62`）。`builtin_run` は件数を持たない
@@ -45,17 +45,30 @@ GitHub #706。#691 で self-review の中核を組み込みの `/code-review` �
 
 - 新規 `skills/cc-catch-up/scripts/cc-version-watch.py`（標準ライブラリのみ）。state dir の既定は `${CLAUDE_PROJECT_DIR:-$HOME}/.claude/harness-keeper`
   - `check [--state-dir] [--current]`: 今の版（既定は `claude --version`）を、無人の記録と本体の `lastCatchUpVersion` の新しい方と比べる（大小は数で比べる）。出力は `current=` `baseline=` `baseline_source=unattended|catch-up|none` `status=unchanged|changed|first|downgraded`、changed と first の回は `report_path=`。exit 0 は判定できた回（どの status でも）、2 は判定できない回。壊れた記録（無人の記録の `schema_version` が違う回を含む）は、もう一方へ落とさずに exit 2 にする
-  - `record --version --report [--state-dir]`: レポートのファイルがあるときだけ、無人の記録を書く（一時ファイルから `os.replace`。失敗した回は一時ファイルを消す）。記録済みの版より古い版は書かずに exit 2（記録を戻さない）。同じ日に回し直した回は、日付と版で決まる同じ `report_path` を上書きし、同じ版の記録を書き直す。本体の state file は触らない
+  - `record --version --report [--state-dir]`: レポートのファイルがあるときだけ、無人の記録を書く（一時ファイルから `os.replace`。失敗した回は一時ファイルを消す）。記録済みの版より古い版は書かずに exit 2（記録を戻さない）。同じ日に回し直した回は `report_path` が同じになる。範囲が同じなら上書きし、違えば末尾へ書き足す（`covered_to` まで基準が進むと、同じ日でも範囲が変わる。先の範囲のレポートは消すと二度と作られない）。本体の state file は触らない
   - `builtin-callers [--repo]`: 組み込みの `/code-review` に固有のフラグ（`--max-findings`・`--include-pre-existing`・`--include-nits`）を、作業 repo で探す。見るのはパスに `skills`・`commands`・`agents`・`references` の dir を含む md と、`scripts` の dir を含む sh・py（`tests` の下は除く。フラグが md の説明文から消えても、引数を組み立てるスクリプトで拾う）だけで、`design-notes` の下と harness-keeper 自身のファイルは除く（CHANGELOG・README・設計書はフラグを書いていても呼び出しではない）。git の作業ツリーでは未追跡の md も見る（`.gitignore` した物は除く。git の作業ツリーで `ls-files` が失敗した回は、walk に落とさず exit 2）。判定できた回は最後に `callers=N` を必ず出し、判定できない回は exit 2
 - 無人の記録 `cc-catch-up-unattended.json`: `{schema_version: 1, lastReportedVersion, lastReportedAt, lastReportPath}`。schema ファイルは設けず、スクリプトの中で検査する。dir の `.gitignore`（`*`）が、この記録と `reports/` を git の追跡から外す
 - 新規 `references/builtin-code-review-checks.md`: CHANGELOG の項目を拾う 4 つの話題（`/code-review` そのもの・skill の起動と fork・subagent のモデルと effort の決まり方・差分の取り方。語の一致ではなく意味で拾う。言い換えた項目を落とさないため、当初の語のリストから変えた）と、確かめる 5 点の表。5 点は、fork が包む agent のモデル・effort を継ぐか／差分の範囲／level と `--max-findings` の記憶／受け付ける引数／拾える指摘の割合（有料の回帰を回すかは人が決める）
-- SKILL.md に無人モードの節を足す。流れは `init-state-dir` → `check`
+- SKILL.md に無人モードの節を足す。流れは `init-state-dir` → `app-tools`（毎回。変化があれば `reports/` に別のレポートを書く）→ `check`
   - unchanged: 1 行で終える
   - downgraded: 1 行で終える（記録しない）
   - first: 基準を記録して終える
-  - changed: baseline から current までの差分キャッチアップで Phase 1〜5 を回し、`reports/` に Write して `record` する。CHANGELOG を取れなかった回は、記録せずに終える
+  - changed: baseline から current までの差分キャッチアップで Phase 1〜5 を回し、`reports/` に Write して `record` する。CHANGELOG を取れなかった回と、範囲の版が 1 つも載っていない回（`covered_to` が `null`）は、記録せずに終える
 - Phase 3 で `builtin-callers` を回す。Phase 5 の書式に「組み込みの /code-review」の節を足す（`callers=0` の回は出さない。exit 2 の回は判定できなかったと 1 行書く）。節には、前に見落としの回帰を実測したモデルと今のモデルを比べる「モデルの世代」の行も出す（2026-12-22 決定 / GitHub #749）
 - 予定タスクのプロンプトは `/harness-keeper:catch-up --unattended` にし、README に書く。プロンプトの中では `${CLAUDE_PLUGIN_ROOT}` が展開されないので、版の比較は skill の入口でスクリプトが行う
+
+#### 名前で頼る機能への拡張（2026-12-22 決定 / GitHub #740）
+
+- `feature-refs`: CHANGELOG の項目から語を形で取り出し、作業 repo のプラグインの記述と突き合わせる。ツール名の表は持たない（表は CC の更新で古くなり、載っていない名前を黙って見落とす）
+  - 拾う形: 2 語以上の CamelCase、`<名前> tool`、`claude <サブコマンド>`、`CLAUDE_*`。前の 2 つは、CHANGELOG 全体のどこかで、その語だけの行内コードで書かれたものか、作業 repo の記述がツール名として宣言したもの（frontmatter の tools 系の欄と一覧、hook の matcher）に限る。製品名と普通の語を落とすため。CHANGELOG だけで決めると、行内コードで書かれたことの無い `Skill`・`TodoWrite` が落ちる。記述の行内コードは `<名前> tool` にだけ認める（CamelCase に認めると、`GitHub` と書いただけの repo で GitHub の項目が 37 件並んだ）
+  - 拾わない形と、直近 24 版（2.1.328〜2.1.355。見出しの無い版がある）の 2867 項目での一致数: 組み込みの `/` コマンド 185、`claude -p` 59、フラグ 20。大半が、頼っている箇所と関係の無い項目だった。hook のイベントとプラグインの変数は Phase 2 の分類が受け持つ
+  - 採った形の一致は、同じ範囲で 65 項目（1 版あたり 2〜3 件）
+  - `premises` は、版を書いて挙動を前提にした文。字面では項目と一致しないので、スクリプトは拾うだけにし、照合は skill が意味で行う
+- `app-tools`: デスクトップアプリのツール（`mcp__ccd_*`）の必須の引数と引数の一覧を、前回の記録と比べる
+  - CHANGELOG の全項目に `mcp__ccd_` は 1 度も出ず、変化は CC の版と関係なく起きる。無人の回では、版を比べる前に毎回回す
+  - 記録は `cc-catch-up-app-tools.json` に、repo（worktree どうしは同じ、repo の中の別の dir は別）と、回の種類（`unattended` / `interactive`）ごとに持つ。無人の回の記録には、対話の回にある `mcp__ccd_session__start_session` が無かった（2026-12-22 の予定タスクの transcript）。1 つの記録で比べると、無いだけのツールが消えたように見える
+  - 見えない回は、2 日以上見えたことのあるツールだけを数え、日付の違う 3 回で 1 度だけ知らせる。1 つも見えない回はツールごとには数えず、同じ条件で「比べられない回が続いている」と 1 度だけ知らせる（参照が 1 つだけの repo では、消滅がこの形でしか現れない）。文面でも消えたと断定しない
+- 無人の記録に書く版は `covered_to`（範囲の中で CHANGELOG に見出しのある最も新しい版。今の版より新しい見出しがあれば、今の版の見出しは作られないとみなして今の版）にする。`current` で記録すると、後から載った項目を読まない。手動の回の `lastCatchUpVersion` も同じにする（`check` は 2 つの新しい方を基準にするため）。CHANGELOG を取らない初回だけは `current` で記録する
 
 ### code-review（minor）
 
@@ -93,6 +106,8 @@ GitHub #706。#691 で self-review の中核を組み込みの `/code-review` �
 - [local] 「変わった」を非ゼロの exit で返さない（`set -e` の下で、呼び出し側が受け取り損ねるのを避ける）
 - [local] 今の版が基準より古い回（版を戻した回）は回さず、記録も戻さない（2026-12-18 決定）
 - [local] 基準は無人の記録と `lastCatchUpVersion` の新しい方にする。手動の catch-up で当てた範囲を無人でまた報告しない（2026-12-18 決定）
+- [local] 名前で頼る機能は、名前の表ではなく CHANGELOG の語から逆向きに拾う（2026-12-22 決定 / GitHub #740）
+- [local] アプリのツールの記録は、版の記録と別のファイルに持つ。版の記録はレポートを書いた回だけ進め、アプリのツールは版が同じ回も進めるため（2026-12-22 決定 / GitHub #740）
 - [local] 予定タスクは m1 に置く。予定タスクそのものはこの変更では作らない（2026-12-18 決定）
 
 ## 未解決事項 (open)
@@ -102,6 +117,7 @@ GitHub #706。#691 で self-review の中核を組み込みの `/code-review` �
   - 方向: (b) で始め、版ごとに起動の割合を見たくなったら (a)
   - 確定のタイミング: 前回の記録以降の起動の割合が下がったのを最初に見たとき（新しい版が無い回も metrics-update が出す）
 - デスクトップアプリの予定タスクがスラッシュコマンドを受けるか、権限の確認で止まるかは確かめていない。README に自然言語のプロンプトも併記し、最初に置いたときに確かめる
+- 無人の回で `ToolSearch` を実際に引いた実績は、まだ無い（ツールの一覧にあることだけを transcript で確かめた）。使えなければ `none-visible` になり、比べられなかったと 1 行出る。この版を入れた後の最初の予定タスクで確かめる（GitHub #740）
 - 予定タスクの環境で、PATH の `claude` の版がセッションを動かす CC の版と一致するかは確かめていない。デスクトップアプリだけのマシンでは CLI が PATH に無く、`check` が毎日 exit 2 で終わりうる。最初に置いたときに `check` の `current=` をセッションの版と比べ、違えば版の取り方を見直す
 
 ## 実装ブリッジ (Implementation Bridge)
