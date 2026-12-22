@@ -531,5 +531,395 @@ class BuiltinCallersTest(_WatchBase):
         self.assertEqual(r.returncode, 2)
 
 
+class _RepoBase(_WatchBase):
+    def put(self, rel: str, text: str) -> None:
+        p = self.root / "repo" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def plugin(self, name: str, body: str, rel: str = "skills/s/SKILL.md") -> None:
+        self.put("%s/.claude-plugin/plugin.json" % name, json.dumps({"name": name}))
+        self.put("%s/%s" % (name, rel), body)
+
+
+class FeatureRefsTest(_RepoBase):
+    """CHANGELOG の項目 × 各プラグインが名前で頼る機能（GitHub issue #740）."""
+
+    CHANGELOG = (
+        "# Changelog\n\n## 2.1.12\n\n- Fixed long ListAgents results hiding sessions\n- Fixed GitHub login\n"
+        "\n## 2.1.10\n\n- Added `effort` to the Agent tool\n- Fixed `claude plugin prune` crash\n"
+        "\n## 2.1.9\n\n- Added `ListAgents`, `Agent`, `SessionStart` and `ToolSearch`\n"
+        "- `CLAUDE_PLUGIN_ROOT` and `CLAUDE_CONFIG_DIR` are now read\n- Added `claude plugin list --json`\n")
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.root / "repo").mkdir()
+
+    def refs(self, after: str = "2.1.9", to: str = "2.1.12", changelog: str | None = None) -> dict:
+        r = self.run_refs(after, to, changelog)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def run_refs(self, after: str, to: str, changelog: str | None = None) -> subprocess.CompletedProcess[str]:
+        f = self.root / "CHANGELOG-cc.md"
+        f.write_text(self.CHANGELOG if changelog is None else changelog, encoding="utf-8")
+        return self.run_watch("feature-refs", "--repo", str(self.root / "repo"), "--changelog", str(f),
+                              "--after", after, "--to", to)
+
+    @staticmethod
+    def rows(d: dict) -> list[tuple[str, list[str], list[str | None]]]:
+        return [(i["version"], i["terms"], [p["plugin"] for p in i["plugins"]]) for i in d["items"]]
+
+    def test_an_item_about_a_tool_lists_the_plugins_that_name_it(self):
+        self.plugin("hubby", "`ListAgents` を引く\n")
+        self.plugin("other", "何も頼らない\n")
+        d = self.refs()
+        self.assertEqual(self.rows(d), [("2.1.12", ["ListAgents"], ["hubby"])])
+        self.assertEqual(d["items"][0]["text"], "Fixed long ListAgents results hiding sessions")
+        self.assertEqual(d["items"][0]["plugins"][0]["files"], [os.path.join("hubby", "skills", "s", "SKILL.md")])
+        self.assertEqual((d["depends"], d["covered_to"]), (1, "2.1.12"))
+
+    def test_a_repo_that_names_nothing_has_no_section(self):
+        self.plugin("other", "GitHub に push する。SessionStart hook は ${CLAUDE_PLUGIN_ROOT} を使う\n")
+        d = self.refs(after="2.1.8")
+        self.assertEqual((d["depends"], d["items"], d["premises"]), (0, [], []))
+        self.plugin("other", "SessionStart hook は CLAUDE_CONFIG_DIR を使う\n")
+        self.assertEqual(self.refs(after="2.1.8")["depends"], 1)
+
+    def test_a_bare_name_needs_to_be_written_as_code_in_the_changelog(self):
+        self.plugin("p", "`GitHub` の PR を読む\n")
+        self.assertEqual(self.refs()["depends"], 0)
+        self.assertEqual(self.refs()["items"], [])
+        self.assertEqual(self.rows(self.refs(changelog=self.CHANGELOG + "- Added `GitHub`\n")),
+                         [("2.1.12", ["GitHub"], ["p"])])
+
+    def test_names_are_matched_next_to_japanese_but_not_inside_longer_names(self):
+        self.plugin("p", "ListAgentsX と MyListAgents\n")
+        self.assertEqual(self.refs()["items"], [])
+        self.plugin("p", "先にListAgentsを引く\n")
+        self.assertEqual(len(self.refs()["items"]), 1)
+
+    def test_a_one_word_tool_needs_the_word_tool(self):
+        self.plugin("p", "Agent を起動する\n")
+        self.assertEqual(self.refs()["items"], [])
+        self.plugin("p", "the `Agent` tool\n")
+        self.assertEqual(self.rows(self.refs()), [("2.1.10", ["Agent tool"], ["p"])])
+
+    def test_a_name_the_changelog_never_writes_as_code_counts_when_a_plugin_declares_it(self):
+        log = "## 2.1.12\n\n- Fixed the Skill tool and TodoWrite\n- The tool is faster\n"
+        self.plugin("p", "The tool。Skill tool で呼び、TodoWrite に書く\n")
+        self.assertEqual(self.refs(changelog=log)["items"], [])
+        both = [("2.1.12", ["Skill tool", "TodoWrite"], ["p"])]
+        self.plugin("p", "---\nallowed-tools:\n  - Skill\n  - TodoWrite\n---\nThe tool。Skill tool で呼ぶ\n")
+        self.assertEqual(self.rows(self.refs(changelog=log)), both)
+        for line in ("tools: Skill, TodoWrite", 'allowed-tools: ["Skill", "TodoWrite(a:*)"]', "tools:\n  - Skill(x:*)\n  - TodoWrite"):
+            with self.subTest(line=line):
+                self.plugin("p", "---\n%s\n---\nSkill tool で呼ぶ。TodoWrite\n" % line)
+                self.assertEqual(self.rows(self.refs(changelog=log)), both)
+        self.plugin("p", "`Skill` tool で呼ぶ\n\n- TodoWrite\n")
+        self.assertEqual(self.rows(self.refs(changelog=log)), [("2.1.12", ["Skill tool"], ["p"])])
+        self.plugin("p", '{"matcher": "Edit|TodoWrite"}', "hooks/hooks.json")
+        self.assertEqual(self.rows(self.refs(changelog=log)), both)
+
+    def test_every_tool_in_a_list_is_a_name(self):
+        log = "## 2.1.12\n\n- Fixed `Glob`, WebFetch and `Bash` tools\n- Added `Glob`\n- Added `Bash`\n"
+        for text in ("the Glob tool\n", "the Glob / Read tools\n", "`Glob`・`Read` ツール\n"):
+            with self.subTest(text=text):
+                self.plugin("p", text)
+                self.assertEqual(self.rows(self.refs(changelog=log)), [("2.1.12", ["Glob tool"], ["p"])])
+
+    def test_a_subcommand_passed_as_an_argument_list_is_a_name(self):
+        for code in ('run(["claude", "plugin", "prune"])\n', "spawn('claude', ['plugin', 'prune'])\n"):
+            with self.subTest(code=code):
+                self.plugin("p", code, "scripts/a.py")
+                self.assertEqual(self.rows(self.refs()), [("2.1.10", ["claude plugin prune"], ["p"])])
+
+    def test_a_long_premise_is_cut_around_its_version(self):
+        self.plugin("p", "あ" * 400 + "（CC 2.1.10 で実測）" + "い" * 400 + "\n")
+        (p,) = self.refs()["premises"]
+        self.assertIn("CC 2.1.10 で実測", p["text"])
+        self.assertEqual((len(p["text"]), p["text"][0], p["text"][-1]), (302, "…", "…"))
+
+    def test_an_env_var_with_digits_is_a_name(self):
+        self.plugin("p", "CLAUDE_CODE_DISABLE_1M_CONTEXT\n")
+        d = self.refs(changelog="## 2.1.12\n\n- Fixed CLAUDE_CODE_DISABLE_1M_CONTEXT\n")
+        self.assertEqual(self.rows(d), [("2.1.12", ["CLAUDE_CODE_DISABLE_1M_CONTEXT"], ["p"])])
+
+    def test_a_tsx_mod_is_read(self):
+        self.plugin("p", "なし\n")
+        mod = self.root / "repo" / "p" / "hooks" / "a.tsx"
+        mod.parent.mkdir(parents=True)
+        mod.write_text('if (t === "ListAgents") {}\n', encoding="utf-8")
+        self.assertEqual(self.rows(self.refs()), [("2.1.12", ["ListAgents"], ["p"])])
+
+    def test_a_bare_version_is_a_premise_only_when_the_changelog_has_it(self):
+        self.plugin("p", "v2.1.10+: ベルを鳴らす\n\nv2.1.11+: このプラグインの版\n\nv2.1.9 で直した\n")
+        self.assertEqual([p["version"] for p in self.refs()["premises"]], ["2.1.10"])
+
+    def test_a_premise_folded_over_comment_lines_is_joined(self):
+        self.plugin("p", "なし\n")
+        f = self.root / "repo" / "p" / "scripts" / "a.sh"
+        f.parent.mkdir(parents=True)
+        f.write_text("#!/bin/bash\n# 別の文。memory の dir は\n# 同じになる（CC 2.1.10 の実測）\nx=1\n# 続きでない\n",
+                     encoding="utf-8")
+        (p,) = self.refs()["premises"]
+        self.assertEqual(p["text"], "memory の dir は同じになる（CC 2.1.10 の実測）")
+        self.assertEqual(p["places"], [{"plugin": "p", "at": os.path.join("p", "scripts", "a.sh") + ":3"}])
+
+    def test_an_unused_subcommand_does_not_match_its_siblings(self):
+        self.plugin("p", "claude plugin list\n")
+        self.assertEqual(self.refs()["items"], [])
+        self.plugin("p", "claude plugin prune\n")
+        self.assertEqual(self.rows(self.refs()), [("2.1.10", ["claude plugin prune"], ["p"])])
+
+    def test_the_range_excludes_after_and_includes_to(self):
+        self.plugin("p", "ListAgents\n")
+        self.assertEqual([r[0] for r in self.rows(self.refs(after="2.1.8", to="2.1.12"))], ["2.1.12", "2.1.9"])
+        self.assertEqual([r[0] for r in self.rows(self.refs(after="2.1.9", to="2.1.12"))], ["2.1.12"])
+        self.assertEqual(self.rows(self.refs(after="2.1.9", to="2.1.11")), [])
+
+    def test_covered_to_is_the_newest_heading_until_to_can_no_longer_appear(self):
+        self.assertEqual(self.refs(to="2.1.13")["covered_to"], "2.1.12")
+        # 2.1.11 の見出しは無いが、より新しい 2.1.12 が載っている
+        self.assertEqual(self.refs(to="2.1.11")["covered_to"], "2.1.11")
+        self.assertEqual(self.refs(after="2.1.10", to="2.1.11")["covered_to"], "2.1.11")
+        self.assertIsNone(self.refs(after="2.1.12", to="2.1.13")["covered_to"])
+
+    def test_a_file_without_versions_or_a_backward_range_is_undecidable(self):
+        for args in (("2.1.9", "2.1.12", "<html></html>"), ("2.1.12", "2.1.9"), ("x", "2.1.9")):
+            with self.subTest(args=args):
+                r = self.run_refs(*args)
+                self.assertEqual((r.returncode, r.stdout), (2, ""))
+
+    def test_the_same_version_on_both_ends_is_an_empty_range(self):
+        self.plugin("p", "ListAgents\n")
+        d = self.refs(after="2.1.12", to="2.1.12")
+        self.assertEqual((d["items"], d["depends"]), ([], 1))
+
+    def test_tests_design_notes_and_harness_keeper_are_not_dependents(self):
+        self.plugin("p", "ListAgents\n", "scripts/tests/test_x.py")
+        self.plugin("p", "ListAgents\n", "references/design-notes/why.md")
+        self.plugin("p", "ListAgents\n", "CHANGELOG.md")
+        self.plugin("harness-keeper", "ListAgents\n")
+        self.assertEqual(self.refs()["depends"], 0)
+        self.plugin("p", "ListAgents\n", "scripts/x.py")
+        self.assertEqual(self.refs()["depends"], 1)
+
+    def test_hook_matchers_and_mods_are_dependents(self):
+        self.plugin("a", '{"matcher": "ListAgents"}', "hooks/hooks.json")
+        self.plugin("b", 'if (tool === "ListAgents") {}', "hooks/band.ts")
+        self.assertEqual(self.rows(self.refs()), [("2.1.12", ["ListAgents"], ["a", "b"])])
+
+    def test_premises_older_than_to_are_listed_and_copies_are_merged(self):
+        self.plugin("a", "# compaction でも走る（CC 2.1.10+ / GitHub issue #1）。\nx=1\n", "hooks/a.sh")
+        self.plugin("b", "x=1\n# compaction でも走る（CC 2.1.10+ / GitHub issue #22）。\n", "hooks/b.sh")
+        self.plugin("c", "前の文。Claude Code 2.1.12 で実測。後の文\n")
+        self.plugin("d", "SDK 2.1.10 の話\n")
+        premises = self.refs(to="2.1.12")["premises"]
+        self.assertEqual([(p["version"], [(x["plugin"], x["at"]) for x in p["places"]]) for p in premises],
+                         [("2.1.10", [("a", os.path.join("a", "hooks", "a.sh") + ":1"),
+                                      ("b", os.path.join("b", "hooks", "b.sh") + ":2")])])
+        self.assertEqual([(p["version"], p["text"]) for p in self.refs(to="2.1.13")["premises"]][1],
+                         ("2.1.12", "Claude Code 2.1.12 で実測"))
+
+
+class AppToolsTest(_RepoBase):
+    """アプリのツールの比較. 見えないだけの回を「消えた」と知らせない（GitHub issue #740）."""
+
+    A, B = "mcp__ccd_side__list_groups", "mcp__ccd_session__start"
+    DEF = {"required": ["id"], "properties": ["id", "name"]}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.plugin("hubby", "`%s` と `%s`。`mcp__ccd_side__*` と `mcp__other__x` は数えない\n" % (self.A, self.B))
+        self.record = self.state_dir / "cc-catch-up-app-tools.json"
+
+    def compare(self, day: int, observed: dict, *args: str, kind: str = "unattended"):
+        f = self.root / "observed.json"
+        f.write_text(json.dumps(observed), encoding="utf-8")
+        return self.run_watch("app-tools", "compare", "--repo", str(self.root / "repo"), "--state-dir",
+                              str(self.state_dir), "--kind", kind, "--observed", str(f),
+                              "--today", "2026-01-%02d" % day, *args)
+
+    def out(self, day: int, a: dict | None, b: dict | None, *args: str, kind: str = "unattended") -> dict:
+        r = self.compare(day, {self.A: a, self.B: b}, *args, kind=kind)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_list_names_the_referenced_app_tools(self):
+        r = self.run_watch("app-tools", "list", "--repo", str(self.root / "repo"))
+        self.assertEqual(r.stdout.splitlines(), ["tool=%s" % self.B, "tool=%s" % self.A, "tools=2"])
+
+    def test_a_repo_without_app_tools_writes_nothing(self):
+        self.plugin("hubby", "なし\n")
+        r = self.compare(1, {})
+        self.assertEqual((r.returncode, json.loads(r.stdout)["status"]), (0, "no-refs"))
+        self.assertFalse(self.record.exists())
+
+    def test_a_tool_that_was_never_visible_is_only_listed_as_not_compared(self):
+        for day in range(1, 7):
+            o = self.out(day, self.DEF, None)
+            self.assertEqual((o["status"], o["changes"], o["not_compared"]), ("same", [], [self.B]))
+
+    def test_missing_is_reported_once_on_the_third_day(self):
+        self.out(1, self.DEF, self.DEF)
+        self.out(2, self.DEF, self.DEF)
+        self.assertEqual(self.out(3, None, self.DEF)["status"], "same")
+        self.assertEqual(self.out(4, None, self.DEF)["status"], "same")
+        self.assertEqual(self.out(4, None, self.DEF)["status"], "same")
+        o = self.out(5, None, self.DEF)
+        self.assertEqual((o["status"], o["recorded"]), ("changed", False))
+        self.assertEqual([(c["tool"], c["kind"], c["last_seen"], c["days"]) for c in o["changes"]],
+                         [(self.A, "missing", "2026-01-02", 3)])
+        # 知らせて記録するまでは、次の回も同じ変化を出す
+        report = self.state_dir / "r.md"
+        report.write_text("x", encoding="utf-8")
+        self.assertTrue(self.out(6, None, self.DEF, "--record", "--report", str(report))["recorded"])
+        self.assertEqual(self.out(7, None, self.DEF)["status"], "same")
+
+    def test_seeing_the_tool_again_restarts_the_count(self):
+        self.out(1, self.DEF, self.DEF)
+        self.out(2, self.DEF, self.DEF)
+        for day, a in ((3, None), (4, None), (5, self.DEF), (6, None), (7, None)):
+            self.assertEqual(self.out(day, a, self.DEF)["status"], "same", day)
+        self.assertEqual(self.out(8, None, self.DEF)["status"], "changed")
+
+    def test_a_tool_seen_on_a_single_day_is_never_reported_missing(self):
+        self.out(1, self.DEF, self.DEF)
+        self.out(1, self.DEF, self.DEF)
+        for day in range(2, 8):
+            o = self.out(day, None, self.DEF)
+            self.assertEqual((o["status"], o["not_compared"]), ("same", [self.A]), day)
+
+    def kind_record(self, kind: str = "unattended") -> dict:
+        (kinds,) = json.loads(self.record.read_text(encoding="utf-8"))["repos"].values()
+        return kinds[kind]
+
+    def test_runs_that_see_nothing_are_reported_once_and_never_as_missing(self):
+        self.out(1, self.DEF, self.DEF)
+        self.out(2, self.DEF, self.DEF)
+        tools = self.kind_record()["tools"]
+        for day in (3, 4, 4):
+            o = self.out(day, None, None)
+            self.assertEqual((o["status"], o["changes"], o["last_compared"]), ("none-visible", [], "2026-01-02"))
+        report = self.state_dir / "r.md"
+        report.write_text("x", encoding="utf-8")
+        o = self.out(5, None, None, "--record", "--report", str(report))
+        self.assertEqual((o["status"], o["recorded"]), ("changed", True))
+        self.assertEqual([(c["tool"], c["kind"], c["last_seen"], c["days"], c["file_count"]) for c in o["changes"]],
+                         [(None, "none-visible", "2026-01-02", 3, 1)])
+        self.assertEqual(self.out(6, None, None)["status"], "none-visible")
+        self.assertEqual(self.kind_record()["tools"], tools)
+        # 1 つでも見えたら数え直す
+        self.assertEqual(self.out(7, self.DEF, self.DEF)["status"], "same")
+        self.assertEqual([self.out(d, None, None)["status"] for d in (8, 9, 10)],
+                         ["none-visible", "none-visible", "changed"])
+
+    def test_seeing_nothing_from_the_start_writes_nothing(self):
+        for day in range(1, 6):
+            self.assertEqual(self.out(day, None, None)["status"], "none-visible")
+        self.assertFalse(self.record.exists())
+
+    def test_another_repo_keeps_its_own_record(self):
+        self.out(1, self.DEF, self.DEF)
+        other = self.root / "other" / "p" / "skills" / "s"
+        other.mkdir(parents=True)
+        (other / "SKILL.md").write_text("`%s`\n" % self.A, encoding="utf-8")
+        f = self.root / "o.json"
+        f.write_text(json.dumps({self.A: self.DEF}), encoding="utf-8")
+        r = self.run_watch("app-tools", "compare", "--repo", str(self.root / "other"), "--state-dir",
+                           str(self.state_dir), "--kind", "unattended", "--observed", str(f), "--today", "2026-01-02")
+        self.assertIsNone(json.loads(r.stdout)["last_compared"], r.stderr)
+        o = self.out(3, self.DEF, {"required": ["id", "name"], "properties": ["id", "name"]})
+        self.assertEqual([(c["tool"], c["required_added"]) for c in o["changes"]], [(self.B, ["name"])])
+
+    def test_required_and_removed_arguments_are_changes_but_a_new_optional_one_is_not(self):
+        self.out(1, self.DEF, self.DEF)
+        self.assertEqual(self.out(2, {"required": ["id"], "properties": ["id", "name", "color"]}, self.DEF)["status"],
+                         "same")
+        o = self.out(3, {"required": ["color"], "properties": ["id", "color"]}, self.DEF)
+        self.assertEqual(o["status"], "changed")
+        c = o["changes"][0]
+        self.assertEqual((c["tool"], c["kind"], c["required_added"], c["required_removed"], c["properties_removed"]),
+                         (self.A, "params", ["color"], ["id"], ["name"]))
+        self.assertEqual((c["files"], c["file_count"]), ([os.path.join("hubby", "skills", "s", "SKILL.md")], 1))
+        self.assertTrue(o["report_path"].endswith("2026-01-03-app-tools.md"))
+
+    def test_unattended_changes_are_recorded_only_with_a_written_report(self):
+        self.out(1, self.DEF, self.DEF)
+        new = {"required": ["id", "name"], "properties": ["id", "name"]}
+        before = self.record.read_bytes()
+        for args in (("--record",), ("--record", "--report", str(self.root / "missing.md"))):
+            r = self.compare(2, {self.A: new, self.B: self.DEF}, *args)
+            self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertEqual(self.record.read_bytes(), before)
+        report = self.state_dir / "r.md"
+        report.write_text("x", encoding="utf-8")
+        self.assertEqual(self.out(2, new, self.DEF, "--record", "--report", str(report))["status"], "changed")
+        self.assertEqual(self.out(3, new, self.DEF)["status"], "same")
+
+    def test_the_two_kinds_of_run_keep_separate_records(self):
+        self.out(1, self.DEF, self.DEF, kind="interactive")
+        o = self.out(2, self.DEF, None)
+        self.assertEqual((o["last_compared"], o["not_compared"]), (None, [self.B]))
+        new = {"required": [], "properties": ["id"]}
+        o = self.out(3, self.DEF, new, "--record", kind="interactive")
+        self.assertEqual((o["status"], o["recorded"], o["last_compared"]), ("changed", True, "2026-01-01"))
+        self.assertNotIn("report_path", o)
+        self.assertEqual(self.out(4, self.DEF, None)["not_compared"], [self.B])
+
+    def test_worktrees_share_a_record_but_directories_in_a_repo_do_not(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                           check=True, capture_output=True)
+
+        def last(path):
+            r = self.run_watch("app-tools", "compare", "--repo", str(path), "--state-dir", str(self.state_dir),
+                               "--kind", "unattended", "--observed", str(f), "--today", "2026-01-02")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout)["last_compared"]
+
+        repo = self.root / "repo"
+        git("init", "-q")
+        for d in ("a", "b"):
+            p = repo / d / "p" / "skills" / "s"
+            p.mkdir(parents=True)
+            (p / "SKILL.md").write_text("`%s`\n" % self.A, encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-qm", "x")
+        git("worktree", "add", "-q", str(self.root / "wt"))
+        f = self.root / "o.json"
+        f.write_text(json.dumps({self.A: self.DEF, self.B: self.DEF}), encoding="utf-8")
+        self.assertIsNone(last(repo / "a"))
+        self.assertIsNone(last(repo / "b"))
+        self.assertIsNone(last(repo))
+        self.assertEqual(last(repo / "a"), "2026-01-02")
+        self.assertEqual(last(self.root / "wt"), "2026-01-02")
+
+    def test_a_tool_no_longer_referenced_is_dropped_from_the_record(self):
+        self.out(1, self.DEF, self.DEF)
+        self.plugin("hubby", "`%s`\n" % self.A)
+        self.out(2, self.DEF, None)
+        self.assertEqual(list(self.kind_record()["tools"]), [self.A])
+
+    def test_incomplete_or_malformed_observations_are_undecidable(self):
+        for bad in ({self.A: self.DEF}, [], {self.A: self.DEF, self.B: {"required": []}},
+                    {self.A: self.DEF, self.B: {"required": [1], "properties": []}}):
+            with self.subTest(bad=bad):
+                r = self.compare(1, bad)
+                self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertFalse(self.record.exists())
+
+    def test_a_broken_record_is_undecidable_and_kept(self):
+        for raw in ("{", '{"schema_version": 2, "repos": {}}', '{"schema_version": 1, "repos": {"r": {"unattended": {}}}}',
+                    '{"schema_version": 1, "repos": {"r": {"unattended": {"last_compared": "2026-01-01", "blind_days": 0,'
+                    ' "last_blind": null, "blind_notified": false, "tools": {"t": {"required": [["id"]], "properties": [],'
+                    ' "seen_days": 1, "misses": 0, "notified": false, "last_seen": "2026-01-01", "last_miss": null}}}}}}'):
+            with self.subTest(raw=raw):
+                self.record.write_text(raw, encoding="utf-8")
+                self.assertEqual(self.compare(1, {self.A: self.DEF, self.B: self.DEF}).returncode, 2)
+                self.assertEqual(self.record.read_text(encoding="utf-8"), raw)
+
+
 if __name__ == "__main__":
     unittest.main()

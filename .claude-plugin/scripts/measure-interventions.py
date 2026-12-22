@@ -80,18 +80,20 @@ continue・routine が多い所は、人が止まった工程を押し進めて�
 - procedures — claude-plugins の CLAUDE.md の手順の達成率（met / total）。slug が PROCEDURE_PROJECT に当たる
   この repo の checkout と worktree のセッションだけを見る（ほかのリポジトリには同じ手順が無い）。2026-12-20 決定で m1 の使い捨ての
   集計から移し、m2 でも同じ数え方で回す:
-  commit_via_helper（期間に入る `git commit` の Bash のうち、同じセッションでそれより前に dev-workflow の
+  commit_via_helper（期間に入る `git commit` のうち、同じセッションでそれより前に dev-workflow の
   git-commit-helper か commit（名前空間なしか dev-workflow:）を Skill tool か slash command で起動していたもの。セッション単位の近似で、起動の
   後に helper を通さずに打ったコミットも守った側に入る）/ issue_view_json（本文を読む `gh issue view` の
-  Bash のうち、`--json` に body を含めて読んだもの。`--json` で body を引かない view は対象外、`--comments`・
+  うち、`--json` に body を含めて読んだもの。`--json` で body を引かない view は対象外、`--comments`・
   素の view は守っていない側。`--json` は gh issue view の引数（次の区切りまで）から読む）/ pr_auto_merge（期間内に
-  `gh pr create` か、名前が create_pull_request で終わる MCP の tool で PR を作った呼び出しのうち、同じセッション
-  か、その行を resume で写したセッションで後に set_auto_merge を呼んだもの。PR を作った呼び出し 1 回で 1 件）。
+  `gh pr create` か、名前が create_pull_request で終わる MCP の tool で作った PR のうち、同じセッションか、その行を
+  resume で写したセッションで、その PR に set_auto_merge を通したもの。PR 1 本で 1 件）。
+  失敗した呼び出しと `--help`・`--dry-run` の付いたコマンドは数えず、1 つの Bash に対象のコマンドが複数あれば
+  1 つずつ数える（結果の見方は PROCEDURES の上のコメント）。
   issue_view_json は comments を、pr_auto_merge は merge_method を見ない（手順の一部だけを見る近似）。
-  コマンドは、heredoc の本文を除き、引用符の中身から空白と区切り記号を抜いてから、コマンドの位置（行頭か `;` `&` `|` `(` の後。前に置いた
+  コマンドは、heredoc の本文とシェルコメントを除き、引用符の中身から空白と区切り記号を抜いてから、コマンドの位置（行頭か `;` `&` `|` `(` の後。前に置いた
   `VAR=値`・`do` などの語と、`/opt/homebrew/bin/gh` のような絶対パスは許す）にあるものだけを見る。本文に
   書いた例やテストの文字列を数えないため。使い捨てのリポジトリ（同じコマンドに `git init` か仮の author）と、
-  commit より前の最後の `cd` か `git -C` がこの repo の外を指すコミットは対象外（行き先が絶対パス・`~`・`..`・変数で、
+  commit 自身の `git -C` か、無ければその前の最後の `cd` がこの repo の外を指すコミットは対象外（行き先が絶対パス・`~`・`..`・変数で、
   `claude-plugins` を含まないとき。相対パスは repo の中と見なす）
 - `--events EVENTS_JSONL...` — Event Bus のログ（`<project>/.claude/events.jsonl`）を読み、期間に入る行をイベント
   名ごとに数える（payload は読まない）。md では完了の印のイベントの件数を、対応する skill の起動の数で割った割合も出す
@@ -113,6 +115,7 @@ import argparse
 import collections
 import datetime as dt
 import json
+import math
 import os
 import re
 import subprocess
@@ -175,45 +178,166 @@ HOOK_TEXT_LABEL = re.compile(
 )
 UNATTRIBUTED = "(unattributed)"
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# 手順の達成率。claude-plugins の CLAUDE.md の手順のうち、tool 呼び出しの有無と引数だけで守ったかが決まる 3 本
+# 手順の達成率。claude-plugins の CLAUDE.md の手順のうち、tool の呼び出しと結果だけで守ったかが決まる 3 本。
+# 数えるのは、結果の行（tool_result）が成功（is_error でない）の呼び出しだけ（途中で止めて結果の行が無い回も除く）:
+# - Bash の成否は呼び出しごとに 1 つなので、失敗ならその中のコマンドはどれも数えない。`| tail` などで
+#   終了コードが隠れた失敗と、バックグラウンドで起動した後の失敗は見分けられず、成功に入る
+# - `||` の後のコマンドは、実行されたものとして数える（実行されたかは結果に残らない）。同じ種類のコマンドが続く
+#   `A || A` は、やり直しと見て 1 件にする
+# - PR は、結果の中の URL で 1 本ずつ数える。URL を取れない回と、作成のコマンドより URL が多くてどれを作ったか
+#   決められない回は数えない（ループの中の作成は 1 つのコマンドで何本も作るので、URL をすべて採る）
+# - auto-merge は url の指す PR だけに効き、最後に成功した設定（enabled）で決める。断られた有効化（すでにマージ
+#   できる状態の PR など）も、失敗した呼び出しなので守った側に入れない
+# git-commit-helper の起動だけは成否を見ない。
+# 数え方を変えたら PROCEDURES_VERSION を上げる（版の違う集計を --merge で足すと警告する）。1 は、結果を見ずに
+# 呼び出しだけを数えていた版で、summary.json に欄が無い
+PROCEDURES_VERSION = 2
 PROCEDURES = ("commit_via_helper", "issue_view_json", "pr_auto_merge")
 # この repo の checkout と worktree の slug（`-claude-plugins` で終わるか、その worktree）
 PROCEDURE_DIR = "claude-plugins"
 PROCEDURE_PROJECT = re.compile(r"-claude-plugins(?:$|--claude-worktrees-)")
 # dev-workflow の commit 系の skill の短い名前（Skill tool・slash のどちらも、名前空間なしで呼ばれうる）
 COMMIT_SKILLS = frozenset(("git-commit-helper", "commit", "dev-workflow:git-commit-helper", "dev-workflow:commit"))
-# コマンドの位置: 行頭か区切りの後。前に置いた `VAR=値`・`do` などの語と、絶対パスでの起動を許す
-_AT_COMMAND = r"(?:^|[;&|(]|\n)\s*(?:(?:do|then|else|time|exec|command|env|xargs)\s+|\w+=\S*\s+)*(?:\S*/)?"
+# コマンドの位置: 行頭か区切りの後。前に置いた `VAR=値`・`do` や `if` などの語・オプション付きの xargs と、絶対パスでの起動を許す
+_AT_COMMAND = (r"(?:^|[;&|(]|\n)\s*(?:(?:do|then|else|elif|if|while|until|!|\{|time|exec|command|env|"
+               r"xargs(?:\s+-(?:[EILPadns]\s+\S+|\S+))*)\s+|\w+=\S*\s+)*(?:\S*/)?")
+_GH_REPO = r"(?:(?:-R|--repo)[=\s]?\s*\S+\s+)?"  # gh のリポジトリの指定は、サブコマンドの前にも書ける
 GIT_COMMIT = re.compile(_AT_COMMAND + r"git\s+(?:-[cC]\s+\S+\s+)*commit(?![\w-])")  # commit-tree・commit-graph を除く
-ISSUE_VIEW = re.compile(_AT_COMMAND + r"gh\s+issue\s+view\b")
-PR_CREATE = re.compile(_AT_COMMAND + r"gh\s+pr\s+create\b")
+ISSUE_VIEW = re.compile(_AT_COMMAND + rf"gh\s+{_GH_REPO}issue\s+{_GH_REPO}view\b")
+PR_CREATE = re.compile(_AT_COMMAND + rf"gh\s+{_GH_REPO}pr\s+{_GH_REPO}create\b")
+NOT_EXECUTED = re.compile(r"(?:^|\s)(?:--help|-h|--dry-run)(?=\s|$)")
+PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 # 使い捨てのリポジトリの印（作って author を仮に与える）と、この repo の外を指す cd / -C。どちらのコミットも
 # この repo の手順の対象外（m1 の非遵守 23 件のうち 21 件がこれだった）
 THROWAWAY_REPO = re.compile(r"\bgit\s+init\b|-c\s+user\.(?:name|email)=|\bgit\s+config\s+user\.")
-OTHER_DIR = re.compile(r"(?:\bcd|\bgit\s+-C)\s+(\S+)")
+OWN_DIR = re.compile(r"\s-C\s+(\S+)")
 # here-string の `<<<` は heredoc ではない。開始行の残り（`> msg && git commit -F msg`）はコマンドとして残す
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.S)
-QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+# 引用の始まり・シェルコメントの始まり・引用符の外のエスケープ
+QUOTE_OR_COMMENT = re.compile(r"\\.|['\"]|(?<!\S)#", re.S)
+LOOP_START = re.compile(r"[;&|})\n]\s*do\s")
+LOOP_END = re.compile(r"[;&|})\n]\s*done\b")
 # 終了コード 0 の素の stdout が Claude の文脈に入る hookEvent（code.claude.com/docs/en/hooks「Exit code 0」）
 CONTEXT_STDOUT_EVENTS = frozenset(("SessionStart", "UserPromptSubmit", "UserPromptExpansion", "PostModelSwitch"))
 
 
-def command_text(cmd: str) -> str:
-    """heredoc の本文を除き、引用符の中身から空白と区切り記号を抜いた Bash のコマンド.
+def quote_end(text: str, i: int) -> int | None:
+    """text[i] の引用符が閉じる位置の次。二重引用符の中の `$(...)` は、その中の引用符ごとひとまとまりに読む。閉じなければ None."""
+    if text[i] == "'":
+        return text.find("'", i + 1) + 1 or None
+    i += 1
+    while i < len(text):
+        if text[i] == '"':
+            return i + 1
+        end = substitution_end(text, i + 2) if text.startswith("$(", i) else None
+        i = end or i + (2 if text[i] == "\\" else 1)
+    return None
 
-    中身の文字列がコマンドの位置に来ないようにしつつ、`cd "/path"` の行き先は残す（moves_out が読む）。
+
+def substitution_end(text: str, i: int) -> int | None:
+    """`$(` の中身が始まる i から見て、対応する `)` の次。無ければ None."""
+    depth = 1
+    while i < len(text):
+        ch = text[i]
+        end = quote_end(text, i) if ch in "'\"" else None
+        depth += (ch == "(") - (ch == ")")
+        i = end or i + (2 if ch == "\\" else 1)
+        if not depth:
+            return i
+    return None
+
+
+def command_text(cmd: str) -> str:
+    """heredoc の本文とシェルコメントを除き、引用符の中身から空白と区切り記号を抜いた Bash のコマンド.
+
+    中身の文字列がコマンドやオプションの位置に来ないようにしつつ、`cd "/path"` の行き先は残す（moves_out が読む）。
     """
-    return QUOTED.sub(lambda m: re.sub(r"[\s;&|()]", "", m.group(0)[1:-1]),
-                      HEREDOC.sub(lambda m: "<<_" + m.group(3), cmd))
+    text = HEREDOC.sub(lambda m: "<<_" + m.group(3), cmd)
+    out = []
+    i = 0
+    while m := QUOTE_OR_COMMENT.search(text, i):
+        k = m.start()
+        out.append(text[i:k])
+        end = quote_end(text, k) if text[k] in "'\"" else None
+        if end:
+            out.append(re.sub(r"^-", "_", re.sub(r"[\s;&|()]", "", text[k + 1:end - 1])))
+        elif text[k] == "#":
+            end = text.find("\n", k)
+            end = len(text) if end < 0 else end
+        else:
+            end = m.end()
+            out.append("" if m.group(0) == "\\\n" else m.group(0))
+        i = end
+    out.append(text[i:])
+    # `2>&1`・`&>` の & は区切りではない
+    return re.sub(r"[<>]&|&>", ">", "".join(out))
+
+
+def arguments(text: str) -> str:
+    """コマンドの直後から始まる text のうち、そのコマンドの引数（次の区切りまで）。`$(...)` の中の区切りでは切らない."""
+    depth = 0
+    for i, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth:
+            depth -= 1
+        elif not depth and ch in ";&|)\n":
+            return text[:i]
+    return text
+
+
+def commands(pattern: re.Pattern, cmd: str) -> list[tuple[re.Match, str]]:
+    """cmd にある pattern のコマンドすべてと、その引数。--help・--dry-run の付いたものと、`A || A` のやり直しは除く.
+
+    cmd は command_text を通したもの。
+    """
+    found = []
+    end = None
+    for m in pattern.finditer(cmd):
+        args = arguments(cmd[m.end():])
+        # やり直しは、前の一致の引数のすぐ後が `||` のもの（m は `||` の 2 文字目から始まる）
+        retry = end is not None and cmd[end:m.start() + 1] == "||"
+        executed = not NOT_EXECUTED.search(args)
+        end = m.end() + len(args) if executed else None
+        if executed and not retry:
+            found.append((m, args))
+    return found
+
+
+def in_loop(cmd: str, m: re.Match) -> bool:
+    """m のコマンドが for / while / until か xargs で繰り返されるか。cmd は command_text を通したもの."""
+    before = cmd[:m.end()]
+    return "xargs" in m.group(0) or len(LOOP_START.findall(before)) > len(LOOP_END.findall(before))
+
+
+def pr_urls(text: str) -> list[str]:
+    """text にある PR の URL（重複なし・出た順）。URL だけの行があれば、それだけを採る.
+
+    `gh pr create` は作った PR の URL を 1 行で出す。同じ Bash のほかの出力に混ざった別の PR の URL を拾わないため。
+    MCP の tool の結果（JSON の object）は、本文などに別の PR の URL を含みうるので、html_url か url だけを採る。
+    """
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        for key in ("html_url", "url"):
+            if PR_URL.fullmatch(str(data.get(key))):
+                return [data[key]]
+    alone = [x.strip() for x in text.splitlines() if PR_URL.fullmatch(x.strip())]
+    return list(dict.fromkeys(alone or PR_URL.findall(text)))
 
 
 def moves_out(cmd: str, commit: re.Match) -> bool:
-    """commit の一致の終わりまでで最後の cd / git -C が、この repo の外を指すか.
+    """commit 自身の `git -C`、無ければその前の最後の cd が、この repo の外を指すか.
 
-    `git -C <dir> commit` の -C は一致の中にあるので、終わりまでを見る。外の候補は、行き先が変数・~・絶対パス・..
-    のものだけ（相対パスは repo の中と見なす）。cmd は command_text を通したもの。
+    ほかの git の -C と、閉じた `(...)` の中の cd は、commit に効かないので見ない。外の候補は、行き先が変数・~・
+    絶対パス・.. のものだけ（相対パスは repo の中と見なす）。cmd は command_text を通したもの。
     """
-    dirs = OTHER_DIR.findall(cmd[:commit.end()])
+    before, n = cmd[:commit.start()], 1
+    while n:
+        before, n = re.subn(r"\([^()]*\)", "", before)
+    dirs = re.findall(r"\bcd\s+(\S+)", before) + OWN_DIR.findall(commit.group(0))
     return bool(dirs) and dirs[-1].startswith(("/", "~", "$", "..")) and PROCEDURE_DIR not in dirs[-1]
 
 
@@ -462,8 +586,10 @@ class Scanner:
         self.unreadable_event_lines = 0
         self.seen_event_lines: set[str] = set()
         self.procedures: dict[str, collections.Counter] = {k: collections.Counter() for k in PROCEDURES}
-        # PR を作った呼び出し（行の uuid, tool_use の id）→ その後に set_auto_merge を呼んだか
-        self.pr_rows: dict[tuple, bool] = {}
+        # 数えた呼び出しの（行の uuid, tool_use の id）。resume で写された行を二重に数えない
+        self.settled: set[tuple] = set()
+        # 期間内に作った PR の URL → 最後に成功した auto-merge の設定（時刻, 有効か）
+        self.pr_merge: dict[str, tuple[str, bool]] = {}
         self.events: list[dict] = []
         self.sessions: dict[str, dict] = {}
         self.activations: collections.Counter = collections.Counter()
@@ -541,39 +667,57 @@ class Scanner:
             return False
         return True
 
-    def count_procedures(self, st: dict, name: str, inp: dict, win: bool, key: tuple = ("", "")) -> None:
-        """CLAUDE.md の手順 3 本を tool 呼び出しから判定する（PROCEDURES）。pr_auto_merge はセッションの終わりに数える."""
+    def judge_procedures(self, st: dict, name: str, inp: dict, tid: object, ts: str, uid: object) -> None:
+        """CLAUDE.md の手順 3 本（PROCEDURES）を tool 呼び出しから判定して控える。数えるのは結果を見る settle_procedures.
+
+        結果を待たないのは、守ったかが呼び出しの時点の状態（helper を起動済みか）で決まるため。
+        """
+        found: list[tuple[str, bool]] = []
+        prs, merge = 0, None
         if name == "Bash":
-            raw = inp.get("command") if isinstance(inp.get("command"), str) else ""
-            cmd = command_text(raw)
-            commit = GIT_COMMIT.search(cmd)
-            if win and commit and not THROWAWAY_REPO.search(cmd) and not moves_out(cmd, commit):
-                self.procedures["commit_via_helper"]["total"] += 1
-                self.procedures["commit_via_helper"]["met"] += st["helper"]
-            view = ISSUE_VIEW.search(cmd)
-            if win and view:
-                # 次の区切りまでが gh issue view の引数（別のコマンドの --json を拾わない）
-                args = re.split(r"[;&|\n]", cmd[view.end():], maxsplit=1)[0]
+            cmd = command_text(inp["command"]) if isinstance(inp.get("command"), str) else ""
+            for commit, _ in commands(GIT_COMMIT, cmd):
+                if not THROWAWAY_REPO.search(cmd) and not moves_out(cmd, commit):
+                    found.append(("commit_via_helper", st["helper"]))
+            for _, args in commands(ISSUE_VIEW, cmd):
                 js = re.search(r"--json[=\s]+(\S+)", args)
                 # state・title だけを引く view は、本文を読む手順の対象外
                 if not js or "body" in js.group(1):
-                    self.procedures["issue_view_json"]["total"] += 1
-                    self.procedures["issue_view_json"]["met"] += bool(js)
-            if PR_CREATE.search(cmd):
-                self.made_pr(st, key, win)
+                    found.append(("issue_view_json", bool(js)))
+            creates = commands(PR_CREATE, cmd)
+            prs = math.inf if any(in_loop(cmd, m) for m, _ in creates) else len(creates)
         elif name.endswith("create_pull_request"):
-            self.made_pr(st, key, win)
+            prs = 1
         elif name.endswith("set_auto_merge"):
-            for k in st["prs"]:
-                if k in self.pr_rows:
-                    self.pr_rows[k] = True
+            merge = (pr_urls(str(inp.get("url"))), (ts, inp.get("enabled") is True))
+        if found or prs or merge:
+            # 写された行かは uuid で見ない（実行中に写すと、元には結果の行が無く、写した先では呼び出しの行が既出になる）
+            key = (uid, tid) if isinstance(uid, str) else None
+            st["pending"][tid] = (self.in_window(ts), key, found, prs, merge)
 
-    def made_pr(self, st: dict, key: tuple, win: bool) -> None:
-        """PR を作った呼び出しを控える。数えるのは期間に入る最初の 1 回で、resume で写した行は状態だけ進める
-        （写した先のセッションで set_auto_merge を呼んでも、元の呼び出しを守った側に数える）."""
-        st["prs"].add(key)
-        if win:
-            self.pr_rows.setdefault(key, False)
+    def settle_procedures(self, st: dict, block: dict) -> None:
+        """控えた呼び出しを、成功した結果が来たときに数える（数え方は PROCEDURES の上のコメント）."""
+        win, uid_tid, found, prs, merge = st["pending"].pop(block.get("tool_use_id"), (False, None, [], 0, None))
+        if block.get("is_error"):
+            return
+        if win and uid_tid not in self.settled:
+            if uid_tid:
+                self.settled.add(uid_tid)
+            for key, met in found:
+                self.procedures[key]["total"] += 1
+                self.procedures[key]["met"] += met
+        if prs:
+            urls = pr_urls(tool_result_text(block))
+            for url in urls if len(urls) <= prs else []:
+                st["prs"].add(url)
+                if win:
+                    self.pr_merge.setdefault(url, ("", False))
+        if merge:
+            urls, setting = merge
+            for url in urls:
+                # ファイルは時刻の順に読まないので、resume で写した古い設定で新しい設定を上書きしない
+                if url in st["prs"] and url in self.pr_merge and setting[0] >= self.pr_merge[url][0]:
+                    self.pr_merge[url] = setting
 
     def scan(self, path: Path) -> None:
         sid = path.stem
@@ -583,9 +727,10 @@ class Scanner:
         # 名前の Skill tool を 1 回呼んだら消す）/ resumed: resume の発話があった（none の判定で人の起点に数える）/
         # hook_text: このターンに届いた注入の本文（SessionStart を除く）/ hook_since_asst: 直前の assistant 行より後に
         # 届いた UserPromptSubmit の注入（次のターンへ持ち越す）
-        # helper / prs: 手順の達成率（PROCEDURES）の判定に使う、このセッションの状態（prs は PR を作った呼び出し）
+        # helper / prs: 手順の達成率（PROCEDURES）の判定に使う、このセッションの状態（prs は作った PR の URL、
+        # pending は結果を待っている呼び出し）
         st = {"human": 0, "skill": None, "skill_turn": 0, "last_asst": "", "wrap": None, "tools": {}, "slash": None, "resumed": False,
-              "helper": False, "prs": set(),
+              "helper": False, "prs": set(), "pending": {},
               "chain": False, "hook_text": [], "hook_since_asst": []}
         session = {"project": project, "in_window": False, "human": 0}
 
@@ -692,7 +837,7 @@ class Scanner:
                             elif name.endswith("wrap_up"):
                                 st["wrap"] = inp if inp.get("ask") else None
                             if procedure_scope:
-                                self.count_procedures(st, name, inp, win, (str(uid), str(b.get("id"))))
+                                self.judge_procedures(st, name, inp, b.get("id"), ts, uid)
                     continue  # mutation-ok: 外しても直後の kind != "user" の continue で同じく読み飛ばす
                 if kind != "user":
                     continue
@@ -701,6 +846,7 @@ class Scanner:
                     for b in content:
                         if not isinstance(b, dict) or b.get("type") != "tool_result":
                             continue
+                        self.settle_procedures(st, b)
                         txt = tool_result_text(b)
                         if txt.startswith(REJECTED) and win:
                             emit(ts, "reject", st["tools"].get(b.get("tool_use_id"), "(unknown)"))
@@ -864,7 +1010,8 @@ def summarize(sc: Scanner, market: frozenset[str], names: bool, args: argparse.N
         "hook_injections": {p: dict(c.most_common())
                             for p, c in sorted(injections.items(), key=lambda x: -sum(x[1].values()))},
         "procedures": {**{k: {"met": sc.procedures[k]["met"], "total": sc.procedures[k]["total"]} for k in PROCEDURES},
-                       "pr_auto_merge": {"met": sum(sc.pr_rows.values()), "total": len(sc.pr_rows)}},
+                       "pr_auto_merge": {"met": sum(on for _, on in sc.pr_merge.values()), "total": len(sc.pr_merge)}},
+        "procedures_version": PROCEDURES_VERSION,
     }
     if sc.event_counts is not None:
         events: collections.Counter = collections.Counter()
@@ -1042,6 +1189,10 @@ def by_total(d: dict) -> dict:
     return {k: (by_total(v) if isinstance(v, dict) else v) for k, v in sorted(d.items(), key=lambda x: -total(x[1]))}
 
 
+def procedures_version(summary: dict) -> int | None:
+    return summary.get("procedures_version", 1)
+
+
 def merge_warnings(parts: list[dict]) -> list[str]:
     warn = []
     for key in ("since", "until"):
@@ -1055,6 +1206,10 @@ def merge_warnings(parts: list[dict]) -> list[str]:
     if old and len(old) < len(parts):
         warn.append(f"{', '.join(old)} 番目の summary に {' / '.join(USAGE_KEYS)} が無い"
                     "（古い版の集計。これらの合算は一部のマシンだけの値）")
+    versions = {procedures_version(p) for p in parts if "procedures" in p}
+    if len(versions) > 1 or None in versions:
+        warn.append(f"手順の達成率の数え方の版が揃っていない: {sorted(map(str, versions))}（合算した達成率は使えない。"
+                    "同じ版のスクリプトで数え直す）")
     no_events = [str(i) for i, p in enumerate(parts, 1) if "events" not in p]
     if no_events and len(no_events) < len(parts):
         warn.append(f"{', '.join(no_events)} 番目の summary に events が無い（--events なしの集計）。"
@@ -1078,6 +1233,9 @@ def merge_summaries(parts: list[dict]) -> dict:
                             "first_ts": None, "last_ts": None},
                  "anonymized": all(p.get("anonymized") for p in parts),
                  "sessions": {}, "projects": {}}
+    versions = {procedures_version(p) for p in parts if "procedures" in p}
+    if versions:
+        out["procedures_version"] = versions.pop() if len(versions) == 1 else None
     for k in COUNTER_KEYS:
         if k not in OPTIONAL_KEYS or any(k in p for p in parts):
             out[k] = {}

@@ -2,6 +2,18 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.2.0] - 2026-12-22
+
+### Added
+
+- cc-catch-up のレポートに「名前で頼る機能」の節を足した。プラグインが名前で呼ぶ Claude Code の機能（`ListAgents`・`claude plugin list`・`CLAUDE_CONFIG_DIR` など）に CHANGELOG の項目が触れていれば、頼っているプラグインと確かめる点を並べる。版を書いて挙動を前提にした記述も照らす（GitHub issue #740）
+- cc-catch-up が、プラグインの呼ぶデスクトップアプリのツール（`mcp__ccd_*`）の引数を前回の記録と比べるようにした。無人モードでは CC の版が同じ日も比べる。必須の引数の増減と引数の消滅は、見つけた回に知らせる。2 日以上見えたことのあるツールが見えなくなったら、日付の違う 3 回続いたときに 1 度だけ知らせる（GitHub issue #740）
+
+### Changed
+
+- cc-catch-up が CHANGELOG を取る順を変えた。先に `gh api` で生の本文を取り、取れなければ従来どおり WebSearch と WebFetch を使う
+- 無人モードと手動の回が記録する版を、今の版から、CHANGELOG を読み終えたとみなせる版に変えた（無人モードの初回を除く）。今の版の項目が CHANGELOG に後から載っても、次の回で読める
+
 ## [2.1.4] - 2026-12-22
 
 ### Changed
