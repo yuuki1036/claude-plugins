@@ -1,6 +1,6 @@
 {
   "name": "feature-dev",
-  "version": "2.33.17",
+  "version": "2.33.18",
   "description": "コードベース理解・アーキテクチャ設計・runtime smoke test・品質レビューを 8 phase で進める機能開発ワークフロー。code-explorer / code-architect の 2 agent を内包し、型・テスト・lint の決定的オラクルゲートを高コストレビューの前に置く。Phase 6 は code-review:self-review へ --embed 委譲する。",
   "_requirements": [
     {
@@ -26,6 +26,12 @@
       "type": "cli_tool",
       "required": false,
       "description": "knowledge vault CLI。Phase 1.6 Vault Recall で横断知見を recall し architect に advisory 注入（MCP ツール search_knowledge があればそちらを優先）、どちらも無ければ skip（KNOWLEDGE_VAULT_ROOT 環境変数で vault 位置を指定）"
+    },
+    {
+      "name": "context7",
+      "type": "mcp_server",
+      "required": false,
+      "description": "Context7 MCP サーバー。Phase 4 で外部ライブラリの最新仕様を引き、要点を architect に渡す。無ければ確認を飛ばして進む"
     }
   ],
   "author": {
