@@ -2,6 +2,26 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.1.3] - 2026-12-22
+
+### Changed
+
+- cc-catch-up の effort の案内で、`medium` から比べる対象を Opus 5.6 だけから 5.5 以降に広げた。5.5 も既定が `medium` のため。`pruning-heuristics.md` の `effort: max` の 2 行にも同じ注記を付けた（GitHub issue #749）
+
+### Fixed
+
+- `three-tier-defense.md` の guardrail-protect の例に、ガード自身の設定は `protected_basenames` に書かなくても止まることを足した。`official-skills.md` の code-review の行は、context7 での裏付けが reviewer 共通の任意の手順だと分かる書き方に直した（GitHub issue #719）
+
+## [2.1.2] - 2026-12-22
+
+### Changed
+
+- cc-catch-up の references を Claude Opus 5.6 に合わせた（GitHub issue #749）。`pruning-heuristics.md` の「簡潔にさせる指示が有効に戻った」に、Opus 5.6 は 5.5 より簡潔に書くことを足した。`improvement-patterns.md` の effort の判定基準に、同じ段でも思考の量は世代で変わることと、5.6 で新しく段を決めるときは `medium` から比べることを足した
+
+### Fixed
+
+- claude-md-improver と claude-code-setup の references が、code-review から消えた specialist と focus のテンプレートを例に挙げていた（GitHub issue #719）。`meta-rules.md` と `three-tier-defense.md` の例は、guardrail-protect の hook と code-review の self-review に差し替えた。`official-skills.md` の code-review の行は、今も使っている context7（MCP）だけにした。同じ表の feature-dev の code-architect の行は、agent が context7 を呼べないので消した。`meta-rules.md` の「BLOCKER として検出できる」も、今の code-review に合わせて「規約違反として指摘できる」に改めた
+
 ## [2.1.1] - 2026-12-20
 
 ### Fixed

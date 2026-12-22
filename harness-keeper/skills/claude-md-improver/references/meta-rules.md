@@ -33,8 +33,8 @@ lint / hook / static check 設定は **追加・強化は可、削除・無効�
 
 AI agent は「テストを通すために lint rule を緩める」逃げ道を選びがち。明文化することで:
 
-- reviewer agent が骨抜き diff を BLOCKER として検出できる
-- hook 側 (例: `code-review` の `specialist-guardrail-bypass`) が機械的に検出できる
+- レビューが骨抜き diff を規約違反として指摘できる
+- hook 側 (例: 保護すると宣言した設定ファイルの編集を止める `guardrail-protect` の `pre-config-guard.sh`) が機械的に止められる
 - 人間レビューでも「justify を見せて」と差し戻せる
 
 ## 2. 静的検査優先原則（CLAUDE.md 自己問い）
