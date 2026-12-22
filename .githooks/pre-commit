@@ -194,7 +194,7 @@ if [ -n "$vocab_out" ]; then
   printf '%s\n' "$vocab_out"
 fi
 
-# **回帰テストはここでは回さない**（2026-11-08 決定 / GitHub issue #436）。CI の validate が
+# **回帰テストはここでは回さない**（2026-11-08 決定 / GitHub issue #436）。PR の CI の validate が
 # ubuntu と macOS の両方で回す。main は PR 必須なので、テストが落ちる変更はマージ前に CI が止める。
 # ここで回していた頃は、並列の作業がコミットのたびにフルスイートを回して待ち・時間切れが出ていた（#409）。
 # 手元で確かめたいときは `python3 .claude-plugin/scripts/run-tests.py` を直接走らせる

@@ -9,8 +9,8 @@
 リポジトリにすればそこを検査する（コピーも差し替え口も要らない）。検査本体は stub に
 差し替え、**ゲートの判断**（何を止めるか / 何を走らせないか / 判定不能を通すか）だけを見る。
 
-**回帰テストは pre-commit から外した**（2026-11-08 決定 / GitHub issue #436。CI が ubuntu と macOS で
-回す）。`run-tests.py` の stub は呼ばれた回数を数えるために置き、**呼ばれないこと**を確かめる。
+**回帰テストは pre-commit から外した**（2026-11-08 決定 / GitHub issue #436。PR の CI が ubuntu と
+macOS で回す）。`run-tests.py` の stub は呼ばれた回数を数えるために置き、**呼ばれないこと**を確かめる。
 """
 
 from __future__ import annotations
