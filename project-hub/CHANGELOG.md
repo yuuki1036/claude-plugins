@@ -2,6 +2,29 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.25.1] - 2026-12-22
+
+### Fixed
+
+- **`references/recheck.md` の手順で、別の PR を sub 自身の PR と取り違えないようにした**（GitHub issue #729）。base のブランチにいる sub と、作業中の別の sub と worktree を共有する sub では、ブランチから探した PR を使わない。番号から引いた PR が `MERGED` か `CLOSED` なら、続きのブランチや出し直した PR が無いかを今のブランチで確かめる
+- **sub が report に自分の PR を書いていなくても、マージ後の締めを頼むようにした**（GitHub issue #729）。待っていた PR のマージを知らせるときに sub 自身の PR もマージ済みと分かれば、同じ連絡で頼む
+- **`number` / `phrase` の PJ でも、lead の決め直しを引けるようにした**（GitHub issue #729）。これまでの引き方は `auto` の PJ の送信しか返さなかった
+- **hub-living-spec の allowed-tools に、Linear の Issue とコメントの読み取りを足した**（GitHub issue #729）
+
+## [0.25.0] - 2026-12-22
+
+### Added
+
+- **hub が連絡や sub の報告を伝える前に、今の状態を引き直す手順 `references/recheck.md` を足した**（GitHub issue #729）。記録に書かれた時点の値を、今の状態として伝える誤りが続いていた。確かめるのは次の 3 つのどれかに当たるときだけで、引用して並べるだけの回では何もしない
+  - sub に PR やブランチの操作を頼む前に、その sub の PR の `state`・`mergeable`・`mergeStateStatus` を引く。`mergeable` が `UNKNOWN` なら間を空けて引き直し、2 分たっても決まらなければ未確認と添える
+  - sub の挙げた原因・前提・費用・深刻度を述べるか、それを根拠に勧めるときは、出典を 1 つ当てるか「sub の報告で、未確認」と書く
+  - Issue の状態は本文とコメントを読んでから述べ、そこに書いてあるコードや版の状態は base のファイルで確かめる。Linear のコメントを読むため、allowed-tools に `mcp__linear__list_comments` を足した
+
+### Changed
+
+- **承認なしに送る連絡でも、relay の 1 の確かめ（報告された決定との食い違い・PR の今の状態）を通すと明記した**（GitHub issue #729）。これまでは「relay の 2・3・6 で送る」とだけ書いてあり、1 を通さずに送れる書き方だった。承認を取る方式では、承認の後にも PR の状態を引き直す
+- **brief を作るときに、Issue のコメントと、報告された決定も読むようにした**（GitHub issue #729）。これまでは Issue の本文だけを読んでいた。コメントが範囲や受け入れ条件を変えていれば、渡す前に lead に出す。sub の質問への自動の答えと、hub-living-spec の「決定の波及」もコメントを読む
+
 ## [0.24.1] - 2026-12-22
 
 ### Fixed
