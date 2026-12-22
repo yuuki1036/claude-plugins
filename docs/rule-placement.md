@@ -57,6 +57,8 @@ CLAUDE.md に書いたルールが守られていない事象が以下いずれ�
 | 公開記録（issue 本文）の典拠パス実在検証 | 5 述語すべて真陽性 0 / 発火率 19〜86% | `.claude/adr/20260817120000-citation-guard-not-mechanizable.md` |
 | 版ラベルの追随漏れ検出 | 6/6 偽陽性 | `code-review/references/design-notes/pending-optimizations.md` `## 9` |
 | 未リリース版を参照している行の検出 | 429 件中 147 件（34%）が偽陽性 | 同上 |
+| 本文の commit hash の実在検証 | 当たった 28 種類のうち真陽性 1・偽陽性 27。きっかけの amend 前の hash は、別のリポジトリの正しい hash と区別できない | `docs/session-reports/2026-12-22-hash-version-guard-measurement.md` |
+| 本文の `<plugin> 1.2.3` の版の実在検証 | 真陽性 0 / 書き込み時の偽陽性 1。実際の誤りは「実在する別の版」と 2 桁の版で、当たらない | 同上 |
 
 ## 判定基準の持ち主は 1 つ（数えるのはツール）
 
