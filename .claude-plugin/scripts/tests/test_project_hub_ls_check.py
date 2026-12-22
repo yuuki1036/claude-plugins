@@ -530,6 +530,118 @@ class TestThirdReviewFixes(LsCheckBase):
         self.assertEqual([u["url"] for u in self.check(text)["source_urls"]],
                          ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://example.com/a"])
 
+    def source_urls(self, *lines: str) -> list[dict]:
+        return self.check(doc() + "\n## 参照ソース\n\n" + "\n".join(lines) + "\n")["source_urls"]
+
+    def test_urls_are_taken_as_written(self):
+        """GitHub issue #757。期待する (url, truncated) はスクリプトの出力から作らず、手で書く."""
+        a, b = "https://a.example/x", "https://b.example/y"
+        ja = "https://example.com/docs/設計"
+        cases = {
+            f"[設計]({ja})": [(ja, False)],
+            f"<{ja}>": [(ja, False)],
+            f"[設計](<{ja}>)": [(ja, False)],
+            f'[設計]({ja} "表題")': [(ja, False)],
+            f"[{ja}]({ja})": [(ja, False)],
+            f"[{a}]({a})": [(a, False)],
+            f"[{a[:-1]}...]({a})": [(a, False)],
+            f"[{a}](./local.md)": [(a, False)],
+            f"[{a}][ref]": [(a, False)],
+            f"[A]({a})、[B]({b})": [(a, False), (b, False)],
+            f"[名前]({a}_(z))です": [(f"{a}_(z)", False)],
+            f"[閉じ忘れ]({a}": [(a, False)],
+            f"{a},{b}": [(a, False), (b, False)],
+            f"{a};{b}": [(a, False), (b, False)],
+            f"**{a}**": [(a, False)],
+            f"**{a}**です": [(a, False)],
+            f"**[A]({a})**": [(a, False)],
+            f"*{a}*": [(a, False)],
+            f"~~{a}~~": [(a, False)],
+            f"({a}),({b})": [(a, False), (b, False)],
+            f"{a}[1]": [(f"{a}[1]", False)],
+            f"https://web.example/2020/{a}": [(f"https://web.example/2020/{a}", False)],
+            ja: [("https://example.com/docs/", True)],
+            f"{a}です。": [(a, True)],
+            f"{a}。次の文": [(a, False)],
+            f"{a} です": [(a, False)],
+            f"（{a}）": [(a, False)],
+            # 隣の記法と、URL の中の同じ文字
+            "https://a.example/glob/**/x": [("https://a.example/glob/**/x", False)],
+            "https://a.example/~~b/x": [("https://a.example/~~b/x", False)],
+            f"https://p.example/?u={a},{b}": [(f"https://p.example/?u={a},{b}", False)],
+            "**出典**https://a.example/glob/**/x": [("https://a.example/glob/**/x", False)],
+            "*注*https://a.example/s?q=*&p=1": [("https://a.example/s?q=*&p=1", False)],
+            "*https://a.example/x?q=a*b*": [("https://a.example/x?q=a*b", False)],
+            "**https://a.example/x/**/b**": [("https://a.example/x/**/b", False)],
+            f"_{a}_": [(a, False)],
+            f"__{a}__です": [(a, False)],
+            f"**_{a}_**": [(a, False)],
+            f"* *{a}*(注)": [(a, False)],
+            "https://a.example/1)intro": [("https://a.example/1)intro", False)],
+            f"({a})intro": [(a, False)],
+            f"https://p.example/?u={a},[B]({b})": [(f"https://p.example/?u={a}", False), (b, False)],
+            f"**参照 {a}**": [(a, False)],
+            f"**{a}**(注)": [(a, False)],
+            f"{a},[B]({b})": [(a, False), (b, False)],
+            f"{a}({b})です": [(a, False), (b, False)],
+            f"{a}[^1]": [(a, False)],
+            f"{a}(see below)": [(a, False)],
+            f"<{a}|表示名>": [(a, False)],
+            f"[設計]( {ja} )": [(ja, False)],
+            f"[a [b] {b}]({a})": [(a, False)],
+            f"[n]({a}(b(c)設計))": [(f"{a}(b(c)設計)", False)],
+            r"[x](https://a.example/foo\_bar)": [("https://a.example/foo_bar", False)],
+            r"[x](https://a.example/a\)b)": [("https://a.example/a)b", False)],
+            r"[x](<https://a.example/foo\_bar>)": [("https://a.example/foo_bar", False)],
+            rf"| <{a}\|名前> |": [(a, False)],
+            "[x](<https://a.example/my doc.pdf>)": [("https://a.example/my doc.pdf", False)],
+            "[x](https://a.example/s?x=1&amp;y=2)": [("https://a.example/s?x=1&y=2", False)],
+            "Https://a.example/x": [("Https://a.example/x", False)],
+            # 続きが URL の一部かどうか
+            f"*{a}*です": [(a, False)],
+            f"'{a}'です": [(a, False)],
+            f"{a},次": [(a, True)],
+            "https://a.example/wiki/Category:日本": [("https://a.example/wiki/Category", True)],
+            "https://a.example/wiki/A・B": [("https://a.example/wiki/A", True)],
+            f"{a}・{b}": [(a, False), (b, False)],
+            "https://a.example/{id}/x": [("https://a.example/", True)],
+            r"https://a.example/foo\_bar": [("https://a.example/foo", True)],
+            f"{a}/（公式）": [(f"{a}/", False)],
+            f"{a}(公式)": [(a, True)],
+            "https://a.example/v1.設計": [("https://a.example/v1", True)],
+            "https://a.example/wiki/『設計』": [("https://a.example/wiki/", True)],
+            "「https://a.example/」": [("https://a.example/", False)],
+            "https://日本.example/x": [("https://", True)],
+            "https:// だけ": [],
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual([(u["url"], u["truncated"]) for u in self.source_urls(f"- {line}")], expected)
+
+    def test_request_url_is_safe_in_single_quotes(self):
+        cases = {
+            "<https://example.com/docs/設計>": "https://example.com/docs/%E8%A8%AD%E8%A8%88",
+            "<https://example.com/%E8%A8%AD?q=a&b=c#d>": "https://example.com/%E8%A8%AD?q=a&b=c#d",
+            "<https://bücher.example:8080/a>": "https://xn--bcher-kva.example:8080/a",
+            "<https://例え.テスト:8080/>": "https://xn--r8jz45g.xn--zckzah:8080/",
+            "<https://user:パス@a.example/>": "https://user:%E3%83%91%E3%82%B9@a.example/",
+            "[x](<https://a.example/my doc.pdf>)": "https://a.example/my%20doc.pdf",
+            "<https://straße.example/>": "https://xn--strae-oqa.example/",
+            "<https://[::1]:80/a[1]>": "https://[::1]:80/a%5B1%5D",
+            "<https://a.example/$(id)`id`'\"{1,2}[3]\\>":
+                "https://a.example/$(id)%60id%60%27%22%7B1,2%7D%5B3%5D%5C",
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                got = self.source_urls(f"- {line}")[0]["request_url"]
+                self.assertEqual(got, expected)
+                res = subprocess.run(["sh", "-c", f"printf %s '{got}'"], capture_output=True, text=True)
+                self.assertEqual((res.returncode, res.stdout), (0, expected))
+        for line in ("https://日本.example/x", "https://user@例え.テスト/x", "https://で始まる URL"):
+            with self.subTest(line=line):
+                self.assertEqual([(u["request_url"], u["truncated"]) for u in self.source_urls(f"- {line}")],
+                                 [(None, True)])
+
     def test_repeated_reference_is_reported_once(self):
         text = doc(oq="| OQ1 | a | open | - | 2026-12-01 |", decisions=dec(1, rel_oq="OQ1, OQ1"))
         self.assertEqual(len([f for f in self.check(text)["findings"] if f["code"] == "xref.oneway"]), 1)
