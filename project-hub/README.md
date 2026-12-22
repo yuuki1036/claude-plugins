@@ -206,7 +206,7 @@ living spec は phase ごとに到達点を持ち、実行に入ったあとも�
 | 8 | 見直された Decision の引用・出典の無い前提 | Warning |
 | 9 | 現在地サマリと実態のズレ（LLM 判断・`high` 以上） | Info |
 
-段 1-3・5-8 は `scripts/ls_check.py` が判定し、結果を JSON で返す（hub の status からも同じスクリプトを呼べるようにした）。段 1-3 で Critical が出たらファイルは壊れているので、段 9 には進まない。レポートには、見直されていない Decision の一覧（今も有効な決定）も出す。**検証を通過したときだけ** `last-validated` の更新を提案する（「内容を確認し問題ないと判断した日」なので、契約違反が残った状態で更新するのは意味に反する）。
+段 1-3・5-8 は `scripts/ls_check.py` が判定し、結果を JSON で返す（hub の `status` も `hub.py ls-check` で同じ判定を使い、指摘があれば件数と段を 1 行で出す。living spec の中身・段 6 の閾値・日付・判定のスクリプトのどれかが前回と違うときだけ回し、同じなら前回の 1 行を返す）。段 1-3 で Critical が出たらファイルは壊れているので、段 9 には進まない。レポートには、見直されていない Decision の一覧（今も有効な決定）も出す。**検証を通過したときだけ** `last-validated` の更新を提案する（「内容を確認し問題ないと判断した日」なので、契約違反が残った状態で更新するのは意味に反する）。
 
 **直すのは人**。機械的に直すのは `last-validated`（承認つき）だけで、他は修正方針を示すに留める。特に段 2 の欠番は**番号を詰めて直さない** — Critical が指しているのは「欠番という状態」ではなく「行が消えた事実」で、詰めるとその事実が見えなくなる。
 
@@ -257,6 +257,7 @@ ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}/
     inbox/<ts>-<session_id>.json sub の report（一時名で書いてから rename）
     inbox/done/                取り込み済みの report
     inbox/invalid/             取り込めなかった report（版のずれ・壊れたファイル。消さずに退避）
+    ls_check.json              living spec を前回判定したときの中身の hash・段 6 の閾値・日付・判定のスクリプトの hash と、出した 1 行（ls-check が比べて、同じなら回さずにその 1 行を返す）
     todos.jsonl                hub 自身の残作業（add / done の追記のみ）
     last_resolve.json          直前の ok の resolve の宛先と resolve_id（record --from-resolve が --resolve-id と突き合わせて使い、消す）
   bin/hub.py                   版に左右されない呼び口（hub のセッションの hook が、動いている版へ向けて書き直す）

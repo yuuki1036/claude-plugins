@@ -102,6 +102,11 @@
       "by": "hub",
       "guard": "require_hub"
     },
+    "ls-check": {
+      "by": "hub",
+      "guard": "require_hub",
+      "why": "living spec の機械判定を回し、前回の記録を PJ dir に書く"
+    },
     "close": {
       "by": "hub",
       "guard": "require_hub"
