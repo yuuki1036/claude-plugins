@@ -119,7 +119,7 @@ Phase 1.7 が指定した N 体の `code-explorer` agent を並列起動する�
 
 ### Phase 4: Architecture Design
 
-Phase 1.7 が指定した N 体の `code-architect` agent を並列起動する。各 agent は focus（minimal-changes / clean-architecture / pragmatic-balance / migration-strategy / delta-proposal）を受け取る。Phase 1.3 の `BDD_SPEC_PATH` があれば各 architect に注入し、spec を真実として読ませる。Phase 2 がこの run で探索結果を書いた回はそのパスを `Exploration results:` として渡し、architect に最初に読ませて、載っていない範囲だけを追加で探させる（explorer 0 体の回は渡さない）。Phase 1.8 の `REQUIRED_DOCS` があれば全件を渡し、設計前に読ませる。Phase 1.6 の `VAULT_KNOWLEDGE` があれば advisory として注入する。
+Phase 1.7 が指定した N 体の `code-architect` agent を並列起動する。各 agent は focus（minimal-changes / clean-architecture / pragmatic-balance / migration-strategy / delta-proposal）を受け取る。Phase 1.3 の `BDD_SPEC_PATH` があれば各 architect に注入し、spec を真実として読ませる。Phase 2 がこの run で探索結果を書いた回はそのパスを `Exploration results:` として渡す（explorer 0 体の回は渡さない）。architect には最初にこれを読ませ、載っていない範囲だけを追加で探させる。Phase 1.8 の `REQUIRED_DOCS` があれば全件を渡し、設計前に読ませる。Phase 1.6 の `VAULT_KNOWLEDGE` があれば advisory として注入する。外部ライブラリの利用が含まれる回は、起動の前にメインコンテキストが context7 で最新の仕様をまとめて引き、要点を渡す（architect は自分では引けない。context7 が無ければ飛ばす）。
 
 全案をレビューして推奨案を形成し、各案のトレードオフ比較 + 推奨理由をユーザーに提示し、どの案で進めるかを聞く。全 architect 失敗時は `minimal-changes` focus で単体起動して fallback する。
 
@@ -182,7 +182,7 @@ code-review が無効・呼び出しの失敗のときは、従来のサマリ�
 
 ### `code-architect`（model: opus / effort: high）
 
-既存パターンを分析し、実装 blueprint を設計する。Phase 4 で起動される。Phase 4 と Phase 5 の `delta-proposal` は、起動ごとに実行時 effort に連動した `effort` を渡す（対応表は `skills/feature-dev/references/phase-4.md` の Effort per spawn）。BDD Spec Injection / Issue Context Injection / Vault Knowledge Injection / Hook-First Rule Placement の各セクションを持つ。出力は発見したパターン、アーキテクチャ決定と根拠、コンポーネント設計、実装マップ、データフロー、build sequence、critical details、Runtime Smoke Test Targets（Phase 5.5 が叩く URL / route）。
+既存パターンを分析し、実装 blueprint を設計する。Phase 4 で起動される。Phase 4 と Phase 5 の `delta-proposal` は、起動ごとに、実行時 effort と連動した `effort` を渡す（対応表は `skills/feature-dev/references/phase-4.md` の Effort per spawn）。BDD Spec Injection / Issue Context Injection / Vault Knowledge Injection / Library Docs Injection / Hook-First Rule Placement の各セクションを持つ。出力は発見したパターン、アーキテクチャ決定と根拠、コンポーネント設計、実装マップ、データフロー、build sequence、critical details、Runtime Smoke Test Targets（Phase 5.5 が叩く URL / route）。
 
 > v2.0.0 で `code-reviewer` agent は削除。Phase 6 のレビューは `code-review:self-review` skill に委譲され、品質基準が一本化された。詳細は code-review プラグインの README 参照。
 
@@ -227,6 +227,10 @@ code-review が無効・呼び出しの失敗のときは、従来のサマリ�
 - `code-review`（Phase 6 委譲先。未導入・無効時は Phase 6 が fail-fast）
 - `bdd-spec`（Phase 1.3 入力契約。未導入・無効時は skip）
 - `design-doc`（Phase 4.5 export 先。未導入・無効時は skip）
+
+連携 MCP サーバー（optional）:
+
+- `context7`（Phase 4 で外部ライブラリの最新仕様を引く。無ければ飛ばす）
 
 ## Author
 

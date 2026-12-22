@@ -32,6 +32,12 @@ check_cli() {
   fi
 }
 
+check_mcp() {
+  # 任意依存。user 設定・プラグイン・connector のどれからも入り、hook からは有無を決めきれないので警告しない。
+  # _requirements との対応を保つためにだけ呼ぶ
+  return 0
+}
+
 # --- チェック実行 ---
 # 未導入・無効時の影響は連携先ごとに異なる（fail-fast は code-review のみ）
 check_plugin "code-review" "false" "code-review プラグイン（Phase 6 品質レビュー委譲先）" "Phase 6 (Quality Review) は fail-fast します。"
@@ -39,6 +45,7 @@ check_plugin "bdd-spec" "false" "bdd-spec プラグイン（Phase 1.3 BDD spec �
 check_plugin "design-doc" "false" "design-doc プラグイン（Phase 4.5 design doc export）" "Phase 4.5 (Design Doc Export) は skip されます。"
 # kvault は Phase 1.6 Vault Recall で使う任意の外部 CLI（未導入時は skip）
 check_cli "kvault" "false" "knowledge vault CLI（Phase 1.6 Vault Recall。未導入時は skip）"
+check_mcp "context7" "false" "Context7 MCP サーバー（Phase 4 の外部ライブラリの仕様確認。無ければ skip）"
 
 # kvault はあるのに KNOWLEDGE_VAULT_ROOT 未設定 → Phase 1.6 が黙って skip される（設定漏れの気づき）。
 # 環境変数は ~/.zshenv に書く必要がある（.zshrc は非対話 shell で読まれず hook / spawn shell に効かない）。
