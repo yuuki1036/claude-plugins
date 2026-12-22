@@ -162,6 +162,19 @@ class MemoryFeedbackTestCase(unittest.TestCase):
         self.assertIn("feedback_a.md", items)
         self.assertTrue(items["feedback_a.md"]["changed"])
         self.assertFalse(items["feedback_b.md"]["changed"])
+        self.assertEqual(items["feedback_a.md"]["previous"], {
+            "reviewed_at": "2026-12-08T00:00:00Z", "verdict": "accepted", "target": "hook"})
+        self.assertIsNone(items["feedback_b.md"]["previous"])
+
+    def test_previous_is_the_last_review_of_the_file(self) -> None:
+        self.mark("feedback_a.md", "0" * 64, "accepted", "--target", "hook")
+        self.mark("feedback_b.md", "2" * 64, "accepted", "--target", "skill")
+        self.mark("feedback_a.md", "1" * 64, "rejected")
+        items = {i["file"]: i for i in self.list_json()["items"]}
+        # rejected では target を省ける
+        self.assertEqual(items["feedback_a.md"]["previous"], {
+            "reviewed_at": "2026-12-08T00:00:00Z", "verdict": "rejected", "target": None})
+        self.assertEqual(items["feedback_b.md"]["previous"]["target"], "skill")
 
     def test_same_digest_under_other_file_is_not_hidden(self) -> None:
         self.mark("other.md", sha(self.mem / "feedback_a.md"), "rejected")
