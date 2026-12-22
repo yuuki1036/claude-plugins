@@ -17,6 +17,7 @@ allowed-tools:
   - ToolSearch
   - mcp__linear__list_issues
   - mcp__linear__get_issue
+  - mcp__linear__list_comments
   - mcp__linear__save_issue
 ---
 

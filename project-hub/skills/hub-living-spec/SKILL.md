@@ -72,7 +72,7 @@ sub のセッションで lead（や PdM）が決めたことは、タイムラ�
 
 `/living-spec decision` で確定の項目を覆すと、覆した項目とその関連 Issue が報告に出る。hub はその Issue を、hub の材料（`worktrees` の `sessions`・最新の report）と Issue の今の状態で 3 つに分けて lead に出す。
 
-**Issue の状態は 1 件ずつトラッカーから引く**: `status` の Issue 表には閉じた Issue が載らない（github は open だけを集め、local は完了・取り下げを外す）ので、表に無いことを「完了」とも「分類不明」とも読まない。github は `gh issue view <n> --repo <repo> --json state`、linear は `mcp__linear__get_issue`、local は `hub.py issue --project '<PJ>' --issue '<ID>'`（完了の Issue も `state` つきで返る）:
+**Issue の状態は 1 件ずつトラッカーから引く**: `status` の Issue 表には閉じた Issue が載らない（github は open だけを集め、local は完了・取り下げを外す）ので、表に無いことを「完了」とも「分類不明」とも読まない。github は `gh issue view <n> --repo <repo> --json title,state,body,comments`、linear は `mcp__linear__get_issue` と `mcp__linear__list_comments`、local は `hub.py issue --project '<PJ>' --issue '<ID>'`（完了の Issue も `state` つきで返る）。コメントに着手済み・範囲の変更が書いてあれば、分類に添えて lead に出す:
 
 | 分類 | 見分け方 | lead に出すもの |
 |---|---|---|
