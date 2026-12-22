@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -29,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 AGGREGATE = ROOT / "failure-journal" / "scripts" / "retro-aggregate.sh"
 LOOKUP = ROOT / "failure-journal" / "scripts" / "tag-split-lookup.sh"
 PATHS = ROOT / "failure-journal" / "scripts" / "project-paths.sh"
+CANDIDATE = ROOT / "dev-workflow" / "scripts" / "append-journal-candidate.sh"
 FEEDBACK = ROOT / "failure-journal" / "scripts" / "memory-feedback.sh"
 # PATH を絞るテストのために解決しておく（絞ってから探すと bash 自身が引けない）
 BASH = shutil.which("bash") or "/bin/bash"
@@ -888,6 +890,274 @@ class JournalLocationTest(unittest.TestCase):
         wt = self.add_worktree()
         (wt / "pkg").mkdir()
         self.assert_reads(wt / "pkg", sub, 1, str(sub / "splits.jsonl"))
+
+    # --- 書く側（GitHub issue #751）---
+
+    def write_dir(self, cwd: Path, **env: str) -> str:
+        p = subprocess.run([BASH, str(PATHS), "write-dir"], cwd=cwd, capture_output=True, text=True,
+                           timeout=60, env={**isolated_env(), **env})
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        return p.stdout.rstrip("\n")
+
+    def assert_writes(self, cwd: Path, root: Path) -> None:
+        ledger = root / ".claude" / "failure-journal"
+        self.assertEqual(self.write_dir(cwd), str(ledger))
+        self.assertEqual(sorted(f.stem for f in ledger.glob("*.jsonl")),
+                         ["candidates", "journal", "remediations", "splits"])
+
+    def test_worktree_writes_to_the_main_checkout(self):
+        """worktree の側に記録があっても、メイン側に書く."""
+        self.init_repo()
+        wt = self.add_worktree()
+        self.put_ledger(wt, 2, "own")
+        self.assert_writes(wt, self.repo)
+
+    def test_inherited_git_dir_does_not_move_the_ledger(self):
+        """git hook の中から起動されると、worktree の git dir を指す GIT_DIR が残っている."""
+        self.init_repo()
+        wt = self.add_worktree()
+        git_dir = self.repo / ".git" / "worktrees" / "wt"
+        self.assertTrue(git_dir.is_dir())
+        self.assertEqual(self.write_dir(wt, GIT_DIR=str(git_dir)),
+                         str(self.repo / ".claude" / "failure-journal"))
+
+    def test_worktree_subdirectory_writes_to_an_existing_ledger_only(self):
+        self.init_repo()
+        wt = self.add_worktree()
+        for d in (self.repo / "pkg", wt / "pkg"):
+            d.mkdir()
+        sub = self.put_empty_ledger(self.repo / "pkg")
+        (sub / "candidates.jsonl").write_text('{"verdict":null}\n', encoding="utf-8")
+        self.assert_writes(wt / "pkg", self.repo / "pkg")
+        root = self.repo / ".claude" / "failure-journal" / "journal.jsonl"
+        root.parent.mkdir(parents=True)
+        root.write_text(occ("2026-08-19T00:00:00Z", "alpha") + "\n", encoding="utf-8")
+        self.assert_writes(wt / "pkg", self.repo)
+        (sub / "journal.jsonl").write_text(occ("2026-08-19T00:00:00Z", "alpha") + "\n", encoding="utf-8")
+        self.assert_writes(wt / "pkg", self.repo / "pkg")
+
+    def test_unusual_worktrees_write_to_a_known_checkout(self):
+        """bare と --separate-git-dir ではメインを引けないので、worktree の側に書く."""
+        self.init_repo()
+        self.git("clone", "-q", "--bare", str(self.repo), str(self.dir / "bare.git"))
+        self.git("worktree", "add", "-q", "--detach", str(self.dir / "bwt"),
+                 cwd=self.dir / "bare.git")
+        self.assert_writes(self.dir / "bwt", self.dir / "bwt")
+
+        sep = self.dir / "sep"
+        self.git("clone", "-q", "--separate-git-dir", str(self.dir / "sep.gitdir"),
+                 str(self.repo), str(sep))
+        self.git("worktree", "add", "-q", "--detach", str(self.dir / "swt"), cwd=sep)
+        self.assert_writes(self.dir / "swt", self.dir / "swt")
+
+    def test_submodule_worktree_writes_to_the_submodule_checkout(self):
+        self.init_repo()
+        parent = self.dir / "parent"
+        parent.mkdir()
+        self.git("init", "-q", cwd=parent)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.repo),
+                 "sub", cwd=parent)
+        self.git("worktree", "add", "-q", "--detach", str(self.dir / "subwt"), cwd=parent / "sub")
+        self.assert_writes(self.dir / "subwt", parent / "sub")
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限を無視して書ける")
+    def test_unwritable_main_ledger_falls_back_to_the_worktree(self):
+        self.init_repo()
+        wt = self.add_worktree()
+        ledger = self.put_empty_ledger(self.repo)
+        candidates = ledger / "candidates.jsonl"
+        candidates.chmod(0o444)
+        self.assert_writes(wt, wt)
+        candidates.chmod(0o644)
+        # 還流と分割の台帳は、作れなくてもメイン側のまま
+        (ledger / "splits.jsonl").unlink()
+        ledger.chmod(0o555)
+        self.addCleanup(ledger.chmod, 0o755)
+        self.assertEqual(self.write_dir(wt), str(ledger))
+        ledger.chmod(0o755)
+        candidates.unlink()
+        ledger.chmod(0o555)
+        self.assert_writes(wt, wt)
+
+    def test_parallel_worktrees_do_not_lose_or_mix_rows(self):
+        """台帳を用意する処理と追記が重なっても、行が消えず、混ざらない."""
+        self.init_repo()
+        trees = []
+        for i in range(4):
+            trees.append(self.dir / f"wt{i}")
+            self.git("worktree", "add", "-q", "--detach", str(trees[-1]))
+        script = (f'for n in 1 2 3 4 5 6 7 8; do d="$({shlex.quote(BASH)} {shlex.quote(str(PATHS))} write-dir)" '
+                  '&& jq -nc --arg s "$1-$n-$2" "{summary:\\$s}" >> "$d/candidates.jsonl"; done')
+        procs = [subprocess.Popen([BASH, "-c", script, "_", str(i), "あ" * 600], cwd=t,
+                                  env=isolated_env()) for i, t in enumerate(trees)]
+        self.assertEqual([p.wait(timeout=60) for p in procs], [0] * 4)
+        rows = [json.loads(line)["summary"].rsplit("-", 1)[0] for line in
+                (self.repo / ".claude" / "failure-journal" / "candidates.jsonl")
+                .read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(sorted(rows), sorted(f"{i}-{n}" for i in range(4) for n in range(1, 9)))
+
+    def test_lookup_mentions_splits_only_and_its_fix_works(self):
+        self.init_repo()
+        main = self.put_ledger(self.repo, 3, "main-umbrella")
+        wt = self.add_worktree()
+        own = self.put_ledger(wt, 1, "own-umbrella")
+        (own / "candidates.jsonl").write_text('{"ts":"x","summary":"y","verdict":null}\n')
+        p = subprocess.run([BASH, str(LOOKUP)], cwd=wt, capture_output=True, text=True,
+                           timeout=60, env=isolated_env())
+        self.assertEqual(p.returncode, 2)
+        self.assertIn(f"{own}（splits=1）", p.stderr)
+        self.assertIn("直し方", p.stderr)
+        with (main / "splits.jsonl").open("a", encoding="utf-8") as f:
+            f.write((own / "splits.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(self.looked_up(wt), "main-umbrella,own-umbrella")
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限を無視して読める")
+    def test_unreadable_chosen_splits_is_named(self):
+        self.init_repo()
+        splits = self.put_ledger(self.repo, 1, "u") / "splits.jsonl"
+        splits.chmod(0)
+        self.addCleanup(splits.chmod, 0o644)
+        p = subprocess.run([BASH, str(LOOKUP)], cwd=self.repo, capture_output=True, text=True,
+                           timeout=60, env=isolated_env())
+        self.assertEqual((p.returncode, p.stdout), (2, ""))
+        self.assertIn(f"{splits} を読めません", p.stderr)
+        self.assertNotIn("直し方", p.stderr)
+
+    def diagnose(self, cwd: Path, **env: str) -> int:
+        return subprocess.run([BASH, str(CANDIDATE), "HEAD", "x"], cwd=cwd, capture_output=True, text=True,
+                              timeout=60, env={**isolated_env(), **env}).returncode
+
+    def commit_by_claude(self, cwd: Path) -> None:
+        self.git("commit", "-q", "--allow-empty", "-m", "x\n\nCo-Authored-By: Claude <c@example.com>",
+                 cwd=cwd)
+
+    def test_diagnose_procedure_reaches_the_submodule_checkout(self):
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        parent = self.dir / "parent"
+        parent.mkdir()
+        self.git("init", "-q", cwd=parent)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.repo),
+                 "sub", cwd=parent)
+        self.git("worktree", "add", "-q", "--detach", str(self.dir / "subwt"), cwd=parent / "sub")
+        self.put_empty_ledger(parent / "sub")
+        self.assertEqual(self.diagnose(self.dir / "subwt"), 0)
+        self.assertTrue((parent / "sub/.claude/failure-journal/candidates.jsonl").read_text())
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限を無視して書ける")
+    def test_diagnose_procedure_falls_back_when_the_main_ledger_is_read_only(self):
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        wt = self.add_worktree()
+        main = self.put_empty_ledger(self.repo) / "candidates.jsonl"
+        main.chmod(0o444)
+        self.assertEqual(self.diagnose(wt), 0)
+        self.assertEqual(main.read_text(), "")
+        self.assertTrue((wt / ".claude/failure-journal/candidates.jsonl").read_text())
+
+    def test_diagnose_procedure_chooses_the_directory_write_dir_chooses(self):
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        wt = self.add_worktree()
+        for d in (self.repo / "pkg", self.repo / "other", wt / "pkg"):
+            d.mkdir()
+        self.put_empty_ledger(self.repo)
+        for name in ("pkg", "other"):
+            self.put_empty_ledger(self.repo / name)
+        (self.repo / "pkg/.claude/failure-journal/candidates.jsonl").write_text('{"verdict":null}\n', encoding="utf-8")
+        for start in (self.repo / "other", self.repo / "pkg", wt / "pkg", wt):
+            with self.subTest(start=start.relative_to(self.dir)):
+                path = Path(self.write_dir(start)) / "candidates.jsonl"
+                before = path.read_text(encoding="utf-8").count("\n")
+                self.assertEqual(self.diagnose(start), 0)
+                self.assertEqual(path.read_text(encoding="utf-8").count("\n"), before + 1)
+
+    def test_diagnose_procedure_ignores_inherited_git_dir(self):
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        wt = self.add_worktree()
+        ledger = self.put_empty_ledger(self.repo)
+        git_dir = (wt / ".git").read_text(encoding="utf-8").split(": ", 1)[1].strip()
+        self.assertEqual(self.diagnose(wt, GIT_DIR=git_dir), 0)
+        self.assertTrue((ledger / "candidates.jsonl").read_text(encoding="utf-8"))
+
+    def test_diagnose_procedure_writes_beside_a_bare_repository(self):
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        proj = self.dir / "proj"
+        proj.mkdir()
+        self.git("clone", "-q", "--bare", str(self.repo), str(proj / ".bare"))
+        (proj / ".git").write_text("gitdir: ./.bare\n", encoding="utf-8")
+        path = Path(self.write_dir(proj)) / "candidates.jsonl"
+        self.assertEqual(path.parent.parent.parent, proj)
+        self.assertEqual(self.diagnose(proj), 0)
+        self.assertTrue(path.read_text(encoding="utf-8"))
+
+    def test_diagnose_procedure_skips_the_parent_of_a_bare_git_dir(self):
+        """bare repo を proj/.git に置いた構成では、proj でなく worktree の側に書く."""
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        proj = self.dir / "proj"
+        proj.mkdir()
+        self.git("clone", "-q", "--bare", str(self.repo), str(proj / ".git"))
+        wt = proj / "wt"
+        self.git("--git-dir", str(proj / ".git"), "worktree", "add", "-q", "--detach", str(wt))
+        parent = self.put_empty_ledger(proj)
+        path = Path(self.write_dir(wt)) / "candidates.jsonl"
+        self.assertEqual(path.parent.parent.parent, wt)
+        self.assertEqual(self.diagnose(wt), 0)
+        self.assertTrue(path.read_text(encoding="utf-8"))
+        self.assertEqual((parent / "candidates.jsonl").read_text(encoding="utf-8"), "")
+
+    def test_write_dir_leaves_a_row_being_written(self):
+        """ほかのセッションが書いている途中の行に、改行を足さない."""
+        path = self.put_empty_ledger(self.repo) / "candidates.jsonl"
+        path.write_text('{"summary":"途中', encoding="utf-8")
+        self.write_dir(self.repo)
+        self.assertEqual(path.read_text(encoding="utf-8"), '{"summary":"途中')
+
+    def test_diagnose_procedure_skips_commits_it_cannot_attribute(self):
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        self.git("commit", "-q", "--allow-empty", "-m", "人の commit", cwd=self.repo)
+        candidates = self.put_empty_ledger(self.repo) / "candidates.jsonl"
+        for args, code, reason in ((("HEAD", "x"), 1, "trailer がありません"),
+                                   (("no-such", "x"), 1, "解決できません"),
+                                   (("^HEAD~1", "x"), 1, "^ 付き"),
+                                   (("HEAD~1",), 2, "usage")):
+            with self.subTest(args=args):
+                p = subprocess.run([BASH, str(CANDIDATE), *args], cwd=self.repo, capture_output=True,
+                                   text=True, timeout=60, env=isolated_env())
+                self.assertEqual(p.returncode, code)
+                self.assertIn(reason, p.stderr)
+        self.assertEqual(candidates.read_text(), "")
+
+    def test_diagnose_procedure_writes_to_the_same_ledger(self):
+        """diagnose のスクリプトも、書く側と同じ台帳に書く。台帳がどこにも無ければ書かない."""
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        self.git("clone", "-q", "--bare", str(self.repo), str(self.dir / "bare.git"))
+        bare_wt = self.dir / "bwt"
+        self.git("worktree", "add", "-q", "--detach", str(bare_wt), cwd=self.dir / "bare.git")
+        wt = self.add_worktree()
+        for d in (self.repo / "pkg", self.repo / "other", wt / "pkg"):
+            d.mkdir()
+        run = self.diagnose
+        self.assertNotEqual(run(wt), 0)
+        self.assertEqual(list(self.dir.rglob("candidates.jsonl")), [])
+        for start in (wt, self.repo, self.repo / "other", bare_wt):
+            with self.subTest(start=start.name):
+                ledger = bare_wt if start == bare_wt else self.repo
+                self.write_dir(bare_wt if start == bare_wt else wt)
+                path = ledger / ".claude" / "failure-journal" / "candidates.jsonl"
+                before = len(path.read_text(encoding="utf-8").splitlines())
+                self.assertEqual(run(start), 0)
+                self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), before + 1)
+        sub = self.put_empty_ledger(self.repo / "pkg")
+        (sub / "journal.jsonl").write_text(occ("2026-08-19T00:00:00Z", "alpha") + "\n", encoding="utf-8")
+        for start in (self.repo / "pkg", wt / "pkg"):
+            self.assertEqual(run(start), 0)
+        self.assertEqual(len((sub / "candidates.jsonl").read_text(encoding="utf-8").splitlines()), 2)
 
     def test_outside_git_reads_the_current_directory(self):
         self.assert_reads(self.repo, self.put_ledger(self.repo, 2, "own"), 2, "own")

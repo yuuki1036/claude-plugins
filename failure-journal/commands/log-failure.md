@@ -20,7 +20,7 @@ log-failure スキルを使って、再発しうる失敗を journal に記録�
 
 `log-failure` スキルの処理フローに従ってください:
 
-1. Phase 0: journal パス確認（`.claude/failure-journal/journal.jsonl`）
+1. Phase 0: journal パス確認（`.claude/failure-journal/journal.jsonl`。worktree ではメインのチェックアウト側）
 2. Phase 1: 再発性判定（「同じ状況で再発しうるか」の単一基準）
 3. Phase 2: tag 生成・検証（kebab-case / 30 文字以内 / 固有名詞禁止 / 現象主体）+ 分割宣言の照会（分割済み umbrella には寄せずサブ tag を使う）
 4. Phase 3: append（Bash + jq、valid JSON 保証・append-only）

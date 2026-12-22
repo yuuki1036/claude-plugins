@@ -5,6 +5,7 @@ failure-journal の永続フォーマット定義。
 ## 保存先
 
 - パス: `.claude/failure-journal/journal.jsonl`
+- 置き場: worktree では、メインのチェックアウトの `.claude/failure-journal/`。このファイルの追記の例にある `dir` は、`/retro` の中（還流と分割の記録を含む）では Phase 0 で引いた置き場（読んだ台帳に書き戻す）、それ以外では `bash "${CLAUDE_PLUGIN_ROOT}/scripts/project-paths.sh" write-dir` の出力。追記と同じ Bash の呼び出しの中で代入する
 - 形式: JSON Lines（1 行 = 1 イベント）
 - 書き込み: **append-only**（既存行の編集・削除を禁止）
 - 永続性: **gitignore 推奨**（fingerprint を AI の出力に汚染させないため、commit せずローカルに留める。README 参照）
@@ -55,7 +56,7 @@ journal の手前に置くステージングファイル。SessionStart 注入�
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # または還流コミットの日時
 jq -nc --arg ts "$ts" --arg tag "$tag" --arg target "$target" --arg ref "$ref" \
   '{timestamp:$ts,tag:$tag,target:$target,ref:$ref}' \
-  >> .claude/failure-journal/remediations.jsonl
+  >> "${dir:?}/remediations.jsonl"
 ```
 
 ## memory-reviews.jsonl（retro が見せた memory の台帳）
@@ -74,7 +75,7 @@ jq -nc --arg ts "$ts" --arg tag "$tag" --arg target "$target" --arg ref "$ref" \
 **分割は doc に表を書くだけでは起票側に降りない**（GitHub issue #195）。log-failure Phase 2 が寄せ先候補として見るのは「journal に実在する tag」だけで、宣言直後のサブ tag は 0 件だから構造的に候補にならない。宣言は**機械が引ける場所**に置く。
 
 - パス: `.claude/failure-journal/splits.jsonl`
-- 書き込み: **append-only**（訂正は新しい行を足す。同一 umbrella は最新行の内容が勝つ）
+- 書き込み: **append-only**（訂正は新しい行を足す。同一 umbrella は最新行の内容が勝つ）。例外は宣言として読めない行で、残すと照会が止まるので、承認を得て直すか消す
 - 永続性: journal と同じくローカル（gitignore 推奨）
 - **remediations.jsonl に相乗りさせない。** 相乗りすると分割が有効境界を動かし、対策を何も打っていないのに分子が下がって「還流後に再発なし」として報告される
 
@@ -98,7 +99,9 @@ jq -nc --arg ts "$ts" --arg tag "$tag" --arg target "$target" --arg ref "$ref" \
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/tag-split-lookup.sh"
 ```
 
-exit 0 が回答（宣言 0 件を含む）、exit 2 は判定不能（jq 不在・壊れた行・読まなかった台帳にしか無い宣言・引数不正）。**exit 2 を「分割なし」と読まない。**
+exit 0 が回答（宣言 0 件を含む）、exit 2 は判定不能（jq 不在・読めない台帳・壊れた行・読まなかった台帳にしか無い宣言・引数不正）。**exit 2 を「分割なし」と読まない。**
+
+読まなかった台帳にしか無い宣言で止まったときは、stderr の警告に出た dir の `splits.jsonl` を読み、選ばれた側に無い行をそのまま追記すれば解消する（宣言として読めない行は追記せず、元のファイルで直すか消す）。追記は `/retro` で承認を得てから行う。
 
 > **壊れた行で止める（fail-loud）のは意図的**。宣言を 1 行落とすと「分割されていない」に化けて起票側が黙って umbrella へ寄せ、issue #195 の状態へ戻る。集計側（`retro-aggregate.sh`）が壊れた行を飛ばすのと非対称なのは、あちらは落ちてもレポートの 1 フィールドが欠けるだけだから。
 
@@ -108,7 +111,7 @@ exit 0 が回答（宣言 0 件を含む）、exit 2 は判定不能（jq 不在
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 jq -nc --arg ts "$ts" --arg u "$umbrella" --argjson subs "$subs_json" --arg ref "$ref" \
   '{declared_at:$ts,umbrella:$u,sub_tags:$subs,ref:$ref}' \
-  >> .claude/failure-journal/splits.jsonl
+  >> "${dir:?}/splits.jsonl"
 ```
 
 - サブ tag を足すときは**全件を含む新しい行を append** する（既存行は書き換えない）。最新行が現在の集合
@@ -181,7 +184,7 @@ jq -nc \
   --arg tag "$tag" \
   --arg ph "$phenomenon" \
   '{timestamp:$ts,tag:$tag,phenomenon:$ph,context:{}}' \
-  >> .claude/failure-journal/journal.jsonl
+  >> "${dir:?}/journal.jsonl"
 ```
 
 - `jq -nc` で null input から compact な 1 行 JSON を生成（valid JSON を保証）

@@ -42,7 +42,7 @@ maintain は利用者が呼んだときにしか動かず、手元の living spe
 ## 採用案
 
 - CLI: `ls_check.py <path> [--today YYYY-MM-DD] [--repo-root DIR]`。読むだけで、ファイルには書かない
-- 出力（JSON）: `path`・`today`・`findings`（stage・severity・code・line・message・fix）・`counts`・`by_stage`・`skipped`・`freeze`・`stale_days`・`active_decisions`・`source_urls`（コメントを除いた「参照ソース」の外部 URL と行番号。`parsed: false` なら null）・`parsed`・`stages_run`
+- 出力（JSON）: `path`・`today`・`findings`（stage・severity・code・line・message・fix）・`counts`・`by_stage`・`skipped`・`freeze`・`stale_days`・`active_decisions`・`source_urls`（コメントを除いた「参照ソース」の外部 URL と行番号・段 4 で渡す形の `request_url`・途中で切ったかを示す `truncated`。`parsed: false` なら null）・`parsed`・`stages_run`
 - 出力の大きさ: maintain が JSON をそのまま読むので、欠番の一覧を ID の番号の大きさで膨らませない。欠番は範囲でまとめ、並べる番号は 20 件までにする
 - exit code:
   - 0: 判定できた（指摘の有無によらない）。frontmatter・必須セクションが取れない fail-closed も 0 にして、`parsed: false` と段 1 の Critical を返す

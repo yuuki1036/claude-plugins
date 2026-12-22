@@ -21,15 +21,13 @@ failure-journal の retro は、候補の `ts` をそのまま失敗の発生時
 
 ## append
 
+`${CLAUDE_PLUGIN_ROOT}` は、このファイルを Read したパスのプラグインのルート（`skills/` より手前）に読み替える（Bash の環境には無い）。exit 127 はパスの誤りなので、直して実行し直す。
+
 ```bash
-c="$(git rev-parse --verify --quiet '<原因の commit>^{commit}')" &&
-git log -1 --no-show-signature --format=%B "$c" | grep -qi '^Co-Authored-By: Claude' &&
-t="$(git log -1 --no-show-signature --format=%at "$c")" &&
-jq -nc --argjson t "$t" --arg s "<何をどう間違えたか 1 行>（由来 $(git rev-parse --short "$c")）" \
-  '{ts:($t|todate),summary:$s,verdict:null}' >> .claude/failure-journal/candidates.jsonl
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/append-journal-candidate.sh" '<原因の commit>' '<何をどう間違えたか 1 行>'
 ```
 
-- `&&` で連結しているので、途中で失敗すると何も書かない。commit を解決できない・trailer が無い・日時が取れない（`$t` が空だと `--argjson` が失敗する）のどれでも止まる。blame の `^` 付きを貼った場合も `git log` が空になって止まる
-- `--no-show-signature` を外さない。`log.showSignature=true` の環境では署名の検証結果が日付より前に出て、`ts` が壊れる
-- `%at` は author date の epoch 秒で、`todate` が UTC・`Z` 終端に直す（`retro-aggregate.sh` は `ts` を文字列で比較する）。squash merge の commit ではマージ時刻になり、PR の期間ぶん遅れる
+- 追記先は、failure-journal が用意した候補のファイルのうち書けるもので、worktree ではメインのチェックアウトの側を先に選ぶ（worktree の側に書いた行は、worktree を消すと失われる）。sandbox などでどれにも書けない環境では、今の作業ツリーの根に作って書く
+- exit 1 は書かなかったとき（理由は stderr）: failure-journal が未導入、commit を解決できない、trailer が無い、jq が無い、など。診断はそのまま続ける。blame の `^` 付きを貼った場合も、親の commit に読み替わらず、何も書かずに終わる
+- `ts` は commit の author date。squash merge の commit ではマージ時刻になり、PR の期間ぶん遅れる
 - summary の `（由来 <短縮 sha>）` は retro が diagnose の行を見分け、同じ原因の重複をまとめるのに使う。summary は伏せ字の対象（SKILL.md「秘密情報を伏せる」）
