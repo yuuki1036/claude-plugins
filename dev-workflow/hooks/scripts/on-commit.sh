@@ -3,6 +3,7 @@
 # git commit が成功した直後に `commit:created` イベントを Event Bus へ発行する
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/command-match.sh"
 safe_hook_init "dev-workflow:on-commit"
 
 INPUT=$(safe_hook_input)
@@ -22,16 +23,10 @@ fi
 [ "$TOOL_NAME" != "Bash" ] && safe_hook_error Validation "not a Bash tool: $TOOL_NAME"
 [ -z "$COMMAND" ] && safe_hook_error Validation "empty command"
 
-# git commit 系のみ反応（rebase/amend/--dry-run/--help 等は除外）
-# 「git commit」が単語境界で出現し、かつ除外フラグを含まない場合のみ通す。
-# クオート内文字列を除去してから判定（コミットメッセージ中の "git commit" や
-# "--amend" 言及での誤判定防止。push-reminder.sh と同方式）
-CMD_STRIPPED=$(printf '%s' "$COMMAND" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
-if ! printf '%s\n' "$CMD_STRIPPED" | grep -qE '(^|[^[:alnum:]_])git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*commit([[:space:]]|$)'; then
-  safe_hook_error Validation "not a git commit command"
-fi
-if printf '%s\n' "$CMD_STRIPPED" | grep -qE -- '--dry-run|--help|--amend'; then
-  # --amend は HEAD を上書きする系なので、新規 commit イベントとは扱わない（dedup の責務をこちらに寄せる）
+COMMIT_ARGS=$(command_match_git "$COMMAND" commit) || safe_hook_error Validation "not a git commit command"
+# 除外するフラグが、すべての commit に付いているときだけ終わる。--amend は HEAD を上書きするので、新規 commit イベントとは
+# 扱わない（dedup の責務をこちらに寄せる）
+if ! grep -qvE -- '--dry-run|--help|--amend' <<< "$COMMIT_ARGS"; then
   safe_hook_error Validation "skipped commit flavor"
 fi
 

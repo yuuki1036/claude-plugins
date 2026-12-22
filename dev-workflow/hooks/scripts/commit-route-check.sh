@@ -5,9 +5,10 @@
 # skill を通ったかは transcript で見る（detect_commit_route.py）。止めないのは、組み込みの /ship のように
 # skill を使わない正当なコミットがあり、transcript の境界の判定を外した回まで止めてしまうため（2026-12-09 決定）。
 # hooks.json の `if:` は `$()`・`$VAR` を含むコマンドなどで commit でなくても合う（CC の仕様）ので、
-# command をスクリプト内でも判定する（二重ゲート。判定の方式は push-reminder.sh と同じ）。
+# command をスクリプト内でも判定する（二重ゲート）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/command-match.sh"
 safe_hook_init "dev-workflow:commit-route-check"
 
 INPUT=$(safe_hook_input)
@@ -18,25 +19,7 @@ else
 fi
 [ -z "$COMMAND" ] && safe_hook_error Validation "empty command"
 
-# heredoc の本文とクオート内を除き、コマンドの位置に出る git commit だけを拾う。
-# push-reminder.sh の awk・sed・PUSH_RE の複製なので、直すときは両方を揃える
-CMD_NO_HEREDOC=$(awk '
-  in_doc { line = $0; if (strip) sub(/^\t+/, "", line); if (line == delim) in_doc = 0; next }
-  {
-    print
-    if (match($0, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*["\047]?/)) {
-      tok = substr($0, RSTART, RLENGTH)
-      sub(/^[^<]/, "", tok)
-      strip = (tok ~ /^<<-/)
-      sub(/^<<-?[ \t]*/, "", tok); gsub(/["\047]/, "", tok)
-      delim = tok; in_doc = 1
-    }
-  }' <<< "$COMMAND")
-CMD_STRIPPED=$(sed -E -e ':a' -e '$!N' -e '$!ba' -e "s/'[^']*'//g; s/\"[^\"]*\"//g" <<< "$CMD_NO_HEREDOC")
-COMMIT_RE='(^|[;&|({`]|\$\(|(then|do|else)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|time|nohup)[[:space:]]+)*git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*commit([[:space:];&|)]|$)'
-if ! grep -qE "$COMMIT_RE" <<< "$CMD_STRIPPED"; then
-  safe_hook_error Validation "not a git commit command"
-fi
+command_match_git "$COMMAND" commit >/dev/null || safe_hook_error Validation "not a git commit command"
 
 command -v python3 &>/dev/null || safe_hook_error Dependency "python3 not found"
 # 判定器が落ちたら（transcript の形が変わった等）黙らず Unexpected で知らせる。`set -e` 下なので `||` リストで受ける

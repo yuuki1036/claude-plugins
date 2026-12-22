@@ -708,6 +708,114 @@ class CommitRouteCheckTest(HookTestCase):
         self.assertNotIn("permissionDecision", res.stdout)
 
 
+class CommandMatchTest(HookTestCase):
+    """4 つの hook が共有する、コマンドの位置にある git の見分け方（hooks/lib/command-match.sh / GitHub issue #650）.
+
+    形の一覧は push-reminder に全数を当て、ほかの 3 つは SPLIT_* だけを当てる（同じ関数を呼ぶ配線の確認）。
+    """
+
+    PLUGIN = "dev-workflow"
+
+    FIRES = (
+        "{g}", "{g};ls", "(cd a && {g})", "x=$({g})", "a && {g} -q | tail -1", "/usr/bin/{g}",
+        "timeout 60 {g}", "! {g}", "if ! {g} -q; then exit 1; fi", "while true; do {g}; done",
+        "echo a | xargs {g}", "sudo {g}", "mise exec -- {g}", "A=1 B='x y' env C=2 {g}",
+        "true \\\n  && {g}", "git add -A\n{g} \\\n  -q",
+        # コメントとクオートの中の引用符が、後ろのコマンドを飲み込まない
+        "# don't stop\n{g} -q 'x'", "echo \"it's\" && {g} \"that's\"", 'echo "a \\" b" && {g}',
+        "echo \\' && {g} 'x'", "echo a#b && {g}",
+        "cat <<\\EOF\nbody\nEOF\n{g}",
+        # 前置きのコマンドと、値を取るオプション
+        "x=$((1 << n))\n{g}", "((i<<2)); {g}", "uv run {g}", "direnv exec . {g}", "stdbuf -oL {g}", "eval {g}",
+        "xargs -I {} {g}", "env -C /tmp {g}", "timeout --signal KILL 60 {g}", "nix develop -c {g}",
+        # `$( )` の中は別のコマンドとして読み、外側の引数を切らない
+        'x="$({g})"', "echo `{g}`", "diff <({g}) x", 'x="$(case a in y) echo "b";; esac)"; {g}',
+        "case $x in\n a|b) :;;\n c) {g};;\nesac", "f() { {g}; }",
+        # heredoc の開始に見えるだけの `<<` と、記号を含む区切り語・2 つ続く heredoc
+        "echo a # <<EOF\n{g}", "cat <<<'<<EOF'\n{g}", "cat <<A <<B\n1\nA\n2\nB\n{g}", ">log {g}",
+        "let x=1<<2\n{g}", "a[1<<n]=x\n{g}", "cat 3<<EOF\nx\nEOF\n{g}", "cat<<EOF\nx\nEOF\n{g}",
+        # `${ }` と `$[ ]` の中の記号・バッククォートの中のコメント・heredoc を開いた行の続き
+        "echo ${x%%<<*}\n{g}", "x=$[1<<2]; y=$[a[1]<<2]\n{g}", 'echo "${x:-don\'t}"; {g} "it\'s"', "echo ${x:-(a;b)}; {g}",
+        "echo \"${x%'\"'}\"; {g}", "echo a `# note` && {g}", "cat > f <<'EOF' && \\\n{g}\nbody\nEOF",
+        # 値の分からない語・小数・引数を取る前置き
+        "timeout 1.5 {g}", 'timeout "$T" {g}', "timeout $T {g}", "xargs -d '\\n' {g}", '>"$LOG" {g}', "A[0]=1 {g}",
+        "mise x node@20 -- {g}", "nix shell nixpkgs#git -c {g}", "function f { {g}; }", "gtimeout 60 {g}",
+    )
+    SILENT = (
+        "echo {g}", "grep -rn {g} docs/", "echo pseudo {g}", "echo do {g}", "{g}-x", "echo '{g}'",
+        "# {g}", "ls # ; {g}", "echo 'a\n{g}\nb'", 'echo "a \\" ; {g}"',
+        "cat > f <<'EOF'\n{g}\nEOF", "cat > f <<\\EOF\n{g}\nEOF", "cat <<-DOC\n\t{g}\n\tDOC",
+        'echo "$(cat <<\'EOF\'\nit\'s\n{g}\nEOF\n)"',
+        "echo ${x:-; {g}}", 'echo "${x:-; {g}}"', "echo $[1; {g}]", "echo `# {g}` a", "cat <<A \\\n b\n{g}\nA",
+        "cat <<'A B'\n{g}\nA B", "xargs -I{} echo {g}", 'echo "a; {g}"', "echo 'a' \"b\n{g}\"",
+    )
+
+    #: 共通化の前に、commit の 3 つの hook の間で結果が割れていた形
+    SPLIT_FIRES = ("/usr/bin/{g}", "timeout 60 {g}", "{g};ls", "(cd a && {g})",
+                   # 共通化で、新しく 3 つとも拾うようになった形
+                   "case $a in y) {g};; esac",
+                   # 位置を見る判定に替えても、on-commit と ui-verify-gate が拾い続ける形
+                   "FOO=$(date +%s) {g}", 'timeout "$T" {g}', "cat > m <<'END-MSG'\nit's\nEND-MSG\n{g}",
+                   "sudo -u me {g}", "env -u GIT_DIR {g}", "grep '<<EOF' f\n{g}", "\\{g}", "echo $'it\\'s'; {g}")
+    SPLIT_SILENT = ("echo {g}", "cat > f <<'EOF'\n{g}\nEOF")
+
+    def _cases(self):
+        """(スクリプト, コマンドの語, 発火したかを返す関数) を順に返す."""
+        def fired(script, command):
+            self.SCRIPT = script
+            with TempGitRepo() as root:
+                TempGitRepo.at(root).commit("feat: a")
+                claude = root / ".claude"
+                claude.mkdir()
+                (claude / ".ui-verify-enabled").touch()
+                (claude / ".ui-verify-pending").write_text("unverified\nt\n")
+                transcript = claude / "t.jsonl"
+                transcript.write_text(json.dumps(CommitRouteCheckTest.human("コミットして")) + "\n")
+                res = self.run_hook(self.bash_payload(command, transcript_path=str(transcript), cwd=str(root)),
+                                    cwd=root)
+                self.assertNotIn("Unexpected", res.stderr)
+                if script.endswith("on-commit.sh"):
+                    return (claude / "events.jsonl").exists()
+                return res.fired
+        for script, git in (("push-reminder", "git push"), ("commit-route-check", "git commit"),
+                            ("ui-verify-gate", "git commit"), ("on-commit", "git commit")):
+            yield f"hooks/scripts/{script}.sh", git, fired
+
+    def test_fires_at_command_positions(self):
+        for script, git, fired in self._cases():
+            for form in self.FIRES if git == "git push" else self.SPLIT_FIRES:
+                cmd = form.replace("{g}", git)
+                with self.subTest(script=script, cmd=cmd):
+                    self.assertTrue(fired(script, cmd))
+
+    def test_silent_elsewhere(self):
+        for script, git, fired in self._cases():
+            for form in self.SILENT if git == "git push" else self.SPLIT_SILENT:
+                cmd = form.replace("{g}", git)
+                with self.subTest(script=script, cmd=cmd):
+                    self.assertFalse(fired(script, cmd))
+
+    def test_quoted_directory_does_not_hide_the_subcommand(self):
+        """`git -C "$DIR" commit` のように、値がクオートの中でも拾う."""
+        for script, git, fired in self._cases():
+            sub = git.split()[1]
+            for cmd in (f'git -C "$DIR" {sub}', f'git --git-dir "$D/.git" --work-tree "$D" {sub}', f"git -c 'user.name=a b' {sub} -q", f'"$BIN"/git {sub}'):
+                with self.subTest(script=script, cmd=cmd):
+                    self.assertTrue(fired(script, cmd))
+
+    def test_on_commit_reads_flags_of_the_commit_only(self):
+        """除外する `--amend` などは、commit の引数にあるときだけ効く."""
+        fired = next(f for s, _, f in self._cases() if s.endswith("on-commit.sh"))
+        script = "hooks/scripts/on-commit.sh"
+        for cmd in ("git commit -qm x && gh pr create --help", "git log --help; git commit",
+                    "git commit -F - <<'EOF'\nfix: --amend を直す\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(fired(script, cmd))
+        for cmd in ("git commit -q \\\n  --amend", "git commit --dry-run; git commit --help"):
+            with self.subTest(cmd=cmd):
+                self.assertFalse(fired(script, cmd))
+
+
 class UiChangeReminderTest(HookTestCase):
     PLUGIN = "dev-workflow"
     SCRIPT = "hooks/scripts/ui-change-reminder.sh"

@@ -2,6 +2,22 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.52.4] - 2026-12-22
+
+### Changed
+
+- git のコマンドを見分ける処理を `hooks/lib/command-match.sh` にまとめ、push の前の知らせ・コミットの経路の確認・動作確認の促し・`commit:created` の発行の 4 つの hook から使うようにした（GitHub issue #650）。hook ごとに書かれていて、同じコマンドでも結果が割れていた
+
+### Fixed
+
+- 上の 4 つの hook で、次の形の取りこぼしと誤った発火を直した
+  - `/usr/bin/git`・`timeout 60 git`・`! git`・`xargs git`・`mise exec -- git` で始まる形と、`git commit;ls`・`(cd a && git commit)` を、4 つのスクリプトが同じように拾う（Claude Code がこれらの形で hook を起動するかは確かめていない）
+  - `echo git commit` や、heredoc の本文に書いた `git commit` では発火しない
+  - コメントやクオートの中のアポストロフィが、後ろのコマンドを隠さない
+- `commit:created` の発行で、同じコマンド列のほかのコマンドやコミットメッセージにある `--amend`・`--help`・`--dry-run` を、コミットの引数と読んで発行を飛ばしていた
+
+動作確認の促しと `commit:created` の発行は、位置を見ない判定からの置き換えなので、拾わなくなった形がある: 一覧に無いコマンドを前に置いた形（`flock <file> git commit` など）と、複数行のクオートの中に書いた形、heredoc でシェルに渡した形（`bash <<'EOF'`）
+
 ## [1.52.3] - 2026-12-22
 
 ### Fixed

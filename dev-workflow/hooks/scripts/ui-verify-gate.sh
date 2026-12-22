@@ -3,6 +3,7 @@
 # pending flag があれば commit 前に ui-verify 実行を促す
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/command-match.sh"
 safe_hook_init "dev-workflow:ui-verify-gate"
 
 # hooks.json の `if:` は `$()`・`$VAR` を含むコマンドなどで commit でなくても合う
@@ -14,11 +15,7 @@ else
   COMMAND=$(echo "$INPUT" | grep -oE '"command"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"command"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
 fi
 [ -z "$COMMAND" ] && safe_hook_error Validation "empty command"
-# クオート内文字列を除去してから判定（push-reminder.sh と同方式）
-CMD_STRIPPED=$(printf '%s' "$COMMAND" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
-if ! printf '%s\n' "$CMD_STRIPPED" | grep -qE '(^|[^[:alnum:]_])git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*commit([[:space:]]|$)'; then
-  safe_hook_error Validation "not a git commit command"
-fi
+command_match_git "$COMMAND" commit >/dev/null || safe_hook_error Validation "not a git commit command"
 
 STATE_DIR=".claude"
 PENDING_FLAG="${STATE_DIR}/.ui-verify-pending"
