@@ -13,7 +13,7 @@
 # 壊れた行を飛ばすのとは非対称だが意図的で、あちらは落ちてもレポートの 1 フィールドが
 # 欠けるだけで済む。
 #
-# 出力: JSON（stdout）。exit 0 回答（宣言 0 件を含む） / 2 判定不能（jq 不在・壊れた行・読まなかった宣言・引数不正）
+# 出力: JSON（stdout）。exit 0 回答（宣言 0 件を含む） / 2 判定不能（jq 不在・読めない台帳・壊れた行・読まなかった宣言・引数不正）
 set -euo pipefail
 
 SPLITS=""
@@ -35,7 +35,7 @@ usage: tag-split-lookup.sh [options]
 
 exit code:
   0  回答した（宣言 0 件を含む）
-  2  判定不能（jq 不在 / 壊れた行 / 読まなかった台帳にしか無い宣言 / 引数不正）。「分割なし」と読まないこと
+  2  判定不能（jq 不在 / 読めない台帳 / 壊れた行 / 読まなかった台帳にしか無い宣言 / 引数不正）。「分割なし」と読まないこと
 USAGE
 }
 
@@ -61,10 +61,16 @@ fi
 source "$(dirname "${BASH_SOURCE[0]}")/lib/paths.sh"
 
 if [ -z "$SPLITS" ]; then
-  JOURNAL_DIR="$(fj_journal_dir)"
+  JOURNAL_DIR="$(fj_journal_dir splits)"
   SPLITS="${JOURNAL_DIR}/splits.jsonl"
+  if [ -e "$SPLITS" ] && [ ! -r "$SPLITS" ]; then
+    printf '%s を読めません（権限を確かめる）\n' "$SPLITS" >&2
+    exit 2
+  fi
   if fj_has_unread_splits "$JOURNAL_DIR"; then
     printf '読まなかった台帳にしか無い分割宣言があります。%s だけで答えると「分割なし」に化けるので中断します\n' \
+      "$SPLITS" >&2
+    printf '直し方: 上の警告の dir の splits.jsonl を読み、%s に無い宣言の行をそのまま追記する（「読めない」なら、先に読めるようにする。宣言として読めない行は追記せず、元のファイルで直すか消す）\n' \
       "$SPLITS" >&2
     exit 2
   fi
