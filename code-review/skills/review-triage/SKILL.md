@@ -15,7 +15,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。Step の締めの `--prior-findings` の JSON の形は prior-fixes-guide.md の 4 節を要約したもの。正本が変わったら締めの案内を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#4 @f5c76a67 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 
 # review-triage
 

@@ -10,13 +10,13 @@
 ```
 ## セルフレビュー結果
 
-**総合判定**: {Approve | Approve with nits | Needs work}（scoring-guide.md「レビュー結論（総合判定）」の表に従う。コミット前ゲートとして「このままコミットしてよいか」の指針）
+**総合判定**: {Approve | Approve with nits | Needs work}（scoring-guide.md「レビュー結論（総合判定）」の表に従う。例外は `[BLOCKER]` の付いた直し残しがまだ残る回で、指摘が 0 件でも Needs work にする。コミット前ゲートとして「このままコミットしてよいか」の指針）
 **総合評価**: X/10 点
 **レビュー構成**: 組み込みのレビュー（/code-review high・{range: <base>...HEAD | 既定 | パス N 件}）+ 仕様整合 {1 体|なし} + コメント整合 {1 体|なし} + コメント推敲 {1 体|なし} + Markdown 推敲 {1 体|なし}{`--focus` / `--exclude` に組み込みに効かない語彙内の値があった回は末尾に `（--focus / --exclude の <値> は組み込みのレビューには効かない）`}
 **組み込みのレビュー**: {起動した回: `返った N 件（important a / pre_existing b / nit c）→ 外した x 件・下げた y 件`（仕様ソースが無い回は `→ スコープの判定: 仕様ソースなし`） | 起動しなかった回: `起動していない（<理由: delta が空 / 起動し直しても失敗（skill-error・unparsed・agent の失敗）>）`}（失敗した回は総合判定を Needs work にする。Step 4 の 4.3）
 **範囲**: {`--since` を渡した回: `delta（N ファイル・M 行 / 起点 <tree の先頭 8 桁>）` | `diff 全体（<縮退の理由>）`。`--since` が無く Step 2.3 の `pushed_skipped` が 1 以上（0 として扱った回を除く）か `default_base_differs` が `0` 以外の回か `--staged` の回: `diff 全体`。どれでもない回はこの行を省く}{target を省いて組み込みを起動した回（`builtin_target_mode=default` か、Step 3 で `paths` から既定に落とした回）だけ、`pushed_skipped` が 1 以上（Step 2 で 0 として扱った回を除く）なら `。組み込みのレビュー: push 済みの N commit は見ていない` を、`default_base_differs` が `1` なら `。組み込みのレビュー: origin の既定ブランチからの差を見た（base と起点が違う）` を、`unknown` なら `。組み込みのレビュー: origin/HEAD が無く、組み込みが見た起点を確かめられない` を後ろに足す。`--since` の回に Step 3 で `paths` から既定に落とした回は、delta の記述を残して `。組み込みのレビュー: パスを渡せず既定の範囲で見た` を後ろに足す。`--staged` の回は `。組み込みのレビュー: staged 以外（未ステージ・コミット済み）も見た` を後ろに足す}（GitHub issue #313・#691。縮退の理由は `fallback=` の値を `--staged と併用` / `起点が tree の ID でない` / `起点の tree を引けない` / `--prior-findings を読めない` / `delta を取れない` / `PR のレビュー` と書く。呼び出し元はこの行の有無で code-review が `--since` を知る版かを見分ける）
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
-**前回の指摘への修正**: {Step 1 で `## prior-fixes` が出た回: `N 箇所を確認対象に戻した（観点: <キー>, …）` | 出なかった回はこの行を省く}（GitHub issue #298。絞り込んだ回でも、前回の指摘で入れた修正を見たかが読み手に見えるように）
+**前回の指摘への修正**: {Step 1 で `## prior-fixes` が出た回: `N 箇所を確認対象に戻した（観点: <キー>, …）` | 出なかった回はこの行を省く}{4 列目に `直し残し:` のある行があれば、すぐ下に 1 問題 1 行で `- 直し残し: …` を足す。書式と分け方は prior-fixes-guide.md の 1 節（GitHub issue #755）}（GitHub issue #298。絞り込んだ回でも、前回の指摘で入れた修正を見たかが読み手に見えるように）
 **仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / `--spec` / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: Step 2.1 の plan から写す — `spec_source	none` なら `仕様ソースなし`、`--exclude` に `spec-compliance` がある回か `--focus` に無い回は `--focus / --exclude で対象外`、delta が空で前回の対象にも無い回は `delta が空・前回の対象なし`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
 **コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件`（N は報告した件数） | 起動しなかった回: Step 2.2 の `skip_reason` から写す — `no-signal` なら `コメントの変更も挙動の変更も無い`、`scope` なら `--focus / --exclude で対象外`、`no-delta` なら `delta が空・前回の対象なし`}（GitHub issue #701。コメント推敲は文面だけを見るので、食い違いを見たかはこの行で分かる）
 

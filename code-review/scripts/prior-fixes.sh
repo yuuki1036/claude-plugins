@@ -2,10 +2,11 @@
 # prior-fixes.sh — 前回の self-review の Step 7 で直した指摘を記録し、次の self-review で照合する（GitHub issue #298）
 #
 # Usage:
-#   prior-fixes.sh record   # stdin: [{"file": ..., "line": ..., "focus": ..., "title": ...}, ...]（self-review Step 7）
-#   prior-fixes.sh match    # 記録のうち今回の diff に入った分を `## prior-fixes` で出す（Step 1。triage-signals.sh の後）
+#   prior-fixes.sh record   # stdin: [{"file": ..., "line": ..., "focus": ..., "title": ...}, ...]（self-review Step 7。
+#                           # 一部だけ直した指摘は任意の欄 "remaining": ["<残った問題> — <理由>"] を足す / GitHub issue #755）
+#   prior-fixes.sh match    # 記録のうち今回の diff に入った分と直し残しを `## prior-fixes` で出す（Step 1。triage-signals.sh の後）
 #   prior-fixes.sh match --extra <path>   # self-review の `--prior-findings` の分も合わせて出す（GitHub issue #313）
-#   prior-fixes.sh clear    # 今回の diff に入った分を記録から消す（publish-review-event.sh が呼ぶ）
+#   prior-fixes.sh clear    # 今回の diff に入った分を記録から消す（publish-review-event.sh が呼ぶ。直し残しは残す）
 #   prior-fixes.sh before-fix [--since <tree>]   # Step 7 が直す前の作業ツリーを記録する（GitHub issue #446）
 #   prior-fixes.sh after-fix  # 直した後に、レビューを通していない行と回し直しの回数を出す
 #   prior-fixes.sh review-started [--since <tree>] [--staged]  # self-review の Step 1。直した後の見直しが始まったら記録する
@@ -39,7 +40,7 @@
 #
 # 終了コード（before-fix / after-fix は引数の誤りだけ 2 で、ほかは失敗も 0 で返し、`fix_base=missing` /
 # `fix_base=unavailable` の行で知らせる。下の 3 つは record / match / clear のもの）:
-# 0 = 正常（記録が無い・別ブランチ・diff に入っていない回は何も出さずに 0）/
+# 0 = 正常（記録が無い・別ブランチ・diff に入った分も直し残しも無い回は何も出さずに 0）/
 # 1 = 記録を書けない（WARN を出す。レビューは続けてよい）/ 2 = 引数・入力の誤り
 set -uo pipefail
 

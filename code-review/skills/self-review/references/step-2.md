@@ -33,6 +33,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --size-tier <Step 1 
 
 **決定系 doc の design-review 委譲**: `## decision-docs` に doc の行（`<数>\t<path>`）があれば `${CLAUDE_PLUGIN_ROOT}/references/design-review-guide.md` を Read し、1 節で起動するかを決める（呼ぶのは Step 6.4 の後）。
 
+表の「`## prior-fixes` に観点の行がある」は、4 列目に `直し残し:` があり今回の diff に入っていないファイルの行を数えない（メインが確かめる。`prior_fixes:` にも並べない / prior-fixes-guide.md の 1 節 / GitHub issue #755）。
+
 #### 2.3 組み込みのレビューの範囲
 
 組み込みに渡す args（effort・出す指摘の種類・件数の上限・target）は自分で組み立てず、スクリプトに決めさせる（push 済みの commit の飛ばしと `--staged` の広がりを数える / GitHub issue #691）:
@@ -42,7 +44,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/builtin-target.sh" --base "<## meta の base
   [--delta-file <path>] [--prior-files <path>]
 ```
 
-- **`--since` の回（`scope_mode=delta`）だけ** `--delta-file` を渡す。中身は delta のパスの一覧で、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/diff-slice.sh" "<delta_file>" --list` の出力を `mktemp` のファイルに書く（`delta_files=0` の回は空のファイル）。`## prior-fixes` が出た回は、その行の file（`file:line` の `:` より前）を 1 行 1 件で別のファイルに書いて `--prior-files` で渡す
+- **`--since` の回（`scope_mode=delta`）だけ** `--delta-file` を渡す。中身は delta のパスの一覧で、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/diff-slice.sh" "<delta_file>" --list` の出力を `mktemp` のファイルに書く（`delta_files=0` の回は空のファイル）。`## prior-fixes` が出た回は、その行の file（`file:line` の `:` より前）を 1 行 1 件で別のファイルに書いて `--prior-files` で渡す（4 列目に `直し残し:` があり、今回の diff に入っていないファイルの行は除く。メインが確かめる / #755）
 - `--staged` の回は `--staged` を足す
 - 出力の `builtin_args=` / `builtin_target_mode=`（`range` / `default` / `paths` / `none`）/ `builtin_target=` / `pushed_skipped=` / `default_base_differs=` / `staged_wider=` を控える。`pushed_skipped` は upstream にある commit の数で、組み込みが実際に飛ばすのは Opus 5 の medium / high で動いた回だけ（公開 docs の code-review-local）。組み込みを動かすモデル（包む agent の `opus` が解決する世代。親のセッションと同じ世代になる）が Opus 5 でなければ、以降のすべての判定で 0 として扱う（fork のモデルが包む側に依るかは `builtin_run.model` で確かめている途中）。`pushed_skipped` と `default_base_differs` は `paths` の回にも出る（Step 3 で既定に落として起動し直したときの値）。`builtin_args` は Step 3 で包む agent にそのまま渡す。`pushed_skipped` は payload の `builtin_review` に写し（Step 4 の 4.4）、`default_base_differs` と `staged_wider` は Step 6 の **範囲** の行にだけ写す
 - exit 2 は base を解決できない・引数の誤り（理由は stderr）。直して呼び直す
