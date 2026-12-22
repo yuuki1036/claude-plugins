@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.25.1] - 2026-12-22
+
+### Fixed
+
+- **`references/recheck.md` の手順で、別の PR を sub 自身の PR と取り違えないようにした**（GitHub issue #729）。base のブランチにいる sub と、作業中の別の sub と worktree を共有する sub では、ブランチから探した PR を使わない。番号から引いた PR が `MERGED` か `CLOSED` なら、続きのブランチや出し直した PR が無いかを今のブランチで確かめる
+- **sub が report に自分の PR を書いていなくても、マージ後の締めを頼むようにした**（GitHub issue #729）。待っていた PR のマージを知らせるときに sub 自身の PR もマージ済みと分かれば、同じ連絡で頼む
+- **`number` / `phrase` の PJ でも、lead の決め直しを引けるようにした**（GitHub issue #729）。これまでの引き方は `auto` の PJ の送信しか返さなかった
+- **hub-living-spec の allowed-tools に、Linear の Issue とコメントの読み取りを足した**（GitHub issue #729）
+
 ## [0.25.0] - 2026-12-22
 
 ### Added

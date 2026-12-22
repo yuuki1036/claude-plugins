@@ -8,6 +8,8 @@ description: >
 allowed-tools:
   - Bash
   - Read
+  - mcp__linear__get_issue
+  - mcp__linear__list_comments
 ---
 
 <!-- 正本依存（SSoT pin）。本ファイルは format-spec.md の、続く pin の節を言い換えている。正本の節が変わったら、その節を言い換えている箇所を確認して pin を打ち直す（`--update-ssot-pins` は repo 全体を一括で打ち直す） -->
