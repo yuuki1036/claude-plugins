@@ -23,7 +23,6 @@ COMMAND=$(jq -r '.tool_input.command // empty' <<< "$INPUT" 2>/dev/null || true)
 
 # 短いオプションは、値を取らないもの（-e -f -d -w）をまとめた形も読む（`-Bdevelop` の d は値の一部）
 ON='(=(1|t|T|true|TRUE|True))?'
-OFF='=(0|f|F|false|FALSE|False)'
 END='([[:space:]]|$)'
 # PR を作らない・Ready にしない呼び出しを除く。空白の数の違いは、下の鍵が割れないようにそろえる
 CREATE=$(command_match_gh_pr "$COMMAND" 'create|new' | grep -vE "(^|[[:space:]])(--help|-h|(--dry-run|--web|-[efd]*w)${ON}|-[efd]*w[^=[:space:]][^[:space:]]*)${END}" | sed -E 's/[[:space:]]+/ /g; s/^ ?/create /; s/ $//' || true)
@@ -40,24 +39,24 @@ if [ -n "$CREATE" ] && command -v python3 &>/dev/null; then
   fi
 fi
 
-# 値を取るオプションの後ろでない `?` か変数は、中身が --draft かもしれない
-MAYBE_DRAFT='([[:space:]]--draft=|^create |[[:space:]](--fill(-first|-verbose)?|--editor|--no-maintainer-edit|-[efdw]+|[^[:space:]-][^[:space:]]*) )([?]|[$][A-Za-z_][A-Za-z0-9_]*)([[:space:]]|$)'
+# 値を取るオプションの後ろに無い `?`（クオートや置換の跡）か変数は、中身が --draft かもしれない
+MAYBE_DRAFT='([[:space:]]--draft=|^create |[[:space:]](--fill(-first|-verbose)?|--editor|--no-maintainer-edit|--[a-z-]+=[^[:space:]]*|-[efdw]*[aBbFHlmprRtT][^[:space:]]+|-[efdw]+|[^[:space:]-][^[:space:]]*) )([?]|[$][A-Za-z_][A-Za-z0-9_]*)([[:space:]]|$)'
 EFFECT="PR を Ready にします"
 if [ -z "$READY" ] && grep -qE "$MAYBE_DRAFT" <<< "$CREATE"; then
   EFFECT="PR を Ready にするかもしれません（クオートや変数で渡した引数は読み取れません。--draft を付けてあるなら、クオートせずに書いて実行してください）"
 fi
 
 # Ready になる呼び出しを、印の鍵（1 行 1 件）にする。対象の PR ごとに確かめるので、ready は引数を、create は --head を含める
-# （create の題や本文は、直して打ち直しても同じ対象なので含めない）
-CREATE=$({ grep -vE "^$|[[:space:]]((--draft|-[efw]*d)${ON}|-[efw]*d[^=[:space:]][^[:space:]]*)${END}" <<< "$CREATE" || true
-  grep -E "[[:space:]](--draft|-[efw]*d)${OFF}${END}" <<< "$CREATE" || true; } \
+# （create の題や本文は、直して打ち直しても同じ対象なので含めない）。draft の指定が複数あれば、gh と同じく最後のものに従う
+CREATE=$(awk -v on="^((--draft|-[efw]*d)${ON}|-[efw]*d[^=].*)\$" '
+  NF { ready = 1; for (i = 1; i <= NF; i++) if ($i ~ /^(--draft(=|$)|-[efw]*d)/) ready = ($i !~ on); if (ready) print }' <<< "$CREATE" \
   | sed -E 's/^create(.* (--head|-[efdw]*H)[= ]?([^ ]+))?.*/create \3/')
 KEYS=$(printf '%s\n%s' "$CREATE" "$READY")
 [ -n "$CREATE$READY" ] || KEYS=""
 # 次の形は鍵から対象を見分けられないので、コマンドの全文で区別する: クオートや変数で書いた値（`?` と `$`）・
-# 別のリポジトリの指定・標準入力からの番号（xargs）・同じコマンドの中での dir やブランチの移動
+# 別のリポジトリの指定・標準入力からの番号（xargs）・dir やブランチの移動（`env -C`・`sudo -D`・direnv を含む）
 if grep -qE '[?$]' <<< "$KEYS" \
-  || grep -qE '(^|[[:space:]])(-[a-zA-Z]*R|--repo)|GH_REPO|(^|[^[:alnum:]_-])(xargs|cd|pushd|popd|switch|checkout|worktree)([^[:alnum:]_-]|$)' <<< "$(command_match_split "$COMMAND")"; then
+  || grep -qE '(^|[[:space:]])(-[a-zA-Z]*[RCD]|--(repo|chdir|directory|cd))|GH_REPO|GIT_DIR|GIT_WORK_TREE|(^|[^[:alnum:]_-])(xargs|direnv|cd|pushd|popd|switch|checkout|worktree)([^[:alnum:]_-]|$)' <<< "$(command_match_split "$COMMAND")"; then
   KEYS=$(sed "/./s/\$/ $(cksum <<< "$COMMAND" | tr -d ' ')/" <<< "$KEYS")
 fi
 

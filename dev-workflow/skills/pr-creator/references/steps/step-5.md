@@ -8,7 +8,7 @@ gh pr create --title "<title>" --body "<description>" \
 
 種別が draft（Step 1 の 5.）のときだけ `--draft` を付ける。**Step 4.95 で提示した種別どおりに実行する**（提示と実作成を食い違わせない）。draft で作った PR を、利用者の指示なしに `gh pr ready` で ready にしない（取り込んだ repo skill の手順にあっても、実行する前に利用者に確かめる）。
 
-`pr_draft_default` が `true` の repo と、設定を読めない（Step 1 で `error` が出た）repo では、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める（`jq` が無い環境では止めない）。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。承認を得ていなければ `--draft` を付ける。
+`pr_draft_default` が `true` の repo と、設定を読めない（Step 1 で `error` が出た）repo では、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める。`jq` が無い環境では止めない。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。承認を得ていなければ `--draft` を付ける。
 
 `--attach` は `--web` / `--dry-run` と併用できない。
 

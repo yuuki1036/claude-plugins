@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.53.1] - 2026-12-22
+
+### Fixed
+
+- git / gh のコマンドの読み取り（`hooks/lib/command-match.sh`）で、次の形の見落としと取り違えを直した（GitHub issue #650）
+  - `$( )` の中の heredoc を `EOF)` のように閉じ括弧と同じ行で終えると、後ろのコマンドと引数が見えなくなっていた
+  - クオートしていない heredoc の本文に書いた `$( )` のコマンドを見落としていた
+  - クオートや変数で書いたリダイレクト先を、コマンドの引数と読んでいた
+- PR 作成と ready の確認（GitHub issue #744）
+  - `env -C`・`sudo -D`・`direnv exec` で別の作業ツリーを指した `gh pr ready` を、確認済みとして通していた
+  - PR の URL を返すコマンドを何百回も実行したセッションでは、hook の時間切れで確認が動かないことがあった
+  - `--draft=false --draft`・`--title="x" $DRAFT`・配列に組み立てたコマンドで、止める理由が事実と違っていた
+  - 既に PR があって失敗した作成を、作成済みに数えていた
+
 ## [1.53.0] - 2026-12-22
 
 ### Added

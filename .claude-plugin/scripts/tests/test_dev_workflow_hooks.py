@@ -741,6 +741,11 @@ class CommandMatchTest(HookTestCase):
         # 値の分からない語・小数・引数を取る前置き
         "timeout 1.5 {g}", 'timeout "$T" {g}', "timeout $T {g}", "xargs -d '\\n' {g}", '>"$LOG" {g}', "A[0]=1 {g}",
         "mise x node@20 -- {g}", "nix shell nixpkgs#git -c {g}", "function f { {g}; }", "gtimeout 60 {g}",
+        # heredoc の終わりの行に続く閉じ括弧・クオートしていない heredoc の本文の `$( )`
+        "x=$(cat <<EOF\nb\nEOF)\n{g}", 'x="$(cat <<\'EOF\'\nit\'s\nEOF)" && {g}', "cat <<EOF\na $({g}) b\nEOF",
+        "cat <<EOF\n`{g}`\nEOF", "cat <<EOF\ndon't ${x:-it's} \\$(\nEOF\n{g}", "cat <<A <<'B'\n$(ls\n)\nA\n$(\nB\n{g}",
+        # リダイレクト先の置換・配列
+        "ls > >(tee x); {g}", "a=(x y); {g}", "cmd=({g} -q)",
     )
     SILENT = (
         "echo {g}", "grep -rn {g} docs/", "echo pseudo {g}", "echo do {g}", "{g}-x", "echo '{g}'",
@@ -748,7 +753,8 @@ class CommandMatchTest(HookTestCase):
         "cat > f <<'EOF'\n{g}\nEOF", "cat > f <<\\EOF\n{g}\nEOF", "cat <<-DOC\n\t{g}\n\tDOC",
         'echo "$(cat <<\'EOF\'\nit\'s\n{g}\nEOF\n)"',
         "echo ${x:-; {g}}", 'echo "${x:-; {g}}"', "echo $[1; {g}]", "echo `# {g}` a", "cat <<A \\\n b\n{g}\nA",
-        "cat <<'A B'\n{g}\nA B", "xargs -I{} echo {g}", 'echo "a; {g}"', "echo 'a' \"b\n{g}\"",
+        "cat <<'A B'\n{g}\nA B", "xargs -I{} echo {g}", 'echo "a; {g}"',
+        "cat <<EOF\n{g}\nEOF", "cat <<EOF\n\\$({g})\nEOF", "cat <<'EOF'\n$({g})\nEOF", "cat <<EOF)\n{g}\nEOF)", "a=(x\n{g}\n)", "echo 'a' \"b\n{g}\"",
     )
 
     #: 共通化の前に、commit の 3 つの hook の間で結果が割れていた形
@@ -905,6 +911,9 @@ class PrCreateCheckTest(HookTestCase):
         for entries in (started + talk, started + create[:1] + talk,
                         started + call("gh pr view", url) + talk,
                         # 止められた・失敗した作成と、PR を作らないコマンド
+                        started + call("gh pr create", f"a pull request for branch x already exists:\n{url}", error=True) + talk,
+                        started + call("gh pr create", "GraphQL: error", error=True) + talk,
+                        started + call("gh pr create --dry-run=true", url) + talk,
                         started + call("gh pr create", f"[pr-ready] {url}", error=True) + talk,
                         started + call("gh pr create --dry-run", "Would have created") + talk,
                         started + call('git commit -m "gh pr create を直す" && gh pr view 3', url) + talk,
@@ -923,6 +932,26 @@ class PrCreateCheckTest(HookTestCase):
             with self.subTest(entries=entries):
                 self.entries = entries
                 self.assertFired(self._run("gh pr create"), "pr-creator")
+
+    def test_many_past_calls_do_not_exhaust_the_timeout(self):
+        """判定は過去の呼び出しごとに bash を起動しうる。hook の timeout に届くと、Ready の確かめまで動かない."""
+        def calls(command, n):
+            return [e for i in range(n) for e in (
+                {"message": {"content": [{"type": "tool_use", "id": f"c{i}", "name": "Bash", "input": {"command": command}}]}},
+                {"message": {"content": [{"type": "tool_result", "tool_use_id": f"c{i}", "content": "https://github.com/o/r/pull/3"}]}})]
+        # PR を作りえないコマンドは数えない
+        self.entries = [self.human("PR 作って"), *calls("gh pr view", 400)]
+        self.assertFired(self._run("gh pr create"), "pr-creator")
+        self.entries = [self.human("PR 作って"), *calls("gh pr create --dry-run", 400)]
+        self.assertPasses(self._run("gh pr create"))
+
+    def test_lone_surrogate_in_the_transcript(self):
+        self.entries = [self.human("PR 作って"),
+                        {"message": {"content": [{"type": "tool_use", "id": "c", "name": "Bash", "input": {"command": "gh pr create -t \ud83d"}}]}},
+                        {"message": {"content": [{"type": "tool_result", "tool_use_id": "c", "content": "https://github.com/o/r/pull/3"}]}}]
+        res = self._run("gh pr create")
+        self.assertFired(res, "pr-creator")
+        self.assertNotIn("Unexpected", res.stderr)
 
     def test_silent_when_the_route_is_undecidable(self):
         for entries in ([], [self.skill("other")], [self.human("PR 作って"), {"isCompactSummary": True}]):
@@ -965,10 +994,13 @@ class PrCreateCheckTest(HookTestCase):
     def test_reason_when_draft_may_be_hidden(self):
         self._config('{"pr_draft_default": true}')
         for i, cmd in enumerate(('gh pr create "--draft"', 'gh pr create --draft="true"', "gh pr create --fill $DRAFT",
-                                 'gh pr create --title "x" $DRAFT')):
+                                 'gh pr create --title "x" $DRAFT', 'gh pr create --title="x" $DRAFT', 'gh pr create -t"x" "--draft"',
+                                 'cmd=(gh pr create --title "$T"); cmd+=(--draft); "${cmd[@]}"',
+                                 'cmd=(\n gh pr create\n --fill\n)\n"${cmd[@]}"')):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self._run(cmd, session=f"s{i}"), "読み取れません")
-        for i, cmd in enumerate(('gh pr create --title "x" --body "y"', "gh pr create -t $T", 'gh pr create --fill -b "y"')):
+        for i, cmd in enumerate(('gh pr create --title "x" --body "y"', "gh pr create -t $T", 'gh pr create --fill -b "y"', 'gh pr create -ft "y"',
+                                 'gh pr create --title="x"', 'gh pr create --fill > "$LOG"', 'gh pr create --fill -F - <<< "$B"')):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self._run(cmd, session=f"t{i}"), "PR を Ready にします")
 
@@ -979,13 +1011,14 @@ class PrCreateCheckTest(HookTestCase):
                                  "gh pr create --fill; echo --draft", "gh pr create --fill # --draft は付けない",
                                  "gh pr create -Bdevelop", "gh pr create -rdave --fill", 'URL="$(gh pr create --fill)"',
                                  "cat > b <<'END-DOC'\nx\nEND-DOC\ngh pr create --fill",
-                                 "gh pr create --draft && gh pr ready", "gh pr create -t x; gh pr create --draft")):
+                                 "gh pr create --draft && gh pr ready", "cat <<EOF > out\nPR: $(gh pr create --fill)\nEOF", "gh pr create -t x; gh pr create --draft")):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self._run(cmd, session=f"s{i}"))
 
     def test_draft_creation_passes(self):
         self._config('{"pr_draft_default": true}')
-        for cmd in ("gh pr create --draft", "gh pr create -d", "gh pr create -fd", "gh pr create --draft=true", "gh pr create --draft=1",
+        for cmd in ("gh pr create --draft", "gh pr create -d", "gh pr create -fd", "gh pr create --draft=true", "gh pr create --draft=false --draft",
+                    'gh pr create --body "$(cat <<\'EOF\'\nbody\nEOF)" --draft', "cmd=(gh pr create --draft)", "gh pr create --draft=1",
                     "gh pr create -dB=main", "gh pr create --title a `# c` --draft", "gh pr create --title ${T:-(x)} --draft",
                     "gh pr create \\\n  --title x \\\n  --draft", 'gh pr create --title "don\'t" --draft --body "it\'s"',
                     "gh pr create --title x 2>&1 --draft", "gh pr create -dfBdevelop", "gh pr create --draft>log",
@@ -999,7 +1032,7 @@ class PrCreateCheckTest(HookTestCase):
 
     def test_passes_without_the_setting(self):
         self.assertPasses(self._run("gh pr create"))
-        # 最後の 2 つは、`pr_draft_default` を書いていないファイルの、JSON の誤りと、オブジェクトでない形
+        # 最後の 2 つは、設定として読めないが、`pr_draft_default` を書いていないファイル
         for text in ("{}", '{"pr_draft_default": false}', '{"pr_draft_default": null}', '', '{"lint": {},}', '[]'):
             with self.subTest(text=text):
                 self._config(text)
@@ -1044,7 +1077,8 @@ class PrCreateCheckTest(HookTestCase):
                     "GH_REPO=a/b gh pr create", "gh -R a/b pr create", "gh pr create -fR a/b", "gh pr create -fR c/d",
                     "gh pr create -fH p", "gh pr create -fH q", "echo 12 | xargs gh pr ready",
                     "echo 13 | xargs gh pr ready", "git switch other && gh pr create -f", "cd ../wt2 && gh pr create -f",
-                    "(cd ../wt2; gh pr ready)", "gh pr create --head feat_x -t a"):
+                    "(cd ../wt2; gh pr ready)", "env -C ../wt2 gh pr ready", "env --chdir=../wt3 gh pr ready",
+                    "direnv exec ../wt3 gh pr ready", "sudo -D ../wt2 gh pr ready", "gh pr create --head feat_x -t a"):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self._run(cmd))
                 self.assertPasses(self._run(cmd))
@@ -1056,7 +1090,7 @@ class PrCreateCheckTest(HookTestCase):
         """リダイレクトやパイプを足しても、対象は同じ."""
         self._config('{"pr_draft_default": true}')
         self.assertDenied(self._run("gh pr ready 12"))
-        for cmd in ("gh pr ready 12 2>&1", "gh pr ready  12 | cat", "(gh pr ready 12 )"):
+        for cmd in ("gh pr ready 12 2>&1", "gh pr ready  12 | cat", "(gh pr ready 12 )", 'gh pr ready 12 > "$LOG"'):
             with self.subTest(cmd=cmd):
                 self.assertPasses(self._run(cmd))
 

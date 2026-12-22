@@ -6,7 +6,7 @@
 stdin に PreToolUse の payload（JSON）を受け取り、`transcript_path` の transcript を末尾から遡る。
 直近 2 つの利用者の発言（`origin.kind` が `human` の行）より後に skill の起動が無ければ
 `bypassed` を 1 行出す。pr では、それより前の起動でも、その後にまだ PR を作っていなければ（結果に PR の URL が無ければ）
-通ったとみなす。`URL=$(gh pr create …)` のように URL を表示しない作成は、作ったと数えられない。判定できない回（transcript が無い・読めない・compaction の境界に当たった・利用者の発言が 1 行も無い）は何も出さない — 知らせるだけの hook なので、迷ったら知らせない側に倒す。
+通ったとみなす。`URL=$(gh pr create …)` のように URL を表示しない作成は、作ったと数えられない。判定できない回（transcript が無い・読めない・compaction の境界に当たった・PR を作りうる過去の呼び出しが多すぎる・利用者の発言が 1 行も無い）は何も出さない — 知らせるだけの hook なので、迷ったら知らせない側に倒す。
 JSON として読めない行と、オブジェクトでない行は読み飛ばす。
 
 利用者の発言に数えないもの: アプリが差し込む `<system-reminder>` と、`!` で打ったシェルの入出力・
@@ -37,11 +37,16 @@ NOT_A_PROMPT_RE = re.compile(
 # 遡る利用者の発言の数。skill が確認を出してターンを終え、利用者の「y」の後にコミットする回があるので、
 # 直近の発言 1 つでは足りない（過去の transcript で測った誤検知の主因）
 PROMPT_WINDOW = 2
-# pr-creator は本文の直しをチャットで受けて出し直すので、発言の数では区切れない。PR を作るまでは、前の起動を有効とみなす
 COMMAND_MATCH = Path(__file__).resolve().parent.parent / "lib" / "command-match.sh"
-NOT_CREATED_RE = re.compile(r"(?:^|\s)(?:--dry-run|--help|-h)(?:\s|$)")
+# is_pr_create は 1 回ごとに bash を起動する（約 10ms）。hook の timeout（5 秒）に届くと Ready の確かめまで動かないので、
+# 起動の要らないコマンドを先に除き、回数にも上限を置く
+MAYBE_CREATE_RE = re.compile(r"gh\b.*\bpr\b.*\b(?:create|new)\b", re.S)
+MAX_CHECKS = 50
+NOT_CREATED_RE = re.compile(r"(?:^|\s)(?:--dry-run(?:=(?:1|t|T|true|TRUE|True))?|--help|-h)(?:\s|$)")
+# pr-create-check.sh が止めた作成と、既に PR があって失敗した作成（どちらも PR の URL を含みうる）
+REFUSED_RE = re.compile(r"\[pr-ready\]|already exists")
 PR_URL_RE = re.compile(rb"/pull/[0-9]")
-# compaction の境界より前の起動は要約に畳まれて transcript から読めない。境界に当たったら判定をやめる（unknown）
+# compaction の境界より前の起動は、要約に畳まれて transcript から読めないので、判定をやめる
 COMPACT_RE = re.compile(rb'"isCompactSummary"\s*:\s*true|"subtype"\s*:\s*"compact_boundary"')
 
 
@@ -65,17 +70,23 @@ def tool_items(line: bytes, kind: str) -> list[dict]:
     return [x for x in content if isinstance(x, dict) and x.get("type") == kind] if isinstance(content, list) else []
 
 
+def is_mcp_create(item: dict) -> bool:
+    return str(item.get("name")).endswith("create_pull_request")
+
+
+def command_of(item: dict) -> str:
+    return str((item.get("input") or {}).get("command"))
+
+
 def is_pr_create(item: dict) -> bool:
     """gh か GitHub MCP（pr-creator が gh の代わりに使う）で PR を作る呼び出しか."""
-    if str(item.get("name")).endswith("create_pull_request"):
+    if is_mcp_create(item):
         return True
-    command = str((item.get("input") or {}).get("command"))
-    if "gh" not in command:
-        return False
+    command = command_of(item)
     try:
         res = subprocess.run(
             ["bash", "-c", 'source "$1"; command_match_gh_pr "$(cat)" "create|new"', "_", str(COMMAND_MATCH)],
-            input=command.encode(), capture_output=True, timeout=10)
+            input=command.encode(errors="replace"), capture_output=True, timeout=2)
     except (OSError, subprocess.SubprocessError):
         return False
     return res.returncode == 0 and any(
@@ -105,8 +116,8 @@ def judge(transcript: bytes, names: tuple[str, ...], until_created: bool = False
     command_re = re.compile(rf"<command-name>/(?:dev-workflow:)?(?:{'|'.join(names)})</command-name>")
     prompts = 0
     created = False
-    # 結果に PR の URL がある呼び出しの id。添付だけが失敗した作成は、URL を出してからエラーで終わるので数える。
-    # pr-create-check.sh が止めた作成は数えない
+    checks = 0
+    # 結果に PR の URL がある呼び出しの id。添付だけが失敗した作成は、URL を出してからエラーで終わるので数える
     with_url: set = set()
     # bytes のまま改行で分ける（str にして splitlines すると U+2028 などでも切れる）
     for line in reversed(transcript.split(b"\n")):
@@ -117,12 +128,18 @@ def judge(transcript: bytes, names: tuple[str, ...], until_created: bool = False
                 entry = None
             if isinstance(entry, dict) and invoked_skill(entry, names):
                 return "routed"
+        # pr-creator は本文の直しをチャットで受けて出し直すので、発言の数でなく、PR を作ったかで区切る
         if until_created and not created:
             if b'"tool_result"' in line and PR_URL_RE.search(line):
                 with_url.update(x.get("tool_use_id") for x in tool_items(line, "tool_result")
-                                if not (x.get("is_error") and "[pr-ready]" in str(x.get("content"))))
+                                if not (x.get("is_error") and REFUSED_RE.search(str(x.get("content")))))
             if with_url and b'"tool_use"' in line:
-                created = any(x.get("id") in with_url and is_pr_create(x) for x in tool_items(line, "tool_use"))
+                calls = [x for x in tool_items(line, "tool_use") if x.get("id") in with_url
+                         and (is_mcp_create(x) or MAYBE_CREATE_RE.search(command_of(x)))]
+                checks += len(calls)
+                if checks > MAX_CHECKS:
+                    return "unknown"
+                created = any(is_pr_create(x) for x in calls)
         if created and prompts >= PROMPT_WINDOW:
             return "bypassed"
         if COMPACT_RE.search(line):

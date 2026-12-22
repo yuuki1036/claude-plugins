@@ -137,8 +137,8 @@ git-commit-helper（または `/commit`）を通らずに `git commit` しよう
 
 PreToolUse hook（`pr-create-check.sh`）が `gh pr create` と `gh pr ready` を見る。
 
-- pr-creator（または `/pr`）を通らずに `gh pr create` を実行しようとすると、skill を通すよう知らせる（止めない）。起動の後にまだ PR を作っていなければ、間に何度発言があっても通ったとみなす（pr-creator を途中でやめた後も同じ）。それ以外の判定はコミットの経路と同じ
-- PR を既定で draft にする設定がある所では、`--draft` の無い `gh pr create` と、`gh pr ready`（`--undo` を除く）を 1 回止め、利用者が ready を指示したかを Claude に確かめさせる。確かめた後に同じコマンドを実行すれば通る。別のセッション・作業ツリー・ブランチ・PR（`gh pr ready` の引数、`gh pr create` の `--head`）では改めて止める。対象を見分けられない形（`gh pr ready` の引数や `--head` の値をクオートや変数で書いた形と、`-R`・`xargs`・`cd`・`git switch` などを含むコマンド）は、コマンドを書き換えるたびに止める。止めるのは 1 回なので、利用者が ready を断った後に同じ対象をもう一度実行すると通る
+- pr-creator（または `/pr`）を通らずに `gh pr create` を実行しようとすると、skill を通すよう知らせる（止めない）。起動の後にまだ PR を作っていなければ、間に何度発言があっても通ったとみなす（pr-creator を途中でやめた後も同じ）。起動が見つからないまま会話の要約（compaction）に当たった回は、起動が要約に含まれているかもしれないので知らせない。それ以外の判定はコミットの経路と同じ
+- PR を既定で draft にする設定がある所では、`--draft` の無い `gh pr create` と、`gh pr ready`（`--undo` を除く）を 1 回止める。利用者が ready を指示したかを Claude に確かめさせる。確かめた後に同じコマンドを実行すれば通る。別のセッション・作業ツリー・ブランチ・PR（`gh pr ready` の引数、`gh pr create` の `--head`）では改めて止める。対象を見分けられない形（`gh pr ready` の引数や `--head` の値をクオートや変数で書いた形と、`-R`・`xargs`・`cd`・`env -C`・`git switch` などを含むコマンド）は、コマンドを書き換えるたびに止める。止めるのは 1 回なので、利用者が ready を断った後に同じ対象をもう一度実行すると通る
 
 設定は `.claude/dev-workflow.json` に書く。pr-creator もこの設定に従い、PR を draft で作る。設定が無ければ既定は ready のままで、止めることもない。worktree のファイルに `pr_draft_default` が無ければ、メインのチェックアウトのものを読む。
 
