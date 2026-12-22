@@ -16,7 +16,7 @@
 #   machine-layer.sh             # 全検査。問題があれば stdout に出して exit 1（手で走らせる用）
 #   machine-layer.sh --no-tests  # 回帰テスト（検査 3）を外す。Stop hook と self-review 前段が使う
 #     （テストだけで約 12 分かかり、run-oracles.sh の 300 秒に収まらない。2026-10-19 実測。
-#      回帰テストは CI の validate が ubuntu と macOS で回す。pre-commit からは 2026-11-08 に
+#      回帰テストは PR の CI の validate が ubuntu と macOS で回す。pre-commit からは 2026-11-08 に
 #      外した / GitHub issue #436）
 #
 # 終了コード:

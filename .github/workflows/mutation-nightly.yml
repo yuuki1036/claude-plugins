@@ -12,6 +12,9 @@ name: mutation-nightly
 # **失敗は GitHub Issue に起票する**（#138 の「非ブロッキングだと守られない」への答え）。
 # nightly を単に fail させるだけだと Actions のタブが赤いまま放置されるので、
 # 生存した変異の一覧を本文に入れて起票し、同じ issue が open なら追記する。
+# **生存を issue に書けただけの晩は run を赤にしない**（2026-12-22 決定）。生存は issue に残るので、赤は
+# 失敗の通知を毎晩増やすだけになる。起点を決められなかった・範囲を回せなかった（変異前のテストが赤い・
+# 途中で中断した）・issue や持ち越しの状態を書けなかった晩は、今までどおり赤になる。
 # **予算・上限で打ち切った回も起票する**（#288）。生存が無ければ success で終わり、
 # 打ち切った分は翌晩の範囲からも外れて、検証されないまま消えていた。いまは打ち切った変異を翌晩に
 # 持ち越し（下の「持ち越しの状態」）、起票は持ち越しが 7 日以上解消しない晩と状態を失った晩に絞る。
@@ -86,9 +89,12 @@ jobs:
       # PYTHONUNBUFFERED: パイプ越しだと出力がバッファされ、途中で殺された回のログが空になる
       # `--summary-json` は未実行の件数を report に、範囲内の変異と実行した変異のキーを advance-state に渡す。
       # `--skip-keys` は前の晩までに実行した変異（持ち越しの状態が無い晩は付けない）
+      # continue-on-error: 生存（`--strict` の exit 1）で run を赤にしない。`steps.mut.outcome` は
+      # 適用前の結果なので、report は failure を受け取る（`conclusion` は success になる）
       - name: mutation-test
         id: mut
         if: env.SKIP != '1'
+        continue-on-error: true
         env:
           PYTHONUNBUFFERED: "1"
         run: |
@@ -100,7 +106,8 @@ jobs:
 
       # **集計の有無が「この晩の範囲を回した」印**（翌晩の resolve-base が読む）。集計が無い晩
       # （変異前のテストが赤く exit 2）は何も上げず、その範囲を翌晩に繰り越す。
-      # 生存で step が落ちた晩も集計はあるので `!cancelled()` で上げる
+      # 生存で step が落ちた晩も集計はあるので上げる（`!cancelled()` は、mutation-test の continue-on-error を
+      # 外しても飛ばないように残す）
       - name: upload-summary
         if: ${{ !cancelled() && env.SKIP != '1' }}
         uses: actions/upload-artifact@v4
@@ -143,6 +150,7 @@ jobs:
       # 状態を失った晩（STATE_LOST）は起票する。状態を上げられなかった晩は持ち越していないので `--state` を
       # 渡さない（手元の mutation-state.json を読むと「持ち越した」と誤り、打ち切りを黙って捨てる）
       - name: report
+        id: report
         if: ${{ !cancelled() && env.SKIP != '1' && env.MUT_BASE != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -170,3 +178,16 @@ jobs:
           else
             gh issue create --title "$title" --label bug --body-file body.md
           fi
+
+      # mutation-test の失敗は continue-on-error で run に伝わらないので、生存を issue に書けた晩以外を
+      # ここで赤に戻す
+      - name: fail-unless-reported
+        if: ${{ !cancelled() && steps.mut.outcome == 'failure' }}
+        env:
+          REPORT_OUTCOME: ${{ steps.report.outcome }}
+        run: |
+          if [ "$REPORT_OUTCOME" != success ]; then
+            echo "::error::変異テストの結果を issue に書けなかった（report: ${REPORT_OUTCOME}）"
+            exit 1
+          fi
+          python3 .claude-plugin/scripts/mutation-nightly-state.py check-ran --summary mutation-summary.json

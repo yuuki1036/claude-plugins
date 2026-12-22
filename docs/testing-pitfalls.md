@@ -8,9 +8,9 @@
 
 ## 1. 環境の「不在」に頼らない（Linux CI でだけ落ちる型）
 
-ローカル（macOS）で通って CI（ubuntu）で落ちる型。回帰テストは CI だけで回す（ubuntu と macOS の
+ローカル（macOS）で通って CI（ubuntu）で落ちる型。回帰テストは CI だけで回す（PR では ubuntu と macOS の
 matrix / 2026-11-08 決定・GitHub issue #436）ので、**この種の失敗は push して CI を見るまで検出できない**。
-逆向き（macOS でだけ落ちる型）は CI の macOS の job が拾う。
+逆向き（macOS でだけ落ちる型）は PR の CI の macOS の job が拾う（main への push では回さない）。
 
 ### ① PATH を絞るときは「引けるもの」を列挙する
 

@@ -10,14 +10,16 @@ base から回して done を飛ばす。起点だけを持ち越すと、変異
       --state-dir <dir> --env-file "$GITHUB_ENV"
   mutation-nightly-state.py advance --prev <state.json|""> --summary mutation-summary.json \\
       --base <sha> --head <sha> --out mutation-state.json
+  mutation-nightly-state.py check-ran --summary mutation-summary.json
 
 resolve-base は起点を次の順に決め、`MUT_BASE=<sha>`（変更が無ければ `SKIP=1`）を `--env-file` に追記する:
   1. `--input-base` が空でなければそれ（手動起動での回収用）。解決できなければ exit 1
   2. 状態（artifact `mutation-state`）を残した最新の schedule run の base。`MUT_SKIP_KEYS`（done を
      1 行 1 キーで書いたファイル）と `STATE_PREV`（その状態）も書く
   3. 状態が無ければ、変異テストの集計（artifact `mutation-summary`）を残した最新の schedule run の
-     headSha。**run の conclusion では判定しない**: failure には生存（範囲は回した）と、変異前のテストが
-     赤い晩（集計を書かずに exit 2 = 範囲を回していない）が混ざる
+     headSha。**run の conclusion では判定しない**: failure には、範囲を回した晩（issue に書けなかった・
+     途中で中断したなど）と、変異前のテストが赤い晩（集計を書かずに exit 2 = 範囲を回していない）が混ざる。
+     ワークフローに continue-on-error を入れる前の run では、生存があっただけの晩も failure
   4. 集計を残した run も無ければ、success / failure で終わった最新の schedule run の headSha
   5. どれも無いときは従来の 24h 窓
 状態を使えなかった晩は `::warning::` を出す。状態があったのに使えない（壊れている・base が祖先でない）
@@ -32,6 +34,9 @@ advance は、この晩の集計（keys_all / keys_executed）で状態を進め
   done' = (前の done ∩ keys_all) ∪ keys_executed。keys_all がすべて done' に入り、中断していなければ
   base を head に進めて done を空にする。そうでなければ base を据え置き、done' を残す。
   集計が無い晩（赤い baseline・skip）は前の状態をそのまま残す。
+
+check-ran は、変異テストの step が失敗した晩に、その理由が生存だけかを集計から見る。生存だけなら exit 0、
+範囲を回せていない（集計が無い・壊れている・途中で中断した）か、生存が無いのに失敗したなら exit 1。
 """
 
 from __future__ import annotations
@@ -228,6 +233,18 @@ def advance(prev: dict | None, summary: dict | None, base: str, head: str, now: 
     return {"schema": 1, "base": base, "done": sorted(done), "since": since, "remaining": remaining}
 
 
+def why_not_ran(summary: dict | None) -> str | None:
+    """失敗した晩の、生存以外の理由を返す（無ければ None）."""
+    if summary is None or keys_of(summary) is None:
+        return "集計が無いか壊れている（変異前のテストが赤い・途中で落ちた）"
+    if summary.get("aborted") is not False:
+        return "途中で中断した"
+    survived = summary.get("survived")
+    if not isinstance(survived, int) or isinstance(survived, bool) or survived < 1:
+        return "生存が無いのに step が失敗した"
+    return None
+
+
 def load_json(path: str) -> dict | None:
     try:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -252,7 +269,17 @@ def main(argv: list[str] | None = None) -> int:
     ad.add_argument("--head", required=True, help="この晩の head")
     ad.add_argument("--out", required=True, help="新しい状態を書くパス")
     ad.add_argument("--now", default=None, help="現在時刻（ISO 8601。テスト用）")
+    cr = sub.add_parser("check-ran", help="失敗した晩の理由が生存だけかを見る（それ以外は exit 1）")
+    cr.add_argument("--summary", required=True, help="mutation-test.py --summary-json の出力")
     args = ap.parse_args(argv)
+
+    if args.cmd == "check-ran":
+        why = why_not_ran(load_json(args.summary))
+        if why is not None:
+            print("::error::変異テストの step が生存以外の理由で失敗した: %s" % why)
+            return 1
+        print("範囲を回し、生存した変異は report が issue に書いた")
+        return 0
 
     if args.cmd == "advance":
         now = args.now or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
