@@ -91,6 +91,7 @@ check_gh_version() {
 
 # --- チェック実行 ---
 check_cli "gh" "true" "GitHub CLI"
+check_cli "jq" "false" "jq（PR を Ready にする前の確認と、pr_draft_default の読み取り）"
 check_gh_version
 check_mcp "linear" "false" "Linear MCP サーバー"
 

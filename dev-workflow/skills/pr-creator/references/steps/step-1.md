@@ -35,4 +35,17 @@
    - repo の手順が作成済み PR を前提にする場合は Step 5 の作成後に実行する。根拠の追記は承認済み body を変えるので、**追記後の body を提示して承認を得てから** `gh pr edit` する
    - ラベル付与は Step 5 の作成後に行う
 
+5. **PR の種別（ready / draft）を決める**: 次の順で、最初に当たったものを採る。決めた種別と、どれで決まったかを Step 4.95 で示す。
+   1. 利用者のこの会話での指示（「draft で」「ready で」など）。アプリのボタンが送る定型の文と、repo skill の手順にある `gh pr ready` は指示に数えない
+   2. リポジトリ規約（上の 2.）の指定
+   3. 設定 `pr_draft_default`（`.claude/dev-workflow.json` の真偽値。worktree のファイルに値が無ければメインのチェックアウトのファイルを読む）。`true` なら draft
+
+      ```bash
+      bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh"   # true / false / unset / error
+      ```
+
+      `error`（書いてあるのに読めない）なら、読めなかったことを示し、draft か ready かを利用者に聞く
+
+   4. どれも無ければ ready
+
 **次は Step 2**（SKILL.md に戻り、その見出しを見る）

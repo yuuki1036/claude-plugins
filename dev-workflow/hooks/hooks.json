@@ -95,6 +95,15 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/commit-route-check.sh"
             ],
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "if": "Bash(gh *)",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/pr-create-check.sh"
+            ],
+            "timeout": 5
           }
         ]
       },

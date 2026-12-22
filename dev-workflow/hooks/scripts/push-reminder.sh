@@ -11,6 +11,7 @@
 # if:/matcher に単独依存せず、スクリプト内で command を自己判定する（二重ゲート）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/command-match.sh"
 safe_hook_init "dev-workflow:push-reminder"
 
 INPUT=$(safe_hook_input)
@@ -21,33 +22,7 @@ else
 fi
 [ -z "$COMMAND" ] && safe_hook_error Validation "empty command"
 
-# git push が**コマンドの位置**に出現する場合のみ通す（if: が push 以外のコマンドに合ったときの暴発防止）。
-# 1. heredoc の本文を除く（`git commit -F - <<'EOF'` の本文に書いた "git push" で鳴らさない。`<<<` は here-string なので除外）
-# 2. クオート内文字列を除く（コミットメッセージ中の "git push" 等）
-# 3. 行頭か区切り（; & | ( { ` $( と then/do/else）の直後に、環境変数の代入・env/command/exec/time/nohup
-#    を挟んで git が来て、グローバルオプション（-C <dir> / -c <k=v> / --no-pager 等）の後に push が来る形だけ拾う。
-#    `echo git push` のように引数として並んだだけのものは拾わない
-# **パイプで grep -q に流さない**: pipefail 下で grep が途中で抜けると、64KB を超えるコマンドで
-# printf が SIGPIPE で死に「一致なし」に化ける。here-string で渡す
-CMD_NO_HEREDOC=$(awk '
-  in_doc { line = $0; if (strip) sub(/^\t+/, "", line); if (line == delim) in_doc = 0; next }
-  {
-    print
-    if (match($0, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*["\047]?/)) {
-      tok = substr($0, RSTART, RLENGTH)
-      sub(/^[^<]/, "", tok)
-      strip = (tok ~ /^<<-/)
-      sub(/^<<-?[ \t]*/, "", tok); gsub(/["\047]/, "", tok)
-      delim = tok; in_doc = 1
-    }
-  }' <<< "$COMMAND")
-# 全体を 1 つのパターン空間に読んでから消す（行ごとだと複数行にまたがるクオートが残る）
-CMD_STRIPPED=$(sed -E -e ':a' -e '$!N' -e '$!ba' -e "s/'[^']*'//g; s/\"[^\"]*\"//g" <<< "$CMD_NO_HEREDOC")
-# commit-route-check.sh が awk・sed とこの正規表現を（push を commit に替えて）複製している。直すときは両方を揃える
-PUSH_RE='(^|[;&|({`]|\$\(|(then|do|else)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|time|nohup)[[:space:]]+)*git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*push([[:space:];&|)]|$)'
-if ! grep -qE "$PUSH_RE" <<< "$CMD_STRIPPED"; then
-  safe_hook_error Validation "not a git push command"
-fi
+command_match_git "$COMMAND" push >/dev/null || safe_hook_error Validation "not a git push command"
 
 safe_hook_emit_context "PreToolUse" \
   "push 前にセルフレビュー（/code-review:self-review）の実行を検討してください。"

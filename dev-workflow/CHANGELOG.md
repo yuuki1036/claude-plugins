@@ -2,6 +2,47 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.53.1] - 2026-12-22
+
+### Fixed
+
+- git / gh のコマンドの読み取り（`hooks/lib/command-match.sh`）で、次の形の見落としと取り違えを直した（GitHub issue #650）
+  - `$( )` の中の heredoc を `EOF)` のように閉じ括弧と同じ行で終えると、後ろのコマンドと引数が見えなくなっていた
+  - クオートしていない heredoc の本文に書いた `$( )` のコマンドを見落としていた
+  - クオートや変数で書いたリダイレクト先を、コマンドの引数と読んでいた
+- PR 作成と ready の確認（GitHub issue #744）
+  - `env -C`・`sudo -D`・`direnv exec` で別の作業ツリーを指した `gh pr ready` を、確認済みとして通していた
+  - PR の URL を返すコマンドを何百回も実行したセッションでは、hook の時間切れで確認が動かないことがあった
+  - `--draft=false --draft`・`--title="x" $DRAFT`・配列に組み立てたコマンドで、止める理由が事実と違っていた
+  - 既に PR があって失敗した作成を、作成済みに数えていた
+
+## [1.53.0] - 2026-12-22
+
+### Added
+
+- pr-creator を通らずに `gh pr create` を実行しようとすると、skill を通すよう知らせる hook（GitHub issue #744）。止めはしない。起動してから PR を作るまでは、間に何度発言があっても通ったとみなす
+- PR を既定で draft にする設定 `pr_draft_default`（`.claude/dev-workflow.json`）。`true` にすると pr-creator が draft で作り、`--draft` の無い `gh pr create` と `gh pr ready` を hook が 1 回止めて、利用者が ready を指示したかを Claude に確かめさせる。書いてあるのに読めない回も 1 回止める。設定が無ければ、これまでどおり ready で作り、止めない。確認には `jq` が要る（任意の依存に足した）
+
+### Changed
+
+- pr-creator が、作成前の確認で draft か ready かとその根拠を示す。承認を取る問いにはデスクトップアプリの `create_pr` ボタンを使わない（ボタンが `--draft` を付けない指示を送り、draft と案内した PR が ready になっていた）
+
+## [1.52.4] - 2026-12-22
+
+### Changed
+
+- git のコマンドを見分ける処理を `hooks/lib/command-match.sh` にまとめ、push の前の知らせ・コミットの経路の確認・動作確認の促し・`commit:created` の発行の 4 つの hook から使うようにした（GitHub issue #650）。hook ごとに書かれていて、同じコマンドでも結果が割れていた
+
+### Fixed
+
+- 上の 4 つの hook で、次の形の取りこぼしと誤った発火を直した
+  - `/usr/bin/git`・`timeout 60 git`・`! git`・`xargs git`・`mise exec -- git` で始まる形と、`git commit;ls`・`(cd a && git commit)` を、4 つのスクリプトが同じように拾う（Claude Code がこれらの形で hook を起動するかは確かめていない）
+  - `echo git commit` や、heredoc の本文に書いた `git commit` では発火しない
+  - コメントやクオートの中のアポストロフィが、後ろのコマンドを隠さない
+- `commit:created` の発行で、同じコマンド列のほかのコマンドやコミットメッセージにある `--amend`・`--help`・`--dry-run` を、コミットの引数と読んで発行を飛ばしていた
+
+動作確認の促しと `commit:created` の発行は、位置を見ない判定からの置き換えなので、拾わなくなった形がある: 一覧に無いコマンドを前に置いた形（`flock <file> git commit` など）と、複数行のクオートの中に書いた形、heredoc でシェルに渡した形（`bash <<'EOF'`）
+
 ## [1.52.3] - 2026-12-22
 
 ### Fixed
