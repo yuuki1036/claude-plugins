@@ -33,7 +33,7 @@ CC Catch-Up の **Phase P（剪定モード）** が使用する判定基準。
 | 並列化リマインダ | 独立呼び出しを直列化する傾向 | Opus 4.7 以降は並列 tool call を積極採用 |
 | コメント抑制 | 過剰コメント生成 | 4.7 世代以降は「コメント書きすぎない」が default |
 | TaskCreate 促進 | タスク分割を怠る傾向 | 新モデルは自発的に TodoWrite/TaskCreate |
-| effort=max 一律設定 | 4.6 以前は max で頭打ち | 4.7 以降は xhigh が推奨、max は overthinking（5.6 で新しく決めるときは `medium` から比べる。P-11 参照） |
+| effort=max 一律設定 | 4.6 以前は max で頭打ち | 4.7 以降は xhigh が推奨、max は overthinking（5.5 以降で新しく決めるときは `medium` から比べる。P-11 参照） |
 | 自己検証の促進（Opus 5〜） | 「最後にダブルチェックせよ」で検証漏れを補正 | Opus 5 は自己検証が既定挙動。指示を残すと over-verification でコスト増 |
 | subagent 委譲の促進（Opus 5〜） | 「積極的に委譲せよ」で委譲不足（4.8 世代）を補正 | Opus 5 は委譲過剰側に反転。促進文は削り、体数上限の明示に置き換える |
 
@@ -77,7 +77,7 @@ CC Catch-Up の **Phase P（剪定モード）** が使用する判定基準。
 
 | 例 | 対応 |
 |----|-----|
-| `effort: max` を全スキルに一律設定 | `xhigh` / `high` へ降格（P-11 参照） |
+| `effort: max` を全スキルに一律設定 | `xhigh` / `high` へ降格（5.5 以降で新しく決めるときは `medium` から比べる。P-11 参照） |
 | 旧 hook event 名 | 新 event 名へ差し替え |
 | retired model ID のハードコード | 最新モデル ID へ置換 |
 

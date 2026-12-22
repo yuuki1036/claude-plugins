@@ -114,7 +114,7 @@ Anthropic / Vercel 公式が同梱・配布している skill のレコメンド
 
 | 内製プラグイン | 連携先公式 skill | 連携方法 |
 |---|---|---|
-| `code-review` | `context7`（skill ではなく MCP を使う） | 仕様整合・コメント整合の reviewer が、外部ライブラリの廃止 API や推奨の変更を根拠に指摘するとき、最新のドキュメントで裏付ける |
+| `code-review` | `context7`（skill ではなく MCP を使う） | reviewer 共通の任意の手順。外部ライブラリの廃止 API や推奨の変更を根拠に指摘するとき、最新のドキュメントで裏付ける |
 | `plugin-dev:skill-development` | `skill-creator` | プラグイン文脈で SKILL.md 構造を、汎用部分は公式へ委譲 |
 | `plugin-dev:mcp-integration` | `mcp-builder` | プラグイン文脈で MCP 取込みを、サーバー実装は公式へ委譲 |
 | `dev-workflow:ui-verify` | `chrome-devtools`, `webapp-testing` | smoke は ui-verify、E2E は webapp-testing |

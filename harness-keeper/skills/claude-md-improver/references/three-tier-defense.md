@@ -69,7 +69,7 @@ fi
 
 - **CLAUDE.md**: 「lint/hook 設定は追加・強化は可、削除は不可」を明記
 - **Skill**: code-review の self-review が、CLAUDE.md の規約に反する diff として拾う
-- **Hook**: PreToolUse on `Edit|Write` で `.golangci.yml` 等の basename を `exit 2` でブロック（`guardrail-protect` の `pre-config-guard.sh` がこの形。止めるのは `.claude/guardrail-protect.json` の `protected_basenames` に書いたファイルだけで、書いたファイルは追加・強化の編集も止まる）
+- **Hook**: PreToolUse on `Edit|Write` で `.golangci.yml` 等の basename を `exit 2` でブロック（`guardrail-protect` の `pre-config-guard.sh` がこの形。lint / hook の設定ファイルのうち止めるのは、`.claude/guardrail-protect.json` の `protected_basenames` に書いたものだけで、書いたファイルは追加・強化の編集も止まる。`guardrail-protect.json` 自身などガードの設定は、書かなくても常に止まる）
 
 ## どこまで三段化するか
 

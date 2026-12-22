@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.1.3] - 2026-12-22
+
+### Changed
+
+- cc-catch-up の effort の案内で、`medium` から比べる対象を Opus 5.6 だけから 5.5 以降に広げた。5.5 も既定が `medium` のため。`pruning-heuristics.md` の `effort: max` の 2 行にも同じ注記を付けた（GitHub issue #749）
+
+### Fixed
+
+- `three-tier-defense.md` の guardrail-protect の例に、ガード自身の設定は `protected_basenames` に書かなくても止まることを足した。`official-skills.md` の code-review の行は、context7 での裏付けが reviewer 共通の任意の手順だと分かる書き方に直した（GitHub issue #719）
+
 ## [2.1.2] - 2026-12-22
 
 ### Changed
