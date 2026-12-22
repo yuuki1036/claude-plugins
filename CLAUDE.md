@@ -96,7 +96,7 @@ pip install jsonschema pyyaml
 - 機構・守備範囲・原因を書く前に、その行のコードとコメント・正本の契約を 1 回読む（実測 6 回 / #257）。挙動を誤りと断じる前に直上のコメントを読み（意図が書いてあることが多い）、ハーネスや集計の結果を根拠にするときはそれが何を読んでいるかを確かめる。実例: 読んでいないファイルを「読む」と issue に書いた / evals の PASS を作業ツリーの回帰なしの根拠にした（evals はインストール済みの版を読む）
 - 未知のデータを集計・変換する前に 1 件ダンプして構造を確かめる（実測 5 回 / #163）。壊れ方が「全件 None」のように一様なので、出力を見ても異常に見えない。構造の正本があれば先に読む（transcript / payload は `code-review/references/orchestration-measurement.md`）
 - agent に「再現せよ」「動かして確かめよ」と委譲する回は、dispatch の前に `.claude/events.jsonl` の行数と `git status --porcelain` を控え、完了後に突き合わせる（#194）。prompt に隔離を書いても守られなかった実測があり、Edit / Write でツリーを書き換える経路は機械では判定できない
-- 回帰テストと移植性は CI でしか見えない。回帰テストは pre-commit でも Stop hook でも回さず、PR の CI の validate が ubuntu と macOS（Intel の実行機。チェック名は `validate (macos-latest)` のまま）で回す（2026-11-08 決定 / #436。並列の作業がコミットのたびにフルスイートを回して待ちと時間切れを出していた）。main への push では ubuntu だけで回す（2026-12-22 決定）。テストが落ちる変更でもコミットは通るので、push して両 OS の job を見るまで完了と見なさない。手元で先に確かめるなら `python3 .claude-plugin/scripts/run-tests.py`
+- 回帰テストと移植性は CI でしか見えない。回帰テストは pre-commit でも Stop hook でも回さず、PR の CI の validate が ubuntu と macOS で回す（2026-11-08 決定 / #436。並列の作業がコミットのたびにフルスイートを回して待ちと時間切れを出していた）。macOS は Intel の実行機 2 台で分担し、結果を `validate (macos-latest)` にまとめる。main への push では ubuntu だけで回す（2026-12-22 決定）。テストが落ちる変更でもコミットは通るので、push して両 OS の job を見るまで完了と見なさない。手元で先に確かめるなら `python3 .claude-plugin/scripts/run-tests.py`
 - SSoT pin: 言い換え・要約で複製した消費サイトは冒頭に `<!-- SSOT: <path>#<anchor> @<hash8> -->` を宣言し、`check_ssot_pins` が正本の節とのずれを止める。打ち直しは `--update-ssot-pins`（明示操作・repo 全体を一括）。記法と落とし穴は `docs/ssot-pin.md`
 
 ## 品質チェック
@@ -110,4 +110,4 @@ pip install jsonschema pyyaml
 - PR 必須。main へ直接コミット・push しない（GitHub のルールセット「main: PR 必須」が直接の push・force push・削除を拒否する）
 - コミットは `dev-workflow:git-commit-helper` を通し、`--no-protect` を渡さない
 - PR を出したら auto-merge を有効にし、即時のマージはしない（2026-11-08 決定）。有効にする経路は `mcp__ccd_pr__set_auto_merge` だけで、`merge_method: "merge"` を渡す（これまでのマージは merge commit）。CI が緑になるまでマージされないことは、ルールセットの必須のチェック `validate (ubuntu-latest)` / `validate (macos-latest)` が担保する。`.claude/settings.json` の deny が `gh pr merge`（`--auto` を含む）・`gh api` の merge エンドポイントと GraphQL の mergePullRequest / enablePullRequestAutoMerge・GitHub MCP のマージを拒否している
-- `validate.yml` の `validate` job の名前や matrix を変えると、チェックの名前が必須のチェックと合わなくなり、auto-merge がいつまでもマージしない。変えたらルールセットの必須のチェックも合わせる
+- `validate.yml` の job の名前（`validate` の matrix の `ubuntu-latest` の組の `name` と、`validate-macos` の `name`）を変えると、チェックの名前が必須のチェックと合わなくなり、auto-merge がいつまでもマージしない。変えたらルールセットの必須のチェックも合わせる

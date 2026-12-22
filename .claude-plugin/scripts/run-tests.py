@@ -40,10 +40,15 @@
   プロセスグループに居続けるので、残留の判定と回収（下の `sweep`）は並列でも 1 グループ分で済む
 - 単位の出力も一時ファイルへ向ける（上と同じ理由）。緑の単位の出力は捨て、落ちた単位の出力だけを流す
 - `RUN_TESTS_JOBS=1` か、unittest への追加引数を渡したときは、従来どおり 1 プロセスで回す
+  （`--shard` を付けたときは、並列数 1 でも単位ごとに別プロセスで回す）
 
 使い方:
   python3 .claude-plugin/scripts/run-tests.py [unittest への追加引数...]
   RUN_TESTS_JOBS=<N> python3 .claude-plugin/scripts/run-tests.py   # 並列数（既定は CPU 数、上限 8）
+  python3 .claude-plugin/scripts/run-tests.py --shard <i>/<n>      # 単位を n 組に分けた i 組目だけ（1 始まり）
+
+`--shard` は CI が複数の実行機で分担するとき用（2026-12-23 決定）。全件の緑と読めるのは、1/n から n/n までが
+全部緑のときだけ。unittest への追加引数とは併用できない（exit 2）。
 """
 
 from __future__ import annotations
@@ -328,20 +333,27 @@ def class_units(modname: str, module, loader: unittest.TestLoader) -> list[tuple
     return units
 
 
-def plan_units(tests_dir: Path, threshold: int = SPLIT_THRESHOLD) -> list[tuple[str, int]]:
+def plan_units(tests_dir: Path, threshold: int = SPLIT_THRESHOLD,
+               broken: list[str] | None = None) -> list[tuple[str, int]]:
     """回す単位（unittest に渡す名前）と件数を、件数の多い順に返す.
 
     対象は `discover` の既定と同じ `test*.py`。import に失敗したモジュールは丸ごと 1 単位にする
-    （単位の側で失敗として出る）。テストが 1 件も無いモジュールは単位にしない。
+    （単位の側で失敗として出る。`broken` を渡せば名前を足す）。テストが 1 件も無いモジュールは単位にしない。
     """
     sys.path.insert(0, str(tests_dir))
     loader = unittest.TestLoader()
     units: list[tuple[str, int]] = []
     for path in sorted(tests_dir.glob("test*.py")):
         modname = path.stem
+        errors = len(loader.errors)
         try:
             suite = loader.loadTestsFromName(modname)
+            failed = len(loader.errors) > errors
         except Exception:   # noqa: BLE001  ImportError 以外（SyntaxError 等）は loader が投げる
+            failed = True
+        if failed:
+            if broken is not None:
+                broken.append(modname)
             units.append((modname, 1))
             continue
         total = suite.countTestCases()
@@ -355,6 +367,20 @@ def plan_units(tests_dir: Path, threshold: int = SPLIT_THRESHOLD) -> list[tuple[
                 split = None
         units.extend(split or [(modname, total)])
     return sorted(units, key=lambda u: -u[1])
+
+
+def parse_shard(raw: str) -> tuple[int, int]:
+    """`<i>/<n>`（1 始まり）を (i, n) にする。不正なら ValueError."""
+    m = re.fullmatch(r"([0-9]+)/([0-9]+)", raw)
+    if m is None or not 1 <= int(m[1]) <= int(m[2]):
+        raise ValueError("--shard は <i>/<n>（1 始まり）で渡す: %r" % raw)
+    return int(m[1]), int(m[2])
+
+
+def shard_units(units: list[tuple[str, int]], shard: tuple[int, int]) -> list[tuple[str, int]]:
+    """n 組に分けた i 組目。件数の多い順に 1 つずつ配るので、大きい単位が 1 組に固まらない."""
+    i, n = shard
+    return units[i - 1::n]
 
 
 class FailFast:
@@ -418,28 +444,38 @@ def _run_unit(unit: str, tests_dir: Path, cwd: Path = ROOT,
         return unit, rc, log.read()
 
 
-def coordinate(jobs: int, tests_dir: Path | None, cwd: Path, failfast: bool) -> int:
+def coordinate(jobs: int, tests_dir: Path | None, cwd: Path, failfast: bool,
+               shard: tuple[int, int] = (1, 1)) -> int:
     """単位を `jobs` 並列で回し、落ちた単位の出力と、全体の集計行を stdout に出す.
 
     集計行は unittest と同じ形（`Ran N tests in Xs`）にする。呼び出し側の `_ran_count` がそれを読む。
     単位がテストを 1 件も走らせずに終わる（rc 5）のも失敗に数える — 単位は 1 件以上あるものだけを作る。
     `failfast` は最初に落ちた単位で残りを止める（`FailFast`）。`Ran` の件数は最後まで走った単位の分だけになる。
+    分担する回は、import に失敗したモジュールが 1 つでもあれば、どの組も失敗にする。件数が変わって並びがずれ、
+    ほかの実行機の組と合わせても全件にならないことがあるため。
     """
     tests_dir = tests_dir or ROOT / TESTS_DIR
     started = time.monotonic()
-    units = plan_units(tests_dir)
+    broken: list[str] = []
+    units = shard_units(plan_units(tests_dir, broken=broken), shard)
     gate = FailFast() if failfast else None
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         results = list(pool.map(lambda u: _run_unit(u[0], tests_dir, cwd, gate), units))
     out = sys.stdout.buffer
     failed = [unit for unit, rc, _ in results if rc not in (0, None)]
+    if shard[1] > 1:
+        for modname in broken:
+            out.write(("[run-tests] %s を import できず、組の分け方を決められない\n" % modname).encode())
+            if modname not in failed:
+                failed.append(modname)
     stopped = sum(1 for _, rc, _ in results if rc is None)
     for unit, rc, body in results:
         if rc not in (0, None):
             out.write(("======== %s（exit %d）\n" % (unit, rc)).encode() + body + b"\n")
     ran = sum(_ran_count(body) for _, rc, body in results if rc is not None)
-    out.write(("-" * 70 + "\nRan %d test%s in %.3fs（%d 並列・%d 単位%s）\n\n"
+    out.write(("-" * 70 + "\nRan %d test%s in %.3fs（%d 並列・%d 単位%s%s）\n\n"
                % (ran, "" if ran == 1 else "s", time.monotonic() - started, jobs, len(units),
+                  "・%d/%d 組目だけ" % shard if shard[1] > 1 else "",
                   "・最初の失敗で止めた単位 %d" % stopped if stopped else "")).encode())
     out.write(("FAILED（落ちた単位 %d: %s）\n" % (len(failed), ", ".join(failed)) if failed
                else "OK\n").encode())
@@ -457,13 +493,14 @@ def coordinator_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--failfast", action="store_true")
     ap.add_argument("--tests-dir", type=Path, default=None)
     ap.add_argument("--cwd", type=Path, default=ROOT)
+    ap.add_argument("--shard", type=parse_shard, default=(1, 1))
     return ap.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == [COORDINATOR_ARG]:
         a = coordinator_args(argv[1:])
-        return coordinate(a.jobs if a.jobs > 0 else jobs_from_env(), a.tests_dir, a.cwd, a.failfast)
+        return coordinate(a.jobs if a.jobs > 0 else jobs_from_env(), a.tests_dir, a.cwd, a.failfast, a.shard)
     busy = mutation_in_progress()
     if busy:
         print("[run-tests] **変異テストの実行中**（%s）。\n"
@@ -474,7 +511,16 @@ def main(argv: list[str]) -> int:
               % busy, file=sys.stderr)
         return 2               # 判定不能（machine-layer と同じ流儀）
     jobs = jobs_from_env()
-    if argv or jobs == 1:
+    if any(a == "--shard" or a.startswith("--shard=") for a in argv):
+        try:
+            if len(argv) != 2 or argv[0] != "--shard":
+                raise ValueError("--shard は <i>/<n> と 2 語で、ほかの引数を付けずに渡す: %s" % " ".join(argv))
+            parse_shard(argv[1])
+        except ValueError as exc:
+            print("[run-tests] %s" % exc, file=sys.stderr)
+            return 2
+        cmd = [sys.executable, str(Path(__file__).resolve()), COORDINATOR_ARG, str(jobs), *argv]
+    elif argv or jobs == 1:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", TESTS_DIR, *argv]
     else:
         cmd = [sys.executable, str(Path(__file__).resolve()), COORDINATOR_ARG, str(jobs)]

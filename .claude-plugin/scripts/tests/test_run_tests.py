@@ -16,6 +16,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -505,6 +506,132 @@ class CoordinatorTest(RunTestsBase):
         self.write_test(PASSING)
         res = self.run_wrapper(env={**os.environ, "RUN_TESTS_JOBS": "3"}, args=("--_coordinator", "0"))
         self.assertIn("3 並列", res.stdout)
+
+
+class ShardTest(RunTestsBase):
+    """`--shard <i>/<n>`: CI の複数の実行機で分担する。全部の組を足すと全件になり、重なりも無い."""
+
+    NAMES = ("test_a.py", "test_b.py", "test_c.py")
+
+    def write_marked(self) -> None:
+        """走った単位の名前を ran.txt に残すテストを置く."""
+        for name in self.NAMES:
+            self.write_test("import os, unittest\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n"
+                            "        with open(os.path.join(os.path.dirname(__file__), 'ran.txt'), 'a') as f:\n"
+                            "            f.write(__name__ + '\\n')\n", name)
+
+    def ran(self) -> list[str]:
+        path = self.tests / "ran.txt"
+        names = path.read_text(encoding="utf-8").split() if path.exists() else []
+        path.unlink(missing_ok=True)
+        return names
+
+    def test_the_shards_cover_every_unit_exactly_once(self):
+        self.write_marked()
+        seen: list[str] = []
+        for shard, count in (("1/2", 2), ("2/2", 1)):
+            res = self.run_wrapper(args=("--shard", shard))
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("・%s 組目だけ" % shard, res.stderr)
+            names = self.ran()
+            self.assertEqual(len(names), count)
+            seen += names
+        self.assertEqual(sorted(seen), ["test_a", "test_b", "test_c"])
+
+    def test_one_of_one_is_the_whole_suite(self):
+        self.write_marked()
+        res = self.run_wrapper(args=("--shard", "1/1"))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("組目だけ", res.stderr)
+        self.assertEqual(sorted(self.ran()), ["test_a", "test_b", "test_c"])
+
+    def test_one_job_still_runs_only_its_shard(self):
+        self.write_marked()
+        env = {**os.environ, "RUN_TESTS_JOBS": "1"}
+        self.assertEqual(self.run_wrapper(env, args=("--shard", "2/2")).returncode, 0)
+        self.assertEqual(len(self.ran()), 1)
+
+    def test_a_failure_in_the_shard_fails_the_run(self):
+        self.write_test(FAILING)
+        self.assertEqual(self.run_wrapper(args=("--shard", "1/2")).returncode, 1)
+
+    def test_a_broken_import_fails_every_shard(self):
+        """片方の実行機でだけ import に失敗すると並びがずれ、どの組にも入らない単位が出うる."""
+        for broken in ("import no_such_module_xyz\n", "def (:\n", "raise RuntimeError('x')\n"):
+            with self.subTest(broken):
+                self.write_marked()
+                self.write_test(broken, "test_broken.py")
+                for shard in ("1/2", "2/2"):
+                    res = self.run_wrapper(args=("--shard", shard))
+                    self.assertEqual(res.returncode, 1, res.stderr)
+                    self.assertIn("test_broken を import できず", res.stderr)
+                    self.assertIn("落ちた単位 1: test_broken", res.stderr)
+                self.assertEqual(sorted(self.ran()), ["test_a", "test_b", "test_c"])
+
+    def test_a_broken_import_is_reported_once_without_shards(self):
+        self.write_test("import no_such_module_xyz\n", "test_broken.py")
+        res = self.run_wrapper(args=("--shard", "1/1"))
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertNotIn("組の分け方", res.stderr)
+
+    def test_an_empty_shard_never_looks_green(self):
+        self.write_test(PASSING)
+        self.assertEqual(self.run_wrapper(args=("--shard", "2/2")).returncode, 5)
+
+    def test_a_bad_shard_runs_nothing(self):
+        self.write_marked()
+        for args in (("--shard", "0/2"), ("--shard", "3/2"), ("--shard", "1"), ("--shard", ""), ("--shard", "1/2x"),
+                     ("--shard",), ("--shard=1/2",), ("--shard", "1/2", "-v"), ("-v", "--shard", "1/2")):
+            with self.subTest(args):
+                res = self.run_wrapper(args=args)
+                self.assertEqual(res.returncode, 2, res.stderr)
+                self.assertIn("--shard は <i>/<n>", res.stderr)
+                self.assertEqual(self.ran(), [])
+                if len(args) != 2 or args[0] != "--shard":
+                    self.assertIn(" ".join(args), res.stderr)
+
+
+class ValidateWorkflowTest(unittest.TestCase):
+    """validate.yml の分担に抜けがあると、走らないテストがあるまま緑になる."""
+
+    def setUp(self) -> None:
+        self.yml = (ROOT / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
+        found = re.search(r"fromJSON\(github\.event_name == 'pull_request' && '(.*?)' \|\| '(.*?)'\)", self.yml, re.S)
+        self.assertIsNotNone(found)
+        self.pull_request, self.push = (json.loads(g) for g in found.groups())
+
+    def test_every_runner_covers_the_whole_suite(self):
+        for event, jobs in (("pull_request", self.pull_request), ("push", self.push)):
+            shards: dict[str, list[str]] = {}
+            for job in jobs:
+                shards.setdefault(job["runner"], []).append(job["shard"])
+            for runner, got in shards.items():
+                with self.subTest(event=event, runner=runner):
+                    self.assertEqual(sorted(got), ["%d/%d" % (i + 1, len(got)) for i in range(len(got))])
+        self.assertEqual({j["runner"] for j in self.pull_request}, {"ubuntu-latest", "macos-26-intel"})
+        self.assertEqual({j["runner"] for j in self.push}, {"ubuntu-latest"})
+        self.assertIn('run-tests.py --shard "$SHARD"', self.yml)
+        self.assertIn("SHARD: ${{ matrix.shard }}", self.yml)
+
+    def test_the_required_check_names_are_kept(self):
+        """ルールセットの必須のチェック名。変わると auto-merge がマージしない."""
+        self.assertIn("name: validate (${{ matrix.name }})", self.yml)
+        self.assertEqual([j["name"] for j in self.pull_request].count("ubuntu-latest"), 1)
+        self.assertNotIn("macos-latest", [j["name"] for j in self.pull_request])
+        self.assertEqual(self.yml.count("\n    name: validate (macos-latest)\n"), 1)
+
+    def test_the_macos_check_is_red_unless_every_shard_passed(self):
+        """飛ばされた必須のチェックは成功扱いになるので、`always()` で必ず走らせて結果を見る."""
+        gate = self.yml[self.yml.index("\n  validate-macos:\n"):]
+        for needle in ("needs: validate\n", "if: ${{ always() && github.event_name == 'pull_request' }}",
+                       "RESULT: ${{ needs.validate.result }}"):
+            self.assertIn(needle, gate)
+        script = gate[gate.index("run: |\n") + len("run: |\n"):]
+        for result, want in (("success", 0), ("failure", 1), ("cancelled", 1), ("skipped", 1), ("", 1)):
+            with self.subTest(result):
+                res = subprocess.run(["bash", "-e", "-c", script], env={**os.environ, "RESULT": result},
+                                     capture_output=True)
+                self.assertEqual(res.returncode, want)
 
 
 class JobsFromEnvTest(unittest.TestCase):

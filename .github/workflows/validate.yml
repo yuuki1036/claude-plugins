@@ -6,25 +6,35 @@ on:
   pull_request:
 
 jobs:
-  # チェック名（`validate (ubuntu-latest)` / `validate (macos-latest)`。job 名と matrix の値から決まる）は
-  # ルールセット「main: PR 必須」の必須のチェック名。job 名や matrix を変える（チェック名が変わる）ときは
-  # ルールセットの側も合わせる。合わないと必須のチェックが来ず、auto-merge がいつまでもマージしない
+  # `validate (ubuntu-latest)`（この job の 1 組）と `validate (macos-latest)`（下の validate-macos）は、
+  # ルールセット「main: PR 必須」の必須のチェック名。変えるときはルールセットの側も合わせる。合わないと
+  # 必須のチェックが来ず、auto-merge がいつまでもマージしない
   validate:
+    name: validate (${{ matrix.name }})
     # 回帰テストは CI だけで回す（2026-11-08 決定。pre-commit からは外した / GitHub issue #436）。
     # macOS を足すのは、開発機と同じ OS の差（bash 3.2・BSD の sed / grep・ロケール）を拾うため。
     # 以前はこれを pre-commit が開発機で拾っていた。公開 repo なので macOS の runner に料金はかからない
     #
     # main への push では macOS を回さない（2026-12-22 決定）。マージ前に PR の側で両方の OS を回しており、
-    # 実行機も不足しやすい（下の runs-on）。PR どうしの組み合わせで macOS でだけ壊れた回は、次の PR の CI で見つかる
+    # 実行機も不足しやすい。PR どうしの組み合わせで macOS でだけ壊れた回は、次の PR の CI で見つかる
+    #
+    # macOS は Intel の実行機で回す（2026-12-22 決定）。その日、arm64（`macos-latest` の実体）の実行機が足りず、
+    # 15 分待っても割り当てられない job が 13 回取り消されて、PR が止まった。
+    # Intel は 1 台だと 29.6 分かかったので、テストを 2 台で分担する（2026-12-23 決定）。3 台にしないのは、
+    # macOS の job が同時に 5 つまでで、PR が 2 本重なると待ちが出るため
     strategy:
-      # 片方が落ちても、もう片方の結果を最後まで出す（OS 差なのか共通の失敗なのかを見分ける）
+      # 1 つが落ちても、残りの結果を最後まで出す（OS 差なのか共通の失敗なのかを見分ける）
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
-    # macOS は Intel の実行機で回す（2026-12-22 決定）。その日、arm64（`macos-latest` の実体）の実行機が足りず、
-    # 15 分待っても割り当てられない job が 13 回取り消されて、PR が止まった。matrix の値を `macos-latest` の
-    # まま残すのは、必須のチェック名を変えないため
-    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '[
+            {"name": "ubuntu-latest", "runner": "ubuntu-latest", "shard": "1/1"},
+            {"name": "macos-intel 1/2", "runner": "macos-26-intel", "shard": "1/2"},
+            {"name": "macos-intel 2/2", "runner": "macos-26-intel", "shard": "2/2"}
+          ]' || '[
+            {"name": "ubuntu-latest", "runner": "ubuntu-latest", "shard": "1/1"}
+          ]') }}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -130,7 +140,8 @@ jobs:
       - name: unit-tests
         env:
           CLAUDE_PLUGIN_TEST_REQUIRED: "1"
-        run: python3 .claude-plugin/scripts/run-tests.py
+          SHARD: ${{ matrix.shard }}
+        run: python3 .claude-plugin/scripts/run-tests.py --shard "$SHARD"
 
       # 変更行の変異テストは **push / PR では回さない**。nightly（`mutation-nightly.yml`）だけで回し、
       # 生存は nightly が GitHub Issue に起票する（ADR-20261103153228）。以前はここで `--max 5 --strict` の
@@ -177,3 +188,20 @@ jobs:
             fi
           done
           exit $errors
+
+  # 分担した macOS の結果を、必須のチェック名 1 つにまとめる。needs は validate の全部の組を待つので、
+  # ubuntu だけが落ちた回もここは赤になる。
+  # `always()` を外さないこと: validate が落ちるとこの job は飛ばされ、GitHub は飛ばされた必須のチェックを
+  # 成功として扱うので、macOS で落ちた PR がマージされる
+  validate-macos:
+    name: validate (macos-latest)
+    needs: validate
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: require-all-shards
+        env:
+          RESULT: ${{ needs.validate.result }}
+        run: |
+          echo "validate: ${RESULT}"
+          [ "$RESULT" = success ]
