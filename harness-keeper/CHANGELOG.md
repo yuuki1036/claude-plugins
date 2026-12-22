@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.1.4] - 2026-12-22
+
+### Changed
+
+- cc-catch-up のレポートの「組み込みの /code-review」の節に「モデルの世代」の行を足した。CHANGELOG に該当する項目が無くても、モデルの世代が変わった回は、見落としの回帰を「確かめる点」に挙げる（GitHub issue #749）
+- cc-catch-up が今のモデルを、環境変数や `claude config` ではなく、セッションのシステムプロンプトのモデル ID から取るようにした。`lastCatchUpModel` には小数点の後ろに当たる番号まで書く（例: `claude-opus-5-6`）
+
 ## [2.1.3] - 2026-12-22
 
 ### Changed
