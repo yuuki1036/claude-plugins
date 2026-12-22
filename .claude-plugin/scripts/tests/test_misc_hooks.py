@@ -17,11 +17,13 @@ import json
 import os
 import re
 import shutil
+import shlex
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from git_env import scrub
 from hook_harness import HookTestCase, ROOT, TempGitRepo
 
 CHECK_DEPS = sorted(
@@ -406,6 +408,89 @@ class FailureJournalInitTest(HookTestCase):
             self.assertIn("candidates.jsonl", res.stdout)
             self.assertIn(self.NUDGE, res.stdout)
             self.assertNotIn("Unexpected", res.stderr)
+
+    # --- 追記先（GitHub issue #751）---
+
+    def _append(self, res, cwd: Path, summary: str) -> None:
+        """注入されたコマンドを抜き出し、`cwd` でそのまま走らせる."""
+        self.assertNotIn("Unexpected", res.stderr)
+        self.assertEqual(res.stdout.count("## 自己訂正の候補記録"), 1)
+        command = res.stdout.split("```bash\n", 1)[1].split("```", 1)[0]
+        placeholder = "<何をどう間違え、何が正しかったか 1 行>"
+        self.assertIn(placeholder, command)
+        proc = subprocess.run(["bash", "-c", command.replace(placeholder, summary)], cwd=cwd,
+                              capture_output=True, text=True, timeout=30, env=scrub())
+        self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+
+    def _summaries(self, root: Path) -> list[str]:
+        path = root / ".claude" / "failure-journal" / "candidates.jsonl"
+        return [json.loads(line)["summary"] for line in path.read_text().splitlines()]
+
+    def _elsewhere(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name).resolve()
+
+    def test_worktree_candidate_lands_in_the_main_checkout(self):
+        """パスに空白・引用符・記号・日本語があっても、注入したコマンドがメインの台帳に書く."""
+        for name in ("plain", "a b", "it's", "x&y", "$HOME", "`id`", '"q"', "back\\slash", "日本語"):
+            with self.subTest(name=name):
+                root = self._elsewhere() / name
+                wt = TempGitRepo.create_at(root).worktree("wt")
+                self._append(self._run(wt), self._elsewhere(), "s")
+                self.assertEqual(self._summaries(root), ["s"])
+                self.assertFalse((wt / ".claude").exists())
+
+    def test_own_directory_is_used_outside_a_linked_worktree(self):
+        """通常のチェックアウト・そのサブディレクトリ・git の外では、セッションの dir に書く."""
+        base = self._elsewhere()
+        repo = TempGitRepo.create_at(base / "repo").path
+        for start in (repo, repo / "pkg", base / "plain"):
+            with self.subTest(start=start.name):
+                start.mkdir(exist_ok=True)
+                self._append(self._run(start), base, start.name)
+                self.assertEqual(self._summaries(start), [start.name])
+
+    def test_fallback_is_offered_only_when_the_ledger_is_elsewhere(self):
+        root = self._elsewhere() / "it's"
+        wt = TempGitRepo.create_at(root).worktree("wt")
+        own = shlex.quote(f"{wt}/.claude/failure-journal/candidates.jsonl").replace("'\"'\"'", "'\\''")
+        self.assertIn(f"追記先を {own} に替えて", self._run(wt).stdout)
+        self.assertNotIn("替えて書く", self._run(root).stdout)
+
+    def test_worktree_counts_pending_candidates_of_the_main_checkout(self):
+        with TempGitRepo() as root:
+            wt = TempGitRepo.at(root).worktree("wt")
+            self._candidates(root, 16, 0)
+            self.assertIn(self.NUDGE + " 16 件", self._run(wt).stdout)
+
+    def test_broken_candidate_row_does_not_silence_the_nudge(self):
+        with TempGitRepo() as root:
+            self._candidates(root, 16, 0)
+            path = root / ".claude" / "failure-journal" / "candidates.jsonl"
+            path.write_text("broken {\n" + path.read_text())
+            self.assertIn(self.NUDGE + " 16 件", self._run(root).stdout)
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限を無視して書ける")
+    def test_read_only_ledger_stops_only_what_needs_it(self):
+        with TempGitRepo() as root:
+            self._run(root)
+            ledgers = root / ".claude" / "failure-journal"
+            (ledgers / "splits.jsonl").chmod(0o444)
+            self.assertIn("candidates.jsonl", self._run(root).stdout)
+            (ledgers / "candidates.jsonl").chmod(0o444)
+            out = self._run(root).stdout
+            self.assertIn("永続成果物に書く具体値", out)
+            self.assertNotIn("candidates.jsonl", out)
+
+    def test_worktree_without_jq_still_injects_the_main_path(self):
+        with TempGitRepo() as tmp:
+            root = tmp.resolve()
+            wt = TempGitRepo.at(root).worktree("wt")
+            res = self.run_hook({"hook_event_name": "SessionStart"}, cwd=wt,
+                                env_extra={"PATH": self.path_with_only("mkdir")})
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertIn(f"'{root}/.claude/failure-journal/candidates.jsonl'", res.stdout)
 
     def test_never_blocks(self):
         with TempGitRepo() as root:

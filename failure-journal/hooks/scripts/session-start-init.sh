@@ -21,26 +21,46 @@ if [[ "$INPUT" =~ \"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"]+\" ]]; then
   safe_hook_error NotFound "subagent compaction"
 fi
 
-# journal ディレクトリと jsonl を用意（無ければ作成）
-# Event Bus 正本（events.jsonl）と基準を揃えるため CLAUDE_PROJECT_DIR を優先
-journal_dir="${CLAUDE_PROJECT_DIR:-$PWD}/.claude/failure-journal"
-if ! mkdir -p "$journal_dir" 2>/dev/null; then
-  safe_hook_error NotFound ".claude/failure-journal を作成できません"
+RULES_DIR="${CLAUDE_PLUGIN_ROOT}/rules"
+
+# retro で閾値を超えた、プロジェクトをまたぐ型の還流規約（GitHub issue #259）。
+# 規約のファイルが無くても、自己申告ルールの注入は止めない
+inject_concrete_rule() {
+  if [ -f "${RULES_DIR}/concrete-value-rule.md" ]; then
+    cat "${RULES_DIR}/concrete-value-rule.md"
+  fi
+}
+
+# 台帳を用意する。worktree ではメインのチェックアウト側に置く（決め方は fj_write_dir）
+# shellcheck source=../../scripts/lib/paths.sh
+source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/paths.sh"
+if ! journal_dir="$(fj_write_dir)"; then
+  # 具体値の規約は台帳が無くても効く
+  inject_concrete_rule
+  safe_hook_error NotFound ".claude/failure-journal の台帳を作れないか、追記で開けません"
 fi
-[ -f "$journal_dir/journal.jsonl" ] || : > "$journal_dir/journal.jsonl"
-[ -f "$journal_dir/candidates.jsonl" ] || : > "$journal_dir/candidates.jsonl"
-# 還流の実施記録（GitHub issue #193）。retro の閾値判定がこの記録以降の発生だけを
-# 分子に取る。無いときは「還流ゼロ」＝従来どおりの集計になる
-[ -f "$journal_dir/remediations.jsonl" ] || : > "$journal_dir/remediations.jsonl"
-# umbrella tag の分割宣言（GitHub issue #195）。log-failure Phase 2 が寄せ先候補として
-# 読む唯一の機械可読な宣言。無いときは「分割なし」＝従来どおりの起票になる
-[ -f "$journal_dir/splits.jsonl" ] || : > "$journal_dir/splits.jsonl"
 
 # 自己訂正の候補記録ルールを注入
-RULES_DIR="${CLAUDE_PLUGIN_ROOT}/rules"
 [ -f "${RULES_DIR}/self-report-rule.md" ] || safe_hook_error NotFound "self-report-rule.md missing"
 
-cat "${RULES_DIR}/self-report-rule.md"
+# 追記先を台帳の絶対パスに差し替える。空白や記号を含むパスでも動くよう、シングルクォートで包む。
+# ${rule/…/…} は使わない: 置換後の文字列の & の扱いが、bash 5.2 とそれより前で違う
+RULE_TARGET=".claude/failure-journal/candidates.jsonl"
+rule="$(cat "${RULES_DIR}/self-report-rule.md")"
+quote_path() {
+  local escaped
+  escaped="$(printf '%s' "$1" | LC_ALL=C sed "s/'/'\\\\''/g")"
+  printf "'%s'" "$escaped"
+}
+quoted="$(quote_path "${journal_dir}/candidates.jsonl")"
+printf '%s%s%s\n' "${rule%%"$RULE_TARGET"*}" "$quoted" "${rule#*"$RULE_TARGET"}"
+
+# 台帳がセッションの dir の外にあると、hook は書けても Claude の Bash は sandbox に止められることがある
+own_dir="${CLAUDE_PROJECT_DIR:-$PWD}/.claude/failure-journal"
+if [ "$journal_dir" != "$own_dir" ]; then
+  printf -- '- 上の追記が書き込みの制限（sandbox など）で失敗したら、`mkdir -p %s` をしてから、追記先を %s に替えて書く。権限の確認で断られたときは書かない\n' \
+    "$(quote_path "$own_dir")" "$(quote_path "${own_dir}/candidates.jsonl")"
+fi
 
 # 未レビューの候補がたまっていたら /retro を促す（2026-09-25 の調査）。
 # 自己申告は書かれ続けるのに retro を思い出す契機が無く、08-30 以降 39 件（うち 9 月分 31 件）が
@@ -53,8 +73,8 @@ if command -v jq >/dev/null 2>&1; then
   SOURCE=$(jq -r '.source // empty' <<< "$INPUT" 2>/dev/null || true)
 fi
 if [ "$EVENT" = "SessionStart" ] && [ "$SOURCE" != "compact" ] && [ -s "$journal_dir/candidates.jsonl" ]; then
-  PENDING=$(jq -rs --argjson now "$(date -u +%s)" '
-    [ .[] | select(type == "object" and .verdict == null) ] as $p
+  PENDING=$(jq -nrR --argjson now "$(date -u +%s)" '
+    [ inputs | fromjson? | select(type == "object" and .verdict == null) ] as $p
     | ($p | map(.ts | try fromdateiso8601 catch empty) | min) as $oldest
     | [ ($p | length),
         (if $oldest == null then 0 else (($now - $oldest) / 86400 | floor) end),
@@ -69,9 +89,5 @@ if [ "$EVENT" = "SessionStart" ] && [ "$SOURCE" != "compact" ] && [ -s "$journal
   fi
 fi
 
-# retro で閾値を超えた、プロジェクトをまたぐ型の還流規約（GitHub issue #259）。
-# 催促の行は自己申告ルールの末尾に付けるので、その後に置く。
-# 無くても自己申告ルールの注入は止めない
-if [ -f "${RULES_DIR}/concrete-value-rule.md" ]; then
-  cat "${RULES_DIR}/concrete-value-rule.md"
-fi
+# 具体値の規約は、自己申告ルールの末尾に付く催促の行より後に出す
+inject_concrete_rule
