@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from git_env import scrub
 from skill_flow import flow_text
@@ -1993,6 +1995,22 @@ class TriageStartDirTest(DiffScriptTestBase):
             self.assertIn(rule, rows)
         self.assertNotIn(".claude/rules/py.md", rows, "当たる変更ファイルが無い規約は渡さない")
 
+    def test_unreadable_rule_is_listed_and_its_reason_goes_to_another_section(self):
+        """`## agents-md` は reviewer が Read するパスの一覧なので、読めなかった理由は別の節に出す（GitHub issue #756）."""
+        self.write(".claude/rules/ok.md", "---\npaths:\n  # TS\n  - \"src/**/*.ts\"\n---\n")
+        self.add()
+        out = self.digest_from(self.root)
+        self.assertIn(".claude/rules/ok.md", self.section(out, "## agents-md"))
+        self.assertNotIn("## rules-unreadable", out, "読めた回は節ごと出さない")
+        self.write(".claude/rules/broken.md", "---\npaths: [\"docs/*.md\"\n---\n")
+        self.write(".claude/rules/tab\tname.md", "# タブを含む名前\n")
+        self.add()
+        out = self.digest_from(self.root)
+        self.assertEqual(self.section(out, "## agents-md"),
+                         ["src/CLAUDE.md", "CLAUDE.md", ".claude/rules/broken.md", ".claude/rules/ok.md",
+                          ".claude/rules/tab\tname.md"])
+        self.assertEqual(self.section(out, "## rules-unreadable"), [".claude/rules/broken.md\t配列の終わりを読めない"])
+
     def test_renamed_file_is_matched_by_its_new_path(self):
         """rename は numstat の `a/{b.sh => c.sh}` の表記のままでは glob に当たらない。移動先で当てる."""
         self.write(".claude/rules/sh.md", "---\npaths:\n  - \"**/*.sh\"\n---\n# sh\n")
@@ -2044,9 +2062,9 @@ class RulesForPathsTest(unittest.TestCase):
 
     def run_rules(self, *changed: str) -> list[str]:
         res = subprocess.run([sys.executable, str(PLUGIN / "scripts/lib/rules_for_paths.py"), str(self.root)],
-                             input="\n".join(changed) + "\n", capture_output=True, text=True, timeout=20)
+                             input="\n".join(changed) + "\n", capture_output=True, encoding="utf-8", timeout=20)
         self.assertEqual(res.returncode, 0, res.stderr)
-        return res.stdout.split()
+        return res.stdout.splitlines()
 
     def test_brace_bomb_and_repeated_globstars_finish(self):
         self.rule("bomb.md", "---\npaths: [\"" + "{a,b}" * 25 + "\"]\n---\n")
@@ -2072,10 +2090,71 @@ class RulesForPathsTest(unittest.TestCase):
         self.assertEqual(lib.expand_braces("{a,b,c,d}", 3), ["a", "b", "c"])
         self.assertEqual(len(lib.expand_braces("{a,b}" * 11)), lib.MAX_PATTERNS)
 
-    def test_unclosed_quote_keeps_the_rest_of_the_item(self):
+    def test_paths_are_read_as_yaml(self):
+        """GitHub issue #756."""
         lib = self._lib()
-        self.assertEqual(lib.scalar('"src/a.py'), "src/a.py")
-        self.assertEqual(lib.scalar('"src/a.py"  # x'), "src/a.py")
+        for paths, want in (
+            # 1 行の配列・`- ` の列・文字列
+            ('paths: ["a/*.ts", b.py]', ["a/*.ts", "b.py"]),
+            ('paths: ["{a,b}/*.ts"]  # x', ["{a,b}/*.ts"]),
+            ('paths:\n  - "a"\n\n  - b  # x\nother: 1\n  - c', ["a", "b"]),
+            ('paths:\n- a\n- b', ["a", "b"]),
+            ('paths: src/{a,b}.ts  # x', ["src/{a,b}.ts"]),
+            # コメントだけの行
+            ('paths:\n  # x\n  - a', ["a"]),
+            ('paths:  # x\n# y\n  - a\n# z\n  # - w\n  - b', ["a", "b"]),
+            ('paths:\n  - # x\n  - a', ["a"]),
+            # 複数行の配列
+            ('paths: [\n  "a",\n  b,\n]\nother: ["c"]', ["a", "b"]),
+            ('paths: ["a",  # x, y]\n  # "z",\n  "{b,c}/#d"]  # w', ["a", "{b,c}/#d"]),
+            ('paths:\n  # x\n  [a,\n   "b" ]', ["a", "b"]),
+            ('paths: ["a,b", "c]d", it\'s, "[ab].ts", e#f]', ["a,b", "c]d", "it's", "[ab].ts", "e#f"]),
+            ('paths: [#x\n  a,#y\n  b]', ["a", "b"]),
+            ('paths: [docs/my\n    file.md, "x\n   y"]', ["docs/my file.md", "x y"]),
+            ('paths: [~, a, null]', ["a"]),
+            # YAML としては読めないが、glob として読む
+            ('paths: ["a", {c,d}.py, x[1,2].ts]', ["a", "{c,d}.py", "x[1,2].ts"]),
+            ('paths:\n  - **/*.ts\n  - {a,b}.py', ["**/*.ts", "{a,b}.py"]),
+            # カンマ区切りの文字列
+            ('paths: a/*.ts, "b"', ["a/*.ts", '"b"']),
+            ('paths: "src/{a,b}.ts, c/**"', ["src/{a,b}.ts", "c/**"]),
+            ('paths:\n  a, b', ["a", "b"]),
+            ('paths: "src/{a,{b,c}}.ts, d[1,2].ts"', ["src/{a,{b,c}}.ts", "d[1,2].ts"]),
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(lib.rule_paths(f"---\n{paths}\n---\n# x\n"), want)
+
+    def test_unreadable_paths_are_listed_with_a_reason(self):
+        """読めない形と空の値は、当たる変更ファイルが無くても規約を外さない（GitHub issue #756）."""
+        for paths in (
+            'paths: ["a"', 'paths: ["a', 'paths: ["a" # ]', 'paths: ["a" b]', 'paths: ["a"\n  "b"]', 'paths: ["a"] b',
+            "paths: ['it''s']", "paths: [{a, b]", "paths: [[a, b]]", 'paths:\n  - "a', 'paths:\n  - "a" b',
+            'paths:\n  - "a"#b', "paths:\n  - a\n    b", "paths:\n  - [a, b]", "paths: |\n  a", "paths:\n  - |\n    a",
+            "paths: >\n  a", "paths: |", "paths: >", "paths: a,\n  b", "paths:", "paths: []", 'paths: ""', "paths:\n  # x\nother: 1",
+            "paths: null", "paths: ~  # x", "paths:\n  - null", "paths:\n  a: b", "paths: {a: b}", "paths:\n  - a:",
+            'paths: &g ["a"]', 'paths:\n  - &g "a"', "paths: !!str a", 'paths: ["a\\", b"]', 'paths:\n  - "a\\" # b"',
+            'paths:\n  - "docs/\\u8a2d/*.md"', "paths: {a, b", "paths: a}, b",
+            'paths:\n  - - "a"', "paths: - a", "paths: *g", "paths: [*g]", """paths: {"a":1}""", "paths: true", "paths:\n  - 1",
+        ):
+            with self.subTest(paths=paths):
+                self.rule("x.md", f"---\n{paths}\n---\n")
+                rows = self.run_rules("zzz")
+                self.assertEqual(len(rows), 2)
+                self.assertEqual(rows[0], ".claude/rules/x.md")
+                self.assertRegex(rows[1], r"^\t\.claude/rules/x\.md\t.+")
+
+    def test_non_ascii_does_not_stop_the_listing_when_stdio_is_ascii(self):
+        self.rule("a.md", "---\npaths: [\n---\n")
+        self.rule("b.md", "---\npaths: 設計/*.md\n---\n")
+        with mock.patch.dict(os.environ, {"PYTHONIOENCODING": "ascii"}):
+            rows = self.run_rules("設計/x.md")
+        self.assertEqual([r for r in rows if not r.startswith("\t")], [".claude/rules/a.md", ".claude/rules/b.md"])
+
+    def test_long_unreadable_input_finishes(self):
+        for i, paths in enumerate(("[" + "a," * 200000, "[" + " " * 200000, "[" + "{" * 200000, "{," * 100000, "a" + " " * 200000 + "b")):
+            self.rule(f"{i}.md", f"---\npaths: {paths}\n---\n")
+        self.assertEqual([r for r in self.run_rules("zzz") if not r.startswith("\t")],
+                         [f".claude/rules/{i}.md" for i in range(4)])
 
     def test_symlink_to_a_file_inside_the_repo_but_outside_rules_is_not_listed(self):
         (self.root / ".env").write_text("SECRET=1\n", encoding="utf-8")

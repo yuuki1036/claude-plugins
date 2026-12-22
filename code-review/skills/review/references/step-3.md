@@ -68,4 +68,6 @@ high --include-nits --include-pre-existing --max-findings all <PR番号>
 
 `design-review` の行は `## decision-docs` に doc の行がある回は、起動しない回も含めて必ず出す（design-review-guide.md の 1 節）。
 
+Step 2 で `## rules-unreadable` が出た回は、その行を表の下に載せる。
+
 **次は Step 4**（SKILL.md に戻り、その見出しを見る）
