@@ -78,7 +78,7 @@ Step 3 で「生成」と判定したときだけ `Skill` tool で `bdd-spec:cre
 
 ### Step 3: Gate on findings
 
-- 🔴 critical（未カバー AC・リンク切れ・構文破綻）が 1 件以上 → **聞かずに** spec.md を直す（未カバー AC に Scenario を足す・壊れたリンクを直す・構文を直す）。直したら `bdd-spec:evaluate-spec --embed` を **1 回だけ**再実行する。まだ 🔴 が残っても止めず、Phase 4 へ進み、残った件数と内容を Phase 7 のサマリに「BDD spec の未解消指摘」として出す。spec の穴は architect が読む前に埋めるのが安いため、修正を既定にする
+- 🔴 critical（未カバー AC・リンク切れ・構文破綻）が 1 件以上 → **聞かずに** spec.md を直す（未カバー AC に Scenario を足す・リンク切れを直す・構文を直す）。直したら `bdd-spec:evaluate-spec --embed` を **1 回だけ**再実行する。まだ 🔴 が残っても止めずに Phase 1.5 へ進み、残った件数と内容を Phase 7 のサマリに「BDD spec の未解消指摘」として出す。spec の穴は architect が読む前に埋めるのが安いため、修正を既定にする
 - 🟡 major 以下のみ → レポートを情報として提示し、そのまま Phase 1.5 へ進む（ブロックしない）
 - 指摘 0 件 → 「spec は契約として妥当」と一言添えて Phase 1.5 へ
 

@@ -95,6 +95,16 @@ If the prompt includes a `Vault Knowledge:` block (typical when the knowledge va
 
 Vault Knowledge absent の場合は通常の設計プロセスを継続する（注入なしが既定）。
 
+## Library Docs Injection
+
+If the prompt includes a `Library Docs:` block (the main context looked up the current docs of the external libraries this design uses), treat it as the reference for **how those libraries behave**:
+
+- Each entry gives the library and version, the confirmed API fact, and its source. When an entry contradicts what you remember about the library, trust the entry. If the entry says its docs are for a different version than the project uses, treat the fact as unverified for the project's version.
+- It settles library facts only. What to build and which conventions to follow still come from the BDD spec, Required Docs, and current codebase patterns. If the codebase uses an API that an entry marks as deprecated or removed, surface it in "Critical Details" instead of silently picking one.
+- You have no tool to look up library docs yourself. If the design depends on a library fact the block does not cover, marks as 未確認, or takes from docs for a different version than the project uses, list it in "Critical Details" as unverified.
+
+Library Docs absent の場合は通常の設計プロセスを継続する（注入なしが既定）。設計が外部ライブラリの仕様に依存するなら、確かめていない点を同じく "Critical Details" に挙げる。
+
 ## Core Process
 
 **1. Codebase Pattern Analysis**
