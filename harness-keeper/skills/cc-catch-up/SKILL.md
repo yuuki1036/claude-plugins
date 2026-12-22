@@ -61,9 +61,9 @@ Claude Code の最新リリースからプラグイン開発に関連する新�
    `.gitignore` は既に commit した state file を追跡から外さない。出力に `tracked=<パス>` の行があれば、そのパスを `git rm --cached <パス>` で外すよう利用者に伝える（旧パスの行は、下の `mv` の後に残る旧パスの削除と合わせて commit してもらう）。`tracked=` の行が無ければ何も伝えない
    **state file が無くて旧パス（`.claude/claude-meta/cc-catch-up-state.json`）にあれば、新パスへ `mv` してから読む**（プラグイン名を claude-meta から改名した。移さないと前回の状態を失い、全範囲を初回として扱ってしまう）
 2. 現在の Claude Code バージョンを取得: `claude --version` (Bash)
-3. 現在のモデル family ID を取得（環境変数 or `claude config` から。失敗時はユーザーに確認）
+3. 現在のモデル ID を取得する。このセッションのシステムプロンプトに書かれたモデル ID を、小数点の後ろに当たる番号まで使う（例: `claude-opus-5-6`）。`[1m]` や日付の接尾辞は落とす。別名（`opus` など）しか分からなければ取れなかったとみなし、ユーザーに確認する
 4. 前回のキャッチアップバージョンとの差分範囲を特定
-5. **モデル世代変更の検知**: state file の `lastCatchUpModel` と現在のモデル family を比較
+5. **モデル世代変更の検知**: state file の `lastCatchUpModel` と現在のモデル ID を比較（接尾辞は落として比べる。`lastCatchUpModel` に小数点の後ろが無く、違いがそこだけなら、省略形かもしれないので「異なる」に数えない）
    - 異なる場合、または `lastPruningDate` から 90 日以上経過している場合は **剪定モードを推奨** として提示
 6. **effort 適応の既定値**: 現在の effort = `${CLAUDE_EFFORT}`
    - `low` / `medium`: 既定モードを **差分キャッチアップ** にし、提案数を High 優先度のみに絞る
@@ -170,11 +170,13 @@ Phase 2 の新機能リストと Phase 3 のプラグインプロファイルを
 
 ### 組み込みの /code-review
 **呼び出し元**: {caller の行}
+**モデルの世代**: {前のモデル → 今のモデル（変わった） | 今のモデル（変わっていない） | 比べられない（理由）}
+
 | # | CHANGELOG の項目 | 版 | 確かめる点 |
 |---|------------------|----|-----------|
 ```
 
-「組み込みの /code-review」の節は、Phase 3 の `builtin-callers` が `callers=0` なら節ごと出さない（exit 2 の回は Phase 3 の 1 行だけを書く）。1 以上なら、書く前に `${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/references/builtin-code-review-checks.md` を Read し、その拾い方で対象の範囲の CHANGELOG の項目を拾い、確かめる点と並べる。該当する項目が無ければ「該当なし」の 1 行にする。
+「組み込みの /code-review」の節は、Phase 3 の `builtin-callers` が `callers=0` なら節ごと出さない（exit 2 の回は Phase 3 の 1 行だけを書く）。1 以上なら、書く前に `${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/references/builtin-code-review-checks.md` を Read し、その拾い方で対象の範囲の CHANGELOG の項目を拾い、確かめる点と並べる。該当する項目が無ければ、表の代わりに「該当なし」の 1 行を書く。「モデルの世代」の行は、項目の有無によらず同じファイルの比べ方で書く。変わった回は、その行の下に確かめる点の 5 番を箇条書きで書く（表の行にはしない。箇条書きと表の間には空行を入れる。空行が無いと表が崩れる）。
 
 ### Phase 6: 適用（ユーザー承認制）
 
@@ -251,7 +253,7 @@ Phase 2 の新機能リストと Phase 3 のプラグインプロファイルを
 ```json
 {
   "lastCatchUpVersion": "2.1.86",
-  "lastCatchUpModel": "claude-opus-5",
+  "lastCatchUpModel": "claude-opus-5-6",
   "lastCatchUpDate": "2026-03-29",
   "lastPruningDate": "2026-03-29",
   "appliedFeatures": ["if-conditional-hooks", "effort-frontmatter", ...],
@@ -285,7 +287,7 @@ exit 1（schema 違反）の場合は state file を修正してから完了と�
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/validate-state.py`** — state file を state-schema.json に照合する決定的バリデータ（標準ライブラリのみ）。Phase 7 末尾で実行。引数省略時は `${CLAUDE_PROJECT_DIR:-$HOME}/.claude/harness-keeper/cc-catch-up-state.json` を既定で解決
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/init-state-dir.sh`** — state file の dir を用意し、中身が `*` の `.gitignore` を置く。新旧どちらかのパスの state file が既に追跡されていれば `tracked=` で報告する。Phase 0 の 1 で実行。引数省略時は `${CLAUDE_PROJECT_DIR:-$HOME}` を root にする
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/cc-version-watch.py`** — 無人モードの決定的な部分。`check`（今の版を、無人で最後にレポートした版 `cc-catch-up-unattended.json` と `lastCatchUpVersion` の新しい方と比べる）/ `record`（レポートを書いた回だけ無人の記録を書く。記録済みより古い版では記録を戻さない。本体の state file は触らない）/ `builtin-callers`（組み込みの `/code-review` に固有のフラグを書いた、スキル・コマンド・agent・references の md か、引数を組み立てるスクリプトを探す）。出力と exit code はスクリプト冒頭の docstring が正本
-- **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/references/builtin-code-review-checks.md`** — Phase 5 の「組み込みの /code-review」の節の、CHANGELOG の項目の拾い方と確かめる点。`builtin-callers` が 1 以上のときだけ読む
+- **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/references/builtin-code-review-checks.md`** — Phase 5 の「組み込みの /code-review」の節の、CHANGELOG の項目の拾い方・モデルの世代の比べ方・確かめる点。`builtin-callers` が 1 以上のときだけ読む
 - **`${CLAUDE_PLUGIN_ROOT}/skills/cc-catch-up/scripts/scan-frontmatter.sh`** — 全プラグインの manifest/hooks/skills/agents/commands の使用フィールドを grep/jq で機械抽出する Phase 3 の決定的 pre-pass（jq 依存）
 
 ## 注意事項

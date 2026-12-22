@@ -31,17 +31,18 @@ Claude Code の最新アップデートをキャッチアップし、既存プ�
 - 版の比較: `skills/cc-catch-up/scripts/cc-version-watch.py check` が、`claude --version` を、無人で最後にレポートした版（`cc-catch-up-unattended.json`）と `lastCatchUpVersion` の新しい方と比べる（手動で当てた範囲は無人でまた報告しない）。上がっていなければ（同じ版か、版を戻した回）1 行で終わる。初回は基準を記録するだけ
 - レポート: state file と同じ dir の `reports/<日付>-<版>.md` に保存し、セッションにも出す
 - 本体の state file は進めない。改善を当てるかは、レポートを読んで決める（手動の `/catch-up` は `lastCatchUpVersion` からの差分を見る）
-- 作業 repo のスキル・コマンド・agent・references の md か、引数を組み立てるスクリプトが組み込みの `/code-review` を呼んでいれば、レポートに「組み込みの /code-review」の節が付く（CHANGELOG の該当項目と、確かめる点）
+- 作業 repo のスキル・コマンド・agent・references の md か、引数を組み立てるスクリプトが組み込みの `/code-review` を呼んでいれば、レポートに「組み込みの /code-review」の節が付く（CHANGELOG の該当項目・モデルの世代が変わったか・確かめる点）
 
 Claude Code デスクトップアプリの予定タスクに置くときの設定:
 
 - プロンプト: `/harness-keeper:catch-up --unattended`（スラッシュコマンドを受けない環境なら「harness-keeper の catch-up を --unattended で回して」）
 - 頻度: 1 日 1 回
 - フォルダ: プラグインの repo（Phase 3 が走査する）
+- モデル: ふだん self-review を回すセッションと同じもの（「モデルの世代」の行は、このタスクのモデルから今の世代を決める。違うモデルにすると、世代の変化を知らせられない）
 - 最初に置いた日に、レポートか 1 行の出力の `CC <版>` がセッションの CC の版と同じかを確かめる（版は PATH の `claude --version` から取る。デスクトップアプリだけのマシンでは CLI が PATH に無く、毎日「判定できない」の 1 行で終わる）
 - 権限: WebSearch・WebFetch・Bash・Write が確認なしで通るようにする（確認を求めると、応答する人がいないので止まる）。レポートは `.claude/harness-keeper/reports/` に書くので、`.claude/` の下への Write が確認を求めない設定かも確かめる
 
-予定タスクは持続する設定なので、置くかどうかと置くマシンは利用者が決める。CHANGELOG はどのマシンでも同じなので、1 台に置けば足りる。
+予定タスクは持続する設定なので、置くかどうかと置くマシンは利用者が決める。CHANGELOG はどのマシンでも同じなので、1 台に置けば足りる。ふだんのモデルを替えたら、このタスクのモデルも替える。
 
 ### claude-code-setup
 
