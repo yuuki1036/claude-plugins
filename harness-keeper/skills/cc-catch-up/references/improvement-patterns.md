@@ -357,6 +357,7 @@ effort: xhigh
 - **intelligence-sensitive な軽作業** → `high`（従来維持）
 - **max 継続が妥当な場面** → 明確に精度>コストで、overthinking が許容されるケースのみ
 - **`low` / `medium`** → Opus 4.7/4.8 では複雑タスクに under-thinking リスクがあったが、**Opus 5 世代では low/medium が旧世代の high 級に強い**。ルーチン作業・探索段は積極的に下げてよい（複雑な判断段は引き続き `high` 以上）
+- **段の意味は世代で変わる** → Opus 5.6 は 5.5 と同じ 5 段を持つが、同じ段でも思考の量は違う。公式は既定の `medium` から始め、`low` を含む複数の段を自分のタスクで比べるよう勧めている（https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 ）。上の `xhigh` / `high` は Opus 5 までの世代で決めた基準なので、5.6 で新しく段を決めるときは `medium` から比べる。決めてある段は、費用か質が合わなくなったら測り直す
 
 ---
 

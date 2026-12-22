@@ -114,11 +114,10 @@ Anthropic / Vercel 公式が同梱・配布している skill のレコメンド
 
 | 内製プラグイン | 連携先公式 skill | 連携方法 |
 |---|---|---|
-| `code-review` | `web-design-guidelines`, `vercel-react-best-practices`, `context7` | `references/prompts/focus/` の Focus テンプレート内で参照 |
+| `code-review` | `context7`（skill ではなく MCP を使う） | 仕様整合・コメント整合の reviewer が、外部ライブラリの廃止 API や推奨の変更を根拠に指摘するとき、最新のドキュメントで裏付ける |
 | `plugin-dev:skill-development` | `skill-creator` | プラグイン文脈で SKILL.md 構造を、汎用部分は公式へ委譲 |
 | `plugin-dev:mcp-integration` | `mcp-builder` | プラグイン文脈で MCP 取込みを、サーバー実装は公式へ委譲 |
 | `dev-workflow:ui-verify` | `chrome-devtools`, `webapp-testing` | smoke は ui-verify、E2E は webapp-testing |
-| `feature-dev:code-architect` | `context7` | Phase 1 で外部ライブラリ採用判断時に必須参照 |
 | `harness-keeper:claude-code-setup` | （本カタログを参照する側） | Phase 1/2 で検出シグナル ↔ skill レコメンド |
 
 ## 更新ポリシー

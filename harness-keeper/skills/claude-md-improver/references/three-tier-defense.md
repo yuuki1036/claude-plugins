@@ -68,8 +68,8 @@ fi
 ### 例 2: ガードレール設定の保護
 
 - **CLAUDE.md**: 「lint/hook 設定は追加・強化は可、削除は不可」を明記
-- **Skill**: code-review の specialist-guardrail-bypass を起動条件付きで配置
-- **Hook**: PreToolUse on `Edit|Write` で `.golangci.yml` 等の basename を `exit 2` でブロック
+- **Skill**: code-review の self-review が、CLAUDE.md の規約に反する diff として拾う
+- **Hook**: PreToolUse on `Edit|Write` で `.golangci.yml` 等の basename を `exit 2` でブロック（`guardrail-protect` の `pre-config-guard.sh` がこの形。止めるのは `.claude/guardrail-protect.json` の `protected_basenames` に書いたファイルだけで、書いたファイルは追加・強化の編集も止まる）
 
 ## どこまで三段化するか
 
