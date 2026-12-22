@@ -290,7 +290,7 @@ class TestStage6(LsCheckBase):
         text = doc(fm="current_phase: P1", spec=spec)
         out = self.check(text)
         self.assertFindings(out, {(6, "Warning", "stale.label", line_of(text, "| C |"))})
-        self.assertEqual(out["skipped"], [{"stage": 6, "reason": "段 6: 先送りの 2 行を対象外（先送り 1 / P2 以降 1）"}])
+        self.assertEqual(out["skipped"], [{"stage": 6, "reason": "段 6: 先送りの 2 行を対象外（先送り 1 / P2 以降 1）", "undecided": False}])
         text = doc(spec=spec)
         self.assertEqual({f["line"] for f in self.check(text)["findings"]}, {line_of(text, "| B |"), line_of(text, "| C |")})
 
@@ -299,7 +299,7 @@ class TestStage6(LsCheckBase):
                    spec=self.rows(("A", "未定", "-", "2026-10-01"), ("B", "未定", "-", "2026-12-01"), ("C", "未定", "-", "2026-12-02")))
         out = self.check(text)
         self.assertFindings(out, {(6, "Warning", "stale.frozen_edit", line_of(text, "| C |"))})
-        self.assertEqual(out["skipped"], [{"stage": 6, "reason": "段 6（塩漬け判定）: skip（仕様表は凍結済み / D1）"}])
+        self.assertEqual(out["skipped"], [{"stage": 6, "reason": "段 6（塩漬け判定）: skip（仕様表は凍結済み / D1）", "undecided": False}])
         self.assertTrue(out["freeze"]["valid"])
 
 
@@ -311,7 +311,7 @@ class TestStage7(LsCheckBase):
         self.assertFindings(self.check(text), {(7, "Info", "lu.stale", line_of(text, "### D1:"))})
         self.assertEqual(self.check(doc(decisions=dec(1, date="2026-12-20")))["findings"], [])
         out = self.check(doc().replace("last_updated: 2026-12-20\n", ""))
-        self.assertEqual(out["skipped"], [{"stage": 7, "reason": "段 7: skip（frontmatter の last_updated が無いか、日付でない）"}])
+        self.assertEqual(out["skipped"], [{"stage": 7, "reason": "段 7: skip（frontmatter の last_updated が無いか、日付でない）", "undecided": True}])
 
 
 class TestStage8(LsCheckBase):
@@ -396,7 +396,7 @@ class TestReviewFixes(LsCheckBase):
         self.assertIn("2 行ある", self.check(text)["findings"][0]["message"])
         text = doc(fm="last_updated: 2026-12-21")
         out = self.check(text)
-        self.assertEqual(out["skipped"], [{"stage": 7, "reason": "段 7: skip（frontmatter の last_updated が 2 行ある）"}])
+        self.assertEqual(out["skipped"], [{"stage": 7, "reason": "段 7: skip（frontmatter の last_updated が 2 行ある）", "undecided": True}])
 
     def test_malformed_heading_is_still_listed_as_active(self):
         text = doc(decisions=dec(1) + "\n\n" + dec(2).replace("### D2: 決定", "### D2:"))

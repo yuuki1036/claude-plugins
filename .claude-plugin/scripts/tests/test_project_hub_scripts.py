@@ -19,6 +19,7 @@ root は必ず `PROJECT_HUB_DIR` で使い捨ての dir に向ける（既定は
 
 from __future__ import annotations
 
+import datetime
 import errno
 import json
 import os
@@ -3324,6 +3325,196 @@ class LivingSpecLinkTest(HubTestBase):
                            env_extra={"CLAUDE_CODE_SESSION_ID": SID_A})
         self.assertEqual(res.returncode, 3, res)
         self.assertNotIn("living_spec", self.config())
+
+
+class LsCheckTest(HubTestBase):
+    """hub の status が、living spec の機械判定を前回と違うときだけ回す（GitHub issue #738）.
+
+    判定できなかった回を「問題なし」と取り違えないことも見る。段ごとの判定は test_project_hub_ls_check.py が見る。
+    """
+
+    CLEAN = """---
+phase: target
+last-validated: 2026-12-01
+last_updated: 2026-12-20
+---
+
+# PJ
+
+## 仕様
+
+| 項目 | 内容 | 確度 | phase | 関連 Issue | since |
+|------|------|------|-------|------------|-------|
+
+## Open Questions
+
+| OQ# | 問い | status | 関連 D# | since |
+|-----|------|--------|---------|-------|
+
+## Decision log
+"""
+    # 段 1 の書式違反（status が pending）と、段 6 の塩漬け（何日に動かしても閾値を超える古い日付）
+    BAD_OQ = "|-----|------|--------|---------|-------|\n| OQ1 | 壊れ | pending | - | 2020-01-01 |"
+    STALE = "|------|------|------|-------|------------|-------|\n| 認証 | OAuth | 方向性(仮) | - | - | 2020-01-01 |"
+
+    def setUp(self) -> None:
+        super().setUp()
+        specs = self.repo / ".claude" / "living-specs"
+        specs.mkdir(parents=True)
+        self.spec = specs / "pj.md"
+        self.spec.write_text(self.CLEAN, encoding="utf-8")
+        self.pj = self.init()
+        self.record = self.pj / "ls_check.json"
+        self.ok("set-living-spec", "--project", "pj", "--path", str(self.spec))
+
+    def ls_check(self) -> dict:
+        return self.ok("ls-check", "--project", "pj")
+
+    def ls_check_twice(self) -> tuple[dict, dict]:
+        """続けて 2 回呼ぶ。間で日付が変わると 2 回目も回し直すので、そのときはやり直す."""
+        while True:
+            day = datetime.date.today()
+            pair = self.ls_check(), self.ls_check()
+            if datetime.date.today() == day:
+                return pair
+            self.record.unlink()
+
+    def stale_text(self) -> str:
+        return self.CLEAN.replace("|------|------|------|-------|------------|-------|", self.STALE)
+
+    def test_a_clean_spec_is_checked_once_and_shows_nothing(self):
+        first, again = self.ls_check_twice()
+        self.assertEqual((first["status"], first["line"]), ("checked", None))
+        self.assertEqual((again["status"], again["line"]), ("unchanged", None))
+
+    def test_findings_are_shown_in_one_line_with_the_count_and_stages(self):
+        self.ls_check()
+        text = self.stale_text().replace("|-----|------|--------|---------|-------|", self.BAD_OQ)
+        self.spec.write_text(text, encoding="utf-8")
+        out, again = self.ls_check_twice()
+        self.assertEqual(out["status"], "checked")
+        self.assertEqual(out["line"], "living spec の機械判定: 2 件（段 1 Critical 1・段 6 Warning 1）")
+        # 前の回が lead に出す前に途切れても、残っている指摘は同じ日の次の回にまた出る
+        self.assertEqual((again["status"], again["line"]), ("unchanged", out["line"]))
+
+    def test_an_unparsable_spec_is_reported_as_stage_1(self):
+        self.spec.write_text("# frontmatter が無い\n", encoding="utf-8")
+        self.assertEqual(self.ls_check()["line"], "living spec の機械判定: 1 件（段 1 Critical 1）。段 2 以降は、書式が壊れていて判定していない")
+
+    def test_the_same_file_is_checked_again_on_another_day(self):
+        # 段 6 は経過日数で決まる
+        self.spec.write_text(self.stale_text(), encoding="utf-8")
+        first = self.ls_check()["line"]
+        record = json.loads(self.record.read_text(encoding="utf-8"))
+        record["key"]["date"] = "2020-01-01"
+        self.record.write_text(json.dumps(record), encoding="utf-8")
+        out = self.ls_check()
+        self.assertEqual((out["status"], out["line"]), ("checked", first))
+        self.assertIn("段 6 Warning 1", first)
+
+    def test_a_changed_threshold_is_checked_again(self):
+        self.spec.write_text(self.stale_text(), encoding="utf-8")
+        self.assertIn("段 6", self.ls_check()["line"])
+        (self.repo / ".claude" / "doc-freshness.json").write_text('{"thresholds": {"target": 99999}}', encoding="utf-8")
+        out = self.ls_check()
+        self.assertEqual((out["status"], out["line"]), ("checked", None))
+
+    def test_a_result_from_other_rules_is_not_reused(self):
+        self.ls_check()
+        record = json.loads(self.record.read_text(encoding="utf-8"))
+        record["key"]["rules"] = "0" * 64
+        record["line"] = "旧版の結果"
+        self.record.write_text(json.dumps(record), encoding="utf-8")
+        out = self.ls_check()
+        self.assertEqual((out["status"], out["line"]), ("checked", None))
+
+    def test_changing_either_script_checks_again(self):
+        scripts = self.tmp / "scripts"
+        shutil.copytree(HUB.parent, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+
+        def run() -> str:
+            res = subprocess.run([sys.executable, str(scripts / "hub.py"), "ls-check", "--project", "pj"],
+                                 capture_output=True, text=True, env=self.hub_env(), cwd=str(self.tmp), timeout=30)
+            self.assertEqual(res.returncode, 0, res)
+            return json.loads(res.stdout)["status"]
+
+        run()
+        for name in ("hub.py", "ls_check.py"):
+            with self.subTest(name), (scripts / name).open("a", encoding="utf-8") as f:
+                f.write("# 直した版\n")
+            self.assertEqual(run(), "checked", name)
+
+    def test_a_skipped_stage_is_not_shown_as_no_findings(self):
+        line = "living spec の機械判定: 0 件。段 7 は、last_updated が無いか、日付でないか、2 行以上あり判定していない"
+        field = "last_updated: 2026-12-20\n"
+        for name, value in (("missing", ""), ("twice", field * 2)):
+            with self.subTest(name):
+                self.spec.write_text(self.CLEAN.replace(field, value), encoding="utf-8")
+                self.assertEqual(self.ls_check()["line"], line)
+                self.assertEqual(self.ls_check()["line"], line)
+
+    def test_a_frozen_table_is_silent_unless_the_freeze_cannot_be_read(self):
+        decision = "\n### D1: 凍結\n- 日付: {}\n- 確信度: 高\n- 根拠: 理由\n- 出典: 会話\n- 残: なし\n- 関連 OQ: -\n"
+        frozen = self.CLEAN.replace("---\n\n# PJ", "spec_table: frozen\nspec_table_frozen_by: D1\n---\n\n# PJ")
+        self.spec.write_text(frozen + decision.format("2026-12-01"), encoding="utf-8")
+        ok = self.ls_check()
+        self.spec.write_text(frozen + decision.format("2026/12/01"), encoding="utf-8")
+        ng = self.ls_check()
+        self.assertIsNone(ok["line"], ok)
+        self.assertIn("段 6 の凍結後の更新は、凍結の決定が重複しているか日付を読めず判定していない", str(ng["line"]), ng)
+
+    def test_findings_survive_a_record_that_cannot_be_written(self):
+        self.spec.write_text(self.stale_text(), encoding="utf-8")
+        self.record.with_name(".ls_check.json.tmp").mkdir()  # 一時ファイルの名前を塞ぐ
+        out = self.ls_check()
+        self.assertEqual(out["status"], "checked")
+        self.assertIn("段 6 Warning 1", out["line"])
+        self.assertIn("結果を記録できない", out["line"])
+
+    def test_it_runs_when_python_does_not_add_the_script_dir(self):
+        res = self.run_hub("ls-check", "--project", "pj", env_extra={"PYTHONSAFEPATH": "1"})
+        self.assertEqual(json.loads(res.stdout)["status"], "checked", res)
+
+    def test_an_unreadable_spec_is_reported_every_time_until_it_is_fixed(self):
+        self.ls_check()
+        before = self.record.read_text(encoding="utf-8")
+        for name, breaks in (("missing", self.spec.unlink), ("not utf-8", lambda: self.spec.write_bytes(b"\xff\xfe"))):
+            with self.subTest(name):
+                breaks()
+                for _ in range(2):
+                    out = self.ls_check()
+                    self.assertEqual(out["status"], "unreadable")
+                    self.assertTrue(out["line"].startswith("living spec を読めない（"), out["line"])
+                self.assertEqual(self.record.read_text(encoding="utf-8"), before)
+
+    def test_a_failed_check_is_not_recorded(self):
+        # 判定のスクリプトが欠けた配布を作る
+        alone = self.tmp / "alone" / "hub.py"
+        alone.parent.mkdir()
+        shutil.copy(HUB, alone)
+        res = subprocess.run([sys.executable, str(alone), "ls-check", "--project", "pj"], capture_output=True,
+                             text=True, env=self.hub_env(), cwd=str(self.tmp), timeout=30)
+        self.assertEqual(res.returncode, 0, res)
+        out = json.loads(res.stdout)
+        self.assertEqual(out["status"], "failed")
+        self.assertIn("機械判定ができなかった（ModuleNotFoundError", out["line"])
+        self.assertFalse(self.record.exists())
+
+    def test_a_broken_record_is_rewritten(self):
+        self.record.write_text("{", encoding="utf-8")
+        first, again = self.ls_check_twice()
+        self.assertEqual((first["status"], again["status"]), ("checked", "unchanged"))
+
+    def test_without_a_living_spec_nothing_is_checked(self):
+        self.ok("set-living-spec", "--project", "pj", "--path", "-")
+        out = self.ls_check()
+        self.assertEqual((out["status"], out["line"]), ("no_living_spec", None))
+        self.assertFalse(self.record.exists())
+
+    def test_only_the_hub_session_runs_it(self):
+        res = self.run_hub("ls-check", "--project", "pj", env_extra={"CLAUDE_CODE_SESSION_ID": SID_A})
+        self.assertEqual(res.returncode, 3, res)
+        self.assertFalse(self.record.exists())
 
 
 class RequiredArgumentsTest(HubTestBase):
