@@ -154,9 +154,11 @@ tool_of = {}      # tool_use_id -> ツール名（main のみ）
 # 5 体が `uuid` 別・`message.id` 共通で、各行の content は 1 ブロックだけ）。`uuid` で束ねると
 # **一括発行した回まで「1 体ずつの wave」に見え、全件が serial に落ちる**
 agent_dispatch = {}
-# main が発行した Agent の tool_use id → テンプレートを読ませずに指示を書き下ろしたか（判定は `_handwritten` /
-# GitHub issue #637）。書き下ろすと観点の手順・報告の形が agent に届かない（実測で 1 回）
+# main が発行したレビューの agent（`_is_review_agent`）の tool_use id → テンプレートを読ませずに指示を書き下ろしたか
+# （判定は `_handwritten` / GitHub issue #637）。書き下ろすと観点の手順・報告の形が agent に届かない（実測で 1 回）
 agent_prompts = {}
+# main が発行したレビュー以外の agent（web-fetch など）の tool_use id。申告に入らないので体数の突合から外す（#648）
+outside_ids = set()
 # main が発行した Agent の tool_use id -> 層の役割（GitHub issue #691）。指示が読ませるテンプレートで決める
 agent_role = {}
 ROLE_TEMPLATES = (("/references/prompts/builtin-review.md", "builtin-wrapper"),
@@ -175,6 +177,23 @@ file_versions = {}
 file_models = {}
 #: 単独で使う観点のテンプレート（reviewer-common.md と組にしない）
 STANDALONE_FOCUS = ("focus/comment-polish.md",)
+#: 用途を決めていない subagent_type（省略を含む）。起動の手順は種類を指定しないので、レビューの agent はこのどれかになる
+REVIEW_AGENT_TYPES = (None, "", "general-purpose", "claude", "fork")
+#: Read させるために渡したテンプレートのパス（`/`・`~/`・`$` で始まる）。調べる対象として書いた repo 相対のパスには当たらない。
+#: 見分けられない形がある: 調べる対象を絶対パスで書いた指示は当たり、途中に空白のあるパスと `{ROOT}/` で始まるパスは当たらない
+TEMPLATE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_./~$}-])(?:/|~/|\$)[^\s`\"']*/references/prompts/")
+
+
+def _is_review_agent(subagent_type, prompt):
+    """レビューの agent か（GitHub issue #648）.
+
+    テンプレートか共通ブロック（`review_path agentctx` のファイル）のパスを渡した体は、種類を問わずレビューの
+    agent とみなす。どちらも無い体は種類で分け、web-fetch や Explore のような用途の決まった種類を外す。
+    general-purpose は、レビューの途中に挟んだ別の用事と見分けられなくても数える。外すと、どちらも
+    渡さずに書き下ろしたレビューの指示（#637 が見つけたいもの）まで消える
+    """
+    return (subagent_type in REVIEW_AGENT_TYPES or "/review-agentctx-" in prompt
+            or TEMPLATE_PATH_RE.search(prompt) is not None)
 
 
 def _handwritten(prompt):
@@ -376,11 +395,15 @@ for fpath, side in targets:
                         if blk.get("type") == "tool_use":
                             tool_of[blk.get("id")] = blk.get("name") or "?"
                             if blk.get("name") == "Agent":
-                                _prompt = (blk.get("input") or {}).get("prompt")
+                                _inp = blk.get("input") or {}
+                                _prompt = _inp.get("prompt")
                                 # レビューの agent だけを数える。`AGENTS_UNTIL` 以降の起動は sub 側と同じく外す
                                 if isinstance(_prompt, str) and blk.get("id") and not (
                                         agents_until and ts and ts >= agents_until):
-                                    agent_prompts.setdefault(blk.get("id"), _handwritten(_prompt))
+                                    if _is_review_agent(_inp.get("subagent_type"), _prompt):
+                                        agent_prompts.setdefault(blk.get("id"), _handwritten(_prompt))
+                                    else:
+                                        outside_ids.add(blk.get("id"))
                                 if isinstance(_prompt, str) and blk.get("id"):
                                     for _tpl, _role in ROLE_TEMPLATES:
                                         if _tpl in _prompt:
@@ -622,7 +645,10 @@ while _grew:
             continue
         builtin_tree.add(_f)
         _grew = True
-outer_first = {f: t for f, t in sub_first.items() if f not in builtin_tree}
+# レビュー以外の体（`outside_ids`）も、起動の期待本数に入らないので同じく外す（#648）
+outside_files = {f for f in sub_first
+                 if f not in builtin_tree and _meta_of(f).get("toolUseId") in outside_ids}
+outer_first = {f: t for f, t in sub_first.items() if f not in builtin_tree and f not in outside_files}
 
 
 # 窓内に起動した agent を「発行元メッセージ」へ寄せる。**引き当てられない agent が 1 体でも
@@ -675,12 +701,14 @@ for fpath, ts in outer_first.items():
 # **結果が返ったか**（`_returned`。tool_result の到達か完了通知の `completed`）と
 # `spawnDepth` で切る。
 #
+# builtin と outside を先に外し、残りを 3 つに分ける:
 #   agents_completed … depth==1 かつ結果が返った体
 #   agents_abandoned … 結果が返っていない / `is_error` / 完了以外の通知だけの体（深さ不問）
 #   agents_nested    … depth>=2 かつ結果が返った体（オーケストレーターは申告しようがない）
 #   agents_builtin   … 組み込みのレビューの部分木（fork とその孫 / #691）。結果の有無も深さも問わない
+#   agents_outside   … main が起動したレビュー以外の体（`outside_ids` / #648）。結果の有無を問わない
 #
-# 不変条件: completed + abandoned + nested + builtin == agents
+# 不変条件: completed + abandoned + nested + builtin + outside == agents
 # **判定の材料を 1 件も引けなかったら分解しない。** 引けない理由は「全部捨てられた」
 # ではなく「結果の所在が変わった / 窓の外にある」の可能性があり、0 と欠測を潰すと
 # **毎回 `agents_completed = 0` になって突合が常時ずれる**（＝ agents-mismatch が
@@ -689,9 +717,10 @@ for fpath, ts in outer_first.items():
 agents_completed = agents_abandoned = agents_nested = None
 if decomposable:
     agents_completed = agents_abandoned = agents_nested = 0
-# 組み込みの部分木の体数は結果の有無に依らず決まるので、分解できない回も出す（publish の突合の
-# フォールバックが `agents` から引く）
-agents_builtin = len(sub_first) - len(outer_first)
+# 組み込みの部分木とレビュー以外の体数は結果の有無に依らず決まるので、分解できない回も出す（publish の
+# 突合のフォールバックが `agents` から引く）
+agents_outside = len(outside_files)
+agents_builtin = len(sub_first) - len(outer_first) - agents_outside
 for _f in (outer_first if decomposable else ()):
     # `_f` は `agent-*.jsonl` の glob 由来なので拡張子の分岐は要らない
     _mp = _f[: -len(".jsonl")] + ".meta.json"
@@ -717,6 +746,7 @@ dispatch = {"schema": DISPATCH_SCHEMA, "agents": len(sub_first),
             "agents_abandoned": agents_abandoned,
             "agents_nested": agents_nested,
             "agents_builtin": agents_builtin,
+            "agents_outside": agents_outside,
             # **捨てられた試行・孫を除いた wave 本数**。一括発行の判定はこちらを使う。
             # `waves` / `wave_sizes` は据え置き（実際に走った本数として意味がある）
             # 分解が成立した回だけ出す（同上）
@@ -753,7 +783,7 @@ if unresolved:
     # 引けない回。**「一括だった」にも「逐次だった」にも倒さない**（#149）
     dispatch["unresolved"] = unresolved
 elif len(outer_first) == 1:
-    # 1 体では wave の概念が立たない（組み込みの部分木は数えない）
+    # 1 体では wave の概念が立たない（組み込みの部分木とレビュー以外の体は数えない）
     dispatch.update(waves=1, wave_sizes=[1], max_solo_run=1,
                     max_inter_wave_sec=0, inter_wave_agent_sec=0,
                     inter_wave_idle_sec=0, span_sec=0, verdict="single")
@@ -984,8 +1014,8 @@ if os.environ.get("AS_JSON") == "1":
         "wave_clock": wave_clock,
         # **モデル世代**（issue #169）。層別キーは `main`（単一世代の回だけ非 null）
         "models": models_out,
-        # 手書きの指示で起動した体数（issue #637）。`handwritten` はテンプレートを読ませずに書き下ろした体
-        # （`_handwritten`）。publish が payload の `agent_prompts` に載せ、1 体以上なら警告する
+        # レビューの agent（`_is_review_agent`）の体数と、そのうち指示が手書きの体数（`_handwritten` / issue #637）。
+        # publish が payload の `agent_prompts` に載せ、手書きが 1 体以上なら警告する
         "agent_prompts": {"total": len(agent_prompts),
                           "handwritten": sum(1 for v in agent_prompts.values() if v)},
         # 層ごとの usage・所要・CC の版・モデル（issue #691）。publish が self-review と review の payload の
@@ -1020,7 +1050,7 @@ elif buckets[False]["n"]:
 if dispatch["verdict"] in ("serial", "layered", "batched"):
     label = {"serial": "逐次発行", "layered": "層ごとの発行", "batched": "一括発行"}[dispatch["verdict"]]
     print("発行パターン    : %s（%d 体 / %d wave %s / wave 間の最大 %ds）"
-          % (label, dispatch["agents"], dispatch["waves"],
+          % (label, sum(dispatch["wave_sizes"]), dispatch["waves"],
              "+".join(str(n) for n in dispatch["wave_sizes"]), dispatch["max_inter_wave_sec"]))
     if dispatch["verdict"] == "serial":
         print("   → 同一フェーズは 1 メッセージで一括発行する（別メッセージにすると main の往復が体数ぶん増え、計測が同じ層を別 wave と数える）"

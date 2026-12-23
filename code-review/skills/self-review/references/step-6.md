@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @0eddd4a0 -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @a449c8d5 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @b8fe192c -->
 ### 6. レポート出力
 
 **他 skill からオーケストレーションされても定型と publish は省かない**（GitHub issue #232）: feature-dev 等の親 skill が self-review を呼び、手順を親のコンテキストで回す場合でも、**下のテンプレートどおりのレポート → `mark t2` → 6.4 の publish** は self-review の手順として踏む（`--embed` の有無を問わない）。親の集約・要約はこの定型レポートを**出した後に**足すもので、置き換えない。publish を踏まずに Edit / Write / Skill / Agent を呼ぶと publish-guard hook（PreToolUse）が鳴る。
@@ -42,7 +42,7 @@
 4. [confidence: 95][severity: MAJOR][仕様整合] ...
 
 ### ✏️ コメント推敲（severity 対象外・Step 7 で comment-polish が全件適用する）
-{Step 2 でコメント推敲の agent を起動した回は必ず見出しを出す（0 件なら「該当なし」。省略すると silent skip と区別できない）。起動しなかった回は見出しごと省略し、**diff にコメントの追加・変更があるのに未起動だった場合のみ** `comment-accuracy` を欠損観点に記録する（トリガ不成立の未起動は正常系。記録すると `missing_coverage` の偏り集計が潰れる）。掲載上限 10 件、超過分は末尾に「他 N 件」}
+{Step 2 でコメント推敲の agent を起動した回は必ず見出しを出す（0 件なら「該当なし」。省略すると silent skip と区別できない）。起動しなかった回は見出しごと省略し、**Step 2.2 で起動すると決めたのに起動しなかった場合のみ** `comment-accuracy` を欠損観点に記録する（`skip_reason` が付く未起動は正常系。記録すると `missing_coverage` の偏り集計が潰れる）。掲載上限 10 件、超過分は末尾に「他 N 件」}
 
 1. src/foo.ts:12 [不要]
    before: `// カウンタをインクリメント`

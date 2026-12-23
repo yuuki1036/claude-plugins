@@ -712,7 +712,9 @@ if isinstance(bt, dict) and isinstance(bt.get("demoted_types"), dict):
 # JSON 配列を読めない / `wrapper-failed` = 包む agent が起動し直しても結果を返さない / `no-delta` = 見る差分が無い）。
 # `comment_accuracy` は comment-accuracy の reviewer（#701・#712。`no-signal` = コメントの変更も
 # behavior-change も無い / `scope` = `--focus` / `--exclude` で対象外（self-review だけ）/ `no-delta` = delta が空で
-# 前回の対象にも無い（self-review だけ）/ `emergency` = review の `--emergency`）
+# 前回の対象にも無い（self-review だけ）/ `emergency` = review の `--emergency`）。
+# `comment_polish` はコメント推敲の専任 agent（self-review だけ / #717。`no-delta` = delta が空 / `no-code-file` =
+# 変更が md だけ / `no-signal` = コメントの変更が無い / `scope` = `--focus` / `--exclude` で対象外）
 #: 中核が組み込みの `/code-review` の skill（#691・#712）
 BUILTIN_CORE_PLUGINS = ("code-review:self-review", "code-review:review")
 SKIP_REASONS = {
@@ -723,6 +725,7 @@ SKIP_REASONS = {
     "md_polish":          ("no-md-prose", "embed", "scope", "not-installed"),
     "builtin_review":     ("skill-error", "unparsed", "wrapper-failed", "no-delta"),
     "comment_accuracy":   ("no-signal", "scope", "no-delta", "emergency"),
+    "comment_polish":     ("no-delta", "no-code-file", "no-signal", "scope"),
 }
 #: 新しい回が出すはずのない skip_reason（#655）。publish は新しい回しか通さないので、ここで拾えば旧データを
 #: 巻き込まない。**fail-fast にしない** — 計測の 1 回分を丸ごと失うより、gap（`payload:<field>.skip_reason.retired`）
@@ -852,10 +855,11 @@ SCHEMA_MARKERS = {
     "md_polish":          {"gate_schema": 1},
     "builtin_review":     {"gate_schema": 1},
     "comment_accuracy":   {"gate_schema": 1},
+    "comment_polish":     {"gate_schema": 2},
 }
 #: self-review だけに載るフィールド。review の publish では不在が正常なので gap を立てない
 #: （立てると review の毎回に `payload:<field>` と欠測の WARN が出る）
-SELF_REVIEW_ONLY = ("md_polish",)
+SELF_REVIEW_ONLY = ("md_polish", "comment_polish")
 #: 中核が組み込みの skill（self-review と review）だけに載るフィールド（#691・#712）
 BUILTIN_CORE_ONLY = ("builtin_review", "comment_accuracy")
 is_self_review = os.environ.get("REVIEW_PLUGIN") == "code-review:self-review"
@@ -1139,7 +1143,8 @@ if not any(isinstance(agents.get(k), int) and not isinstance(agents.get(k), bool
 # 発火記録（`fired` / `skip_reason`）は実行時の事実なのでスクリプトからは注入できない。
 # **落ちたことだけは検知する** — `fired` が無いと retro は「走らなかった」と「走れる対象が
 # 無かった」を区別できず、ゲート設計の妥当性を計測で判断できなくなる（issue #129）
-for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polish", "comment_accuracy"):
+for field in ("adversarial_verify", "recall_skeptic", "meta_reviewer", "md_polish", "comment_accuracy",
+              "comment_polish"):
     d = payload.get(field)
     if not isinstance(d, dict):
         continue
@@ -1399,7 +1404,7 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
                 " — orchestration-guide.md `## 0`「並列発行の明示」\n"
                 "  → **レポート末尾に 1 行追記すること**: "
                 "`⚠️ 計測: agent を逐次発行した（一括発行の規約違反 / #142）`\n"
-                % (disp.get("agents"), disp.get("waves"), disp.get("max_solo_run"))
+                % (sum(disp.get("wave_sizes") or []), disp.get("waves"), disp.get("max_solo_run"))
             )
         # ---- 自己申告（`agents`）と機械計測（`dispatch.agents`）の突合（issue #154） ----
         # **review 側だけ内訳合計が合わない**（実測: dispatch 28 に対し内訳 19 / 別の回は
@@ -1429,11 +1434,13 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
         measured = disp.get("agents_completed")
         if measured is None:            # schema 3 以前は分解が無いので総数と比べる
             measured = disp.get("agents")
-            # 組み込みの部分木（fork とその孫 / #691）は申告しようがないので、分解できない回も総数から引く
-            _ab = disp.get("agents_builtin")
-            if (isinstance(measured, int) and not isinstance(measured, bool)
-                    and isinstance(_ab, int) and not isinstance(_ab, bool)):
-                measured -= _ab
+            # 組み込みの部分木（fork とその孫 / #691）とレビュー以外の体（#648）は申告に入らないので、
+            # 分解できない回も総数から引く
+            for _k in ("agents_builtin", "agents_outside"):
+                _ab = disp.get(_k)
+                if (isinstance(measured, int) and not isinstance(measured, bool)
+                        and isinstance(_ab, int) and not isinstance(_ab, bool)):
+                    measured -= _ab
         # **差の大きさは gap に載せない**（`measurement_gaps` は識別子の配列という契約）。
         # 両フィールドが payload に残っているので、下流はいつでも引き算し直せる
         # 包む agent を起動し直した回は、エラーで終わった体が abandoned に回り completed に入らない（#691）。
@@ -1546,7 +1553,7 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
                 % (waves, expected, json.dumps(disp.get("wave_sizes")), waves, expected)
             )
     else:
-        # 判定できなかった（agent 0 体 / transcript や meta.json を引けない）。**「一括だった」
+        # 判定できなかった（レビューの agent が 0 体 / transcript や meta.json を引けない）。**「一括だった」
         # にも「逐次だった」にも倒さない** — 規約が守られたことの証拠が無い回として残す
         gaps.append("dispatch")
 
@@ -1556,7 +1563,8 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
     _ap = tok.get("agent_prompts") if isinstance(tok, dict) else None
     if (isinstance(_ap, dict) and isinstance(_ap.get("total"), int)
             and isinstance(_ap.get("handwritten"), int) and _ap["total"] > 0):
-        payload["agent_prompts"] = {"schema": 1, "total": _ap["total"], "handwritten": _ap["handwritten"]}
+        # schema 2 から、レビュー以外の agent を数えない（#648）
+        payload["agent_prompts"] = {"schema": 2, "total": _ap["total"], "handwritten": _ap["handwritten"]}
         if _ap["handwritten"] > 0:
             sys.stderr.write(
                 "WARN: agent の指示を手書きした（%d 体 / %d 体中）。指示には `references/prompts/` の"
