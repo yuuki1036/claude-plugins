@@ -244,10 +244,10 @@ for e in events:
     if not isinstance(waves, int) or isinstance(waves, bool):
         waves = d.get("waves")
     # publish 側と同じく **`agents` の申告が壊れている回では判定しない**
-    # 突合の相手も publish に揃える（`agents_completed` → 無ければ `agents`）
+    # 突合の相手も publish に揃える（`agents_completed` → 無ければ `agents` から申告に入らない体を引いた数）
     _measured = d.get("agents_completed")
     if not isinstance(_measured, int) or isinstance(_measured, bool):
-        _measured = d.get("agents") or 0
+        _measured = (d.get("agents") or 0) - (d.get("agents_builtin") or 0) - (d.get("agents_outside") or 0)
     split = (declared == _measured and isinstance(waves, int)
              and not isinstance(waves, bool) and waves > expected)
 

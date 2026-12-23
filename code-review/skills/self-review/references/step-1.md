@@ -64,7 +64,7 @@ fi
 - **`diff_file=` と `agent_ctx_file=` と `ledger_file=` の値はパス文字列そのものを控えておく**（`agent_ctx_file` は Step 3 の共通ブロックの書き出し先。**slug は不透明な cksum 値なので、控え損ねると復元できない**）（シェル変数は Bash 呼び出し間で消えるため、`$DIFF_FILE` として引き回さず実パスを毎回書く）
 - **判断が付かない場合のみ** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/diff-slice.sh" "<diff_file の実パス>" <path>` で必要なファイルの diff だけを読む（全文 Read はしない）
 - **diff の起点は base branch の先端ではなく HEAD との分岐点**で、ローカルの base と `origin/<base>` のうち HEAD に近い方から取る（正本: `scripts/lib/diff-base.sh` / GitHub issue #253）。ローカルの base が遅れていて origin 側を使った回は stderr に `WARN: ⚠️ base:` が出る。止めずに続け、Step 2 の構成表にその 1 行を載せる
-- **スクリプトが失敗した場合**は `git diff "origin/${BASE}...HEAD" --name-only`（取れなければ `"${BASE}...HEAD"`）と `--stat` でファイル一覧と規模を取り、Step 2 では組み込みのレビューだけを起動する（仕様整合・コメント整合・推敲は diff ファイルが無いと渡せないので起動せず、そのことをレポートの「⚠️ 欠損観点」に書く。payload の `comment_accuracy` は `fired: false` にし、`skip_reason` は空のままにする（判定できていないので `no-signal` にしない。publish が `payload:comment_accuracy.skip_reason` を立てて可視化する。`md_polish` と同じ扱い））。**diff 全文の Read はこの経路でも行わない**
+- **スクリプトが失敗した場合**は `git diff "origin/${BASE}...HEAD" --name-only`（取れなければ `"${BASE}...HEAD"`）と `--stat` でファイル一覧と規模を取り、Step 2 では組み込みのレビューだけを起動する。仕様整合・コメント整合・推敲は diff ファイルが無いと渡せないので起動せず、そのことをレポートの「⚠️ 欠損観点」に書く。payload の `comment_accuracy` と `comment_polish` は `fired: false` にし、`skip_reason` は空のままにする（判定できていないので `no-signal` にしない。publish が `payload:comment_accuracy.skip_reason` と `payload:comment_polish.skip_reason` を立てて可視化する。`md_polish` と同じ扱い）。**diff 全文の Read はこの経路でも行わない**
 
 `## size` の `total_files` が 0 なら変更なしとして終了。
 

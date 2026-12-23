@@ -735,9 +735,11 @@ def pct(part, whole):
 # `no-md-prose` / `embed` / `not-installed` は Markdown 推敲（`md_polish`）だけの値（#243）。
 # md の変更がある回にだけ意味を持つ層なので、対象が無い回も分母に入れない
 # `builtin` は中核を組み込みの /code-review に置き換えた self-review と review に、反証・skeptic・meta の層が無いこと（#691・#712）
-# `no-signal` は comment-accuracy の reviewer（`comment_accuracy`）だけの値で、コメントの変更も挙動の変更も無い回（#701）
+# `no-signal` は comment-accuracy の reviewer（`comment_accuracy` / #701。コメントの変更も挙動の変更も無い回）と
+# コメント推敲（`comment_polish` / #717。コメントの変更が無い回）の値。`no-code-file` はコメント推敲だけの値で、
+# 変更が md だけの回
 OUT_OF_SCOPE_SKIPS = {"effort", "config", "emergency", "scope", "scope-rereview",
-                      "no-md-prose", "embed", "not-installed", "builtin", "no-signal"}
+                      "no-md-prose", "embed", "not-installed", "builtin", "no-signal", "no-code-file"}
 
 report, signals = [], []
 
@@ -1631,6 +1633,9 @@ comment_accuracy = layer_stats(
     run_value_of=lambda p: sum(1 for r in (p.get("finding_ledger") or [])
                                if isinstance(r, dict) and r.get("focus") == "comment-accuracy"
                                and r.get("report") == "body"))
+# コメント推敲の専任 agent（self-review のみ / #717）。`gate_schema` の無い旧版の回（1 と読む）は理由の契約を持たないので版で落とす
+comment_polish = layer_stats("comment_polish", "gate_schema", 2,
+                             value_of=lambda d: num(d.get("suggested")) or 0)
 # 反証も他 2 層と同じ流儀で絞る（issue #129）。**旧版は `fired` を持たない**ので
 # `gate_schema >= 2` で落ちる — 「起動しなかった」ではなく「発火を記録していない版」
 adversarial = layer_stats("adversarial_verify", "gate_schema", 2, value_of=verdict_total,
@@ -1812,6 +1817,17 @@ n_comment_accuracy_era = sum(1 for e in events
                                   or isinstance(e["p"].get("comment_accuracy_run"), dict)
                                   or any(str(g).startswith("payload:comment_accuracy")
                                          for g in (e["p"].get("measurement_gaps") or []))))
+# `payload:comment_polish*` の分母。この gap は `gate_schema` を注入する版（#717）からしか立たない。計測ストアの同期が
+# `gate_schema` を落とした回も数えられるよう、`skip_reason` の値でも見分ける。旧版にも契約外の理由
+# （`rereview` など）を書いた回があるので、キーの有無では見分けない
+COMMENT_POLISH_REASONS = (None, "no-delta", "no-code-file", "no-signal", "scope")
+n_comment_polish_era = sum(1 for e in events
+                           if (isinstance(e["p"].get("comment_polish"), dict)
+                               and (schema_of(e["p"]["comment_polish"], "gate_schema") >= 2
+                                    or ("skip_reason" in e["p"]["comment_polish"]
+                                        and e["p"]["comment_polish"]["skip_reason"] in COMMENT_POLISH_REASONS)))
+                           or any(str(g).startswith("payload:comment_polish")
+                                  for g in (e["p"].get("measurement_gaps") or [])))
 # `comment-accuracy-mismatch` の分母。publish が突き合わせられた回（`comment_accuracy` の `fired` を読めて、
 # `comment_accuracy_run` があり、窓が `since-t0`）だけ。それ以外の回では gap が立ちようがない
 n_comment_accuracy_judged = sum(
@@ -2241,6 +2257,8 @@ def gap_denom(g):
         return n_gapfield_selfreview
     if g.startswith("payload:comment_accuracy"):  # #701 以降の self-review と #712 以降の review だけ
         return n_comment_accuracy_era
+    if g.startswith("payload:comment_polish"):  # #717 以降の self-review だけ
+        return n_comment_polish_era
     if g == "comment-accuracy-mismatch":  # publish が突き合わせられた回だけ（#701）
         return n_comment_accuracy_judged
     if g == "builtin-not-invoked":     # transcript を引けた、中核が組み込みの回だけ（#691・#712）
@@ -2324,6 +2342,9 @@ def gap_hint(g):
     if g.startswith("payload:comment_accuracy"):
         return ("publish 節（self-review は Step 6.4、review は Step 7 の締めフロー 4）の `comment_accuracy` の記述漏れ。"
                 "**起動しなかった回も** `fired: false` と `skip_reason`（self-review は Step 2.2、review は Step 3）で入れる（#701・#712）")
+    if g.startswith("payload:comment_polish"):
+        return ("self-review の publish 節（Step 6.4）の `comment_polish` の記述漏れ。**起動しなかった回も** "
+                "`fired: false` と `skip_reason`（Step 2.2 の表の値）で入れる（#717）")
     if g == "comment-accuracy-mismatch":
         return ("publish で `comment_accuracy.fired` を、実際に起動したか（self-review は Step 3、review は Step 4）に合わせて書く"
                 "（起動していないのに真、起動したのに偽 / #701）")
@@ -2681,7 +2702,7 @@ if as_json:
                            "verification": fl_verification, "agreement": fl_agreement},
         "recall_skeptic": skeptic, "meta_reviewer": meta,
         "adversarial_verify": adversarial,
-        "md_polish": md_polish, "comment_accuracy": comment_accuracy,
+        "md_polish": md_polish, "comment_accuracy": comment_accuracy, "comment_polish": comment_polish,
         "round2_fired": round2_fired, "round2_scope": len(round2_scope),
         "round2_dropped_rereview": round2_dropped_rereview,
         "tokens": {"n": len(tok_rows), "n_raw": len(tok_raw),
@@ -3154,8 +3175,11 @@ if md_polish["n_raw"]:   # review だけの母集団では出さない（self-re
 if comment_accuracy["n_raw"]:
     print("  - コメント整合（#701・#712）: 起動 %d/%d 回（指摘を報告 %d 回）"
           % (comment_accuracy["fired"], comment_accuracy["n"], comment_accuracy["valuable"]))
+if comment_polish["n_raw"] > comment_polish["dropped_schema"]:   # 理由を持たない旧版の回だけなら出さない
+    print("  - コメント推敲（self-review のみ / #717）: 起動 %d 回（提案あり %d 回）"
+          % (comment_polish["fired"], comment_polish["valuable"]))
 for name, st in (("skeptic", skeptic), ("meta", meta), ("反証", adversarial),
-                 ("md 推敲", md_polish), ("コメント整合", comment_accuracy)):
+                 ("md 推敲", md_polish), ("コメント整合", comment_accuracy), ("コメント推敲", comment_polish)):
     if st["dropped_schema"] or st["dropped_scope"] or st["dropped_unrecorded"] or st["dropped_rereview"]:
         print("  - %s 母集団: 全 %d 件 → 判定対象 %d 件（版マーカー %s>=%d で除外 %d / "
               "設計上非該当で除外 %d / 発火記録の欠落で除外 %d / 再レビュー・delta で除外 %d）"
@@ -3289,8 +3313,9 @@ else:
     n_b = sum(1 for d in judged if d["verdict"] == "batched")
     n_s = sum(1 for d in judged if d["verdict"] == "serial")
     # **1 wave あたりの体数**が効率の本体（wave 数は層の数なので減らせない）。
-    # 守れているほど大きくなる
-    per_wave = median([(d.get("agents") or 0) / (d.get("waves") or 1) for d in judged])
+    # 守れているほど大きくなる。wave に入らない体（組み込みの部分木・レビュー以外）は総数から引く
+    per_wave = median([((d.get("agents") or 0) - (d.get("agents_builtin") or 0) - (d.get("agents_outside") or 0))
+                       / (d.get("waves") or 1) for d in judged])
     tail = "" if per_wave is None else " / 1 wave あたり 中央値 %.1f 体" % per_wave
     print("**発行パターン**（一括発行 / n=%d%s）: **batched %d・layered %d・serial %d**%s"
           % (len(judged), v1_tail, n_b, len(judged) - n_b - n_s, n_s, tail))

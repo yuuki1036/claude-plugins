@@ -134,7 +134,7 @@ case "$CMD" in
       # **これより後に起動した agent をレビューの体数・wave・sub のトークンに数えない**（GitHub issue #607）。
       # review は決定系 doc の design-review を締めフロー 1 の前（t2 の後・publish の前）に呼ぶので、
       # design-reviewer の agent が publish の計測の窓（t0 から publish まで）に入る。打たないと
-      # `agents-mismatch` と `fleet-span-mismatch` が立つ。上限を t2 にしないのは、t2 を早く打った回を
+      # `dispatch.agents` と sub のトークンにその分が入り、gap も立たない。上限を t2 にしないのは、t2 を早く打った回を
       # `fleet-span-mismatch` が t2 の後に起動した agent で検出しているため。2 件目の doc の前に
       # もう一度呼ばれても最初の値を残す（t1 と同じ）
       ext) grep -q '^ext ' "$TS_FILE" 2>/dev/null || echo "ext $(date +%s)" >> "$TS_FILE" ;;

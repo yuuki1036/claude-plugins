@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @a449c8d5 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @b8fe192c -->
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @0eddd4a0 -->
 ### 7. レポート出力
 
@@ -102,7 +102,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark ext --pr <PR番号>
    ```
 
-   `mark ext` は、これより後に起動した agent を 4 の publish の計測（体数・wave・sub のトークン）から外す打点（orchestration-measurement.md `## 14`）。落とすと design-reviewer の agent が数えられ、`agents-mismatch` と `fleet-span-mismatch` が立って `duration_fleet_min` が -1 に倒れる（`wave-split` は `agents-mismatch` の回には立たない）
+   `mark ext` は、これより後に起動した agent を 4 の publish の計測（体数・wave・sub のトークン）から外す打点（orchestration-measurement.md `## 14`）。落とすと design-reviewer の agent が `dispatch.agents` と sub のトークンに入り、1 体あたりのコストがずれる（gap は立たないので、後から気づけない）
 
 1. **指摘の精査（必要性ゲート / 任意）**: 報告マトリクス通過後の指摘が **1 件以上** ある場合のみ実行（指摘 0 件、または `--emergency` 時はスキップして 2 へ）。Step 6 の機械フィルタ（閾値を超えるか）に対し（正しさを独立に確かめる層は無い。反証の層は #712 で外した）、**第 3 軸＝必要性（signal/noise）** を人間に委ねるステップ。closing-flow-guide `## 1` に従い AskUserQuestion で要否を確認し、「精査する」なら各指摘を取り下げ / 降格 / 残存に 3 分類して `## 精査結果` と調整後レポートを再出力する。**精査を行わなかった場合は報告マトリクス通過後の全指摘を「残存」とみなす**（以降のステップが参照する「残存・降格した指摘」はこの確定集合を指す）。以降の返答ドラフト・publish は精査後（post）の確定値を使う。
 

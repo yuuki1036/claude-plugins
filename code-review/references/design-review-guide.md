@@ -7,7 +7,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 - **なぜ要るか**: GitHub issue #712 より前の review では、doc-substance が文書の整合性（A 軸）と文書としての成立性（B 軸）を見る。「この決定は最善か」（代替案との比較・目的と手段の対応・既存コードとの整合・範囲の線引き）は B 軸の 1 項目として 1 体が問うだけで、視点を分けて見る構成と、その指摘を反証する手順を持たない。業務 PR の RFC で、review の指摘は整合性の MINOR に寄り、design-review を別に回して初めて決定に関わる MAJOR が 5 件出た（#334）
 - **なぜ視点別 reviewer を code-review に持たないか**: design-review の視点・反証・severity の扱いを code-review に複製することになる（プラグイン間で複製が出たら分け方の誤りとみなす）
 - **呼ぶ位置**: self-review は publish の後、review は t2 の後・締めフロー 1 の前（publish の前）
-  - design-review は main から design-reviewer agent を起動する。publish の前に呼ぶと計測の窓（t0 から publish まで）にその agent が入り、`agents` の申告と transcript の突合（`agents-mismatch`）と wave 本数の期待値が崩れる
+  - design-review は main から design-reviewer agent を起動する。publish の前に呼ぶと計測の窓（t0 から publish まで）にその agent が入り、`dispatch.agents` と sub のトークンがレビュー以外の分だけ増える（申告との突合と wave の判定は、レビュー以外の体を数えないので崩れない / GitHub issue #648）
   - self-review は publish の後に呼んでも、指摘を直す Step 7 より前に結果が出る
   - review の publish は締めフロー 4 にある。その後ろで呼ぶと、利用者は決定の質の指摘を見ないまま精査とドラフトを決めることになる（業務 PR の RFC で、ドラフトを決めた後に MAJOR 3 件が出た / #607）。そこで review だけは publish の前に呼び、直前に打つ `mark ext` で design-reviewer の agent を計測から外す（`orchestration-measurement.md` `## 14`）
 
