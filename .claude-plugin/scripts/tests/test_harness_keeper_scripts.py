@@ -968,7 +968,8 @@ class CcVersionWatchContractTest(_WatchBase):
         (repo / ".git").write_text("gitdir: /nonexistent\n", encoding="utf-8")
         r = self.run_watch("builtin-callers", "--repo", str(repo))
         self.assertEqual(r.returncode, 2)
-        self.assertIn("/nonexistent", r.stderr)
+        # 続きの文面は git の版で違うので、git の stderr が載ることだけを見る
+        self.assertIn("失敗した: fatal: ", r.stderr)
         # git を引けない PATH では git の stderr が無いので、スクリプトが理由を補う
         r = self.run_watch("builtin-callers", "--repo", str(repo), env=self.env(PATH=str(self.bin)))
         self.assertEqual(r.returncode, 2)
