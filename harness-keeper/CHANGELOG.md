@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.2.2] - 2026-12-24
+
+### Changed
+
+- 夜間の変異テストで残っていた、壊しても結果が変わらない箇所に理由つきの印を置いた（GitHub issue #687）。挙動は変わらない
+
 ## [2.2.1] - 2026-12-24
 
 ### Changed

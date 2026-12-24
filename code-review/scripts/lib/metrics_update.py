@@ -824,7 +824,8 @@ def render_builtin_versions(bv):
             continue
         out.append("  - fork のモデルが包む agent と違う回: %d/%d" % (st["model_mismatch"], st["model_known"]))
         d = nv["diff"]
-        starred = starred or not all(d[m]["comparable"] for m in BUILTIN_DIFF_METRICS)
+        comparable = all(d[m]["comparable"] for m in BUILTIN_DIFF_METRICS)  # mutation-ok: 比べられるかは回数だけで決まり、どの指標も同じ値になる
+        starred = starred or not comparable
         out.append("  - 報告件数の中央値（前の版 → この版）: " + " / ".join(
             "%s %s → %s%s" % (m, fmt(d[m]["before"]), fmt(d[m]["since"]), "" if d[m]["comparable"] else " *")
             for m in BUILTIN_DIFF_METRICS))

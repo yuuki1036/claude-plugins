@@ -228,7 +228,8 @@ for e in events:
     br = p.get("builtin_review")
     if isinstance(br, dict):
         launched = br.get("launched")
-        if isinstance(launched, int) and not isinstance(launched, bool) and launched > 0:
+        if (isinstance(launched, int) and not isinstance(launched, bool) and
+                launched > 0):  # mutation-ok: 0 は足しても変わらない
             declared += launched
         if isinstance(p.get("comment_polish"), dict) and p["comment_polish"].get("fired") is True:
             declared += 1

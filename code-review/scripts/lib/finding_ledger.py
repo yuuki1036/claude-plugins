@@ -140,7 +140,7 @@ def read_kinds(path: str) -> dict:
         with open(path, encoding="utf-8") as fh:
             for line in fh:
                 kind, sep, p = line.rstrip("\n").partition("\t")
-                if sep and p:
+                if sep and p:  # mutation-ok: パスの無い行が表に入っても、`kind_of` は空のパスを引かずに unknown を返す
                     table[_norm(p)] = kind
     except (OSError, UnicodeDecodeError):
         return {}
@@ -182,11 +182,11 @@ def old_side(diff_path: str) -> tuple:
                 elif line.startswith("@@ "):
                     in_hdr = False
                     if not cur:
-                        continue
+                        continue  # mutation-ok: 見出しのパスは空にならず cur は None。None の範囲はどのパスからも引かれない
                     m = re.match(r"@@ -(\d+)(?:,(\d+))? ", line)
                     if m:
                         start, n = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
-                        if n > 0:
+                        if n > 0:  # mutation-ok: 0 行の範囲は終わりが始めより小さく、`exists` のどの行も含まない
                             ranges.setdefault(cur, []).append((start, start + n - 1))
                 elif cur and not in_hdr and line.startswith("-"):
                     removed.setdefault(cur, []).append(line[1:].rstrip("\n"))
@@ -285,7 +285,7 @@ def _split_refs(refs: list, root: str = "") -> list:
             if m:
                 part = _unquote(m.group(1))
             if not part:
-                continue
+                continue  # mutation-ok: 空の要素は REF_RE に合わず、唯一の呼び出し元 `_existing_refs` が捨てる
             if prev and re.fullmatch(r"\d{1,9}(?:-\d{1,9})?", part):
                 part = ":" + part
             if part.startswith(":") and prev:

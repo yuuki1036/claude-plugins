@@ -2167,6 +2167,12 @@ class RulesForPathsTest(unittest.TestCase):
         self.assertEqual([r for r in self.run_rules("zzz") if not r.startswith("\t")],
                          [f".claude/rules/{i}.md" for i in range(4)])
 
+    def test_a_rules_dir_that_links_to_itself_lists_nothing(self):
+        """Python 3.12 までの `Path.resolve()` は symlink の輪で例外を投げるので、その前に抜ける."""
+        (self.root / ".claude/rules").rmdir()
+        (self.root / ".claude/rules").symlink_to("rules")
+        self.assertEqual(self.run_rules("a.txt"), [])
+
     def test_symlink_to_a_file_inside_the_repo_but_outside_rules_is_not_listed(self):
         (self.root / ".env").write_text("SECRET=1\n", encoding="utf-8")
         (self.root / ".claude/rules/env.md").symlink_to(self.root / ".env")
