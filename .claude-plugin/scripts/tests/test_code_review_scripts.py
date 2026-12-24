@@ -81,6 +81,8 @@ BASE_PAYLOAD = {
                        "excluded": 0, "demoted": 0},
     # 同じく両 skill の層（#701・#712）。既定はシグナルが無く comment-accuracy の reviewer を起動しなかった回
     "comment_accuracy": {"fired": False, "skip_reason": "no-signal"},
+    # 両 skill の層（#774）。既定は CLAUDE.md が規約の文書を指していない回
+    "claude_md_compliance": {"fired": False, "skip_reason": "no-rule-docs"},
     # self-review だけの層（#717）
     "comment_polish": {"fired": False, "skip_reason": "no-signal", "suggested": 0},
 }
@@ -424,6 +426,7 @@ class SkipReasonValidationTest(ScriptTestBase):
                 # 既定の publish は self-review なので、review だけの `emergency` は
                 # test_comment_accuracy_reasons_are_narrowed_per_skill が見る
                 ("comment_accuracy", ("no-signal", "scope", "no-delta")),
+                ("claude_md_compliance", ("no-rule-docs", "not-rules", "scope", "no-delta")),
                 ("comment_polish", ("no-delta", "no-code-file", "no-signal", "scope"))):
             for reason in allowed:
                 with self.subTest(field=field, reason=reason):
@@ -1374,6 +1377,8 @@ class BuiltinLayerTest(TranscriptFixture):
     COMMENT = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` を Read して従う"
     ACCURACY = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
                 "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-accuracy.md` を Read してから始める")
+    RULES = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
+             "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/claude-md-compliance.md` を Read してから始める")
     PLAIN = ("`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と "
              "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/bug-detection.md` を Read してから始める")
     BASE = datetime(2026, 12, 17, 1, 0, 0)
@@ -1704,6 +1709,79 @@ class BuiltinLayerTest(TranscriptFixture):
     def test_comment_accuracy_without_reason_is_a_gap(self):
         self.publish(dict(BASE_PAYLOAD, comment_accuracy={"fired": False}))
         self.assertIn("payload:comment_accuracy.skip_reason", self.last_payload()["measurement_gaps"])
+
+    def test_rule_docs_reviewer_is_its_own_layer(self):
+        """claude-md-compliance の reviewer を別の層に数え、publish が起動の実績を載せる（GitHub issue #774）."""
+        path = self.write_builtin([[("w", self.WRAPPER), ("c", self.ACCURACY), ("r", self.RULES)]],
+                                  forks={"w": [("2.1.351", "2.1.351")]})
+        d = self.measure(path)
+        layers = d["layers"]
+        self.assertEqual((layers["claude_md_compliance"]["agents"], layers["claude_md_compliance"]["output"]), (1, 40))
+        self.assertEqual((layers["comment_accuracy"]["agents"], layers["spec_compliance"]["agents"]), (1, 0))
+        self.assertEqual(d["agent_prompts"]["handwritten"], 0)
+        p = self.builtin_payload()
+        p["agents"] = {"explorer": 0, "reviewer": 2}
+        p["comment_accuracy"] = p["claude_md_compliance"] = {"fired": True, "skip_reason": None}
+        r = self.publish(dict(p, claude_md_compliance_run={"agents": 99}), env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = self.last_payload()
+        self.assertEqual(got["claude_md_compliance_run"], {"schema": 1, "agents": 1, "turns": 1, "output_k": 0.0,
+                                                           "cache_write_k": 0.0, "cache_read_k": 0.0, "duration_sec": 0})
+        self.assertEqual(got["claude_md_compliance"]["gate_schema"], 1)
+        for gap in ("agents-mismatch", "claude-md-compliance-mismatch"):
+            self.assertNotIn(gap, got["measurement_gaps"])
+
+    def test_no_rule_docs_reviewer_means_zero_agents(self):
+        self.write_builtin([[("w", self.WRAPPER), ("s", self.SPEC)]], forks={"w": [("2.1.351", "2.1.351")]})
+        r = self.publish(self.builtin_payload(), env=self.env_home())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = self.last_payload()
+        self.assertEqual((got["claude_md_compliance_run"]["agents"], got["claude_md_compliance"]["fired"]), (0, False))
+        self.assertNotIn("claude-md-compliance-mismatch", got["measurement_gaps"])
+
+    def test_rule_docs_fired_against_transcript(self):
+        """食い違いは両方向で拾い、窓が `session` の回は比べない."""
+        t0 = int(self.BASE.replace(tzinfo=timezone.utc).timestamp()) - 60
+        for with_t0 in (True, False):
+            for agents, fired in (([("w", self.WRAPPER), ("s", self.SPEC)], True),
+                                  ([("w", self.WRAPPER), ("s", self.SPEC), ("r", self.RULES)], False)):
+                with self.subTest(fired=fired, with_t0=with_t0):
+                    self.write_builtin([agents], forks={"w": [("2.1.351", "2.1.351")]})
+                    ts = self.ts_file()
+                    if with_t0:
+                        ts.write_text("t0 %d\n" % t0, encoding="utf-8")
+                    else:
+                        ts.unlink()
+                    p = self.builtin_payload()
+                    p["agents"] = {"explorer": 0, "reviewer": len(agents) - 1}
+                    p["claude_md_compliance"] = {"fired": fired, "skip_reason": None if fired else "not-rules"}
+                    r = self.publish(p, env=self.env_home())
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    check = self.assertIn if with_t0 else self.assertNotIn
+                    check("claude-md-compliance-mismatch", self.last_payload()["measurement_gaps"])
+                    check("規約整合の起動の申告が transcript と合わない（#774）", r.stderr)
+                    self.assertNotIn("comment-accuracy-mismatch", self.last_payload()["measurement_gaps"])
+
+    def test_rule_docs_reasons_and_missing_fields(self):
+        """理由の語彙は skill で違う。オブジェクト・理由の欠落は両 skill で gap."""
+        review = ("code-review:review", "--pr", "12")
+        for skill, base, ok, ng in (
+                ((), BASE_PAYLOAD, ("no-rule-docs", "not-rules", "scope", "no-delta"), ("emergency", "no-signal")),
+                (review, dict(BASE_PAYLOAD, pr="12", review_mode="default"),
+                 ("no-rule-docs", "not-rules", "emergency"), ("scope", "no-delta"))):
+            for reason in ok + ng:
+                with self.subTest(skill=skill, reason=reason):
+                    r = self.publish(dict(base, claude_md_compliance={"fired": False, "skip_reason": reason}), *skill)
+                    self.assertEqual(r.returncode, 0 if reason in ok else 1, r.stderr)
+                    if reason in ng:
+                        self.assertIn("claude_md_compliance.skip_reason が語彙外", r.stderr)
+            for value, gap in ((None, ""), ({"fired": False}, ".skip_reason"), ({}, ".fired")):
+                with self.subTest(skill=skill, value=value):
+                    p = {k: v for k, v in base.items() if k != "claude_md_compliance"}
+                    if value is not None:
+                        p["claude_md_compliance"] = value
+                    self.assertEqual(self.publish(p, *skill).returncode, 0)
+                    self.assertIn("payload:claude_md_compliance" + gap, self.last_payload()["measurement_gaps"])
 
     def test_a_run_without_a_fork_is_flagged(self):
         """組み込みを動かしたと申告したのに fork が無い回は手順外."""
@@ -10625,6 +10703,51 @@ class RetroCommentAccuracyTest(RetroFixture):
         self.assertNotIn("計測マーカー `comment-accuracy-mismatch`", r.stdout)
         dev = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["comment_accuracy_deviation"]
         self.assertEqual(dev, {"mismatch": 2, "judged": 5})
+
+
+class RetroRuleDocsTest(RetroFixture):
+    """claude-md-compliance の reviewer（`claude_md_compliance`）の集計（GitHub issue #774）."""
+
+    @staticmethod
+    def _row(fired: bool, reason=None, **extra) -> dict:
+        return dict({"effort": "high", "measurement_gaps": [],
+                     "claude_md_compliance": {"fired": fired, "skip_reason": reason, "gate_schema": 1}}, **extra)
+
+    def _json(self) -> dict:
+        return json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)
+
+    def test_runs_without_rule_docs_leave_the_denominator(self):
+        def f(focus, report="body"):
+            return [{"report": report, "focus": focus, "severity": "MINOR"}]
+        self._events([self._row(True, finding_ledger=f("claude-md-compliance")),
+                      self._row(True, finding_ledger=f("claude-md-compliance")),
+                      self._row(True, finding_ledger=f("claude-md-compliance", "appendix")),
+                      self._row(True, finding_ledger=f("comment-accuracy")),
+                      self._row(False, "no-rule-docs"), self._row(False, "not-rules"), self._row(False, "scope")])
+        st = self._json()["claude_md_compliance"]
+        self.assertEqual((st["n"], st["fired"], st["valuable"], st["dropped_scope"]), (4, 4, 2, 3))
+        self.assertIn("規約整合（#774）: 起動 4/4 回（指摘を報告 2 回）", self.run_script(RETRO, env=self._env()).stdout)
+
+    def test_runs_before_the_layer_are_not_in_the_gap_rate(self):
+        old = [{"effort": "high", "measurement_gaps": []} for _ in range(60)]
+        self._events(old + [self._row(True) for _ in range(5)]
+                     + [{"effort": "high", "measurement_gaps": ["payload:claude_md_compliance"]} for _ in range(5)])
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("計測マーカー `payload:claude_md_compliance` の欠測が 50%（5/10）", out)
+        self._events(old)
+        self.assertNotIn("規約整合", self.run_script(RETRO, env=self._env()).stdout)
+
+    def test_mismatch_is_a_deviation_over_compared_runs(self):
+        run = {"claude_md_compliance_run": {"schema": 1, "agents": 0}, "tokens": {"window": "since-t0"}}
+        gap = {"measurement_gaps": ["claude-md-compliance-mismatch"]}
+        self._events([self._row(True, **run, **gap) for _ in range(2)] + [self._row(True, **run) for _ in range(3)]
+                     + [self._row(True) for _ in range(15)])
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("規約整合の起動の申告の食い違い `claude-md-compliance-mismatch` が 40%（2/5）", out)
+        self.assertNotIn("計測マーカー `claude-md-compliance-mismatch`", out)
+        dev = self._json()
+        self.assertEqual(dev["claude_md_compliance_deviation"], {"mismatch": 2, "judged": 5})
+        self.assertEqual(dev["comment_accuracy_deviation"], {"mismatch": 0, "judged": 0})
 
 
 class RetroMdPolishTest(RetroFixture):

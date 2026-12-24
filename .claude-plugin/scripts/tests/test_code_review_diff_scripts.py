@@ -1968,6 +1968,13 @@ class TriageStartDirTest(DiffScriptTestBase):
         self.assertIn("AGENTS.md", rows)
         self.assertIn("src/AGENTS.md", rows)
 
+    def test_entry_in_the_claude_directory_is_listed_once(self):
+        self.write(".claude/CLAUDE.md", "root\n")
+        self.write("src/.claude/CLAUDE.md", "src\n")
+        self.add()
+        rows = self.section(self.digest_from(self.root), "## agents-md")
+        self.assertEqual([rows.count(p) for p in (".claude/CLAUDE.md", "src/.claude/CLAUDE.md")], [1, 1])
+
     def test_large_file_signal_survives_a_subdirectory_start(self):
         rows = "\n".join(self.section(self.digest_from(self.root / "sub"), "## explorer-signals"))
         self.assertIn("large-file\tsrc/big.ts", rows)
@@ -2046,6 +2053,526 @@ class TriageStartDirTest(DiffScriptTestBase):
         out = self.digest_from(self.root)
         self.assertIn(".claude/rules/layer.md", self.section(out, "## agents-md"))
         self.assertFalse(any(r.startswith("layer-responsibility") for r in self.section(out, "## focus-signals")))
+
+
+    def test_rule_docs_section_tells_none_from_failure(self):
+        rows = self.section(self.digest_from(self.root), "## rule-docs")
+        self.assertEqual(rows[:4], ["rule_docs=ok", "rule_total=0", "unknown_total=0", "dropped_total=0"])
+        self.write("docs/rules/naming.md", "# naming\n")
+        self.write("CLAUDE.md", "規約は [こちら](docs/rules/)\n")
+        self.add()
+        for start in (self.root, self.root / "sub"):
+            with self.subTest(start=start.name):
+                rows = self.section(self.digest_from(start), "## rule-docs")
+                self.assertEqual(rows[:2], ["rule_docs=ok", "rule_total=1"])
+                self.assertIn("rule\tdocs/rules/naming.md\tCLAUDE.md:1", rows)
+                self.assertIn("changed\tCLAUDE.md", rows)
+                self.assertIn("changed\tdocs/rules/naming.md", rows)
+
+    def test_rule_docs_uses_only_the_rules_that_match_the_diff(self):
+        self.write("CLAUDE.md", "規約は `.claude/rules/` に置く\n")
+        self.write(".claude/rules/py.md", "---\npaths: [\"**/*.py\"]\n---\n")
+        self.add()
+        rows = self.section(self.digest_from(self.root), "## rule-docs")
+        self.assertIn("rule_total=0", rows)
+        self.assertIn("dropped\t.claude/rules\tCLAUDE.md:1\t変更ファイルに当たる規約が無い", rows)
+        self.write(".claude/rules/ts.md", "---\npaths: [\"src/**/*.ts\"]\n---\n")
+        self.add()
+        rows = self.section(self.digest_from(self.root), "## rule-docs")
+        self.assertEqual([r for r in rows if r.startswith("rule\t")], ["rule\t.claude/rules/ts.md\tCLAUDE.md:1"])
+
+    def test_rule_docs_marks_a_rule_moved_out_of_its_directory(self):
+        self.write("CLAUDE.md", "規約は `docs/rules/`\n")
+        self.write("docs/rules/a.md", "".join("- 規約 %d\n" % i for i in range(20)))
+        self.write("docs/rules/b.md", "# b\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+        (self.root / "docs/archive").mkdir()
+        self.git("mv", "docs/rules/a.md", "docs/archive/a.md")
+        res = self.run_in(TRIAGE, "--base", base, cwd=self.root)
+        self.assertIn("changed\tdocs/rules/a.md\t削除", self.section(res.stdout, "## rule-docs"))
+
+    def test_rule_docs_failure_carries_the_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = Path(tmp) / "scripts"
+            shutil.copytree(PLUGIN / "scripts", scripts)
+            (scripts / "lib/rule_links.py").write_text(
+                "import sys\nprint('先の行', file=sys.stderr)\nsys.exit('壊れた\\t理由')\n", encoding="utf-8")
+            res = self.run_in(scripts / "triage-signals.sh", "--base", "HEAD", cwd=self.root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.section(res.stdout, "## rule-docs"), ["rule_docs=failed\t壊れた理由"])
+        self.assertIn("## host-deps", res.stdout, "後ろの節は出る")
+
+
+class RuleLinksTest(unittest.TestCase):
+    """`rule_links.py`（GitHub issue #774）。起点もリンク先も第三者の PR が置けるので、外のファイルは読まず、候補にしない."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.outside = Path(tmp.name) / "outside"
+        self.outside.mkdir()
+        self.root = Path(tmp.name) / "repo"
+        self.root.mkdir()
+        self.env = scrub()
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, env=self.env)
+
+    def write(self, rel: str, body: str = "# x\n") -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+
+    def run_cli(self, *args: str, stdin: str = "") -> list[str]:
+        res = subprocess.run([sys.executable, str(PLUGIN / "scripts/lib/rule_links.py"), *args], input=stdin,
+                             capture_output=True, encoding="utf-8", timeout=30, env=self.env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout.splitlines()
+
+    def links(self, body: str | None = None, sources=("CLAUDE.md",), active: str = "", changed=()) -> list[list[str]]:
+        if body is not None:
+            self.write("CLAUDE.md", body)
+        stdin = "".join(s + "\n" for s in sources) + "".join("\t" + c + "\n" for c in changed)
+        return [r.split("\t") for r in self.run_cli("links", str(self.root), "--active-rules", active, stdin=stdin)]
+
+    def paths(self, kind: str, *args, **kwargs) -> list[str]:
+        return [r[1] for r in self.links(*args, **kwargs) if r[0] == kind]
+
+    def test_every_way_of_writing_a_reference_is_read(self):
+        self.write("docs/rules/a.md")
+        self.write("docs/rules/b c.md")
+        for body in ("[x](docs/rules/a.md)", "[x](./docs/rules/a.md#sec \"題\")", "[x](</docs/rules/a.md>)",
+                     "[x]: docs/rules/a.md", "規約は `docs/rules/a.md` に従う", "`docs/rules/a.md:12`", "`@docs/rules/a.md`",
+                     "`docs/rules/a.md ## 節`", "@docs/rules/a.md", "- @docs/rules/a.mdを読む", "``docs/rules/a.md``",
+                     "[`a`](docs/rules/a.md)", "[x](docs/guide/../rules/a.md)"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body + "\n"), ["docs/rules/a.md"])
+        self.assertEqual(self.paths("rule", "[x](docs/rules/b%20c.md)"), ["docs/rules/b c.md"])
+
+    def test_links_that_are_not_rules_do_not_appear(self):
+        for rel in ("README.md", "docs/rules/CHANGELOG.md", "CHANGELOG.md", "docs/rules/a.md", "AGENTS.md",
+                    "pkg/CLAUDE.md", "docs/rules/a.png"):
+            self.write(rel)
+        for body in ("[x](README.md)", "`docs/rules/CHANGELOG.md`", "`CHANGELOG.md`", "[x](https://example.com/rules/a.md)",
+                     "[x](//example.com/rules/a.md)", "a@docs/rules/a.md", "@AGENTS.md", "`pkg/CLAUDE.md`", "[x](#rules)",
+                     "`docs/rules/a.png`", "`docs/rules/*.js`", "`docs/<name>.md`", "`pkg/*/CLAUDE.md`", "`docs/*/README.md`", "`<dir>/rules/x.md`", "`rules/`", "`rules`", "`docs/none.md`", "~/rules/a.md",
+                     "```\n[x](docs/rules/a.md)\n```", "~~~~\n~~~\n[x](docs/rules/a.md)\n~~~~",
+                     "<!-- [x](docs/rules/a.md) -->", "<!--\n[x](docs/rules/a.md)\n-->"):
+            with self.subTest(body=body):
+                self.assertEqual(self.links(body + "\n", sources=("CLAUDE.md", "AGENTS.md")),
+                                 [["rule_total=0"], ["unknown_total=0"], ["dropped_total=0"]])
+
+    def test_text_after_a_fence_or_comment_is_read(self):
+        self.write("docs/rules/a.md")
+        for body in ("```sh\nx\n```\n`docs/rules/a.md`", "`<!-- x`\n`docs/rules/a.md`", "<!-- x --> `docs/rules/a.md`",
+                     "```a``` `docs/rules/a.md`", "<!--\n```\n-->\n`docs/rules/a.md`",
+                     "<!--\nx\n--> `docs/rules/a.md`"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body + "\n"), ["docs/rules/a.md"])
+
+    def test_names_decide_rule_or_unknown(self):
+        for rel in ("CONTRIBUTING.md", "docs/coding-conventions.md", "docs/STYLE_GUIDE.md", "docs/命名規約.md",
+                    "docs/standards/a.md", "docs/guideline.md"):
+            with self.subTest(rel=rel):
+                self.write(rel)
+                self.assertEqual(self.paths("rule", f"`{rel}`"), [rel])
+        for rel in ("docs/business-rules.md", "docs/unconventional.md", "docs/architecture.md"):
+            with self.subTest(rel=rel):
+                self.write(rel)
+                rows = self.links(f"前\n構成は `{rel}` にある\n")
+                self.assertEqual(rows[3:], [["unknown", rel, "CLAUDE.md:2", f"構成は `{rel}` にある"]])
+                self.assertEqual(self.paths("unknown", f"@{rel}"), [rel], "`@` で取り込む文書も名前で分ける")
+
+    def test_rule_directory_is_expanded_and_unknown_directory_is_not(self):
+        for rel in ("docs/rules/b.md", "docs/rules/sub/a.md", "docs/rules/x.py", "docs/rules/CHANGELOG.md",
+                    "docs/rules/ignored.md", "docs/other.md"):
+            self.write(rel)
+        self.write(".gitignore", "ignored.md\n")
+        self.assertEqual(self.paths("rule", "[x](docs/rules)"), ["docs/rules/b.md", "docs/rules/sub/a.md"])
+        self.assertEqual(self.paths("unknown", "`docs/`"), ["docs/"])
+        self.assertEqual(self.run_cli("files", str(self.root), "docs/"),
+                         ["files_total=3", "docs/other.md", "docs/rules/b.md", "docs/rules/sub/a.md"])
+        self.assertEqual(self.run_cli("files", str(self.root), "docs/other.md", "docs/other.md", "../outside", "none.md"),
+                         ["files_total=1", "docs/other.md", "dropped\t../outside\t-\trepo の外を指す",
+                          "dropped\tnone.md\t-\t実在しない"])
+
+    def test_index_of_a_rule_directory_stands_for_the_directory(self):
+        for rel in ("docs/rules/README.md", "docs/rules/a.md", "docs/rules/sub/b.md", "docs/readme-style-guide.md",
+                    "docs/style-guide/README.md", "docs/style-guide/b.md", "docs/dev/README.md"):
+            self.write(rel)
+        self.assertEqual(self.paths("rule", "[x](docs/rules/README.md)"),
+                         ["docs/rules/README.md", "docs/rules/a.md", "docs/rules/sub/b.md"])
+        self.assertEqual(self.paths("rule", "[x](docs/style-guide/README.md)"),
+                         ["docs/style-guide/README.md", "docs/style-guide/b.md"])
+        self.assertEqual(self.paths("rule", "`docs/readme-style-guide.md`"), ["docs/readme-style-guide.md"])
+        self.assertEqual(self.paths("unknown", "`docs/dev/README.md`"), ["docs/dev/README.md"], "進行役が文を読んで決める")
+
+    def test_paths_written_in_plain_prose_are_read(self):
+        self.write("docs/rules/a.md")
+        self.write("docs/rules/命名.md")
+        self.write("docs/guide.md")
+        for body in ("規約: docs/rules/a.md に従う", "規約はdocs/rules/a.mdに従う", "See docs/rules/a.md.", "**@docs/rules/a.md**",
+                     "**docs/rules/a.md**", "規約:docs/rules/a.md:12"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body), ["docs/rules/a.md"])
+        self.assertEqual(self.paths("rule", "規約はdocs/rules/命名.mdを読む"), ["docs/rules/命名.md"])
+        self.assertEqual(self.paths("rule", "規約: docs/rules/ を必ず読む"), ["docs/rules/a.md", "docs/rules/命名.md"])
+        self.assertEqual(self.paths("unknown", "docs/guide.md と docs/ を見る"), ["docs/guide.md"], "地の文の dir は規約の名前だけ")
+        self.assertEqual(self.links("docs/rules/none.md https://example.com/docs/rules/a.md")[:3],
+                         [["rule_total=0"], ["unknown_total=0"], ["dropped_total=0"]])
+
+    def test_text_after_a_fence_inside_a_list_is_read(self):
+        self.write("docs/rules/a.md")
+        for body in ("- ```sh\n  x\n  ```\n`docs/rules/a.md`", "  1. ```sh\n     make\n     ```\n`docs/rules/a.md`",
+                     "> ```\n> x\n> ```\n`docs/rules/a.md`"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body), ["docs/rules/a.md"])
+        self.assertEqual(self.paths("rule", "```\n- ```\n`docs/rules/a.md`\n```"), [], "フェンスの中の箇条書きは閉じない")
+
+    def test_quoted_fence_ends_with_the_quote(self):
+        self.write("docs/rules/a.md")
+        self.assertEqual(self.paths("rule", "> ```sh\n> x\n\n`docs/rules/a.md`"), ["docs/rules/a.md"])
+        self.assertEqual(self.paths("rule", "> ```sh\n> `docs/rules/a.md`\n> ```"), [])
+        self.assertEqual(self.links(">```\n> `docs/rules/a.md`\n>```")[0], ["rule_total=0"], "`>` の後ろの空白は無くてもよい")
+        self.assertEqual(self.paths("rule", "```sh\nx\n\n`docs/rules/a.md`"), [], "引用の外のフェンスは閉じるまで続く")
+
+    def test_globs_stand_for_the_rule_directory(self):
+        self.write("docs/rules/a.md")
+        for body in ("`docs/rules/*.md`", "`docs/rules/**`", "[x](docs/rules/{a,b}.md)", "`docs/rules/<lang>.md`",
+                     "@docs/rules/*.md"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body), ["docs/rules/a.md"])
+
+    def test_globs_and_prose_paths_offer_unknown_directories(self):
+        self.write("docs/dev/a.md")
+        self.write("src/x.ts")
+        for body in ("`docs/dev/*.md`", "@docs/dev/*.md", "`docs/dev/{a,b}.md`", "`docs/dev/**`", "規約は docs/dev/ にある"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("unknown", body), ["docs/dev/"])
+        for body in ("構成は docs/dev の説明を見る", "`src/**`", "`src/**/*.ts`"):
+            with self.subTest(body=body):
+                self.assertEqual(self.links(body)[:3], [["rule_total=0"], ["unknown_total=0"], ["dropped_total=0"]])
+
+    def test_code_in_the_text_of_a_link_is_not_reported_as_missing(self):
+        self.write("docs/conventions.md")
+        self.write("docs/rules/a.md")
+        for body, want in (("[`conventions.md`](docs/conventions.md)", ["docs/conventions.md"]),
+                           ("[`guidelines.md`](https://example.com/guidelines.md)", []),
+                           ("[`conventions.md`][c]\n\n[c]: docs/conventions.md", ["docs/conventions.md"]),
+                           ("[`docs/rules/a.md`](https://example.com/a)", ["docs/rules/a.md"])):
+            with self.subTest(body=body):
+                rows = self.links(body)
+                self.assertEqual([r[1] for r in rows if r[0] == "rule"], want)
+                self.assertEqual(rows[2], ["dropped_total=0"])
+        self.assertEqual(self.paths("dropped", "[x] `docs/standards/a.md`"), ["docs/standards/a.md"], "リンクの文字の外")
+
+    def test_code_directories_and_endpoints_are_not_missing_rules(self):
+        self.write("src/rules/x.ts")
+        self.assertEqual(self.links("`src/rules/` `/api/rules/` `/api/guidelines/`"),
+                         [["rule_total=0"], ["unknown_total=0"], ["dropped_total=0"]])
+        rows = self.links("`src/rules/`", changed=("src/rules/a.md",))
+        self.assertEqual(rows[3:], [["changed", "src/rules/a.md", "削除"]], "最後の規約を消した変更は出す")
+
+    def test_removed_entry_is_marked(self):
+        self.write("AGENTS.md")
+        rows = self.links("# x\n", changed=("pkg/c/CLAUDE.md", "AGENTS.md", "pkg/c/g.ts"))
+        self.assertEqual(rows[3:], [["changed", "pkg/c/CLAUDE.md", "削除"]])
+
+    def test_arguments_of_a_command_are_read(self):
+        for rel in ("docs/rules/a.md", "docs/guide.md", "src/lib/x.md"):
+            self.write(rel)
+        self.assertEqual(self.paths("rule", "`cat docs/rules/a.md` を読む"), ["docs/rules/a.md"])
+        self.assertEqual(self.paths("unknown", "`cat ./docs/guide.md`"), ["docs/guide.md"])
+        self.assertEqual(self.links("`eslint src/lib/ docs/rules/none.md`")[1:3], [["unknown_total=0"], ["dropped_total=0"]])
+
+    def test_unclosed_fence_or_comment_is_reported(self):
+        self.write("docs/rules/a.md")
+        for body, want in (("1. x\n   ```sh\n   y\n2. `docs/rules/a.md`", ("2", "コードフェンス")),
+                           ("a\n\n<!-- x\n`docs/rules/a.md`", ("3", "コメント"))):
+            with self.subTest(body=body):
+                self.assertEqual(self.links(body)[3:], [["dropped", "CLAUDE.md", f"CLAUDE.md:{want[0]}",
+                                                         f"{want[1]}が閉じていないので、この行から後ろを読んでいない"]])
+        self.assertEqual(self.links("> ```\n> x")[2], ["dropped_total=0"], "引用の中のフェンスは引用と一緒に終わる")
+
+    def test_code_after_a_closed_comment_is_not_a_comment(self):
+        self.write("docs/rules/a.md")
+        for body in ("<!--\nnote --> 例: `<!--` を使う\n`docs/rules/a.md`", "<!-- ` --> `<!--` x\n`docs/rules/a.md`"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body), ["docs/rules/a.md"])
+
+    def test_config_files_are_not_candidates(self):
+        for rel in ("requirements.txt", "requirements-dev.txt", "src/CMakeLists.txt", "docs/style.txt"):
+            self.write(rel)
+        self.assertEqual(self.paths("unknown", "`requirements.txt` `requirements-dev.txt` `src/CMakeLists.txt` `docs/style.txt`"),
+                         ["docs/style.txt"])
+
+    def test_names_with_parentheses_queries_and_mdc_are_read(self):
+        self.write("docs/rules/a_(b).md")
+        self.write("docs/style-guide.md")
+        self.write(".cursor/rules/c.mdc")
+        self.assertEqual(self.paths("rule", "[r](docs/rules/a_(b).md) [q](docs/style-guide.md?plain=1) `.cursor/rules/`"),
+                         ["docs/rules/a_(b).md", "docs/style-guide.md", ".cursor/rules/c.mdc"])
+        self.assertEqual(self.paths("rule", "`.cursor/rules/c.mdc`"), [".cursor/rules/c.mdc"])
+        self.assertEqual(self.run_cli("files", str(self.root), ".cursor/rules"), ["files_total=1", ".cursor/rules/c.mdc"])
+        (self.outside / "s.mdc").write_text("secret", encoding="utf-8")
+        (self.root / ".cursor/rules/leak.mdc").symlink_to(self.outside / "s.mdc")
+        self.assertEqual(self.paths("rule", "`.cursor/rules/leak.mdc` `.cursor/rules/`"), [".cursor/rules/c.mdc"])
+
+    def test_name_that_reads_as_an_option_is_not_passed_on(self):
+        self.write("-contributing.md")
+        self.assertEqual(self.links("`-contributing.md`")[3:],
+                         [["dropped", "-contributing.md", "CLAUDE.md:1", "コマンドに渡せない名前"]])
+
+    def test_diff_finds_the_sources_and_the_active_rules_by_itself(self):
+        self.write("CLAUDE.md", "`.claude/rules/`\n")
+        self.write("pkg/CLAUDE.md", "`../docs/rules/`\n")
+        self.write("pkg/other/CLAUDE.md", "`none/rules/`\n")
+        self.write(".claude/CLAUDE.md", "[x](../docs/standards/s.md)\n")
+        self.write("docs/standards/s.md")
+        self.write("docs/rules/a.md")
+        self.write(".claude/rules/ts.md", "---\npaths: [\"**/*.ts\"]\n---\n")
+        self.write(".claude/rules/py.md", "---\npaths: [\"**/*.py\"]\n---\n")
+        rows = self.run_cli("diff", str(self.root), stdin="pkg/src/x.ts\n")
+        self.assertEqual([r for r in rows if "\t" in r],
+                         ["rule\t.claude/rules/ts.md\tCLAUDE.md:1", "rule\tdocs/standards/s.md\t.claude/CLAUDE.md:1",
+                          "rule\tdocs/rules/a.md\tpkg/CLAUDE.md:1"])
+
+    def test_text_after_a_very_long_line_is_read(self):
+        self.write("docs/rules/a.md")
+        rule = "\n`docs/rules/a.md`"
+        for pad in range(3990, 4004):
+            with self.subTest(pad=pad):
+                self.assertEqual(self.paths("rule", "<!--" + "x" * pad + "-->" + rule), ["docs/rules/a.md"])
+                self.assertEqual(self.paths("rule", "x" * pad + "<!-- a" + rule), [], "閉じないコメントの中は読まない")
+        self.assertEqual(self.links("<!--" + "x" * 5000 + "-->")[2], ["dropped_total=0"], "読み残しはコメントだけ")
+        self.assertEqual(self.links("x" * 4000 + " `docs/rules/a.md`")[3:],
+                         [["dropped", "CLAUDE.md", "CLAUDE.md:1", "行が長すぎて、後ろを読んでいない"]])
+
+    def test_too_many_references_are_reported(self):
+        self.write("docs/rules/a.md")
+        rows = self.links("`docs/rules/a.md`\n" + "\n".join(f"`x/{i}.md`" for i in range(5001)))
+        self.assertEqual(rows[0], ["rule_total=1"])
+        self.assertEqual(rows[4], ["dropped", "CLAUDE.md", "CLAUDE.md:5001", "参照が多すぎて、この行から後ろを読んでいない"])
+
+    def test_only_documents_are_reported_as_missing(self):
+        body = "`@vercel/style-guide` `/api/rules` `dist/rules/index.js` `rules/` [^1]: docs/rules/x.js"
+        self.assertEqual(self.links(body)[2], ["dropped_total=0"])
+        self.assertEqual(self.paths("dropped", "`CONTRIBUTING.md` [x](docs/rules) `docs/standards/`"),
+                         ["CONTRIBUTING.md", "docs/rules", "docs/standards/"])
+
+    def test_names_that_break_shell_quoting_are_never_offered(self):
+        bad = ["docs/rules/a';id;'.md", "docs/rules/b;c.md", "docs/rules/d&e.md", 'docs/rules/f"g.md', "docs/rules/`id`.md",
+               "docs/rules/$(id).md"]
+        for rel in [*bad, "docs/rules/ok.md", "docs/x'y.md", "p'q/CLAUDE.md"]:
+            self.write(rel)
+        rows = self.links("`docs/rules/` `docs/x'y.md`", sources=("CLAUDE.md", "p'q/CLAUDE.md"))
+        self.assertEqual([r[1] for r in rows if r[0] == "rule"], ["docs/rules/ok.md"])
+        self.assertEqual({r[1] for r in rows if r[0] == "dropped"}, {*bad, "docs/x'y.md", "p'q/CLAUDE.md"})
+        out = self.run_cli("files", str(self.root), "docs/rules")
+        self.assertEqual(out[:2], ["files_total=1", "docs/rules/ok.md"])
+        self.assertEqual({r.split("\t")[1] for r in out[2:]}, set(bad))
+
+    def test_undecodable_file_name_does_not_stop_the_listing(self):
+        self.write("docs/rules/a.md")
+        blob = subprocess.run(["git", "-C", str(self.root), "hash-object", "-w", "--stdin"], input=b"x", check=True,
+                              capture_output=True, env=self.env).stdout.strip()
+        subprocess.run(["git", "-C", str(self.root), "update-index", "-z", "--index-info"], check=True, env=self.env,
+                       input=b"100644 " + blob + b"\tdocs/rules/\xff.md\0")
+        self.assertEqual(self.paths("rule", "`docs/rules/`"), ["docs/rules/a.md"])
+
+    def test_link_to_the_path_rules_keeps_their_conditions(self):
+        self.write(".claude/rules/ts.md")
+        self.write(".claude/rules/py.md")
+        (self.root / "docs").mkdir()
+        (self.root / "docs/rules").symlink_to("../.claude/rules")
+        for body in ("`docs/rules/`", "`docs/rules/ts.md`"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body, active=".claude/rules/ts.md"), [".claude/rules/ts.md"])
+        self.assertEqual(self.links("`docs/rules/py.md`", active=".claude/rules/ts.md")[3:],
+                         [["dropped", ".claude/rules/py.md", "CLAUDE.md:1", "変更ファイルに当たらない"]])
+
+    def test_deleted_rules_are_marked(self):
+        self.write("docs/rules/a.md")
+        changed = ("docs/rules/gone.md", "docs/rules/a.md", "docs/rules/x.py", "other/rules/z.md", "docs/standards/s.md")
+        rows = self.links("`docs/rules/` `docs/standards/`", changed=changed)
+        self.assertEqual([r[1:] for r in rows if r[0] == "changed"],
+                         [["docs/rules/gone.md", "削除"], ["docs/standards/s.md", "削除"], ["docs/rules/a.md"]])
+        self.assertEqual([r[1:] for r in self.links("`docs/rules/gone.md`", changed=changed) if r[0] == "changed"],
+                         [["docs/rules/gone.md", "削除"]])
+
+    def test_rules_moved_out_of_reach_are_still_marked_as_changed(self):
+        self.write(".claude/rules/py.md")
+        changed = (".claude/rules/py.md", ".claude/rules/ts.md")
+        for body in ("`.claude/rules/`", "`.claude/rules/py.md` `.claude/rules/ts.md`"):
+            with self.subTest(body=body):
+                rows = self.links(body, changed=changed)
+                self.assertEqual([r[1:] for r in rows if r[0] == "changed"],
+                                 [[".claude/rules/ts.md", "削除"], [".claude/rules/py.md"]])
+        (self.root / "docs/standards").mkdir(parents=True)
+        self.assertEqual([r[1:] for r in self.links("`docs/standards/`", changed=("docs/standards/s.md",)) if r[0] == "changed"],
+                         [["docs/standards/s.md", "削除"]])
+
+    def test_changed_rows_are_cut_with_deletions_first(self):
+        for i in range(25):
+            self.write(f"docs/rules/{i:02}.md")
+        changed = [f"docs/rules/{i:02}.md" for i in range(25)] + ["docs/rules/zz.md"]
+        rows = self.links("`docs/rules/`", changed=changed)
+        self.assertIn(["changed_total=26"], rows)
+        shown = [r[1:] for r in rows if r[0] == "changed"]
+        self.assertEqual((len(shown), shown[0]), (20, ["docs/rules/zz.md", "削除"]))
+        self.assertNotIn("changed_total", str(self.links("`docs/rules/`", changed=changed[:20])))
+
+    def test_repeating_one_directory_does_not_multiply_the_work(self):
+        for i in range(1500):
+            self.write(f"docs/rules/{i}.md", "")
+        rows = self.links("`docs/rules/`\n" * 30000)
+        self.assertEqual(rows[0], ["rule_total=1500"])
+        self.assertTrue(rows[3][2].endswith("10,…"), rows[3])
+
+    def test_change_behind_a_symlink_is_marked(self):
+        self.write("docs/new/a.md")
+        (self.root / "docs/rules").mkdir()
+        (self.root / "docs/rules/l.md").symlink_to("../new/a.md")
+        self.assertEqual(self.paths("changed", "`docs/rules/`", changed=("docs/new/a.md",)), ["docs/rules/l.md"])
+
+    def test_many_references_to_a_large_directory_finish(self):
+        for i in range(300):
+            self.write(f"docs/rules/r{i:03}.md")
+        rows = self.links("`docs/rules/`\n" * 20000)
+        self.assertEqual(rows[0], ["rule_total=300"])
+        self.assertEqual(rows[3], ["rule", "docs/rules/r000.md", "CLAUDE.md:1,2,3,4,5,6,7,8,9,10,…"])
+
+    def test_relative_links_start_at_the_linking_file(self):
+        self.write("pkg/rules/a.md")
+        self.write("docs/rules/a.md")
+        self.write("pkg/CLAUDE.md", "[x](rules/a.md)\n`docs/rules/a.md`\n[y](docs/rules/a.md)\n")
+        rows = self.links("", sources=("pkg/CLAUDE.md",))
+        self.assertEqual(rows[3:], [["rule", "pkg/rules/a.md", "pkg/CLAUDE.md:1"], ["rule", "docs/rules/a.md", "pkg/CLAUDE.md:2"],
+                                    ["dropped", "docs/rules/a.md", "pkg/CLAUDE.md:3", "実在しない"]])
+
+    def test_same_target_is_one_row_with_every_line(self):
+        self.write("docs/a.md")
+        self.write("pkg/AGENTS.md", "`docs/a.md`\n")
+        rows = self.links("`docs/a.md` `docs/a.md`\n\n`docs/a.md`\n", sources=("pkg/AGENTS.md", "CLAUDE.md"))
+        self.assertEqual(rows[3][:3], ["unknown", "docs/a.md", "CLAUDE.md:1,3,pkg/AGENTS.md:1"])
+
+    def test_path_rules_appear_only_when_active(self):
+        self.write(".claude/rules/ts.md")
+        self.write(".claude/rules/py.md")
+        for body in ("`.claude/rules/`", "`.claude/rules/ts.md`"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body, active=".claude/rules/ts.md"), [".claude/rules/ts.md"])
+        self.assertEqual(self.links("`.claude/rules/py.md`", active=".claude/rules/ts.md")[3:],
+                         [["dropped", ".claude/rules/py.md", "CLAUDE.md:1", "変更ファイルに当たらない"]])
+        self.assertEqual(self.paths("rule", "規約は無い", active=".claude/rules/ts.md"), [], "指していなければ出さない")
+        self.assertEqual(self.run_cli("files", str(self.root), ".claude/", ".claude/rules"),
+                         ["files_total=0", "dropped\t.claude/\t-\t文書が無い",
+                          "dropped\t.claude/rules\t-\t変更ファイルに当たる規約を選べない"])
+
+    def test_missing_rules_are_reported_not_hidden(self):
+        (self.root / "docs/rules").mkdir(parents=True)
+        for body, want in (("[x](docs/standards/a.md)", ["docs/standards/a.md", "実在しない"]),
+                           ("[x](../rules/a.md)", ["../rules/a.md", "repo の外を指す"]),
+                           ("`docs/rules/`", ["docs/rules", "文書が無い"])):
+            with self.subTest(body=body):
+                rows = self.links(body)
+                self.assertEqual(rows[2], ["dropped_total=1"])
+                self.assertEqual(rows[3], ["dropped", want[0], "CLAUDE.md:1", want[1]])
+
+    def test_symlinks_leaving_the_repo_are_not_read(self):
+        (self.outside / "a.md").write_text("`docs/rules/ok.md` secret\n", encoding="utf-8")
+        self.write(".env", "SECRET=1\n")
+        self.write("docs/rules/ok.md")
+        (self.root / "docs/rules/out.md").symlink_to(self.outside / "a.md")
+        (self.root / "docs/rules/env.md").symlink_to(self.root / ".env")
+        (self.root / "docs/rules/git.md").symlink_to(self.root / ".git/config")
+        (self.root / "docs/standards").symlink_to(self.outside)
+        (self.root / "docs/guidelines").symlink_to(self.root / ".git")
+        (self.root / "docs/conventions").symlink_to(self.root / "docs/rules")
+        rows = self.links("`docs/rules/` `docs/rules/out.md` `docs/rules/env.md` `docs/standards/` `docs/guidelines/`\n")
+        self.assertEqual([r[1:] for r in rows[3:]],
+                         [["docs/rules/ok.md", "CLAUDE.md:1"],
+                          ["docs/rules/out.md", "CLAUDE.md:1", "読める文書でない"],
+                          ["docs/rules/env.md", "CLAUDE.md:1", "読める文書でない"],
+                          ["docs/standards", "CLAUDE.md:1", "repo の外を指す"],
+                          ["docs/guidelines", "CLAUDE.md:1", "repo の外を指す"]])
+        self.assertEqual(self.paths("rule", "`docs/conventions/`"), ["docs/rules/ok.md"], "repo の中を指す dir は実体で読む")
+        (self.root / "AGENTS.md").symlink_to(self.outside / "a.md")
+        rows = self.links(sources=("AGENTS.md",))
+        self.assertEqual(rows[0], ["rule_total=0"])
+        self.assertEqual(rows[3][:3], ["dropped", "AGENTS.md", "-"])
+
+    def test_oversized_entry_is_reported(self):
+        limit = 512 * 1024
+        self.write("docs/rules/a.md")
+        body = "`docs/rules/a.md`\n"
+        self.assertEqual(self.paths("rule", body + "\n" * (limit - len(body))), ["docs/rules/a.md"])
+        self.assertEqual(self.paths("dropped", body + "\n" * (limit - len(body) + 1)), ["CLAUDE.md"])
+
+    def test_limits_keep_the_root_entry_and_the_true_total(self):
+        body, sub = "", ""
+        for i in range(41):
+            self.write(f"docs/rules/r{i:02}.md")
+            self.write(f"docs/u{i:02}.md")
+            body += f"`docs/rules/r{i:02}.md` `docs/u{i:02}.md` `docs/rules/none{i:02}.md`\n"
+        self.write("docs/zz.md")
+        self.write("docs/rules/zz.md")
+        self.write("a/CLAUDE.md", "`docs/zz.md` `docs/rules/zz.md`\n")
+        rows = self.links(body, sources=("a/CLAUDE.md", "CLAUDE.md"))
+        self.assertEqual(rows[:3], [["rule_total=42"], ["unknown_total=42"], ["dropped_total=41"]])
+        kept = {k: [r[1] for r in rows if r[0] == k] for k in ("rule", "unknown", "dropped")}
+        self.assertEqual({k: len(v) for k, v in kept.items()}, {"rule": 40, "unknown": 30, "dropped": 10})
+        self.assertEqual((kept["rule"][0], kept["unknown"][0]), ("docs/rules/r00.md", "docs/u00.md"))
+        self.assertEqual(len(self.run_cli("files", str(self.root), "docs/")), 41)
+
+    def test_changed_candidates_are_marked(self):
+        self.write("docs/rules/a.md")
+        self.write("docs/rules/b.md")
+        self.write("docs/guide/c.md")
+        rows = self.links("`docs/rules/` `docs/guide/`", changed=("CLAUDE.md", "docs/rules/b.md", "docs/guide/c.md", "src/x.py"))
+        self.assertEqual([r[1] for r in rows if r[0] == "changed"], ["CLAUDE.md", "docs/rules/b.md", "docs/guide/"])
+        self.assertEqual(self.paths("changed", changed=("docs/guide/x.py",)), [], "文書でない変更は数えない")
+
+    def test_excerpt_is_short_and_has_no_control_characters(self):
+        self.write("docs/a.md")
+        row = self.links("あ" * 200 + "\t`docs/a.md`\x07" + "い" * 200)[3]
+        self.assertEqual(row[3], "あ" * 79 + " `docs/a.md` " + "い" * 79)
+
+    def test_hostile_input_finishes(self):
+        self.write("docs/rules/a.md")
+        for junk in ("<!--" * 100000, "](" * 200000, "`" * 400000, "` `` ``` " * 40000, "[" * 400000, "@" * 400000):
+            with self.subTest(junk=junk[:8]):
+                self.assertEqual(self.paths("rule", "`docs/rules/a.md`\n" + junk), ["docs/rules/a.md"])
+                self.links("\n".join(junk[i:i + 4000] for i in range(0, len(junk), 4000)))
+
+
+class RuleDocsFlowTest(unittest.TestCase):
+    """規約整合の手順が、2 つの skill で同じ guide とプロンプトを引く（GitHub issue #774）."""
+
+    GUIDE = PLUGIN / "references" / "rule-docs-guide.md"
+
+    def test_both_skills_pass_the_same_prompt_and_guide(self):
+        for name in ("review", "self-review"):
+            with self.subTest(skill=name):
+                text = flow_text(PLUGIN / "skills" / name / "SKILL.md")
+                self.assertIn("`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/claude-md-compliance.md`", text)
+                self.assertIn("`${CLAUDE_PLUGIN_ROOT}/references/rule-docs-guide.md`", text)
+                self.assertIn("| 規約整合 | {claude-md-compliance 1 体", text)
+                self.assertRegex(text, r"(?m)^\*\*規約整合\*\*: ")
+
+    def test_guide_lists_the_reasons_publish_accepts(self):
+        section = re.search(r"(?ms)^## 3\. .*?(?=^## 4\. )", self.GUIDE.read_text(encoding="utf-8")).group(0)
+        listed = set(re.findall(r"(?m)^\| `([a-z-]+)` \|", section))
+        self.assertEqual(listed, {"emergency", "no-delta", "scope", "no-rule-docs", "not-rules"})
+        publish = (PLUGIN / "scripts" / "publish-review-event.sh").read_text(encoding="utf-8")
+        entry = re.search(r'"claude_md_compliance": *[({\[]([^)}\]]*)[)}\]]', publish).group(1)
+        self.assertEqual(set(re.findall(r'"([a-z-]+)"', entry)), listed)
+
+    def test_comment_polish_keeps_the_shared_rule_and_adds_the_repo_rule_outside(self):
+        text = (PLUGIN / "references" / "prompts" / "focus" / "comment-polish.md").read_text(encoding="utf-8")
+        inside = re.search(r"(?s)<!-- COMMENT-RULE:START.*?COMMENT-RULE:END[^\n]*", text).group(0)
+        self.assertNotIn("rule_docs", inside)
+        self.assertIn("rule_docs:", text.replace(inside, ""))
 
 
 class RulesForPathsTest(unittest.TestCase):
