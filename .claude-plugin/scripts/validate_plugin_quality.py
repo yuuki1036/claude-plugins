@@ -555,7 +555,11 @@ def _slice_section(path: Path, anchor: str | None) -> str | None:
     **`## 8` は同レベルの `## 8.5` を含まない**（節の区切りは見出しレベルで決まり,
     anchor 番号の階層では決まらない）. `8.5` を保護したいなら別 pin を打つ.
     """
-    text = read_text(path)
+    return _slice_section_text(read_text(path), anchor)
+
+
+def _slice_section_text(text: str, anchor: str | None) -> str | None:
+    """`_slice_section` の本体. 書き込む前の本文にも使うので分けてある."""
     if anchor is None:
         return _normalize_section(text)
     lines = text.splitlines()
@@ -625,6 +629,39 @@ def _iter_ssot_pins() -> tuple[list[tuple[Path, int, re.Match[str]]], list[str]]
             if len(SSOT_PIN_LOOSE_RE.findall(line)) > len(found):
                 malformed.append(f"{path.relative_to(ROOT)}:{i + 1}")
     return hits, malformed
+
+
+def pins_to_restamp(changes: dict[str, tuple[str, str]]) -> tuple[list[str], list[str]]:
+    """変更（repo 相対パス → (前, 後)）を入れた状態で, 打ち直しが要る pin を返す.
+
+    戻り値は (今回の変更で正本の節が動いた pin, 今回は動いていないが前からずれている pin).
+    後者も返すのは, `--update-ssot-pins` が repo 全体に効き, 確認していない pin まで打ち直すため.
+    前者のうち変更の前から hash と合わないものには, 版ラベル以外も変わっている旨を添える
+    （hash がダミーの新規 pin は除く）.
+    pin の記法・anchor の誤りと自己参照は `check_ssot_pins` が出すので, ここでは飛ばす.
+    """
+    moved: list[str] = []
+    stale: list[str] = []
+    pins, _ = _iter_ssot_pins()
+    for path, lineno, m in pins:
+        raw_path, anchor = m.group("path"), m.group("anchor")
+        canonical = ROOT / raw_path
+        if not canonical.is_file() or canonical.suffix != ".md" or canonical.resolve() == path.resolve():
+            continue
+        change = changes.get(Path(raw_path).as_posix())
+        before, after = change if change else (read_text(canonical),) * 2
+        section = _slice_section_text(after, anchor)
+        if section is None or _has_live_pin(section) or _digest_section(section) == m.group("hash"):
+            continue
+        entry = f"{raw_path}" + (f" `{anchor}`" if anchor else "") + f" <- {path.relative_to(ROOT)}:{lineno}"
+        old = _slice_section_text(before, anchor)
+        if old == section:
+            stale.append(entry)
+        elif old is not None and m.group("hash") not in ("0" * SSOT_PIN_LEN, _digest_section(old)):
+            moved.append(f"{entry}（版ラベル以外も変わっている）")
+        else:
+            moved.append(entry)
+    return moved, stale
 
 
 def check_ssot_pins(errors: list[str], update: bool = False) -> int:

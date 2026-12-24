@@ -26,6 +26,9 @@
 # 経緯: code-review/references/design-notes/pending-optimizations.md `## 9`）。
 # **確定していない値を書かせない**のが解。`vNEXT` は履歴参照と曖昧にならないトークンなので
 # 置換も検出も偽陽性ゼロで済む。
+#
+# SSoT pin の案内: 版上げで pin の正本の節が動いたら、打ち直しが要る pin を最後に並べる。
+# 打ち直しはしない（消費サイトの確認を飛ばさせないため。`docs/ssot-pin.md`）。
 set -uo pipefail
 
 PLUGIN=""; MODE=""; LEVEL=""; DRY=0
@@ -42,6 +45,8 @@ done
 [ -n "$PLUGIN" ] || { echo "FATAL: プラグイン名が必要（例: bump-version.sh code-review --sync）" >&2; exit 2; }
 [ -n "$MODE" ]   || { echo "FATAL: --sync か major|minor|patch のどちらかが必要" >&2; exit 2; }
 
+# cd の前に求める（相対パスで起動されると、後では自分の位置を引けない）
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "FATAL: git リポジトリ外" >&2; exit 2; }
 cd "$ROOT" || exit 2
 [ -f "$PLUGIN/.claude-plugin/plugin.json" ] || { echo "FATAL: プラグインが無い: $PLUGIN" >&2; exit 2; }
@@ -64,7 +69,8 @@ while IFS= read -r f; do
 done <<< "$CHANGED"
 [ -n "$CHANGED" ] || DOC_ONLY=0   # 変更が無いなら助言しない
 
-PLUGIN="$PLUGIN" MODE="$MODE" LEVEL="$LEVEL" DRY="$DRY" DOC_ONLY="$DOC_ONLY" python3 <<'PY'
+PLUGIN="$PLUGIN" MODE="$MODE" LEVEL="$LEVEL" DRY="$DRY" DOC_ONLY="$DOC_ONLY" \
+  VALIDATOR="$SCRIPT_DIR/validate_plugin_quality.py" python3 <<'PY'
 import json, os, re, sys, datetime, pathlib
 
 plugin, mode, level = os.environ["PLUGIN"], os.environ["MODE"], os.environ["LEVEL"]
@@ -261,4 +267,33 @@ if placeholder_hits:
           % (new_s, total, len(placeholder_hits), "  [dry-run]" if dry else ""))
     for f, n in placeholder_hits:
         print("    %s (%d)" % (f, n))
+
+def pin_notice():
+    """版上げで動いた節を写している SSoT pin の案内（無ければ空）."""
+    command = "python3 .claude-plugin/scripts/validate_plugin_quality.py"
+    try:
+        import importlib.util
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("_validate_plugin_quality", os.environ["VALIDATOR"])
+        vq = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = vq
+        spec.loader.exec_module(vq)
+        vq.ROOT = pathlib.Path.cwd()
+        moved, stale = vq.pins_to_restamp({p.as_posix(): (a, b) for p, a, b in touched})
+    except Exception as e:
+        # 案内のために版上げを失敗させない
+        return ["注意: SSoT pin を調べられなかった（%s: %s）。`%s` で確かめる" % (type(e).__name__, e, command)]
+    if not moved:
+        return []
+    out = ["SSoT pin の打ち直しが要る: 版上げで正本の節が変わった%s" % ("  [dry-run]" if dry else "")]
+    out += ["  %s" % e for e in moved]
+    if stale:
+        out.append("  版上げの前からずれている pin もある（下のコマンドはこれも打ち直すので、先に確認する）:")
+        out += ["    %s" % e for e in stale]
+    out.append("  %s消費サイトを確認してから: %s --update-ssot-pins（repo 全体の pin を打ち直す）"
+               % ("版上げを書き込んだ後に、" if dry else "", command))
+    return out
+
+for line in pin_notice():
+    print(line)
 PY
