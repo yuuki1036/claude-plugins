@@ -343,11 +343,12 @@ class ClosingTest(unittest.TestCase):
                       "原則 8（外部オラクル）の扱いを書いていない")
 
     def test_step7_numbers_stay_consistent(self):
-        """締めを出すのは 5.。1. の「残った確認」の参照が番号のずれに追随している."""
+        """締めを出すのは 6.。1. の「残った確認」の参照が番号のずれに追随している."""
         s7 = step7()
         self.assertIn("4. **変異テストを提案するかを決める**", s7)
-        self.assertIn("5. **締めを出す**", s7)
-        self.assertIn("5. の締めの「残った確認」", s7)
+        self.assertIn("5. **読み合わせで入れた変更を記録する**", s7)
+        self.assertIn("6. **締めを出す**", s7)
+        self.assertIn("6. の締めの「残った確認」", s7)
 
 
 if __name__ == "__main__":
