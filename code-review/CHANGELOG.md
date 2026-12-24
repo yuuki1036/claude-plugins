@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.191.4] - 2026-12-23
+
+### Fixed
+
+- **self-review の計測で、コメント推敲を起動しなかった理由に契約外の値を書いても publish が通していた**（GitHub issue #717）。`comment_polish` に理由の契約が無く、値は計測ストアの同期で落ちていた。`comment_polish` にほかの層と同じ `skip_reason` と `gate_schema` を持たせた。理由は起動の条件に合わせて `no-delta`（`--since` の回で delta が空）/ `no-code-file`（変更が md だけ）/ `no-signal`（コメントの変更が無い）/ `scope`（`--focus` / `--exclude` で対象外）の 4 つに決めた。語彙の外の値は publish が止め、理由の書き忘れとフィールドごとの欠落は `measurement_gaps` に残す。`review-retro.sh` は起動した回数と理由の内訳を出す。旧版の回と、`--since` で範囲を絞った回（`no-delta` を含む）は、この内訳に入れない
+- **「テンプレートを読ませずに指示を手書きした agent」の数に、レビュー以外の agent が入っていた**（GitHub issue #648）。レビューの途中で web-fetch を 1 回起動しただけで、手書きの警告が出ていた。数える対象を、指示でテンプレートか共通ブロックのパスを渡した体と、`subagent_type` が `general-purpose`・`claude`・`fork` のどれかか、省略された体に絞った。調べる対象としてテンプレートを repo 相対のパスで挙げただけの Explore などは数えない。別の用事で起動した general-purpose は、手書きのレビューの指示と見分けられないので数える。体数の `total` の意味も変わるので、`agent_prompts.schema` を 2 に上げた
+- **レビュー中に web-fetch などを起動した回で、体数の申告が正しくても `agents-mismatch` が立っていた**（GitHub issue #648）。上と同じ基準でレビュー以外とした体を `dispatch.agents_outside` に分け、申告との突合と wave の判定から外した。逐次発行の警告と「1 wave あたり」の体数も、wave に入る体だけで数える。`dispatch.agents` は総数のまま変えない
+
 ## [2.191.3] - 2026-12-22
 
 ### Fixed

@@ -81,6 +81,8 @@ BASE_PAYLOAD = {
                        "excluded": 0, "demoted": 0},
     # 同じく両 skill の層（#701・#712）。既定はシグナルが無く comment-accuracy の reviewer を起動しなかった回
     "comment_accuracy": {"fired": False, "skip_reason": "no-signal"},
+    # self-review だけの層（#717）
+    "comment_polish": {"fired": False, "skip_reason": "no-signal", "suggested": 0},
 }
 
 
@@ -421,7 +423,8 @@ class SkipReasonValidationTest(ScriptTestBase):
                 ("builtin_review", ("skill-error", "unparsed", "wrapper-failed", "no-delta")),
                 # 既定の publish は self-review なので、review だけの `emergency` は
                 # test_comment_accuracy_reasons_are_narrowed_per_skill が見る
-                ("comment_accuracy", ("no-signal", "scope", "no-delta"))):
+                ("comment_accuracy", ("no-signal", "scope", "no-delta")),
+                ("comment_polish", ("no-delta", "no-code-file", "no-signal", "scope"))):
             for reason in allowed:
                 with self.subTest(field=field, reason=reason):
                     r = self.publish(self._payload(field, reason))
@@ -488,6 +491,29 @@ class SkipReasonValidationTest(ScriptTestBase):
         self.assertEqual(r.returncode, 1, "起動条件に無い effort が通っている")
         r = self.publish(self._payload("meta_reviewer", "no-md-prose"))
         self.assertEqual(r.returncode, 1, "md_polish の語彙が meta で通っている")
+
+    def test_comment_polish_has_its_own_vocabulary(self):
+        """コメント推敲の理由は起動の条件だけ（#717）。`rereview` は実データにあった契約外の値."""
+        for bad in ("rereview", "emergency", "no-md-prose", "embed"):
+            with self.subTest(bad=bad):
+                r = self.publish(self._payload("comment_polish", bad))
+                self.assertEqual(r.returncode, 1, "語彙外の %s が通っている" % bad)
+                self.assertIn("comment_polish.skip_reason が語彙外", r.stderr)
+        self.assertEqual(self.events(), [], "FATAL なのに publish されている")
+        r = self.publish(self._payload("comment_accuracy", "no-code-file"))
+        self.assertEqual(r.returncode, 1, "comment_polish の語彙が comment_accuracy で通っている")
+
+    def test_comment_polish_without_fired_or_reason_becomes_a_gap(self):
+        """旧版の手順の形（理由なし）は止めずに gap で残す（#717）."""
+        p = self._payload("comment_polish", ...)
+        r = self.publish(p)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("payload:comment_polish.skip_reason", self.last_payload()["measurement_gaps"])
+        del p["comment_polish"]["fired"]
+        self.publish(p)
+        self.assertIn("payload:comment_polish.fired", self.last_payload()["measurement_gaps"])
+        self.publish(self._payload("comment_polish", None, fired=True))
+        self.assertFalse([g for g in self.last_payload()["measurement_gaps"] if "comment_polish" in g])
 
     def test_md_polish_without_fired_or_reason_becomes_a_gap(self):
         p = self._payload("md_polish", ...)
@@ -941,7 +967,8 @@ class TranscriptFixture(ScriptTestBase):
                          base: datetime | None = None,
                          main_models: tuple[str, ...] = ("claude-opus-5",),
                          sub_models: tuple[str, ...] | None = None,
-                         prompts: list[str] | None = None) -> None:
+                         prompts: list[str] | None = None,
+                         agent_types: list[str | None] | None = None) -> None:
         """cwd に対応する slug へ session + subagent を置く.
 
         `waves[i]` は**同一メッセージから発行した** agent の起動オフセット（秒）。
@@ -981,6 +1008,8 @@ class TranscriptFixture(ScriptTestBase):
                 # `prompts` を渡したときだけ Agent の指示を持たせる（#637。既定の fixture は指示を持たない）
                 if prompts is not None:
                     tool_use["input"] = {"prompt": prompts[idx]}
+                    if agent_types is not None and agent_types[idx] is not None:
+                        tool_use["input"]["subagent_type"] = agent_types[idx]
                 rows.append(json.dumps({
                     "type": "assistant", "timestamp": ts, "uuid": "u-%d" % idx,
                     "message": {"id": "msg-%d" % wave_no, "content": [tool_use]}}))
@@ -1218,7 +1247,7 @@ class AgentPromptTemplateTest(TranscriptFixture):
     def test_counts_handwritten_prompts_and_warns(self):
         self.write_transcript([[0, 0, 0]], prompts=[self.TEMPLATE, "手書きの指示", "これも手書き"])
         r = self.publish(env=self.env_home())
-        self.assertEqual(self.last_payload()["agent_prompts"], {"schema": 1, "total": 3, "handwritten": 2})
+        self.assertEqual(self.last_payload()["agent_prompts"], {"schema": 2, "total": 3, "handwritten": 2})
         self.assertIn("agent の指示を手書きした（2 体 / テンプレートを Read させていない / #637）", r.stderr)
 
     def test_silent_when_every_prompt_names_a_template(self):
@@ -1250,6 +1279,68 @@ class AgentPromptTemplateTest(TranscriptFixture):
                                    timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["agent_prompts"], {"total": 1, "handwritten": want})
+
+    def test_agents_outside_the_review_are_not_counted(self):
+        """レビューの途中で起動した web-fetch や Explore を、体数にも手書きにも数えない（#648）."""
+        self.write_transcript([[0, 0], [5, 6]],
+                              prompts=[self.TEMPLATE, self.SKEPTIC, "https://example.com を読んで答える", "定義元を探す"],
+                              agent_types=["general-purpose", None, "web-fetch", "Explore"])
+        r = self.publish(env=self.env_home())
+        self.assertEqual(self.last_payload()["agent_prompts"], {"schema": 2, "total": 2, "handwritten": 0})
+        self.assertNotIn("手書き", r.stderr)
+
+    def test_outside_agents_do_not_break_the_agent_count_or_the_waves(self):
+        """レビュー以外の体は申告にも期待 wave 本数にも入らないので、起動しても gap を立てない（#648）."""
+        payload = dict(BASE_PAYLOAD, agents={"explorer": 0, "reviewer": 2})
+        self.write_transcript([[0, 0], [5], [9], [12]],
+                              prompts=[self.TEMPLATE, self.SKEPTIC] + ["https://example.com を読む"] * 3,
+                              agent_types=[None, None, "web-fetch", "web-fetch", "web-fetch"])
+        self.publish(payload, env=self.env_home())
+        p = self.last_payload()
+        d = p["dispatch"]
+        self.assertEqual((d["agents"], d["agents_outside"], d["agents_builtin"], d["wave_sizes"], d["verdict"]),
+                         (5, 3, 0, [2], "batched"))
+        self.assertNotIn("agents-mismatch", p["measurement_gaps"])
+        self.assertNotIn("wave-split", p["measurement_gaps"])
+
+    def test_the_serial_warning_counts_only_agents_in_the_waves(self):
+        self.write_transcript([[0], [100], [200], [300]],
+                              prompts=[self.TEMPLATE] * 3 + ["https://example.com を読む"],
+                              agent_types=[None, None, None, "web-fetch"])
+        r = self.publish(dict(BASE_PAYLOAD, agents={"explorer": 0, "reviewer": 3}), env=self.env_home())
+        self.assertIn("agent を逐次発行している（3 体 / 3 wave", r.stderr)
+
+    def test_an_undeclared_general_agent_is_still_a_mismatch(self):
+        """用途を決めていない種類は外さない（申告漏れのレビューの agent を見逃さない）."""
+        self.write_transcript([[0, 0], [5]], prompts=[self.TEMPLATE, self.SKEPTIC, "バグを探して"])
+        self.publish(dict(BASE_PAYLOAD, agents={"explorer": 0, "reviewer": 2}), env=self.env_home())
+        self.assertIn("agents-mismatch", self.last_payload()["measurement_gaps"])
+
+    def test_only_outside_agents_leave_the_field_absent(self):
+        self.write_transcript([[0]], prompts=["https://example.com を読む"], agent_types=["web-fetch"])
+        self.publish(env=self.env_home())
+        self.assertNotIn("agent_prompts", self.last_payload())
+
+    def test_handwritten_review_agents_are_still_counted(self):
+        """共通ブロックかテンプレートを渡した体は種類を問わず数える。どちらも無い体は、用途を決めていない種類だけ数える."""
+        ctx = "まず /tmp/x/review-agentctx-sid-1.md を Read せよ。観点は次のとおり"
+        self.write_transcript([[0, 0, 0, 0]],
+                              prompts=["バグを探して", "バグを探して", ctx, self.COMMON_ONLY],
+                              agent_types=["general-purpose", None, "Explore", "Explore"])
+        r = self.publish(env=self.env_home())
+        self.assertEqual(self.last_payload()["agent_prompts"], {"schema": 2, "total": 4, "handwritten": 4})
+        self.assertIn("agent の指示を手書きした（4 体", r.stderr)
+
+    def test_general_types_count_and_a_quoted_template_does_not(self):
+        """`claude` は用途を決めていない種類なので数える。調べる対象としてテンプレートを repo 相対で挙げただけの体は数えない."""
+        quoted = "`code-review/references/prompts/reviewer-common.md` を引用している箇所を探す"
+        # 和文に続けて書いた絶対パスも、渡したパスとして読む
+        glued = "手順は/opt/p/references/prompts/recall-skeptic.mdを読む"
+        self.write_transcript([[0, 0, 0, 0, 0]],
+                              prompts=["バグを探して", "バグを探して", quoted, self.TEMPLATE, glued],
+                              agent_types=["claude", "fork", "Explore", "Explore", "Explore"])
+        self.publish(env=self.env_home())
+        self.assertEqual(self.last_payload()["agent_prompts"], {"schema": 2, "total": 4, "handwritten": 2})
 
     def test_absent_without_prompts_and_drops_caller_value(self):
         """指示を数えられない回は載せない。呼び出し側が書いた値は機械計測のふりをさせない."""
@@ -4171,6 +4262,18 @@ class SchemaMarkerInjectionTest(ScriptTestBase):
         self.assertNotIn("payload:builtin_review", p["measurement_gaps"])
         self.assertNotIn("builtin_review", p, "無い層を捏造している")
 
+    def test_comment_polish_marker_is_injected_and_missing_is_a_self_review_gap(self):
+        """self-review だけの層（#717）。review の publish では不在が正常."""
+        self.publish(dict(BASE_PAYLOAD, comment_polish={"fired": True, "skip_reason": None, "gate_schema": 9}))
+        self.assertEqual(self.last_payload()["comment_polish"]["gate_schema"], 2)
+        payload = {k: v for k, v in BASE_PAYLOAD.items() if k != "comment_polish"}
+        self.publish(payload)
+        self.assertIn("payload:comment_polish", self.last_payload()["measurement_gaps"])
+        self.publish(payload, "code-review:review")
+        p = self.last_payload()
+        self.assertNotIn("payload:comment_polish", p["measurement_gaps"])
+        self.assertNotIn("comment_polish", p, "無い層を捏造している")
+
     def test_missing_md_polish_is_a_gap_only_for_self_review(self):
         """self-review だけの層。review の publish で毎回 gap と WARN を出さない（#243）."""
         payload = {k: v for k, v in BASE_PAYLOAD.items() if k != "md_polish"}
@@ -4662,6 +4765,13 @@ class RetroTest(RetroFixture):
         # **是正先の「何連続から」は serial の回だけで採る**（3 と 5 の小さい方）。
         # layered の solo_run=1 を混ぜると「1 連続以上」という無意味な閾値になる
         self.assertIn("単独 wave が 3 連続以上", out)
+
+    def test_agents_per_wave_ignores_agents_outside_the_waves(self):
+        """レビュー以外の体は wave に入らないので、1 wave あたりの体数にも数えない（#648）."""
+        row = self._dispatch("batched", waves=1, agents=5)
+        row["dispatch"].update(wave_sizes=[2], agents_outside=3)
+        self._events([row])
+        self.assertIn("中央値 2.0 体", self.run_script(RETRO, env=self._env()).stdout)
 
     def test_schema_1_samples_are_excluded_from_the_denominator(self):
         """**判定単位が誤っていた schema 1 を混ぜない**（GitHub issue #149）.
@@ -10602,6 +10712,59 @@ class RetroMdPolishTest(RetroFixture):
         self.assertIn("payload:md_polish.skip_reason", sig, "review の回で薄めている")
         self.assertIn("self-review の publish 節", sig, "是正先が両 SKILL の既定に落ちている")
 
+
+
+class RetroCommentPolishTest(RetroFixture):
+    """コメント推敲の専任 agent（`comment_polish` / self-review のみ）の集計（GitHub issue #717）."""
+
+    def _row(self, fired: bool, reason=None, suggested=0, gaps=()) -> dict:
+        return {"effort": "medium", "measurement_gaps": list(gaps),
+                "comment_polish": {"fired": fired, "skip_reason": reason, "suggested": suggested,
+                                   "gate_schema": 2}}
+
+    OLD = {"effort": "medium", "measurement_gaps": [], "comment_polish": {"fired": True, "suggested": 3}}
+
+    def test_reasons_are_counted_and_out_of_scope(self):
+        self._events([self._row(True, suggested=2), self._row(True, suggested=-1), dict(self.OLD)]
+                     + [self._row(False, r) for r in ("no-signal", "no-code-file", "scope")])
+        out = self.run_script(RETRO, env=self._env()).stdout
+        self.assertIn("コメント推敲（self-review のみ / #717）: 起動 2 回（提案あり 1 回）", out)
+        self.assertIn("no-code-file=1", out)
+        cp = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["comment_polish"]
+        self.assertEqual((cp["n"], cp["fired"], cp["dropped_scope"], cp["dropped_schema"]), (2, 2, 3, 1))
+
+    def test_old_rows_alone_add_no_count_line(self):
+        self._events([dict(self.OLD) for _ in range(3)])
+        self.assertNotIn("コメント推敲（self-review のみ", self.run_script(RETRO, env=self._env()).stdout)
+
+    def test_gaps_are_divided_by_the_runs_that_can_have_them(self):
+        """理由を持たない旧版の回で薄めない."""
+        self._events([self._row(False, gaps=["payload:comment_polish.skip_reason"]) for _ in range(6)]
+                     + [dict(self.OLD) for _ in range(60)])
+        sig = self.signals(self.run_script(RETRO, env=self._env()).stdout)
+        self.assertIn("payload:comment_polish.skip_reason", sig)
+        self.assertIn("`comment_polish` の記述漏れ", sig)
+
+    def test_runs_that_lost_the_version_marker_stay_in_the_denominator(self):
+        """同期で `gate_schema` を落とした回も分母に数える。gap のある回だけで割って 100% にしない."""
+        rows = [self._row(False, "no-signal") for _ in range(60)]
+        rows += [self._row(False, gaps=["payload:comment_polish.skip_reason"]) for _ in range(2)]
+        for row in rows:
+            del row["comment_polish"]["gate_schema"]
+        self._events(rows)
+        self.assertNotIn("payload:comment_polish.skip_reason",
+                         self.signals(self.run_script(RETRO, env=self._env()).stdout))
+
+    def test_old_runs_with_a_reason_outside_the_contract_do_not_dilute_the_rate(self):
+        """契約外の理由を書いた旧版の回（#717）は、この gap が立ちようがないので分母に入れない."""
+        old = [self._row(False, "rereview") for _ in range(60)]
+        for row in old:
+            del row["comment_polish"]["gate_schema"]
+        new = [self._row(False, "no-signal") for _ in range(8)]
+        new += [self._row(False, gaps=["payload:comment_polish.skip_reason"]) for _ in range(4)]
+        self._events(old + new)
+        self.assertIn("payload:comment_polish.skip_reason",
+                      self.signals(self.run_script(RETRO, env=self._env()).stdout))
 
 
 class RetroStoreDropsTest(RetroFixture):
