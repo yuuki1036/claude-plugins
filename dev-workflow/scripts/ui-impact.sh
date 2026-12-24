@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ui-impact.sh — 未コミットの変更が画面に影響するかを判定する（ui-verify の事前判定）。
+# ui-impact.sh — 未コミットの変更が画面に影響するかを判定する（ui-verify の事前判定。commit 前の gate hook と
+# 動作確認の帯も、別のブランチの印が残っている回に --ext-only で使う）。
 #
 # なぜ要るか:
 #   feature-dev の Phase 5.5 と issue-workflow の軽量フローは、動作確認を ui-verify に
@@ -13,7 +14,9 @@
 #   戻したもの）も落とす。rename は旧名と新名の両方を数える（.tsx → .ts の改名も画面の変更）。
 #
 # 使い方:
-#   ui-impact.sh
+#   ui-impact.sh [--ext-only]
+#     --ext-only  拡張子だけで画面のファイルと分かるもの（UI_PATH_ERE）だけを数える。印を立てる
+#                 ui-change-reminder.sh と範囲がそろう
 #
 # 出力（KEY=VALUE を 1 行ずつ）:
 #   UI_IMPACT=yes|no|unknown        unknown = git リポジトリ外・git が失敗した・判定式を読めない / 照合に
@@ -26,9 +29,11 @@
 
 set -uo pipefail
 
+EXT_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --ext-only) EXT_ONLY=1; shift ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "FATAL: 未知の引数: $1" >&2; exit 2 ;;
   esac
 done
@@ -48,6 +53,9 @@ fi
 if [ -z "${UI_PATH_ERE:-}" ] || [ -z "${UI_SCRIPT_ERE:-}" ]; then
   unknown "判定式（lib/ui-paths.sh）に UI_PATH_ERE / UI_SCRIPT_ERE が無い"
 fi
+
+PATTERNS=(-e "$UI_PATH_ERE")
+[ "$EXT_ONLY" = 1 ] || PATTERNS+=(-e "$UI_SCRIPT_ERE")
 
 UI_FILE_LIMIT=20
 
@@ -72,7 +80,7 @@ else
   N=$(printf '%s\n' "$CHANGED" | wc -l | tr -d ' ')
 fi
 # grep の rc 1 は一致なし。2（式の誤りなど）を一致なしと混ぜると no に化ける
-UI=$(printf '%s\n' "$CHANGED" | grep -iE -e "$UI_PATH_ERE" -e "$UI_SCRIPT_ERE") && RC=0 || RC=$?
+UI=$(printf '%s\n' "$CHANGED" | grep -iE "${PATTERNS[@]}") && RC=0 || RC=$?
 if [ "$RC" -gt 1 ]; then
   unknown "画面のファイルの照合に失敗した（grep の rc ${RC}）"
 fi

@@ -6,7 +6,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 
-import { frontmatter, parseFlag, parseVerification, sameHead, verifyLine } from '../hooks/verify-band-lib'
+import { flagState, frontmatter, parseFlag, parseVerification, sameHead, verifyLine } from '../hooks/verify-band-lib'
 
 const ROOT = '/w/repo'
 const BRANCH = 'feat/x'
@@ -15,7 +15,7 @@ const FLAG = `${ROOT}/.claude/.ui-verify-pending`
 const HEAD = 'c'.repeat(40)
 const SURFACES = ['terminal', 'desktop'] as const
 
-type World = { branch: string; head: string; files: Record<string, string>; calls: string[][]; notGit: boolean }
+type World = { branch: string; head: string; files: Record<string, string>; calls: string[][]; notGit: boolean; uiImpact: string }
 
 function record(over: Record<string, string> = {}) {
   const fm: Record<string, string> = {
@@ -36,8 +36,13 @@ function record(over: Record<string, string> = {}) {
   return ['---', ...body, '---', '', '## ケース', ''].join('\n')
 }
 
+function flag(status: string, over: { branch?: string; head?: string; changedAt?: string } = {}) {
+  const { branch = BRANCH, head = HEAD, changedAt } = over
+  return [status, '2026-12-07T01:00:00Z', branch, head, ...(changedAt === undefined ? [] : [changedAt]), ''].join('\n')
+}
+
 function newWorld(over: Partial<World> = {}): World {
-  return { branch: BRANCH, head: HEAD, files: { [REC]: record() }, calls: [], notGit: false, ...over }
+  return { branch: BRANCH, head: HEAD, files: { [REC]: record() }, calls: [], notGit: false, uiImpact: 'no', ...over }
 }
 
 function out(stdout: string, exitCode = 0) {
@@ -49,6 +54,7 @@ function stub(on: On, w: World) {
   on('process.run', (_$, e) => {
     const a = [...e.argv]
     w.calls.push(a)
+    if (a[0] === 'bash' && a[1]?.endsWith('/scripts/ui-impact.sh') && a[2] === '--ext-only') return { value: out(`UI_IMPACT=${w.uiImpact}\n`) }
     if (a[0] !== 'git' || a[1] !== '--no-optional-locks') return { value: out('', 128) }
     const cmd = a.slice(2).join(' ')
     if (cmd === 'rev-parse --show-toplevel --abbrev-ref HEAD') return { value: w.notGit ? out('', 128) : out(`${ROOT}\n${w.branch}\n`) }
@@ -99,7 +105,7 @@ test('記録の後にコミットが進んだら・UI の変更が未確認な�
   w.files[REC] = record({ head: HEAD.slice(0, 7), result: 'fail', signed_in_as: 'dev-user' })
   expect(await lineAfterTurn($)).toBe('動作確認: 済み fail · browser-pane · port 3000 · worktree · dev-user')
   w.head = 'd'.repeat(40)
-  w.files[FLAG] = 'unverified\n2026-12-07T01:00:00Z\n'
+  w.files[FLAG] = flag('unverified')
   expect(await lineAfterTurn($)).toBe('動作確認: 済み fail（その後にコミットあり） · browser-pane · port 3000 · worktree · dev-user · UI の変更が未確認')
   // head が hash でない記録は比べない
   w.files[REC] = record({ head: 'HEAD', result: 'fail', signed_in_as: 'dev-user' })
@@ -113,28 +119,68 @@ test('result の無い古い記録は合否を出さない', async ($, on) => {
   expect(await lineAfterTurn($)).toBe('動作確認: 済み · browser-pane · port 3000 · worktree')
 })
 
-test('記録が無ければ pending flag だけを出す（未 / snap で済み / 目視で済み）', async ($, on) => {
+test('記録が無く印だけなら「済み」と言い切らず、記録が無いことと後の変更を出す', async ($, on) => {
   const w = newWorld({ files: {} })
   stub(on, w)
+  const old = 'd'.repeat(40)
+  const changedAt = '2026-12-07T02:00:00Z'
   const cases: [string, string][] = [
-    ['unverified\n2026-12-07T00:00:00Z\n', '動作確認: 未'],
-    ['verified-snap\n', '動作確認: snap で済み'],
-    ['verified-local', '動作確認: 目視で済み'],
+    [flag('unverified'), '動作確認: 未'],
+    [flag('verified-snap'), '動作確認: snap を実施（記録なし）'],
+    [flag('verified-local'), '動作確認: 目視したと申告（記録なし）'],
+    [flag('verified-snap', { head: '' }), '動作確認: snap を実施（記録なし・その後にコミットあり）'],
+    [flag('verified-snap', { changedAt }), '動作確認: snap を実施（記録なし・その後に UI の変更あり）'],
+    [flag('verified-snap', { head: old }), '動作確認: snap を実施（記録なし・その後にコミットあり）'],
+    [flag('verified-local', { head: old, changedAt }), '動作確認: 目視したと申告（記録なし・その後に UI の変更あり・その後にコミットあり）'],
   ]
-  for (const [flag, want] of cases) {
-    w.files = { [FLAG]: flag }
-    expect(await lineAfterTurn($), flag).toBe(want)
+  for (const [text, want] of cases) {
+    w.files = { [FLAG]: text }
+    expect(await lineAfterTurn($), text).toBe(want)
   }
 })
 
-test('記録も flag も無い・別ブランチの記録・知らない flag・detached HEAD・git の外では出さない', async ($, on) => {
+test('別のブランチの印と、ブランチの無い古い印は「未」にする（GitHub issue #685）', async ($, on) => {
+  const w = newWorld({ files: {} })
+  stub(on, w)
+  const stale = [
+    flag('verified-snap', { branch: 'feat/old' }),
+    flag('verified-local', { branch: 'feat/old' }),
+    flag('unverified', { branch: 'feat/old' }),
+    'verified-snap\n2026-09-01T00:00:00Z\n',
+    'verified-local',
+    'unverified\n2026-09-01T00:00:00Z\n',
+    'maybe\n',
+  ]
+  for (const text of stale) {
+    w.files = { [FLAG]: text }
+    expect(await lineAfterTurn($), text).toBe('動作確認: 未')
+  }
+})
+
+test('このブランチの記録があり、未コミットの UI の変更が無ければ、別のブランチの印は無視し、このブランチの印の変更は添える', async ($, on) => {
+  const w = newWorld()
+  stub(on, w)
+  const pass = '動作確認: 済み pass · browser-pane · port 3000 · worktree'
+  const cases: [string, string][] = [
+    [flag('unverified', { branch: 'feat/old' }), pass],
+    [flag('verified-snap', { branch: 'feat/old', changedAt: 't' }), pass],
+    [flag('verified-snap'), pass],
+    [flag('verified-snap', { changedAt: 't' }), `${pass} · UI の変更が未確認`],
+    [flag('unverified'), `${pass} · UI の変更が未確認`],
+  ]
+  for (const [text, want] of cases) {
+    w.files[FLAG] = text
+    expect(await lineAfterTurn($), text).toBe(want)
+  }
+})
+
+test('記録も flag も無い・別ブランチの記録・detached HEAD・git の外では出さない', async ($, on) => {
   const w = newWorld()
   stub(on, w)
   const cases: [string, () => void][] = [
     ['何も無い', () => { w.files = {} }],
     ['別ブランチの記録', () => { w.files = { [REC]: record({ branch: 'feat/old' }) } }],
     ['shared_state_type 違い', () => { w.files = { [REC]: record({ shared_state_type: 'session' }) } }],
-    ['知らない flag', () => { w.files = { [FLAG]: 'maybe\n' } }],
     ['detached HEAD', () => { w.branch = 'HEAD' }],
     ['git の外', () => { w.notGit = true }],
   ]
@@ -147,6 +193,29 @@ test('記録も flag も無い・別ブランチの記録・知らない flag・
     expect(b.below, name).toBe('BELOW')
     await b.ui.unmount()
   }
+})
+
+test('別のブランチで編集した UI をコミットせずに持ち込んだら、記録があっても未確認と添える', async ($, on) => {
+  const w = newWorld({ uiImpact: 'yes' })
+  stub(on, w)
+  const pass = '動作確認: 済み pass · browser-pane · port 3000 · worktree'
+  const cases: [string, string][] = [
+    [flag('unverified', { branch: 'feat/old' }), `${pass} · UI の変更が未確認`],
+    [flag('verified-snap', { branch: 'feat/old', changedAt: 't' }), `${pass} · UI の変更が未確認`],
+    [flag('verified-snap', { branch: 'feat/old' }), `${pass} · UI の変更が未確認`],
+    [flag('verified-snap'), pass],
+  ]
+  for (const [text, want] of cases) {
+    w.files[FLAG] = text
+    expect(await lineAfterTurn($), text).toBe(want)
+  }
+})
+
+test('持ち込んだ UI の変更を判定できない回は、未確認に倒す', async ($, on) => {
+  const w = newWorld({ uiImpact: 'unknown' })
+  w.files[FLAG] = flag('unverified', { branch: 'feat/old' })
+  stub(on, w)
+  expect(await lineAfterTurn($)).toBe('動作確認: 済み pass · browser-pane · port 3000 · worktree · UI の変更が未確認')
 })
 
 test('読み直すのは main のターンの終わりで、subagent のターンと prompt.submit では git を叩かない', async ($, on) => {
@@ -167,8 +236,27 @@ test('隠すと消え、記録か flag が変わるとまた出る', async ($, o
   await b.ui.press({ key: 'hide-verify-band' })
   await b.ui.unmount()
   expect(await lineAfterTurn($)).toBeUndefined()
-  w.files[FLAG] = 'unverified\n'
+  w.files[FLAG] = flag('unverified')
   expect(await lineAfterTurn($)).toBe('動作確認: 済み pass · browser-pane · port 3000 · worktree · UI の変更が未確認')
+})
+
+test('隠した「未」は、別のブランチへ移るか印を書き直すとまた出る', async ($, on) => {
+  const old = flag('verified-snap', { branch: 'feat/old' })
+  const w = newWorld({ files: { [FLAG]: old } })
+  stub(on, w)
+  const hide = async () => {
+    const b = await band($)
+    await b.ui.press({ key: 'hide-verify-band' })
+    await b.ui.unmount()
+    expect(await lineAfterTurn($)).toBeUndefined()
+  }
+  await mainTurn($)
+  await hide()
+  w.branch = 'feat/z'
+  expect(await lineAfterTurn($)).toBe('動作確認: 未')
+  await hide()
+  w.files[FLAG] = old.replace('T01:', 'T02:')
+  expect(await lineAfterTurn($)).toBe('動作確認: 未')
 })
 
 test('書き手と同じ cwd の .claude/ を先に見て、無ければ toplevel を見る', async ($, on) => {
@@ -177,6 +265,21 @@ test('書き手と同じ cwd の .claude/ を先に見て、無ければ topleve
   stub(on, w)
   expect(await lineAfterTurn($)).toBe('動作確認: 済み pass · chrome-devtools · port 3000 · worktree')
   w.files = { [FLAG]: 'unverified\n' }
+  expect(await lineAfterTurn($)).toBe('動作確認: 未')
+  // cwd に別のブランチの印が残っていても、toplevel にある今のブランチの記録・印を読む
+  const stale = { [`${sub}/.claude/.ui-verify-pending`]: flag('verified-snap', { branch: 'feat/old' }) }
+  w.files = { ...stale, [REC]: record() }
+  expect(await lineAfterTurn($)).toBe('動作確認: 済み pass · browser-pane · port 3000 · worktree')
+  // toplevel に今のブランチの印があっても、cwd の別のブランチの印から持ち込んだ変更を拾う
+  w.uiImpact = 'yes'
+  w.files = { ...stale, [REC]: record(), [FLAG]: flag('verified-snap') }
+  expect(await lineAfterTurn($)).toBe('動作確認: 済み pass · browser-pane · port 3000 · worktree · UI の変更が未確認')
+  // cwd に今のブランチの印だけがあっても、toplevel の記録を「記録なし」と言わない
+  w.files = { [`${sub}/.claude/.ui-verify-pending`]: flag('verified-snap'), [REC]: record() }
+  expect(await lineAfterTurn($)).toBe('動作確認: 済み pass · browser-pane · port 3000 · worktree')
+  w.files = { ...stale, [FLAG]: flag('verified-local') }
+  expect(await lineAfterTurn($)).toBe('動作確認: 目視したと申告（記録なし）')
+  w.files = stale
   expect(await lineAfterTurn($)).toBe('動作確認: 未')
 })
 
@@ -192,8 +295,10 @@ test('frontmatter / parseVerification / parseFlag / sameHead / verifyLine', () =
   expect(frontmatter('result: pass\n')).toEqual({})
   expect(parseVerification(record({ result: 'ok' }), BRANCH)?.result).toBe('')
   expect(parseVerification(record(), 'feat/y')).toBeNull()
-  expect(parseFlag(' verified-snap \nx')).toBe('verified-snap')
-  expect(parseFlag('')).toBe('')
+  expect(parseFlag(' verified-snap \r\nt\r\nfeat/x\r\nabc\r\n')).toEqual({ status: 'verified-snap', at: 't', branch: 'feat/x', head: 'abc', changedAt: '' })
+  expect(parseFlag('maybe').status).toBe('unverified')
+  expect(flagState({ status: 'verified-snap', branch: '' }, '')).toBe('verified-snap')
+  expect(flagState({ status: 'verified-snap', branch: 'a' }, 'b')).toBe('other-branch')
   expect([sameHead('cccccc', HEAD), sameHead('ccccccc', HEAD), sameHead(HEAD.toUpperCase(), HEAD), sameHead('HEAD', HEAD)]).toEqual([false, true, true, false])
-  expect(verifyLine({ record: null, flag: '', isCommittedAfter: false, key: '' })).toBeNull()
+  expect(verifyLine({ record: null, flag: '', isCommittedAfter: false, isUiChangedAfter: false, key: '' })).toBeNull()
 })

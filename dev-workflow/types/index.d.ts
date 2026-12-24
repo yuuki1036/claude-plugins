@@ -34,11 +34,13 @@ export type GcView = {
 export type VerifyBand = {
   /** `.claude/verification/<branch>.md`。無い・別ブランチなら null */
   record: { result: string; head: string; env: string; at: string } | null
-  /** `.claude/.ui-verify-pending` の 1 行目（unverified / verified-local / verified-snap）。無ければ '' */
+  /** 今のブランチから見た `.claude/.ui-verify-pending`（unverified / verified-local / verified-snap / other-branch）。無ければ '' */
   flag: string
-  /** 記録の head の後にコミットが進んだか */
+  /** 記録（無ければ印）の head の後にコミットが進んだか */
   isCommittedAfter: boolean
-  /** 記録と flag が変わったら、隠した帯をまた出す */
+  /** 印が確認済みになった後に UI ファイルを変えたか。記録のある回は、別のブランチから持ち込んだ未コミットの UI の変更も含む */
+  isUiChangedAfter: boolean
+  /** ブランチ・記録・flag のどれかが変わったら、隠した帯をまた出す */
   key: string
 }
 

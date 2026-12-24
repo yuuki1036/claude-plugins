@@ -7,7 +7,7 @@
 # 拡張子だけで画面のファイルと分かるもの。hook と ui-impact.sh の両方が使う
 UI_PATH_ERE='\.(tsx|jsx|vue|svelte|css|scss|sass|less|html|astro|mdx|module\.css|module\.scss)$'
 
-# ui-impact.sh だけが足す式: 画面の層のディレクトリ配下の .ts / .js（React の hooks・store・route など。
-# 拡張子だけでは画面への影響が分からない / GitHub issue #306）。hook には使わない — 編集のたびに
+# ui-impact.sh だけが足す式（--ext-only では足さない）: 画面の層のディレクトリ配下の .ts / .js（React の hooks・store・route など。
+# 拡張子だけでは画面への影響が分からない / GitHub issue #306）。hook と帯には使わない — 編集のたびに
 # reminder と commit 前の gate を鳴らす側まで広げると、画面に触れない編集でも鳴る範囲が増える
 UI_SCRIPT_ERE='(^|/)(components|pages|app|routes|views|layouts|hooks|composables|stores?)/(.*/)?[^/]+\.(ts|js|mts|mjs)$'

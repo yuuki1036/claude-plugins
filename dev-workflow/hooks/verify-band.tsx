@@ -1,8 +1,9 @@
 // verify-band: ui-verify の動作確認を済ませたかを、プロンプトの上の帯に出す mod（GitHub issue #574）
 //
 // 記録は 2 つで、ここは読むだけ。verify が書く `.claude/verification/<branch>.md`（合否・head・環境）と、
-// UI ファイルの変更で ui-change-reminder.sh が立てる `.claude/.ui-verify-pending`（unverified / verified-local /
-// verified-snap）。pending flag はブランチを区別しないので、記録のある回は「UI の変更が未確認」を添えるだけにする。
+// UI ファイルの変更で立つ印 `.claude/.ui-verify-pending`（unverified / verified-local / verified-snap）。印は作業ツリーに
+// 1 つなので、別のブランチのものは「未」と扱う。verify の記録がある回は記録を優先し、別のブランチの印は、未コミットの UI の
+// 変更が残っているかを調べるきっかけにだけ使う（GitHub issue #685）。
 //
 // 読み直すのは session.start と main の turn.complete だけ（prompt.submit のたびに git を叩かない）。session.start は
 // matcher 無しでは 1 プラグインに 1 度しか登録できず、$ は import をまたいで渡せない（読み込みで拒否される）ので、
@@ -11,7 +12,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { VerifyBand } from '../types'
-import { parseFlag, parseVerification, sameHead, verificationPath, verifyLine } from './verify-band-lib'
+import { flagState, parseFlag, parseVerification, sameHead, verificationPath, verifyLine } from './verify-band-lib'
 
 const state = atom({ plugin: 'dev-workflow', key: 'verifyBand' } as const, null)
 const isHidden = atom({ plugin: 'dev-workflow', key: 'verifyBandHidden' } as const, false)
@@ -37,23 +38,41 @@ async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
   const [root, branch] = r.stdout.trim().split('\n')
   if (!root || !branch || branch === 'HEAD') return null
   // 書き手（ui-change-reminder.sh・verify・pr-creator）は cwd 相対の `.claude/` に書くので、cwd を先に見る。
-  // monorepo のサブディレクトリから起動した回は toplevel と違う。見つからなければ toplevel を見る
+  // monorepo のサブディレクトリから起動した回は toplevel と違う。今のブランチのものが無ければ toplevel を見る
+  // （記録と印は別々に探す。片方だけが cwd にある回がある）
   let record: VerifyBand['record'] = null
-  let flag = ''
+  let nearest: ReturnType<typeof parseFlag> | null = null
+  let current: ReturnType<typeof parseFlag> | null = null
   for (const dir of cwd === root ? [root] : [cwd, root]) {
-    const recText = await text($, verificationPath(dir, branch))
-    record = recText === null ? null : parseVerification(recText, branch)
+    if (record === null) {
+      const recText = await text($, verificationPath(dir, branch))
+      record = recText === null ? null : parseVerification(recText, branch)
+    }
     const flagText = await text($, `${dir}/.claude/.ui-verify-pending`)
-    flag = flagText === null ? '' : parseFlag(flagText)
-    if (record !== null || flag !== '') break
+    const found = flagText === null ? null : parseFlag(flagText)
+    nearest ??= found
+    if (found !== null && flagState(found, branch) !== 'other-branch') current ??= found
   }
-  if (record === null && flag === '') return null
-  let isCommittedAfter = false
-  if (record !== null && record.head !== '') {
+  const mark = current ?? nearest
+  if (record === null && mark === null) return null
+  const flag = mark === null ? '' : flagState(mark, branch)
+  const isVerified = flag.startsWith('verified-')
+  let isUiChangedAfter = isVerified && mark?.changedAt !== ''
+  // 別のブランチで UI を編集し、コミットせずに戻ってきた回。そのブランチで確認済みでも、このブランチの記録では
+  // 確認していない。判定できない回は、gate hook と同じく変更ありに倒す
+  if (record !== null && nearest !== null && flagState(nearest, branch) === 'other-branch') {
+    const impact = await $.process.run(['bash', `${$.plugin.root}/scripts/ui-impact.sh`, '--ext-only'], { cwd: root, timeoutMs: 10_000 })
+    isUiChangedAfter ||= !/^UI_IMPACT=no$/m.test(impact.stdout)
+  }
+  const verifiedHead = record !== null ? record.head : isVerified ? (mark?.head ?? '') : ''
+  // 最初のコミットより前に付けた印は head が空。ここに来た時点で HEAD はあるので、後にコミットがある
+  let isCommittedAfter = record === null && isVerified && verifiedHead === ''
+  if (verifiedHead !== '') {
     const h = await git($, ['rev-parse', '-q', '--verify', 'HEAD'], root)
-    isCommittedAfter = h.exitCode === 0 && !sameHead(record.head, h.stdout.trim())
+    isCommittedAfter = h.exitCode === 0 && !sameHead(verifiedHead, h.stdout.trim())
   }
-  return { record, flag, isCommittedAfter, key: `${record?.at ?? ''}|${flag}` }
+  const key = [branch, record?.at ?? '', flag, mark?.at ?? '', isUiChangedAfter].join('|')
+  return { record, flag, isCommittedAfter, isUiChangedAfter, key }
 }
 
 /** 記録を読み直して帯を更新する。失敗しても帯を消すだけで、呼んだ handler を止めない */
@@ -65,7 +84,7 @@ async function refreshVerifyBand($: EngineInterface) {
     v = null
   }
   const prev = await read($, state)
-  // 動作確認を回し直したり UI を変えたりしたら、隠していた帯をまた出す
+  // 動作確認を回し直す・UI を変える・ブランチを移ると、隠していた帯をまた出す
   if (v !== null && prev?.key !== v.key) await update($, isHidden, () => false)
   await update($, state, () => v)
 }

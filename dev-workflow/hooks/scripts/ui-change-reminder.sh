@@ -7,7 +7,7 @@ safe_hook_init "dev-workflow:ui-change-reminder"
 
 STATE_DIR=".claude"
 ENABLED_FLAG="${STATE_DIR}/.ui-verify-enabled"
-PENDING_FLAG="${STATE_DIR}/.ui-verify-pending"
+FLAG_SH="${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify-flag.sh"
 
 # Web PJ でなければ何もしない
 [[ ! -f "$ENABLED_FLAG" ]] && safe_hook_error NotFound "ui-verify not enabled"
@@ -45,13 +45,10 @@ if ! echo "$FILE_PATH" | grep -qiE "$UI_PATH_ERE"; then
   safe_hook_error Validation "not a UI file: $FILE_PATH"
 fi
 
-# pending flag を立てる（3 値仕様: unverified | verified-local | verified-snap）
-# 既存値が verified-* なら上書きしない（後続の編集は未確認扱いに戻すべき判断もあるが、
-# 1 セッション中の小修正で毎回 verified を消すと UX が悪いため、初回のみ書き込む）
-mkdir -p "$STATE_DIR"
-if [[ ! -f "$PENDING_FLAG" ]]; then
-  printf 'unverified\n%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PENDING_FLAG"
+if [[ ! -r "$FLAG_SH" ]]; then
+  safe_hook_error Dependency "ui-verify-flag.sh missing"
 fi
+bash "$FLAG_SH" ui-changed || safe_hook_error Dependency "ui-verify-flag.sh failed"
 
 # reminder 注入（短め）
 BASENAME=$(basename "$FILE_PATH")

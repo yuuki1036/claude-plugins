@@ -467,12 +467,14 @@ class UiVerifyGateTest(HookTestCase):
     PLUGIN = "dev-workflow"
     SCRIPT = "hooks/scripts/ui-verify-gate.sh"
 
-    def _setup(self, root: Path, *, enabled: bool, pending: str | None):
+    def _setup(self, root: Path, *, enabled: bool, pending: str | None, branch: str | None = "work"):
+        TempGitRepo.at(root).branch("work")
         d = root / ".claude"; d.mkdir(exist_ok=True)
         if enabled:
             (d / ".ui-verify-enabled").touch()
         if pending is not None:
-            (d / ".ui-verify-pending").write_text(f"{pending}\n2026-08-17T00:00:00Z\n")
+            origin = "" if branch is None else f"{branch}\n{'a' * 40}\n"
+            (d / ".ui-verify-pending").write_text(f"{pending}\n2026-08-17T00:00:00Z\n{origin}")
 
     def test_fires_when_unverified(self):
         with TempGitRepo() as root:
@@ -485,6 +487,30 @@ class UiVerifyGateTest(HookTestCase):
             with self.subTest(status=status), TempGitRepo() as root:
                 self._setup(root, enabled=True, pending=status)
                 self.assertSilent(self.run_hook(self.bash_payload("git commit -m x"), cwd=root))
+
+    def test_fires_when_the_verified_mark_is_not_of_this_branch(self):
+        """別のブランチの確認済みと、ブランチの無い古い形では黙らない（GitHub issue #685）."""
+        for status in ("verified-local", "verified-snap"):
+            for branch in ("other", "work2", None):
+                with self.subTest(status=status, branch=branch), TempGitRepo() as root:
+                    self._setup(root, enabled=True, pending=status, branch=branch)
+                    # UI を触っていないブランチでは鳴らさない
+                    (root / "routes").mkdir()
+                    (root / "routes" / "users.ts").touch()
+                    self.assertSilent(self.run_hook(self.bash_payload("git commit -m x"), cwd=root))
+                    (root / "a.tsx").touch()
+                    res = self.run_hook(self.bash_payload("git commit -m x"), cwd=root)
+                    self.assertFired(res, "今のブランチの動作確認の印がありません")
+                    self.assertNotIn("rm .claude", res.stdout)
+
+    def test_silent_after_ui_change_or_commit_on_the_verified_branch(self):
+        """確認した後の小修正とコミットでは「未」に戻さない（帯が注記する）."""
+        with TempGitRepo() as root:
+            self._setup(root, enabled=True, pending="verified-snap")
+            with (root / ".claude" / ".ui-verify-pending").open("a") as f:
+                f.write("2026-08-18T00:00:00Z\n")
+            TempGitRepo.at(root).commit("feat: a")
+            self.assertSilent(self.run_hook(self.bash_payload("git commit -m x"), cwd=root))
 
     def test_silent_when_not_enabled(self):
         with TempGitRepo() as root:
@@ -771,11 +797,12 @@ class CommandMatchTest(HookTestCase):
         def fired(script, command):
             self.SCRIPT = script
             with TempGitRepo() as root:
+                TempGitRepo.at(root).branch("work")
                 TempGitRepo.at(root).commit("feat: a")
                 claude = root / ".claude"
                 claude.mkdir()
                 (claude / ".ui-verify-enabled").touch()
-                (claude / ".ui-verify-pending").write_text("unverified\nt\n")
+                (claude / ".ui-verify-pending").write_text("unverified\nt\nwork\n\n")
                 transcript = claude / "t.jsonl"
                 transcript.write_text(json.dumps(CommitRouteCheckTest.human("コミットして")) + "\n")
                 res = self.run_hook(self.bash_payload(command, transcript_path=str(transcript), cwd=str(root)),
@@ -1173,14 +1200,33 @@ class UiChangeReminderTest(HookTestCase):
             self.assertEqual((root / ".claude" / ".ui-verify-pending")
                              .read_text().splitlines()[0], "unverified")
 
-    def test_does_not_reset_existing_verified_flag(self):
-        """1 セッション中の小修正で verified を毎回消さない（意図的な仕様）."""
+    def test_keeps_the_verified_mark_of_this_branch_and_records_the_change(self):
+        """1 セッション中の小修正で verified を毎回消さない（意図的な仕様）。変えたことは 5 行目に 1 回だけ残す."""
         with TempGitRepo() as root:
+            TempGitRepo.at(root).branch("work")
             self._enable(root)
             pending = root / ".claude" / ".ui-verify-pending"
-            pending.write_text("verified-snap\n2026-08-17T00:00:00Z\n")
+            before = f"verified-snap\n2026-08-17T00:00:00Z\nwork\n{'a' * 40}\n"
+            pending.write_text(before)
             self.run_hook(self.payload(str(root / "a.tsx")), cwd=root)
-            self.assertEqual(pending.read_text().splitlines()[0], "verified-snap")
+            after = pending.read_text()
+            self.assertTrue(after.startswith(before))
+            self.assertRegex(after[len(before):], r"\A\d{4}-\d\d-\d\dT[\d:]+Z\n\Z")
+            self.run_hook(self.payload(str(root / "b.tsx")), cwd=root)
+            self.assertEqual(pending.read_text(), after)
+
+    def test_replaces_a_mark_that_is_not_of_this_branch(self):
+        """別のブランチの印とブランチの無い古い印は、このブランチの未確認で書き直す（GitHub issue #685）."""
+        head = "a" * 40
+        for old in (f"verified-snap\nt\nother\n{head}\n", "verified-local\nt\n", f"unverified\nt\nother\n{head}\n"):
+            with self.subTest(old=old), TempGitRepo() as root:
+                TempGitRepo.at(root).branch("work")
+                self._enable(root)
+                pending = root / ".claude" / ".ui-verify-pending"
+                pending.write_text(old)
+                self.run_hook(self.payload(str(root / "a.tsx")), cwd=root)
+                lines = pending.read_text().splitlines()
+                self.assertEqual((lines[0], lines[2]), ("unverified", "work"))
 
     def test_silent_for_non_ui_file(self):
         with TempGitRepo() as root:

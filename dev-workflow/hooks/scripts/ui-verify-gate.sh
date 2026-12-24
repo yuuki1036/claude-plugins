@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ui-verify-gate.sh — PreToolUse hook (Bash: git commit)
-# pending flag があれば commit 前に ui-verify 実行を促す
+# 今のブランチの確認済みでない動作確認の印があれば、commit 前に ui-verify 実行を促す。
+# 別のブランチの印では、未コミットの UI の変更があるときだけ促す
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/command-match.sh"
@@ -18,20 +19,30 @@ fi
 command_match_git "$COMMAND" commit >/dev/null || safe_hook_error Validation "not a git commit command"
 
 STATE_DIR=".claude"
-PENDING_FLAG="${STATE_DIR}/.ui-verify-pending"
+FLAG_SH="${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify-flag.sh"
 ENABLED_FLAG="${STATE_DIR}/.ui-verify-enabled"
 
 [[ ! -f "$ENABLED_FLAG" ]] && safe_hook_error NotFound "ui-verify not enabled"
-[[ ! -f "$PENDING_FLAG" ]] && safe_hook_error NotFound "no pending ui change"
+[[ ! -r "$FLAG_SH" ]] && safe_hook_error Dependency "ui-verify-flag.sh missing"
 
-# 3 値仕様: 1 行目が verify ステータス、2 行目以降がタイムスタンプ
-PENDING_STATUS=$(head -1 "$PENDING_FLAG" 2>/dev/null || echo "unverified")
-PENDING_SINCE=$(sed -n '2p' "$PENDING_FLAG" 2>/dev/null || echo "unknown")
+FLAG_OUT=$(bash "$FLAG_SH" state) || safe_hook_error Dependency "ui-verify-flag.sh failed"
+STATE=$(sed -n 's/^STATE=//p' <<<"$FLAG_OUT")
+SINCE=$(sed -n 's/^SINCE=//p' <<<"$FLAG_OUT")
 
-# verified-* なら reminder を出さない
-case "$PENDING_STATUS" in
-  verified-local|verified-snap) safe_hook_error NotFound "ui change already verified ($PENDING_STATUS)" ;;
+TAIL="、UI に関わらないなら rm .claude/.ui-verify-pending で止められます"
+case "$STATE" in
+  none) safe_hook_error NotFound "no pending ui change" ;;
+  verified-*) safe_hook_error NotFound "ui change already verified ($STATE)" ;;
+  other-branch)
+    # 未コミットの UI の変更が無ければ鳴らさない（印は作業ツリーに残り続ける）。判定できない回は鳴らす
+    IMPACT=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-impact.sh" --ext-only 2>/dev/null || true)
+    grep -q '^UI_IMPACT=no$' <<<"$IMPACT" && safe_hook_error NotFound "no uncommitted ui change"
+    WHY="今のブランチの動作確認の印がありません（残っている印は、別のブランチのものか、ブランチの分からない古い形）"
+    # rm を勧めない。印は作業ツリーに 1 つなので、元のブランチの「未確認」まで消える
+    TAIL=" で止められます。UI に関わらないなら、今回は無視してかまいません"
+    ;;
+  *) WHY="UI 変更（${SINCE:-時刻不明}）後、動作確認が記録されていません" ;;
 esac
 
 # PreToolUse の plain stdout は到達保証が弱いため additionalContext で注入する（push-reminder.sh と同方式）
-safe_hook_emit_context "PreToolUse" "[ui-verify] UI 変更（${PENDING_SINCE}）後、動作確認が記録されていません（status: ${PENDING_STATUS}）。コミット前に /ui-verify snap で screenshot + console チェックを検討してください。（既に目視確認済みなら printf verified-local を ${PENDING_FLAG} に書くか、rm ${PENDING_FLAG} で無視可能）"
+safe_hook_emit_context "PreToolUse" "[ui-verify] ${WHY}。UI に関わる変更なら、コミット前に /ui-verify snap で screenshot + console チェックを検討してください。（既に目視確認済みなら bash \"${FLAG_SH}\" verified-local${TAIL}）"

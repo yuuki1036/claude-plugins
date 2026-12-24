@@ -3,7 +3,7 @@ id: 20261207-band-work-mode-and-checks
 title: 作業中の帯に作業モードと self-review・review-guide・動作確認の済みを出す
 status: draft
 phase: current
-last-validated: 2026-12-07
+last-validated: 2026-12-23
 supersedes: []
 superseded-by: null
 issue: "GitHub #574"
@@ -25,7 +25,7 @@ tags: [mods, band, issue-workflow, code-review, dev-workflow, feature-dev]
 ## ゴール / 非ゴール
 
 - **ゴール**: 帯に 4 つを出す。作業モード（feature-dev / 軽量フロー）、self-review と review-guide（済ませたか・済ませた後に変更があるか）、動作確認（済ませたか・環境）
-- **非ゴール**: 未追跡のファイルの変更まで「後に変更あり」に数えること（self-review の diff も未追跡を含まない）。pending flag をブランチごとに分けること（ui-verify 側の別の変更になる）
+- **非ゴール**: 未追跡のファイルの変更まで「後に変更あり」に数えること（self-review の diff も未追跡を含まない）。印（`.claude/.ui-verify-pending`）のファイルをブランチごとに分けること（印は 1 つのまま、どのブランチのものかを中に持つ / 2026-12-23 決定・GitHub #685）
 
 ## 確定した前提
 
@@ -54,8 +54,9 @@ tags: [mods, band, issue-workflow, code-review, dev-workflow, feature-dev]
 
 ### 動作確認（dev-workflow の新しい mod verify-band）
 
-- `.claude/verification/<branch>.md` の frontmatter（result / head / browser / dev_port / checkout / signed_in_as）と、`.claude/.ui-verify-pending` の 1 行目を読む。書き手は cwd 相対で書くので、cwd を先に見て、無ければ toplevel を見る。表示する値は制御文字を落として 80 文字で切る。verify.md の (e) に `result: pass|fail|blocked` を足す
-- 記録があれば「済み <result> · 環境」。head が今と違えば「その後にコミットあり」、flag が unverified なら「UI の変更が未確認」を足す。記録が無く flag が unverified なら「未」、verified-snap / verified-local なら「snap で済み」「目視で済み」。どちらも無ければ出さない
+- `.claude/verification/<branch>.md` の frontmatter（result / head / browser / dev_port / checkout / signed_in_as）と、`.claude/.ui-verify-pending` を読む。書き手は cwd 相対で書くので、cwd を先に見て、今のブランチのものが無ければ toplevel を見る（コミット前の通知は cwd の印だけを見る）。表示する値は制御文字を落として 80 文字で切る。verify.md の (e) に `result: pass|fail|blocked` を足す
+- 記録があれば「済み <result> · 環境」。head が今と違えば「その後にコミットあり」、flag が unverified なら「UI の変更が未確認」を足す。記録が無く flag が unverified なら「未」、verified-snap / verified-local なら「snap を実施（記録なし）」「目視したと申告（記録なし）」。どちらも無ければ出さない
+- 印はブランチと head を持つ（読み書きは `dev-workflow/scripts/ui-verify-flag.sh`）。別のブランチの印と、ブランチの無い古い形の印は、帯でもコミット前の通知でも「未」と扱う。記録のある回の帯は記録を出し、これらの印が残っていて未コミットの UI の変更があれば「UI の変更が未確認」を足す（別のブランチで確認済みでも、このブランチの記録では確認していない）。これらの印での通知は、未コミットの UI の変更が無ければ出さない（印は残り続けるので、UI を触らないブランチでも毎回鳴る）。確認の後に UI を変えたことは印に時刻で足し、「未」に戻さずに帯へ注記する。コミットが進んだ回の扱い（注記だけ）とそろえ、小修正のたびに確認済みを消さないため（GitHub #685）
 - 読み直すのは session.start と main の turn.complete。session.start の handler は worktree-gc から verify-band に移し、worktree-gc のコマンドの登録もそこで行う（理由は review-state と同じ）
 
 ## 検討した代替案

@@ -117,9 +117,10 @@ git worktree ベースの並列開発環境をセットアップするスキル�
 
 **動作確認を済ませたかを帯に出す（mod）**: mods が有効な端末・Desktop では、今のブランチの動作確認をプロンプトの上に 1 行で出す。例: `動作確認: 済み pass · chrome-devtools(isolated) · port 3000 · worktree`
 
-- 記録は ui-verify の verify が書く `.claude/verification/<branch>.md`（合否・head・環境）と、UI ファイルの変更で立つ `.claude/.ui-verify-pending`。書き手と同じ cwd の `.claude/` を先に見て、無ければ git の toplevel を見る
-- 記録の head の後にコミットが進んでいれば「（その後にコミットあり）」、pending flag が unverified なら「UI の変更が未確認」を添える。記録が無ければ flag だけを出す（未 / snap で済み / 目視で済み）。どちらも無ければ出さない
-- 読み直すのはセッションの開始と、main のターンの終わり。「隠す」で消え、記録か flag が変わるとまた出る。実装: `hooks/verify-band.tsx`
+- 記録は ui-verify の verify が書く `.claude/verification/<branch>.md`（合否・head・環境）と、UI ファイルの変更で立つ `.claude/.ui-verify-pending`。書き手と同じ cwd の `.claude/` を先に見て、今のブランチのものが無ければ git の toplevel を見る
+- 記録の head の後にコミットが進んでいれば「（その後にコミットあり）」、確認していない UI の変更があれば「UI の変更が未確認」を添える。記録が無く印だけなら、未確認は「未」、確認済みは「済み」とは書かずに「snap を実施（記録なし）」「目視したと申告（記録なし）」と出す。どちらも無ければ出さない
+- 印は作業ツリーに 1 つなので、どのブランチのものかを持つ。別のブランチの印と、ブランチの無い古い形の印は「未」と扱い、UI の変更をコミットする前の通知も止めない。今のブランチの記録がある回の帯は記録を出し、別のブランチの印が残っていて未コミットの UI の変更があるときだけ「UI の変更が未確認」を添える
+- 読み直すのはセッションの開始と、main のターンの終わり。「隠す」で消え、ブランチ・記録・flag のどれかが変わるとまた出る。実装: `hooks/verify-band.tsx`
 
 ## chrome-devtools MCP の同梱
 
