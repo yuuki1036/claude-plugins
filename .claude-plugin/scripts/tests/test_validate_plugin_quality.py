@@ -4204,6 +4204,16 @@ class EventBusSyncTest(unittest.TestCase):
         self.assertEqual(self._run(("review:completed", "commit:created")), [])
         self.assertNotIn("example:shown", v._events_in_table(v.EVENT_BUS_DOC, v.EVENT_BUS_TABLE_SECTION))
 
+    def test_a_renamed_canonical_section_reports_every_event_as_missing(self):
+        """正本の節の見出しが変わっても、例外で止まらず、全部の event を未記載として出す."""
+        _write(self.root, "INDEX.md", self._table("review:completed", "commit:created"))
+        _write(self.root, "docs/event-bus.md",
+               "# Event Bus\n\n## 別の見出し\n\n" + self._table("review:completed", "commit:created"))
+        errors: list[str] = []
+        v.check_event_bus_sync(errors)
+        for event in ("review:completed", "commit:created"):
+            self.assertTrue([e for e in errors if event in e and "docs/event-bus.md" in e], errors)
+
     def test_missing_event_bus_doc_is_an_error(self):
         errors = self._run(None)
         self.assertEqual(len(errors), 1, errors)

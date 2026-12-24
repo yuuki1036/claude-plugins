@@ -10755,6 +10755,16 @@ class RetroCommentPolishTest(RetroFixture):
         self.assertNotIn("payload:comment_polish.skip_reason",
                          self.signals(self.run_script(RETRO, env=self._env()).stdout))
 
+    def test_runs_with_the_version_marker_but_no_reason_stay_in_the_denominator(self):
+        """`gate_schema` のある回は、`skip_reason` のキーが無くても分母に数える."""
+        rows = [self._row(True) for _ in range(200)]
+        for row in rows:
+            del row["comment_polish"]["skip_reason"]
+        rows += [self._row(False, gaps=["payload:comment_polish.skip_reason"]) for _ in range(6)]
+        self._events(rows)
+        self.assertNotIn("payload:comment_polish.skip_reason",
+                         self.signals(self.run_script(RETRO, env=self._env()).stdout))
+
     def test_old_runs_with_a_reason_outside_the_contract_do_not_dilute_the_rate(self):
         """契約外の理由を書いた旧版の回（#717）は、この gap が立ちようがないので分母に入れない."""
         old = [self._row(False, "rereview") for _ in range(60)]

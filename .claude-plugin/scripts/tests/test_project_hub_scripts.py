@@ -3511,6 +3511,16 @@ last_updated: 2026-12-20
         self.assertEqual((out["status"], out["line"]), ("no_living_spec", None))
         self.assertFalse(self.record.exists())
 
+    def test_a_hand_edited_config_without_a_usable_path_is_the_same_as_none(self):
+        config = self.pj / "config.json"
+        data = json.loads(config.read_text(encoding="utf-8"))
+        for broken in ("", 5, ["a.md"]):
+            with self.subTest(living_spec=broken):
+                config.write_text(json.dumps({**data, "living_spec": broken}), encoding="utf-8")
+                out = self.ls_check()
+                self.assertEqual((out["status"], out["line"]), ("no_living_spec", None))
+                self.assertFalse(self.record.exists())
+
     def test_only_the_hub_session_runs_it(self):
         res = self.run_hub("ls-check", "--project", "pj", env_extra={"CLAUDE_CODE_SESSION_ID": SID_A})
         self.assertEqual(res.returncode, 3, res)
