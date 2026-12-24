@@ -1271,7 +1271,10 @@ class AgentPromptTemplateTest(TranscriptFixture):
         # 組み込みを包む agent も単独のテンプレート
         comment_only = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-polish.md` を Read して従う"
         wrapper = "`${CLAUDE_PLUGIN_ROOT}/references/prompts/builtin-review.md` を Read して従う"
-        for prompt, want in ((focus_only, 1), (skeptic_with_common, 0), (comment_only, 0), (wrapper, 0)):
+        # 単独でよいテンプレートに別の観点を並べた指示は、その観点の共通指示が欠けている
+        comment_and_focus = comment_only + "。" + focus_only
+        for prompt, want in ((focus_only, 1), (skeptic_with_common, 0), (comment_only, 0), (wrapper, 0),
+                             (comment_and_focus, 1)):
             with self.subTest(want=want):
                 self.write_transcript([[0]], prompts=[prompt])
                 r = subprocess.run(["bash", str(PLUGIN / "scripts" / "measure-tokens.sh"), "--json"],
@@ -1561,12 +1564,81 @@ class BuiltinLayerTest(TranscriptFixture):
                  {"important": 0, "pre_existing": 1, "nit": 0}),
                 ("ブロックの配列", [{"type": "text", "text": '[{"severity": "nit"}]'}],
                  {"important": 0, "pre_existing": 0, "nit": 1}),
+                ("本文の無いブロックが混ざる配列",
+                 [{"type": "image"}, "x", {"type": "text", "text": '[{"severity": "nit"}]'}],
+                 {"important": 0, "pre_existing": 0, "nit": 1}),
+                ("文字列でも配列でもない本文", {"text": '[{"severity": "nit"}]'}, None),
                 ("公開 docs の表記", '[{"severity": "Important"}, {"severity": "Pre-existing"}, {"severity": "NIT"}]',
                  {"important": 1, "pre_existing": 1, "nit": 1})):
             with self.subTest(label):
                 shutil.rmtree(self.home / ".claude" / "projects", ignore_errors=True)
                 path = self.standard(skill_result=body)
                 self.assertEqual(self.measure(path)["layers"]["builtin"]["returned"], want)
+
+    def put_sub(self, path: Path, key: str, rows: list[dict], meta: dict) -> None:
+        """`write_builtin` が作った回に、体を 1 つ足すか差し替える."""
+        sub = path.parent / "s1" / "subagents"
+        (sub / ("agent-%s.jsonl" % key)).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        (sub / ("agent-%s.meta.json" % key)).write_text(json.dumps(meta), encoding="utf-8")
+
+    @staticmethod
+    def tool(name: str, tool_id: str, **inp) -> dict:
+        return {"type": "tool_use", "id": tool_id, "name": name, "input": inp}
+
+    def test_a_nested_fork_without_a_tool_use_id_joins_through_its_parent(self):
+        """部分木は親をたどって決める。子のファイル名が親より先に並んでも、親が部分木の外でも取り違えない."""
+        path = self.standard()
+        for key, parent in (("a0", "fw0"), ("a1", "s")):
+            self.put_sub(path, key, [self._usage(30, "%s-1" % key, 7)], {"parentAgentId": parent, "spawnDepth": 3})
+        b = self.measure(path)["layers"]["builtin"]
+        # fork と孫（570）に、fork の子の a0（7）だけが加わる。a1 の親は spec-compliance の体
+        self.assertEqual((b["agents"], b["forks"], b["output"]), (3, 1, 577))
+
+    def test_a_tool_use_id_decides_the_subtree_over_the_parent_id(self):
+        """`toolUseId` を引ける体は、`parentAgentId` の親のファイルが無くても部分木に入る."""
+        path = self.standard()
+        self.put_sub(path, "gfw0", [self._usage(21, "gfw0-1", 70)],
+                     {"toolUseId": "tu-gfw0", "parentAgentId": "no-such-file", "spawnDepth": 3})
+        b = self.measure(path)["layers"]["builtin"]
+        self.assertEqual((b["agents"], b["output"]), (2, 570))
+
+    def test_only_the_review_skill_makes_a_fork(self):
+        """包む agent が呼んだ別の Skill は起動の回数に、別の tool から起動した体は fork に数えない."""
+        path = self.standard()
+        wrapper = path.parent / "s1" / "subagents" / "agent-w.jsonl"
+        with open(wrapper, "a", encoding="utf-8") as f:
+            f.write(json.dumps(self._usage(47, "w-3", 0, content=[
+                self.tool("Skill", "sk-other", skill="simplify"), self.tool("Workflow", "wf-1")])) + "\n")
+        self.put_sub(path, "x", [self._usage(48, "x-1", 9)], {"toolUseId": "wf-1", "spawnDepth": 2})
+        b = self.measure(path)["layers"]["builtin"]
+        self.assertEqual((b["skill_calls"], b["forks"], b["agents"], b["output"]), (1, 1, 2, 570))
+
+    def test_calling_the_skill_makes_a_wrapper_only_of_an_unnamed_agent(self):
+        """テンプレートのパスを含まない指示の体は、Skill を呼べば包む agent とみなす。役の決まった体は呼んでも役が変わらない."""
+        path = self.write_builtin([[("h", "組み込みのレビューを呼ぶ"), ("s", self.SPEC)]])
+        for key, out in (("h", 11), ("s", 13)):
+            self.put_sub(path, key, [self._usage(4, "%s-1" % key, out, content=[
+                self.tool("Skill", "sk-%s" % key, skill="code-review")])],
+                {"toolUseId": "tu-%s" % key, "spawnDepth": 1})
+        layers = self.measure(path)["layers"]
+        self.assertEqual((layers["wrapper"]["agents"], layers["wrapper"]["output"]), (1, 11))
+        self.assertEqual((layers["spec_compliance"]["agents"], layers["spec_compliance"]["output"]), (1, 13))
+
+    def test_the_duration_needs_both_ends(self):
+        path = self.standard()
+        rows = [self._usage(3, "w-1", 100), dict(self._usage(46, "w-2", 50), timestamp="unknown")]
+        self.put_sub(path, "w", rows, {"toolUseId": "tu-w", "spawnDepth": 1})
+        w = self.measure(path)["layers"]["wrapper"]
+        self.assertEqual((w["output"], w["duration_sec"]), (150, None))
+
+    def test_the_returned_counts_come_from_the_latest_call(self):
+        """起動し直した回は後から呼んだほうの戻り値を採る。Skill の id の並びは呼んだ順ではない."""
+        path = self.write_builtin([[("w", self.WRAPPER)], [("v", self.WRAPPER)]])
+        self.put_sub(path, "v", [
+            self._usage(13, "v-1", 100, content=[self.tool("Skill", "sk-v", skill="code-review")]),
+            self._result(51, "sk-v", "[]")], {"toolUseId": "tu-v", "spawnDepth": 1})
+        self.assertEqual(self.measure(path)["layers"]["builtin"]["returned"],
+                         {"important": 0, "pre_existing": 0, "nit": 0})
 
     # ---- publish-review-event.sh ---------------------------------------------------
 
@@ -7921,6 +7993,15 @@ class ReviewBackfillTest(TranscriptFixture):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["declared"], 4, "包む agent かコメント推敲の agent を足していない")
 
+    def test_declared_ignores_a_launched_that_is_not_a_positive_count(self):
+        for launched in (None, True, -1, "2", 0):
+            with self.subTest(launched=launched):
+                self.write_transcript([[60], [300]], ends={0: 180, 1: 420}, base=self.BASE)
+                p = self.payload(builtin_review={"fired": True, "launched": launched})
+                r = self.backfill(self.write_events(p), "--json")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["backfilled"][0]["declared"], 2)
+
     def test_declared_ignores_comment_polish_without_builtin_review(self):
         """旧形の payload の `comment_polish.fired` は reviewer に連結した B 系統で、体を増やさない."""
         self.write_transcript([[60], [300]], ends={0: 180, 1: 420}, base=self.BASE)
@@ -10627,12 +10708,13 @@ class RetroCommentAccuracyTest(RetroFixture):
     def test_valuable_runs_are_counted_from_the_ledger(self):
         """価値は本文に載った focus `comment-accuracy` の指摘。付録・別の focus は数えない."""
         self._events([self._row(True, ledger=[self._f("comment-accuracy")]),
+                      self._row(True, ledger=[self._f("comment-accuracy")]),
                       self._row(True, ledger=[self._f("comment-accuracy", "appendix"),
                                               self._f("builtin-review")]),
                       self._row(True),
                       self._row(False, "no-signal")])
         out = self.run_script(RETRO, env=self._env()).stdout
-        self.assertIn("コメント整合（#701・#712）: 起動 3/3 回（指摘を報告 1 回）", out)
+        self.assertIn("コメント整合（#701・#712）: 起動 4/4 回（指摘を報告 2 回）", out)
         self.assertIn("no-signal=1", out)
 
     def test_no_signal_and_scope_are_out_of_scope(self):
@@ -10653,7 +10735,7 @@ class RetroCommentAccuracyTest(RetroFixture):
     def test_mismatch_is_a_deviation_over_compared_runs(self):
         """`comment-accuracy-mismatch` は欠測の枠に入れず、突き合わせられた回で割る（#701）.
 
-        突き合わせられたのは `comment_accuracy_run` があって窓が `since-t0` の 5 回で、そのうち 2 回が食い違い。
+        突き合わせられたのは `comment_accuracy` の申告と `comment_accuracy_run` があって窓が `since-t0` の 5 回で、そのうち 2 回が食い違い。
         transcript を引けなかった 15 回を分母に入れると 2/20 = 10% で ⚠️ に届かない
         """
         run = {"comment_accuracy_run": {"schema": 1, "agents": 0}, "tokens": {"window": "since-t0"}}
@@ -10661,12 +10743,27 @@ class RetroCommentAccuracyTest(RetroFixture):
                      for _ in range(2)]
                     + [dict(self._row(False, "no-signal"), measurement_gaps=[], **run) for _ in range(3)])
         unread = [dict(self._row(False, "no-signal"), measurement_gaps=[]) for _ in range(15)]
-        self._events(compared + unread)
+        # 条件が 1 つだけ欠けた回（申告が無い・起動体数が無い・窓が `session`）も分母に入れない
+        partial = [{"effort": "high", "measurement_gaps": [], **run},
+                   dict(self._row(False, "no-signal"), measurement_gaps=[], tokens={"window": "since-t0"}),
+                   dict(self._row(False, "no-signal"), measurement_gaps=[], **dict(run, tokens={"window": "session"}))]
+        self._events(compared + unread + partial)
         r = self.run_script(RETRO, env=self._env())
         self.assertIn("コメント整合の起動の申告の食い違い `comment-accuracy-mismatch` が 40%（2/5）", r.stdout)
         self.assertNotIn("計測マーカー `comment-accuracy-mismatch`", r.stdout)
         dev = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["comment_accuracy_deviation"]
         self.assertEqual(dev, {"mismatch": 2, "judged": 5})
+
+    def test_a_rare_mismatch_is_silent(self):
+        """10 回中 1 回（10%）では知らせず、2 回（20%）で知らせる."""
+        run = {"comment_accuracy_run": {"schema": 1, "agents": 0}, "tokens": {"window": "since-t0"}}
+        for bad, want in ((1, False), (2, True)):
+            with self.subTest(mismatch=bad):
+                self._events([dict(self._row(False, "no-signal"), **run,
+                                   measurement_gaps=["comment-accuracy-mismatch"] if i < bad else [])
+                              for i in range(10)])
+                out = self.run_script(RETRO, env=self._env()).stdout
+                self.assertEqual("コメント整合の起動の申告の食い違い `comment-accuracy-mismatch` が %d%%" % (bad * 10) in out, want)
 
 
 class RetroMdPolishTest(RetroFixture):
@@ -10731,6 +10828,17 @@ class RetroMdPolishTest(RetroFixture):
                  for t in json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)["tiers"]}
         self.assertEqual(tiers["high/small"], 4, "包む agent かコメント推敲の agent を体数に足していない")
         self.assertEqual(tiers["high/large"], 2, "旧形のコメント推敲を体数に足している")
+
+    def test_total_agents_ignores_a_launched_that_is_not_a_positive_count(self):
+        for launched in (None, True, -1, "2", 0):
+            with self.subTest(launched=launched):
+                self._events([{"effort": "high", "measurement_gaps": [], "size_tier": "small", "duration_fleet_min": 10,
+                               "agents": {"explorer": 0, "reviewer": 2},
+                               "builtin_review": {"fired": True, "launched": launched}}])
+                r = self.run_script(RETRO, "--json", env=self._env())
+                self.assertEqual(r.returncode, 0, r.stderr)
+                tiers = {t["key"]: t["agents_median"] for t in json.loads(r.stdout)["tiers"]}
+                self.assertEqual(tiers["high/small"], 2)
 
     def test_builtin_skip_is_out_of_scope_for_the_layer_denominators(self):
         """組み込みに置き換えた self-review の `builtin`（層が無い）は設計上の非該当。分母に入れない（#691）."""
