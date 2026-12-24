@@ -658,6 +658,14 @@ class Helpers(unittest.TestCase):
         block = {"content": [{"text": "a"}, {"type": "image"}, "x", {"text": "b"}]}
         self.assertEqual(self.mod.tool_result_text(block), "a\n\nb")
 
+    def test_the_end_of_a_substitution_skips_quoted_and_escaped_parentheses(self):
+        """`$(` の中身を渡し、対応する `)` の次の位置を期待する。`)` は、その位置の手前に置いた."""
+        for inside in ("echo a)", "echo ab)", "echo ')' b)", "echo '(' b)", 'echo ")" b)', 'echo "(" b)',
+                       "echo \\) b)", "echo \\( b)", "echo (a) b)"):
+            with self.subTest(inside=inside):
+                self.assertEqual(self.mod.substitution_end(inside + " tail) x", 0), len(inside))
+        self.assertIsNone(self.mod.substitution_end("echo ')'", 0))
+
     def test_routine_needs_every_word_routine(self):
         self.assertEqual(self.mod.form_of("commit push"), "routine")
         self.assertEqual(self.mod.form_of("commit の前に直して"), "text")
