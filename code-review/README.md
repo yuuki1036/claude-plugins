@@ -85,12 +85,17 @@ review / self-review の間、プロンプトの上に 1 行で進み具合を�
 
 ## mod: self-review と review-guide を済ませたか（プロンプトの上の帯）
 
-今のブランチで self-review と review-guide を済ませたかを 1 行で出す。例: `レビュー: self-review 済み（後に変更あり） · review-guide 未`
+今のブランチで self-review と review-guide を済ませたかを 1 行で出す。例: `⚠ self-review ×2（変更後は未実施） · ✓ review-guide（読み合わせで 3 ファイル +12 −4）`
+
+- 印は `✓`（済み・最新）/ `⚠`（変更後は未実施・その後にコミットあり・照合できない）/ `○`（未実施）。`×2` はそのブランチで self-review を回した回数
+- dev-workflow が有効なら、動作確認の帯と同じ行に並ぶ（Claude Code が帯の並べ替えに対応している版。幅が足りなければ折り返す）。無ければこの行だけで出る
 
 - 記録は作業ツリーごとの git dir にある 2 つのファイル。self-review は publish（`scripts/publish-review-event.sh`）が `claude-self-review.json` に、review-guide は `scripts/guide-order.sh` が `claude-review-guide.json` に書く。どちらもレビューした内容の tree とブランチを持つ
-- 記録した tree と今の作業ツリーを `git diff --quiet` で比べる（`--staged` の self-review は index と比べる）。同じなら「済み」、違えば「済み（後に変更あり）」、tree が消えて比べられなければ「照合できない」。tree を作れなかった review-guide の記録は head を比べ、違えば「済み（後にコミットあり）」。branch を持たない古い版の記録は、どのブランチのものか分からないので使わない（回し直すと出る）。未追跡のファイルは比べない
+- 記録した tree と今の作業ツリーを `git diff --quiet` で比べる（`--staged` の self-review は index と比べる）。同じなら `✓`、違えば「変更後は未実施」、tree が消えて比べられなければ「照合できない」。tree を作れなかった review-guide の記録は head を比べ、違えば「その後にコミットあり」。branch を持たない古い版の記録は、どのブランチのものか分からないので使わない（回し直すと出る）。未追跡のファイルは比べない
+- 回数はブランチごとに数える（直近に回した 20 本分）。回数を持たない古い記録はそれ自体を 1 回と数え、次に回すと `×2` になる
+- 読み合わせで入れた変更は、締めのとき `guide-order.sh --close` が記録に足す。読み合わせの前からあった未追跡のファイルと、プラグインが `.claude/` に書く状態のファイルは数えない。締めた後は、締めた時点の内容と比べる（読み合わせで入れた修正は「変更後は未実施」に数えない）
 - 別のブランチの記録は使わない。どちらの記録も無ければ出さず、片方だけなら他方を「未」と出す
-- 読み直すのはセッションの開始と、main のターンの終わり。「隠す」で消え、どちらかを回し直すとまた出る。実装: `hooks/review-state.tsx`
+- 読み直すのはセッションの開始と、main のターンの終わり。「隠す」で消え、どちらかを回し直すか、読み合わせを締めるとまた出る。実装: `hooks/review-state.tsx`
 
 ## mod: `/review-retro`（振り返り集計をモデルを呼ばずに出す）
 

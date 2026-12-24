@@ -422,6 +422,14 @@ class CcVersionWatchRecordTest(_WatchBase):
                                 "lastReportPath": os.path.join("reports", "r.md")})
         self.assertEqual(self.kv(self.check("--current", "2.1.349").stdout)["status"], "unchanged")
 
+    def test_a_japanese_report_name_stays_readable_in_the_record(self):
+        report = self.state_dir / "調査.md"
+        report.write_text("x", encoding="utf-8")
+        r = self.run_watch("record", "--state-dir", str(self.state_dir), "--version", "2.1.349",
+                           "--report", str(report))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("調査.md", (self.state_dir / "cc-catch-up-unattended.json").read_text(encoding="utf-8"))
+
     def test_the_catch_up_state_is_left_byte_for_byte(self):
         state = self.write("cc-catch-up-state.json", _valid_state())
         before = state.read_bytes()
@@ -570,6 +578,14 @@ class FeatureRefsTest(_RepoBase):
     def rows(d: dict) -> list[tuple[str, list[str], list[str | None]]]:
         return [(i["version"], i["terms"], [p["plugin"] for p in i["plugins"]]) for i in d["items"]]
 
+    def test_an_unreadable_file_does_not_borrow_the_text_of_the_previous_one(self):
+        self.plugin("a", "`ListAgents` を引く\n")
+        self.plugin("b", "")
+        path = self.root / "repo" / "b" / "skills" / "s" / "SKILL.md"
+        path.unlink()
+        path.symlink_to(self.root / "missing.md")
+        self.assertEqual(self.rows(self.refs()), [("2.1.12", ["ListAgents"], ["a"])])
+
     def test_an_item_about_a_tool_lists_the_plugins_that_name_it(self):
         self.plugin("hubby", "`ListAgents` を引く\n")
         self.plugin("other", "何も頼らない\n")
@@ -578,6 +594,13 @@ class FeatureRefsTest(_RepoBase):
         self.assertEqual(d["items"][0]["text"], "Fixed long ListAgents results hiding sessions")
         self.assertEqual(d["items"][0]["plugins"][0]["files"], [os.path.join("hubby", "skills", "s", "SKILL.md")])
         self.assertEqual((d["depends"], d["covered_to"]), (1, "2.1.12"))
+
+    def test_only_list_lines_under_a_version_are_items(self):
+        self.plugin("p", "`ListAgents` を引く\n")
+        log = ("- ListAgents before any version\n## 2.1.12\n\nListAgents in a paragraph\n- Fixed `ListAgents`\n"
+               "## Notes\n- ListAgents outside a version\n")
+        self.assertEqual([(i["version"], i["text"]) for i in self.refs(changelog=log)["items"]],
+                         [("2.1.12", "Fixed `ListAgents`")])
 
     def test_a_repo_that_names_nothing_has_no_section(self):
         self.plugin("other", "GitHub に push する。SessionStart hook は ${CLAUDE_PLUGIN_ROOT} を使う\n")
