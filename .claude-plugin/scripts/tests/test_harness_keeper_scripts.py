@@ -494,6 +494,14 @@ class BuiltinCallersTest(_WatchBase):
         self.put("p/skills/s/SKILL.md", "/code-review high\n")
         self.assertEqual(self.callers(), (0, []))
 
+    def test_an_unreadable_file_is_not_counted_with_the_text_of_the_previous_one(self):
+        self.put("a/skills/s/SKILL.md", "/code-review high --max-findings all\n")
+        self.put("b/skills/s/SKILL.md", "")
+        path = self.root / "repo" / "b" / "skills" / "s" / "SKILL.md"
+        path.unlink()
+        path.symlink_to(self.root / "missing.md")
+        self.assertEqual(self.callers(), (1, [os.path.join("a", "skills", "s", "SKILL.md")]))
+
     def test_changelog_and_readme_are_not_callers(self):
         self.put("p/CHANGELOG.md", "--max-findings all\n")
         self.put("p/README.md", "--include-nits\n")
@@ -942,6 +950,46 @@ class AppToolsTest(_RepoBase):
                 self.record.write_text(raw, encoding="utf-8")
                 self.assertEqual(self.compare(1, {self.A: self.DEF, self.B: self.DEF}).returncode, 2)
                 self.assertEqual(self.record.read_text(encoding="utf-8"), raw)
+
+
+class CcVersionWatchContractTest(_WatchBase):
+    """呼び出し元（SKILL.md の手順）が exit code と stderr で分岐するための約束."""
+
+    def test_a_second_check_works_when_the_reports_dir_is_already_there(self):
+        self.write("cc-catch-up-unattended.json", {"schema_version": 1, "lastReportedVersion": "2.1.348"})
+        for n in (1, 2):
+            with self.subTest(run=n):
+                r = self.check("--current", "2.1.349")
+                self.assertEqual((r.returncode, self.kv(r.stdout).get("status")), (0, "changed"), r.stderr)
+
+    def test_the_reason_ls_files_failed_is_told(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        (repo / ".git").write_text("gitdir: /nonexistent\n", encoding="utf-8")
+        r = self.run_watch("builtin-callers", "--repo", str(repo))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("/nonexistent", r.stderr)
+        # git を引けない PATH では git の stderr が無いので、スクリプトが理由を補う
+        r = self.run_watch("builtin-callers", "--repo", str(repo), env=self.env(PATH=str(self.bin)))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("git が無い", r.stderr)
+
+    def test_a_call_without_a_needed_argument_is_a_usage_error(self):
+        report = self.state_dir / "r.md"
+        report.write_text("x", encoding="utf-8")
+        record = ("record", "--state-dir", str(self.state_dir))
+        for args, missing in (((), "cmd"), ((*record, "--report", str(report)), "--version"),
+                              ((*record, "--version", "2.1.349"), "--report")):
+            with self.subTest(missing=missing):
+                r = self.run_watch(*args)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("required: " + missing, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+        self.assertFalse((self.state_dir / "cc-catch-up-unattended.json").exists())
+
+    def test_help_succeeds_and_an_unknown_option_does_not(self):
+        self.assertEqual(self.run_watch("--help").returncode, 0)
+        self.assertEqual(self.run_watch("check", "--no-such-option").returncode, 2)
 
 
 if __name__ == "__main__":
