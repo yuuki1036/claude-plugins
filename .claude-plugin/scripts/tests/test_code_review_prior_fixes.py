@@ -259,6 +259,15 @@ class PriorFixesTest(PriorFixesFixture):
         self.prior("clear")
         self.assertEqual(self.match().splitlines()[1:], ["recorded=2 in_diff=1", self.LEFT_ROW])
 
+    def test_recording_a_new_fix_drops_the_fixes_of_the_previous_round(self):
+        """直し残しと新しい修正が混ざる回は、新しい回の記録に置き換える."""
+        self.record([self.FIX_B])
+        new = dict(self.FIX_A, line=30, title="新しい修正")
+        self.assertEqual(self.record([dict(self.FIX_A, remaining=["残り"]), new]).stdout.splitlines(),
+                         ["recorded=2", "partial=1"])
+        self.write("src/other.ts", "y\n")
+        self.assertNotIn("src/other.ts", self.match())
+
     def test_recording_only_what_was_left_keeps_the_unreviewed_fixes(self):
         """直した指摘が 0 件の回に直し残しの理由だけを書き換えても、まだ見直していない修正は残る."""
         self.record([dict(self.FIX_A, remaining=["残り"]), self.FIX_B])
