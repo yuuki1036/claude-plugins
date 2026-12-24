@@ -145,7 +145,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 
 ### 加算
 
-- CLAUDE.md に明示的に記載あり: **+20**
+- CLAUDE.md に明示的に記載あり: **+20**（CLAUDE.md が指す規約の文書の行を引用した `claude-md-compliance` の指摘を含む。`[解釈が分かれる]` の付いた指摘には足さない（下の適用順序の手順 4 で 75 に止める） — 足すと、誤読かもしれない指摘が 95 になって本文に出る / GitHub issue #774）
 - 複数エージェントが同一指摘を検出: **+15**（反証レイヤーの `confirmed` verdict もこの発火源として扱う。同時成立でも +15 は一度だけ＝二重計上しない）
 - git blame で過去に同様の修正あり: **+15**
 - **指摘冒頭に `[re-flag: @<既指摘者>]` タグあり**（review skill のみ、PR 行単位 review comment で既指摘 かつ diff で未修正）: **+15**
@@ -157,7 +157,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 
 ### 減算
 
-- テストコードでの指摘: **-10**
+- テストコードでの指摘: **-10**（テストの書き方を決めた規約の行を引用した `claude-md-compliance` の指摘には掛けない）
 - コメントアウトされたコード: **-20**
 - 自動生成コード: **-30**
 - セッションコンテキストの設計判断と一致する指摘: **-30**
@@ -201,7 +201,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 1. reviewer が付与した base confidence を取得
 2. **反証 verdict の反映**（反証レイヤー = review の Phase 5.9 が動いた場合のみ。self-review の 4.9 は GitHub issue #691、review の 5.9 は #712 で外したので、今はどちらでも動かない。下記「反証レイヤーの verdict 反映」を参照）。**高 severity の `refuted` はここで delta を適用せず注記のみ付与**して以降に進む。verdict が無い指摘は no-op
 3. 上記の加算・減算をすべて適用（独立に加算、最後に合算）
-4. **未検証クランプ**: `[unverified: ...]` タグ付きの指摘は confidence を `min(値, 75)` に制限
+4. **未検証クランプ**: `[unverified: ...]` か `[解釈が分かれる]` のタグ付きの指摘は confidence を `min(値, 75)` に制限
 5. **好みベース・拡張提案の上限クランプ**: 根拠が個人的好みのみの指摘と、`[extension: ...]` タグ付きの指摘は confidence を `min(値, 40)` に制限（未検証クランプと両方該当するときはこちらが優先）
 6. 0-100 にクランプ
 7. severity と組み合わせて報告マトリクスでフィルタ。**このとき high-risk surface フラグ付きの指摘には surface-aware 閾値（CRITICAL 70+ / MAJOR 85+）を適用する**（surface 判定は `### surface-aware 閾値` の「high-risk surface の判定」。手順 2〜6 の precision 機構は不変で、緩和はこの手順 7 の一点のみ）。**実効報告閾値が `MINOR` の回は MINOR 行を 80+ で通す**（上の「実効報告閾値が MINOR の回」。こちらも手順 7 だけで効かせる）

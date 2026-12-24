@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。Step 3.2 の再レビューの引数と「範囲の行が無ければ旧版」の判定は、code-review の self-review の Step 6（`skills/self-review/references/step-6.md`）「6. レポート出力」の範囲の行と prior-fixes-guide.md「4.」の形を要約したもの。正本が変わったら Step 3.2 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @3b606efb -->
+<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @4560a810 -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @2abcf151 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @8dd3bf2d -->
 # Quality Review — Generator-Verifier Loop（Phase 6 の詳細手順）
 
 Phase 6 の手順（`skills/feature-dev/references/phase-6.md`）は「self-review へ委譲 → 致命指摘を auto-fix ループで潰す」の骨格だけを持つ。本ファイルは (1) self-review 出力の構造化 findings 消費契約（dual format）と、(2) Generator-Verifier ループの初期化・実行・集計の読み方の手順を持つ。ループの判断（対象の選別・delta・regression・予算・範囲外の変更）は `scripts/gv-loop.py` が持つ。Phase 6 Step 2 / Step 3 から参照される。
@@ -45,7 +45,7 @@ Determine `max_iterations` based on `${CLAUDE_EFFORT}`:
 | `xhigh` | 3 |
 | `max` | 3 |
 
-上限は往復（修正して再レビューする回数）に掛かり、対象の件数には掛からない。組み込みの important は、self-review が Issue の典拠で外した・下げたものを除いてループに入る（2 回目以降は delta の外の対象が、行番号の無い対象はどの回も `deferred` に回る）。1 回の再レビューの費用は、組み込みの `/code-review high` 1 回（GitHub issue #691 の比較で、組み込みを直接呼んだ回の平均約 1.2 USD。プラン枠で回したときの API 単価での換算）、それを包む agent（opus・high）1 体、仕様ソースがある回は仕様整合の reviewer 1 体、コメントか挙動を変えた回はコメント整合の reviewer 1 体、コメントを変えた回はコメント推敲の agent 1 体ぶん。上限は費用のためではなく、修正が次の指摘を生む連鎖を止めるためにある（GitHub issue #310）。値は旧構成（1 回 11〜13 USD）のときから変えていない。費用が下がっても連鎖の起きやすさは変わらない。2 回目以降で上限の回は `action=ask` で利用者に聞く。同じ表は Phase 6.9 の回し直しの上限も兼ねる。
+上限は往復（修正して再レビューする回数）に掛かり、対象の件数には掛からない。組み込みの important は、self-review が Issue の典拠で外した・下げたものを除いてループに入る（2 回目以降は delta の外の対象が、行番号の無い対象はどの回も `deferred` に回る）。1 回の再レビューの費用は、組み込みの `/code-review high` 1 回（GitHub issue #691 の比較で、組み込みを直接呼んだ回の平均約 1.2 USD。プラン枠で回したときの API 単価での換算）、それを包む agent（opus・high）1 体、仕様ソースがある回は仕様整合の reviewer 1 体、コメントか挙動を変えた回はコメント整合の reviewer 1 体、CLAUDE.md が規約の文書を指す回は規約整合の reviewer 1 体、コメントを変えた回はコメント推敲の agent 1 体ぶん。上限は費用のためではなく、修正が次の指摘を生む連鎖を止めるためにある（GitHub issue #310）。値は旧構成（1 回 11〜13 USD）のときから変えていない。費用が下がっても連鎖の起きやすさは変わらない。2 回目以降で上限の回は `action=ask` で利用者に聞く。同じ表は Phase 6.9 の回し直しの上限も兼ねる。
 
 If `max_iterations == 0`, skip Step 3 and proceed to Step 4. Otherwise record the loop's starting point (the working tree right after the initial self-review):
 
@@ -94,7 +94,7 @@ Repeat the following until `action=stop`:
 5. **Re-review**: `Skill code-review:self-review` を再呼び出し。引数:
    - `--since=<since>`（`review` が出した `since=` の値。直前の修正の前の tree で、self-review はその後の変更（delta）を主に見る / GitHub issue #313）
    - `--prior-findings=<prior_findings>`（`review` が出した `prior_findings=` の値。self-review は範囲を絞っても前回の対象を確認対象に戻す）。`since=unavailable` の回は `--since` も `--prior-findings` も付けない（diff 全体を見る）
-   - `--focus` / `--exclude` は付けない（組み込みには効かず、仕様整合・コメント整合・コメント推敲を外すだけになる。範囲は `--since` / `--prior-findings` で絞る / #313）
+   - `--focus` / `--exclude` は付けない（組み込みには効かず、仕様整合・コメント整合・規約整合・コメント推敲を外すだけになる。範囲は `--since` / `--prior-findings` で絞る / #313）
    - `--embed`（loop 中も AskUserQuestion を skip させる）
    - `--rereview`（修正を確かめる再レビューの申告。計測で初回のレビューと分けて数えさせる。構成は変わらない（self-review の step-1.md）/ GitHub issue #296）
    - `--spec=<BDD_SPEC_PATH>`（`BDD_SPEC_PATH` があるとき。初回と同じ照合元を渡す。仕様整合の reviewer は delta を主に読む）

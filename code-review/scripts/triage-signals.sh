@@ -530,6 +530,8 @@ agents_md_list() {
 # セクションが丸ごと空になり、reviewer の CLAUDE.md 準拠観点が入力なしで走る。
 # xargs は入力のクォートを解釈するため、`it's.ts` のようなパスで
 # `unterminated quote` を起こし、以降のファイルが丸ごと処理されない
+{
+if [ -f "$WT/.claude/CLAUDE.md" ]; then echo ".claude/CLAUDE.md"; fi
 printf '%s\n' "$CLASSIFIED" | cut -f4 | while IFS= read -r p; do
   [ -n "$p" ] && dirname -- "$p"
 done | sort -u | while read -r d; do
@@ -539,9 +541,11 @@ done | sort -u | while read -r d; do
   until [ "$d" = . ] || [ "$d" = / ]; do
     [ -f "$WT/$d/AGENTS.md" ] && echo "$d/AGENTS.md"
     [ -f "$WT/$d/CLAUDE.md" ] && echo "$d/CLAUDE.md"
+    [ -f "$WT/$d/.claude/CLAUDE.md" ] && echo "$d/.claude/CLAUDE.md"
     d=$(dirname "$d")
   done
-done | sort -u
+done
+} | sort -u
 if [ -f "$WT/AGENTS.md" ]; then echo "AGENTS.md"; fi
 if [ -f "$WT/CLAUDE.md" ]; then echo "CLAUDE.md"; fi
 }
@@ -796,6 +800,19 @@ if [ -n "$RULES_MD" ]; then printf '%s\n' "$RULES_MD"; fi
 if [ -n "$RULES_UNREADABLE" ]; then
   echo "## rules-unreadable"
   printf '%s\n' "$RULES_UNREADABLE"
+fi
+
+echo "## rule-docs"
+# AGENTS.md / CLAUDE.md が指す規約の文書の候補（GitHub issue #774 / 読み方は `rule-docs-guide.md`）。
+# 0 件と失敗を分けるため、節は毎回出す。`## delta` は AGENTS_MD を上書きするので、その前に置く
+if RULE_DOCS=$({ printf '%s\n' "$AGENTS_MD"; printf '%s\n' "$CLASSIFIED" | with_kinds | cut -f6 | sed "s/^/$(printf '\t')/"
+                  # with_kinds は rename を移動先だけにする。規約を dir の外へ移した変更を拾うため、移動元も渡す
+                  sed -n "s/^rename from /$(printf '\t')/p" "$OUT"; } \
+    | python3 "$HERE/lib/rule_links.py" links "$WT" --active-rules "$RULES_MD" 2>&1); then
+  echo "rule_docs=ok"
+  printf '%s\n' "$RULE_DOCS"
+else
+  printf 'rule_docs=failed\t%s\n' "$(printf '%s\n' "$RULE_DOCS" | tail -n 1 | tr -d '\000-\037' | cut -c1-200)"
 fi
 
 echo "## host-deps"

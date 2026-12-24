@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.192.0] - 2026-12-24
+
+### Added
+
+- **review と self-review に、CLAUDE.md が指す規約の文書と diff を照合する reviewer（規約整合 / claude-md-compliance）を足した**（GitHub issue #774）。組み込みの `/code-review` は CLAUDE.md の本文にある規約を見るが、リンク先の文書を読むとは限らず、規約を `docs/rules/` などに分けた repo では違反が素通りしていた。`triage-signals.sh` の新しい節 `## rule-docs` が、変更ファイルに効く CLAUDE.md / AGENTS.md のリンク先から規約の文書の候補を出す（`scripts/lib/rule_links.py`）。置き場所と名前で決められない候補は、オーケストレーターが前後の文を読んで決める。規約の文書を指していない repo では起動せず、起動しなかった理由と採らなかった候補をレポートに 1 行出す。条件と渡し方の正本は `references/rule-docs-guide.md`
+  - 既存の係を広げなかった理由: 組み込みの `/code-review` には回ごとの指示を渡せない。コメント整合の reviewer は起動条件（コメントか挙動の変更）が合わず、読む文書も違う
+  - 外し方: `--exclude claude-md-compliance` で起動しない（self-review）。やめるときは `## rule-docs` を読む起動条件の行を消せば、ほかの層はそのまま動く
+- コメント推敲が、CLAUDE.md が指すコメントの規約を読み、規約に反する文面を提案しなくなった（GitHub issue #774）。単独で起動した `/comment-polish` も同じ。推敲の 2 観点は変えていない
+- 計測に `claude_md_compliance`（起動したか・しなかった理由）と `claude_md_compliance_run`（体数・トークン・所要時間）を足した（GitHub issue #774）。申告と transcript が食い違う回は `measurement_gaps` に `claude-md-compliance-mismatch` を立てる。`review-retro.sh` は起動した回数と理由の内訳を出す
+
+### Changed
+
+- self-review のスコープの判定（Issue に記録された範囲と決定に照らして外す・下げる）を、規約整合の指摘にも当てる（GitHub issue #774）。レポートの節の名前は「スコープで外した・下げた指摘」に変えた。review も同じ
+
 ## [2.191.4] - 2026-12-23
 
 ### Fixed

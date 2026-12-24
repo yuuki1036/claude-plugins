@@ -2,7 +2,7 @@
 name: self-review
 description: >
   組み込みの /code-review を中核に、仕様整合・推敲・計測を足すセルフレビュー。
-  組み込みの指摘を severity×confidence マトリクスに写し、Issue・spec との食い違いは spec-compliance の reviewer が見る。
+  組み込みの指摘を severity×confidence マトリクスに写し、Issue・spec との食い違いは spec-compliance の reviewer が、CLAUDE.md が指す規約の文書との食い違いは claude-md-compliance の reviewer が見る。
   トリガー: 「セルフレビュー」「/self-review」「自分の変更を確認」「コミット前にチェック」
   引数: [base branch] [--staged] [--focus <観点>] [--exclude <観点1,観点2>] [--embed] (省略時は自動検出)
 effort: high
@@ -17,7 +17,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。「前提」の節の effort の説明（実行時の `${CLAUDE_EFFORT}` が体数と起動に効かず、agent の effort は high に固定すること）は orchestration-guide.md `## 5` の effort 設計意図を要約したもの。正本が変わったら「前提」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @f400db1c -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @583c2628 -->
 
 # Self Review
 
@@ -36,13 +36,13 @@ allowed-tools:
 組み込みの `/code-review` は Claude Code に同梱の skill（`code-review`）で、手順は Claude Code が持つ（公開 docs: https://code.claude.com/docs/en/code-review-local ）。self-review はそれを subagent（包む agent）から Skill tool で 1 回呼び、戻った指摘を写す。
 
 - **組み込みが見るもの**: target の差分の正しさのバグと、CLAUDE.md の規約に反する箇所。指摘の severity は Important / Pre-existing / Nit の 3 つ。Opus 5.5 以降では max 未満の effort で Pre-existing と Nit を既定で隠すので、`--include-nits --include-pre-existing` で出させる。target を省くと origin の既定ブランチから先の commit と未コミットの変更を見るが、Opus 5 の medium・high では upstream と比べて push 済みの commit を飛ばす。target には PR 番号・ブランチ名・パス・revision range（`a...b`）を渡せる（範囲の決め方は `scripts/builtin-target.sh`）
-- **組み込みに届かないもの**: Issue・session-context・`--spec` の仕様、前回の指摘、`--focus` / `--exclude`。仕様との食い違いは spec-compliance の reviewer（仕様ソースがある回だけ）が、コードとコメントの食い違いは comment-accuracy の reviewer（コメントか挙動を変えた回だけ / GitHub issue #701）が、文面の推敲はコメント推敲と Markdown 推敲の agent が見る
+- **組み込みに届かないもの**: Issue・session-context・`--spec` の仕様、CLAUDE.md が指す先の規約の文書（読むとは限らない）、前回の指摘、`--focus` / `--exclude`。仕様との食い違いは spec-compliance の reviewer（仕様ソースがある回だけ）が、コードとコメントの食い違いは comment-accuracy の reviewer（コメントか挙動を変えた回だけ / GitHub issue #701）が、規約の文書との食い違いは claude-md-compliance の reviewer（CLAUDE.md が規約の文書を指す回だけ / GitHub issue #774）が、文面の推敲はコメント推敲と Markdown 推敲の agent が見る
 - **実測した挙動**（2026-12-17）: subagent から呼ぶと組み込みは fork で動き、包む agent の下の孫として transcript に残る。target にブランチ名だけを渡すと、そのブランチと origin/HEAD の差だけを見る。複数のパスを空白区切りで渡すと、そのパスを見て ok を返した
 - 組み込みの指示文は repo に写さない（Claude Code の版で変わる。挙動は公開 docs と実測で書く）
 
 ## コスト×精度パイプライン設計（採用/不採用）
 
-コスト×精度の 10 原則のうち **採用: 2（2 軸スコア化 = 組み込みの指摘と仕様整合・コメント整合の指摘を confidence × severity マトリクスで同じ報告に並べる。**コメント推敲（B 系統）と Markdown 推敲は 2 軸を持たずマトリクスを通さない別枠経路** / v2.45.0・v2.131.0）/ 4（モデルルーティング = 包む agent・仕様整合・コメント整合・コメント推敲・Markdown 推敲はどれも opus）/ 8（外部オラクル = Step 1.7 の機械層先行実行。**プロジェクトが `.claude/review-oracles.sh` で宣言したときのみ**。宣言が無ければ no-op で、コマンドはプラグイン側で推測しない / v2.69.0・ADR-20260817170000）/ 9（構造化受け渡し = 包む agent は組み込みの戻り値の JSON 配列を囲みに入れて改変せずに返す）**。**捨てた**: 1（ファネル）・3（段階予算）・7（敵対的独立検証）は組み込みの中にあり、中身は公開 docs に無いので self-review 側で持たない。5（暴走ガード）は反復・起票を持たない単発レビューのため不要（例外は包む agent で、Skill を 1 回だけ呼び Agent は起動しない）。6（証拠ラダー）は指摘蓄積・昇格の責務を failure-journal に委ねた。10（確信度フィールド化）は組み込みが確信度を返さないので、写し替えの固定値で置く（Step 4）。
+コスト×精度の 10 原則のうち **採用: 2（2 軸スコア化 = 組み込みの指摘と仕様整合・コメント整合・規約整合の指摘を confidence × severity マトリクスで同じ報告に並べる。**コメント推敲（B 系統）と Markdown 推敲は 2 軸を持たずマトリクスを通さない別枠経路** / v2.45.0・v2.131.0）/ 4（モデルルーティング = 包む agent・仕様整合・コメント整合・規約整合・コメント推敲・Markdown 推敲はどれも opus）/ 8（外部オラクル = Step 1.7 の機械層先行実行。**プロジェクトが `.claude/review-oracles.sh` で宣言したときのみ**。宣言が無ければ no-op で、コマンドはプラグイン側で推測しない / v2.69.0・ADR-20260817170000）/ 9（構造化受け渡し = 包む agent は組み込みの戻り値の JSON 配列を囲みに入れて改変せずに返す）**。**捨てた**: 1（ファネル）・3（段階予算）・7（敵対的独立検証）は組み込みの中にあり、中身は公開 docs に無いので self-review 側で持たない。5（暴走ガード）は反復・起票を持たない単発レビューのため不要（例外は 2 つ。包む agent は Skill を 1 回だけ呼び Agent を起動しない。規約整合は 1 体・規約の文書 10 件・リンク 1 段で止める）。6（証拠ラダー）は指摘蓄積・昇格の責務を failure-journal に委ねた。10（確信度フィールド化）は組み込みが確信度を返さないので、写し替えの固定値で置く（Step 4）。
 
 ## 設計原則: Generator と分離された Evaluator
 
@@ -52,13 +52,13 @@ self-review は `dev-workflow:git-commit-helper`（Generator: 変更を生成・
 2. 指摘事項を修正
 3. `/git-commit-helper` でコミット
 
-包む agent と仕様整合・コメント整合の reviewer も同じ思想で、どれも別コンテキストで diff を読み、オーケストレーターの推論を受け取らない。
+包む agent と仕様整合・コメント整合・規約整合の reviewer も同じ思想で、どれも別コンテキストで diff を読み、オーケストレーターの推論を受け取らない。
 
 ## 前提
 
 - **実行時 `${CLAUDE_EFFORT}` は体数にも起動にも効かない**（2026-12-10 決定 / #655）。オーケストレーター本人の思考量にだけ効き、payload の `effort` に記録するだけ:
   - **skill frontmatter の `effort`** — オーケストレーター（メインループ）の既定値。agent には効かない
-  - 包む agent・仕様整合とコメント整合の reviewer・推敲の agent の effort は spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない。正本: orchestration-guide.md `## 5`）。組み込みの effort は args の先頭の `high` で渡す
+  - 包む agent・仕様整合・コメント整合・規約整合の reviewer・推敲の agent の effort は spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない。正本: orchestration-guide.md `## 5`）。組み込みの effort は args の先頭の `high` で渡す
 
 ## 実行手順
 
@@ -72,6 +72,7 @@ self-review は `dev-workflow:git-commit-helper`（Generator: 変更を生成・
 | `orchestration-measurement.md` | **publish の直前**（Step 6.4） |
 | `orchestration-optional-flows.md` | 訂正の伝播前ガード（Step 7）/ embed mode（Step 6.5）の**適用条件を満たしたとき** |
 | `md-polish-guide.md` | Markdown 推敲を**起動すると決まったとき**（Step 2。self-review 限定） |
+| `rule-docs-guide.md` | ダイジェストの `## rule-docs` に**候補の行があるとき**か、`## prior-fixes` に観点 `claude-md-compliance` の行があるとき。`rule_docs=failed` の回は 5 節だけ（Step 2。規約整合の起動判定） |
 | `design-review-guide.md` | ダイジェストの `## decision-docs` に**doc の行があるとき**（Step 2。決定系 doc の design-review 委譲） |
 
 self-review では `isolation: "worktree"` を使わない等の差分は orchestration-guide `## 0` を参照。
@@ -88,7 +89,7 @@ self-review では `isolation: "worktree"` を使わない等の差分は orches
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-2.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
-### 3. 一括発行（組み込みを包む agent + 仕様整合 + コメント整合 + 推敲）
+### 3. 一括発行（組み込みを包む agent + 仕様整合 + コメント整合 + 規約整合 + 推敲）
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/self-review/references/step-3.md` を Read する（手順・分岐・次の Step はそのファイルにある。見出しだけで進めない）。
 
