@@ -831,6 +831,14 @@ class JournalLocationTest(unittest.TestCase):
         self.assertIn("特定できない", self.journal_dir_stderr(wt))
         self.assertEqual(self.journal_dir_stderr(src), "")
 
+    def test_a_known_main_checkout_is_not_reported_as_unknown(self):
+        self.init_repo()
+        wt = self.add_worktree()
+        self.put_ledger(self.repo, 1, "main")
+        for cwd in (self.repo, wt):
+            with self.subTest(cwd=cwd.name):
+                self.assertEqual(self.journal_dir_stderr(cwd), "")
+
     def lookup_raw(self, cwd: Path) -> subprocess.CompletedProcess:
         return subprocess.run([BASH, str(LOOKUP)], cwd=cwd, capture_output=True, text=True,
                               timeout=60, env=isolated_env())
@@ -1071,6 +1079,43 @@ class JournalLocationTest(unittest.TestCase):
                 before = path.read_text(encoding="utf-8").count("\n")
                 self.assertEqual(self.diagnose(start), 0)
                 self.assertEqual(path.read_text(encoding="utf-8").count("\n"), before + 1)
+
+    def test_diagnose_procedure_prefers_the_root_that_has_records(self):
+        """worktree からは、サブディレクトリに候補だけ、根に記録があれば、retro が読む根の台帳に書く."""
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        wt = self.add_worktree()
+        for d in (self.repo / "pkg", wt / "pkg"):
+            d.mkdir()
+        root = self.put_empty_ledger(self.repo)
+        (root / "journal.jsonl").write_text(occ("2026-08-19T00:00:00Z", "alpha") + "\n", encoding="utf-8")
+        sub = self.put_empty_ledger(self.repo / "pkg") / "candidates.jsonl"
+        sub.write_text('{"verdict":null}\n', encoding="utf-8")
+        self.assertEqual(self.diagnose(wt / "pkg"), 0)
+        self.assertEqual(sub.read_text(encoding="utf-8"), '{"verdict":null}\n')
+        self.assertEqual((root / "candidates.jsonl").read_text(encoding="utf-8").count("\n"), 1)
+
+    def test_diagnose_procedure_skips_the_parent_of_a_separate_git_dir(self):
+        """--separate-git-dir の worktree では、git dir の隣にある無関係な台帳に書かない."""
+        src, wt = self.dir / "src", self.dir / "wt"
+        self.git("init", "-q", f"--separate-git-dir={self.dir / 'sgd'}", str(src))
+        self.commit_by_claude(src)
+        self.git("worktree", "add", "-q", "--detach", str(wt), cwd=src)
+        unrelated, own = self.put_empty_ledger(self.dir), self.put_empty_ledger(wt)
+        self.assertEqual(self.diagnose(wt), 0)
+        self.assertEqual((unrelated / "candidates.jsonl").read_text(encoding="utf-8"), "")
+        self.assertEqual((own / "candidates.jsonl").read_text(encoding="utf-8").count("\n"), 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限を無視して書ける")
+    def test_diagnose_procedure_says_why_when_no_ledger_is_writable(self):
+        self.init_repo()
+        self.commit_by_claude(self.repo)
+        candidates = self.put_empty_ledger(self.repo) / "candidates.jsonl"
+        candidates.chmod(0o444)
+        p = subprocess.run([BASH, str(CANDIDATE), "HEAD", "x"], cwd=self.repo, capture_output=True, text=True,
+                           timeout=60, env=isolated_env())
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("書ける台帳がありません", p.stderr)
 
     def test_diagnose_procedure_ignores_inherited_git_dir(self):
         self.init_repo()
