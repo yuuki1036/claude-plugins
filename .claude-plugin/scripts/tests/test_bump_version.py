@@ -15,8 +15,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -338,6 +340,89 @@ class VnextAgreesWithResidualCheckTest(BumpVersionSandbox):
         live = "\n".join(vq.INLINE_CODE_RE.sub("", line) for _, line in vq._iter_unfenced_lines(lines))
         self.assertNotIn("vNEXT", live, "置換されない形は検査側も鳴らさない（偽陽性の禁止）")
         self.assertEqual(errors, [])
+
+
+class PinNoticeTest(BumpVersionSandbox):
+    """版上げで pin の正本の節が変わったら、打ち直しが要ることを出力で知らせる（GitHub issue #730）."""
+
+    COMMAND = "--update-ssot-pins"
+
+    def _pin(self, rel: str, canonical: str, anchor: str, section: str) -> None:
+        digest = hashlib.sha256(section.encode("utf-8")).hexdigest()[:8]
+        self._write(rel, f"<!-- SSOT: {self.PLUGIN}/{canonical}#{anchor} @{digest} -->\n\n# 写し\n")
+
+    def test_a_pin_on_a_resolved_section_is_listed(self):
+        self._write("references/canon.md", "# 正本\n\n## 動く節\n\nこの挙動は vNEXT で入った\n\n## 動かない節\n\n本文\n")
+        self._pin("references/fresh.md", "references/canon.md", "動かない節", "## 動かない節\n\n本文")
+        self._pin("references/copy.md", "references/canon.md", "動く節", "## 動く節\n\nこの挙動は vNEXT で入った")
+        self._commit_all()
+        r = self._bump("patch")
+        self.assertIn(f"{self.PLUGIN}/references/canon.md `動く節` <- {self.PLUGIN}/references/copy.md:1", r.stdout)
+        self.assertIn(self.COMMAND, r.stdout)
+        self.assertNotIn("前からずれている", r.stdout)
+        self.assertNotIn("版ラベル以外", r.stdout)
+        self.assertNotIn("書き込んだ後に", r.stdout)
+        self.assertNotIn("references/fresh.md", r.stdout)
+
+    def test_a_change_outside_the_pinned_section_stays_silent(self):
+        self._write("references/canon.md", "# 正本\n\n## 動かない節\n\n本文\n\n## 別の節\n\nvNEXT で入った\n")
+        self._pin("references/copy.md", "references/canon.md", "動かない節", "## 動かない節\n\n本文")
+        self._commit_all()
+        r = self._bump("patch")
+        self.assertIn("vNEXT を v1.2.4 に解決", r.stdout)
+        self.assertNotIn("pin", r.stdout)
+
+    def test_an_already_stale_pin_is_listed_apart(self):
+        """案内するコマンドは repo 全体に効くので、確認していない pin も見せる."""
+        self._write("references/canon.md", "# 正本\n\n## 動く節\n\nvNEXT で入った\n\n## 古い節\n\n直した本文\n")
+        self._pin("references/copy.md", "references/canon.md", "動く節", "## 動く節\n\nvNEXT で入った")
+        self._pin("references/old.md", "references/canon.md", "古い節", "## 古い節\n\n直す前の本文")
+        self._commit_all()
+        moved, _, stale = self._bump("patch").stdout.partition("前からずれている")
+        self.assertIn("references/copy.md:1", moved)
+        self.assertNotIn("references/old.md", moved)
+        self.assertIn("references/old.md:1", stale)
+        self.assertNotIn("references/copy.md", stale)
+
+    def test_a_pin_whose_content_also_changed_is_marked(self):
+        self._write("references/canon.md", "# 正本\n\n## 動く節\n\n上限は 5 回（vNEXT で変更）\n")
+        self._pin("references/copy.md", "references/canon.md", "動く節", "## 動く節\n\n上限は 3 回")
+        self._commit_all()
+        self.assertIn("references/copy.md:1（版ラベル以外も変わっている）", self._bump("patch").stdout)
+
+    def test_a_new_pin_with_the_dummy_hash_is_listed_without_the_mark(self):
+        self._write("references/canon.md", "# 正本\n\n## 動く節\n\nvNEXT で入った\n")
+        self._write("references/copy.md", f"<!-- SSOT: {self.PLUGIN}/references/canon.md#動く節 @00000000 -->\n\n# 写し\n")
+        self._commit_all()
+        out = self._bump("patch").stdout
+        self.assertIn("references/copy.md:1", out)
+        self.assertNotIn("版ラベル以外", out)
+
+    def test_a_self_reference_is_not_listed(self):
+        self._write("references/self.md", f"<!-- SSOT: {self.PLUGIN}/references/self.md#節 @00000000 -->\n\n# 題\n\n## 節\n\nvNEXT で入った\n")
+        self._commit_all()
+        self.assertNotIn("SSoT pin", self._bump("patch").stdout)
+
+    def test_dry_run_lists_the_pin_without_writing(self):
+        canon = self._write("references/canon.md", "# 正本\n\n## 動く節\n\nvNEXT で入った\n")
+        self._pin("references/copy.md", "references/canon.md", "動く節", "## 動く節\n\nvNEXT で入った")
+        self._commit_all()
+        r = self._bump("patch", "--dry-run")
+        self.assertIn("references/copy.md:1", r.stdout)
+        self.assertIn("版上げを書き込んだ後に", r.stdout)
+        self.assertIn("vNEXT", canon.read_text())
+
+    def test_a_missing_validator_does_not_fail_the_bump(self):
+        self._commit_all()
+        lone = self.root / "lone"
+        lone.mkdir()
+        shutil.copy(SCRIPT, lone / SCRIPT.name)
+        r = subprocess.run(["bash", str(lone / SCRIPT.name), self.PLUGIN, "patch"],
+                           cwd=self.root, capture_output=True, text=True, env=self._env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("SSoT pin を調べられなかった", r.stdout)
+        plugin_json = self.root / self.PLUGIN / ".claude-plugin" / "plugin.json"
+        self.assertEqual(json.loads(plugin_json.read_text())["version"], "1.2.4")
 
 
 class VnextHeadingTest(BumpVersionSandbox):
