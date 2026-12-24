@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""feature-dev 同梱スクリプトの CLI 境界テスト（導入判定 plugin-enabled.sh は正本 .claude-plugin/lib/ を叩く）.
+"""feature-dev 同梱スクリプトの CLI 境界テスト（導入判定 plugin-enabled.sh は正本 .claude-plugin/lib/ を叩く。GvLoopFirstLineTest だけ関数も直接呼ぶ）.
 
 有効判定を誤ると、無効化したプラグインの skill を呼びに行く（有効と誤認）か、project だけで
 有効化したプラグインを使わない（取りこぼし）。以前の判定は `$HOME/.claude/settings.json` に
@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -1226,13 +1227,8 @@ class ExplorationFileTest(unittest.TestCase):
             self.assertNotIn(".feature-dev-exploration.md", text, f"{name} がパスを書き下ろしている")
 
 
-class GvLoopTest(unittest.TestCase):
-    """`gv-loop.py` — G-V ループを delta の中だけで続け、範囲外の変更を数える（GitHub issue #310）.
-
-    実測ではループが収束しなかった: Fix Mode が対象外の指摘まで直し（34 件・17 件）、再レビューが
-    diff 全体から新しい指摘を拾ってループを延ばした。**ループを延ばす条件（delta の中・前回の対象の残存）と、
-    延ばさない条件（delta の外 → deferred）の境界**を厚く見る。
-    """
+class GvLoopBase(unittest.TestCase):
+    """使い捨ての repo で `gv-loop.py` を回す土台."""
 
     LINES = 60
 
@@ -1300,6 +1296,15 @@ class GvLoopTest(unittest.TestCase):
     def start(self, max_iterations: int, *items: tuple, missing: tuple = ()) -> dict:
         self.assertEqual(self.run_loop("init", "--max", str(max_iterations))["loop"], "initialized")
         return self.review(*items, missing=missing)
+
+
+class GvLoopTest(GvLoopBase):
+    """`gv-loop.py` — G-V ループを delta の中だけで続け、範囲外の変更を数える（GitHub issue #310）.
+
+    実測ではループが収束しなかった: Fix Mode が対象外の指摘まで直し（34 件・17 件）、再レビューが
+    diff 全体から新しい指摘を拾ってループを延ばした。**ループを延ばす条件（delta の中・前回の対象の残存）と、
+    延ばさない条件（delta の外 → deferred）の境界**を厚く見る。
+    """
 
     def test_initial_review_targets_blockers_and_confident_criticals(self):
         got = self.start(3, ("BLOCKER", 10, "a.txt", 5, "security"), ("CRITICAL", 90, "a.txt", 20, "bug-detection"),
@@ -2092,6 +2097,50 @@ class GvLoopTest(unittest.TestCase):
         self.review()
         self.run_loop("summary")
         self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), before)
+
+
+class GvLoopFirstLineTest(GvLoopBase):
+    """1 行目の指摘は「行のある指摘」。行の無い指摘（line 0）と混ぜると、別の指摘を捨てるか、regression の候補の印を余分に付ける.
+
+    印の中身が空かどうかは CLI の出力に出ず、1 行目と line 0 の組は両方の順で比べるので、関数を直接読み込んで呼ぶ。
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        spec = importlib.util.spec_from_file_location("gv_loop", GV_LOOP)
+        cls.lib = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.lib)
+
+    @staticmethod
+    def target(line: int, title: str) -> dict:
+        return {"file": "a.txt", "line": line, "focus": "security", "title": title,
+                "fingerprint": f"a.txt:{line}:security"}
+
+    def test_a_lineless_finding_is_not_the_one_on_the_first_line(self):
+        first, lineless = self.target(1, "same words"), self.target(0, "same words")
+        self.assertFalse(self.lib.same_finding(first, lineless))
+        self.assertFalse(self.lib.same_finding(lineless, first))
+        self.assertTrue(self.lib.same_finding(lineless, self.target(0, "same words")))
+
+    def test_a_reworded_finding_on_the_first_line_is_the_same_one(self):
+        self.assertTrue(self.lib.same_finding(self.target(1, "before"), self.target(1, "after")))
+        items = self.lib.unique_items([self.target(1, "before"), self.target(1, "after")])
+        self.assertEqual([(i["line"], i["title"]) for i in items], [(1, "before")])
+
+    def test_without_a_fixed_finding_there_is_no_candidate_mark(self):
+        lineless = self.target(0, "new")
+        self.assertEqual(self.lib.mark_regression_candidate(lineless, [], []), lineless)
+        marked = self.lib.mark_regression_candidate(lineless, [self.target(3, "fixed")], [])
+        self.assertEqual(marked["regression_of"], [{"fingerprint": "a.txt:3:security", "title": "fixed"}])
+
+    def test_a_deferred_finding_on_the_first_line_is_neither_a_candidate_nor_grouped(self):
+        self.start(3, ("BLOCKER", 70, "a.txt", 40, "bug-detection"))
+        self.edit(40)
+        self.review(("BLOCKER", 70, "a.txt", 1, "bug-detection"))
+        summary = self.run_loop("summary")
+        self.assertEqual([r[1] for r in self.rows(summary, "deferred")], ["a.txt:1:bug-detection"])
+        self.assertEqual(self.rows(summary, "regression_candidate"), [])
+        self.assertEqual(self.rows(summary, "deferred_group"), [])
 
 
 class GvLoopProcedureTest(unittest.TestCase):
