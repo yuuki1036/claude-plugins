@@ -71,17 +71,60 @@ export function verificationPath(dir: string, branch: string): string {
 
 const FLAG_TEXT: Record<string, string> = { 'verified-snap': 'snap を実施', 'verified-local': '目視したと申告' }
 
-/** 帯の 1 行。記録も印も無ければ null */
-export function verifyLine(b: VerifyBand): string | null {
-  const r = b.record
-  if (r === null) {
+const TREE_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
+
+export type TestRecord = { tree: string; at: string; runs: { tool: string; result: string }[] }
+
+/** scripts/test-run-record.sh が書く claude-test-run.json。別のブランチのもの・読めないものは null */
+export function parseTestRecord(text: string, branch: string): TestRecord | null {
+  let r: Record<string, unknown> | null = null
+  try {
+    r = JSON.parse(text) as Record<string, unknown> | null
+  } catch {
+    return null
+  }
+  if (r === null || typeof r !== 'object' || r.schema !== 1 || r.branch !== branch) return null
+  if (typeof r.tree !== 'string' || !TREE_RE.test(r.tree) || !Array.isArray(r.runs)) return null
+  const runs = (r.runs as ({ tool?: unknown; result?: unknown } | null)[]).flatMap(x =>
+    typeof x?.tool === 'string' && typeof x.result === 'string' ? [{ tool: x.tool.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 40), result: x.result }] : [],
+  )
+  return runs.length === 0 ? null : { tree: r.tree, at: typeof r.at === 'string' ? r.at : '', runs }
+}
+
+/** 帯の 1 項目。印は ✓ 済み / ✗ 失敗 / ⚠ 変更後は未確認・実行できなかった（blocked）・照合できない / • 実施したが合否の記録が無い / ○ 未 */
+export type BandPart = { mark: '✓' | '✗' | '⚠' | '•' | '○'; text: string }
+
+function withNotes(text: string, notes: string[]): string {
+  const n = notes.filter(s => s !== '')
+  return n.length === 0 ? text : `${text}（${n.join(' · ')}）`
+}
+
+function screenPart(b: VerifyBand): BandPart | null {
+  const committed = b.isCommittedAfter ? 'その後にコミットあり' : ''
+  if (b.record === null) {
     if (b.flag === '') return null
     const text = FLAG_TEXT[b.flag]
-    if (text === undefined) return '動作確認: 未'
-    const notes = ['記録なし', b.isUiChangedAfter ? 'その後に UI の変更あり' : '', b.isCommittedAfter ? 'その後にコミットあり' : '']
-    return `動作確認: ${text}（${notes.filter(s => s !== '').join('・')}）`
+    if (text === undefined) return { mark: '○', text: '画面 未' }
+    return { mark: b.isUiChangedAfter ? '⚠' : '•', text: withNotes(`画面 ${text}`, ['記録なし', b.isUiChangedAfter ? 'その後に UI の変更あり' : '', committed]) }
   }
-  const head = `動作確認: 済み${r.result === '' ? '' : ` ${r.result}`}${b.isCommittedAfter ? '（その後にコミットあり）' : ''}`
+  const { result, env } = b.record
   const isUnverified = b.flag === 'unverified' || b.isUiChangedAfter
-  return [head, r.env, isUnverified ? 'UI の変更が未確認' : ''].filter(s => s !== '').join(' · ')
+  // 確認した内容をコミットしただけでも head は進むので、コミットだけなら ✓ のまま注記する
+  const mark = result === 'fail' ? '✗' : isUnverified || result === 'blocked' ? '⚠' : result === '' ? '•' : '✓'
+  return { mark, text: withNotes(`画面 ${result === '' ? '済み' : result}`, [isUnverified ? 'UI の変更が未確認' : '', committed, env]) }
+}
+
+function testPart(t: NonNullable<VerifyBand['tests']>): BandPart {
+  const has = (r: string) => t.runs.some(x => x.result === r)
+  const result = has('fail') ? 'fail' : t.runs.every(x => x.result === 'pass') ? 'pass' : ''
+  // 失敗したときは、失敗した道具だけを出す
+  const tools = [...new Set(t.runs.filter(x => result !== 'fail' || x.result === 'fail').map(x => x.tool))]
+  const stale = t.check === 'fresh' ? '' : t.check === 'changed' ? '変更後は未実施' : '照合できない'
+  const mark = result === 'fail' ? '✗' : stale !== '' ? '⚠' : result === 'pass' ? '✓' : '•'
+  return { mark, text: withNotes(`自動テスト ${result === '' ? '実施' : result}`, [result === '' ? '合否は不明' : '', stale, tools.join(' · ')]) }
+}
+
+/** 帯に並べる項目。記録も印も無ければ空 */
+export function verifyParts(b: VerifyBand): BandPart[] {
+  return [screenPart(b), b.tests === null ? null : testPart(b.tests)].filter((p): p is BandPart => p !== null)
 }
