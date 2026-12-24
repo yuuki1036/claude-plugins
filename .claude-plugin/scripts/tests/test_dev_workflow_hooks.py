@@ -779,7 +779,7 @@ class CommandMatchTest(HookTestCase):
         "cat > f <<'EOF'\n{g}\nEOF", "cat > f <<\\EOF\n{g}\nEOF", "cat <<-DOC\n\t{g}\n\tDOC",
         'echo "$(cat <<\'EOF\'\nit\'s\n{g}\nEOF\n)"',
         "echo ${x:-; {g}}", 'echo "${x:-; {g}}"', "echo $[1; {g}]", "echo `# {g}` a", "cat <<A \\\n b\n{g}\nA",
-        "cat <<'A B'\n{g}\nA B", "xargs -I{} echo {g}", 'echo "a; {g}"',
+        "cat <<'A B'\n{g}\nA B", "cat<<EOF\n{g}\nEOF", "cat <<1\n{g}\n1", "xargs -I{} echo {g}", 'echo "a; {g}"',
         "cat <<EOF\n{g}\nEOF", "cat <<EOF\n\\$({g})\nEOF", "cat <<'EOF'\n$({g})\nEOF", "cat <<EOF)\n{g}\nEOF)", "a=(x\n{g}\n)", "echo 'a' \"b\n{g}\"",
     )
 
@@ -1006,6 +1006,17 @@ class PrCreateCheckTest(HookTestCase):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self._run(cmd))
                 self.assertPasses(self._run(cmd))
+
+    def test_ready_alone_is_not_told_the_creation_route(self):
+        """gh pr ready は PR を作らないので、pr-creator を通るようには言わない."""
+        self.entries = [self.human("Ready にして")]
+        self.assertPasses(self._run("gh pr ready 12"))
+        self.assertFired(self._run("gh pr create"), "pr-creator")
+
+    def test_ready_confirmed_together_with_create_is_not_asked_again(self):
+        self._config('{"pr_draft_default": true}')
+        self.assertDenied(self._run("gh pr create --fill && gh pr ready"))
+        self.assertPasses(self._run("gh pr ready"))
 
     def test_escaped_multibyte_does_not_slip_through(self):
         self._config('{"pr_draft_default": true}')
