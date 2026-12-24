@@ -84,7 +84,8 @@ def scalar(item: str) -> str:
     if item[:1] in ("'", '"'):
         end = item.find(item[0], 1)
         # エスケープは解かずに読めない形とする。`''` は閉じ引用符の後ろに文字が残るので分かる
-        if end < 0 or not re.fullmatch(r"\s*|\s+#.*", item[end + 1:]) or (item[0] == '"' and "\\" in item[1:end]):
+        if (end < 0  # mutation-ok: 1 文字目より後ろを探すので 0 は返らない
+                or not re.fullmatch(r"\s*|\s+#.*", item[end + 1:]) or (item[0] == '"' and "\\" in item[1:end])):
             raise Unreadable("引用符の囲みを読めない（`\\` と `''` のエスケープは扱わない）")
         return item[1:end]
     value = re.split(r"\s#", item, maxsplit=1)[0].strip()
@@ -115,7 +116,7 @@ def flow_items(text: str) -> list[str]:
         c = text[i]
         if c == "#" and (not buf or text[i - 1].isspace()):
             i = text.find("\n", i)
-            if i < 0:
+            if i < 0:  # mutation-ok: `i` は 1 から始まるので、そこから探して 0 は返らない
                 break
             continue
         if c in "'\"" and not buf:

@@ -408,7 +408,7 @@ for fpath, side in targets:
                                     for _tpl, _role in ROLE_TEMPLATES:
                                         if _tpl in _prompt:
                                             agent_role.setdefault(blk.get("id"), _role)
-                                            break
+                                            break  # mutation-ok: 続けても setdefault が最初の役を残す
                                 # 最初に見た値を残す（#346）。blob は上で除いてあり、ここは発行元のキーを
                                 # 持たない行が同じ Agent 呼び出しを再掲したときの保険（上書きすると、その体が
                                 # `unresolved` に落ちる）
@@ -868,7 +868,7 @@ _layer_use = {k: {"turns": 0, "out": 0, "cw": 0, "cr": 0, "inp": 0, "t0": None, 
               for k in ("builtin", "wrapper", "spec_compliance", "comment_accuracy")}
 for agg in usage_by_msg.values():
     if not agg["side"]:
-        continue
+        continue  # mutation-ok: 最初のファイルが main で役を持たず、下の `_layer is None` が読み飛ばす
     _outside = [f for f in agg["files"] if f not in builtin_tree]
     if _outside:
         _layer = _LAYER_OF_ROLE.get(file_role.get(_outside[0]))

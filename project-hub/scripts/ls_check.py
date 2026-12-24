@@ -179,7 +179,8 @@ def cut_bare_url(raw: str, before: str) -> str:
             elif before.count(pair[0]) > before.count(ch) or not re.match(URL_GOES_ON, raw[i + 1:]):
                 raw = raw[:i]
                 break
-    if opened and opened[0] < len(raw):
+    if (opened and
+            opened[0] < len(raw)):  # mutation-ok: 位置が長さと同じなら、切っても raw は変わらない
         raw = raw[:opened[0]]
     return BARE_TAIL_RE.sub("", raw)
 
