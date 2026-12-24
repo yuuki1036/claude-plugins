@@ -780,7 +780,8 @@ class CommandMatchTest(HookTestCase):
         'echo "$(cat <<\'EOF\'\nit\'s\n{g}\nEOF\n)"',
         "echo ${x:-; {g}}", 'echo "${x:-; {g}}"', "echo $[1; {g}]", "echo `# {g}` a", "cat <<A \\\n b\n{g}\nA",
         "cat <<'A B'\n{g}\nA B", "cat<<EOF\n{g}\nEOF", "cat <<1\n{g}\n1", "xargs -I{} echo {g}", 'echo "a; {g}"',
-        "cat <<EOF\n{g}\nEOF", "cat <<EOF\n\\$({g})\nEOF", "cat <<'EOF'\n$({g})\nEOF", "cat <<EOF)\n{g}\nEOF)", "a=(x\n{g}\n)", "echo 'a' \"b\n{g}\"",
+        "cat <<EOF\n{g}\nEOF", "cat <<EOF\n\\$({g})\nEOF", "cat <<'EOF'\n$({g})\nEOF", "cat <<EOF)\n{g}\nEOF)", "cat <<EOF\nEOF)\n{g}\nEOF",
+        "a=(x\n{g}\n)", "echo 'a' \"b\n{g}\"",
     )
 
     #: 共通化の前に、commit の 3 つの hook の間で結果が割れていた形
@@ -922,6 +923,16 @@ class PrCreateCheckTest(HookTestCase):
             with self.subTest(entries=entries):
                 self.entries = entries
                 self.assertPasses(self._run("gh pr create --fill"))
+
+    def test_a_result_line_with_a_bare_string_is_still_judged(self):
+        url = "https://github.com/o/r/pull/3"
+        self.entries = [self.human("PR 作って"), self.skill("pr-creator"),
+                        {"message": {"role": "assistant", "content": [
+                            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "gh pr create"}}]}},
+                        {"message": {"role": "user", "content": [
+                            "text", {"type": "tool_result", "tool_use_id": "t1", "content": url}]}},
+                        *(self.human(t) for t in ("a", "b", "c", "もう 1 本 PR 作って"))]
+        self.assertFired(self._run("gh pr create"), "pr-creator")
 
     def test_revising_the_body_does_not_lose_the_route(self):
         """本文の直しをチャットで何度受けても、作るまでは pr-creator の続き."""
