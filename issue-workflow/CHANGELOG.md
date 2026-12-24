@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.23.3] - 2026-12-24
+
+### Fixed
+
+- knowledge・issue-create・issue-maintain が別のスキルの手順の途中から呼ばれた回に、結果を出した後も同じターンのまま呼び出し元の次の手順へ進むことを書いた（GitHub issue #715）。knowledge は issue-design の Phase 2、issue-create は start の Phase F5、issue-maintain は軽量フローの「報告」へ進む。issue-create で起票をやめた回は start の Phase F6 へ進む。単独で起動した回の終わり方は変えていない
+
 ## [1.23.2] - 2026-12-22
 
 ### Fixed

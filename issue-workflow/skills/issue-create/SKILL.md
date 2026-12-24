@@ -327,3 +327,5 @@ Phase 6 ステップ3 で本文を生成した後、ステップ4（ユーザー
    - adr-keeper → `adr-keeper:adr`（new モード。export 非対話 API は無いので通常起動。生成された ADR パスを Issue の「参考資料」に記録）
    - 「不要」→ 起動せず完了
    - fallback: 起動失敗時は warning を出し、Issue ファイルのまま完了する（spec 化は任意機能・フローを止めない）
+
+**start の Phase F4 から呼ばれた回は、この Phase を終えた後（skip した回も）、同じターンのまま start の Phase F5 へ進む**。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、ここで止まると作業準備の報告（F6）と進め方の決定（F7）が実行されない（GitHub issue #715）。進め方は、Phase 7 の 3 で「いいえ」と答えた回も F7 が決める。Issue ファイルを書かずに終えた回（Phase 0.7 の「中断」・Phase 2 の中止・入力の確認や Phase 6 の承認でやめた回など。Phase 2 の中止では init の案内も残す）は、起票しなかったことを 1 行で伝え、同じターンのまま start の Phase F6 へ進む。書き込みを止められて起票できなかった回は、start の F4 の 2 のとおり、先へ進まない。Phase 7 の 3 で feature-dev に引き継いだ回は、feature-dev の手順をそのまま続け、start には戻らない。単独で起動した回は、ここで終える。

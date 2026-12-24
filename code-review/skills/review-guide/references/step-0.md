@@ -21,11 +21,12 @@ if [ -z "$PR_NUMBER" ]; then
 fi
 ```
 
-- `FATAL:` が出たら（PR も base も決まらない）、base branch を指定して呼び直すよう案内して終了する
+- `base-branch.sh` が `FATAL:` を出したら（PR も base も決まらない）、base branch を指定して呼び直すよう案内して終了する。呼び出し元のフローの途中なら、同じターンのまま呼び出し元の「review-guide が失敗した回」の手順へ進む（GitHub issue #715）
 - 出力の `base_branch=` / `base_source=`（`arg` 引数指定 / `reflog` このブランチを作った起点 / `default` default branch へのフォールバック）/ `base_refresh=` は Step 5 のレポート冒頭の「base」行と読み順の記録にそのまま使う
 
 - **PR モード**（`PR_NUMBER` あり）: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-signals.sh" --pr "$PR_NUMBER"` で diff 収集とシグナル出力を得る
 - **base モード**（`BASE_REF` あり）: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-signals.sh" --base "$BASE_REF"`。この場合 Step 1 の PR コンテキストは無い。`## meta` の `diff_base=`（分岐点のコミット）と、stderr の `WARN: ⚠️ base:` をレポート冒頭の「base」行に使う
+- `triage-signals.sh` が `FATAL: diff が空` を出したら、base の誤りではなく「変更なし」とみなし、下の完了基準の `total_files` が 0 の回と同じに扱う（`git status --porcelain` に未追跡のファイルがあれば、それを見ていないことも伝える）
 - **diff 全文をメインコンテキストに載せない**。`triage-signals.sh` が diff をファイルへ保存し、`## meta` の `diff_file=` にパスが出る。**このパスの実値を控える**（シェル変数は Bash 呼び出し間で消える）
 
 出力の各セクション（`## files` = 分類 + review の種類 + 行数 / `## red-flags` `## surface` = リスク信号 / `## hunks` = core の関数コンテキスト / `## focus-signals` = 観点判定ヒット）を読む。**diff 全文の Read はしない**。
@@ -37,6 +38,6 @@ fi
 
 **ガイド非表示（`HIDE_GUIDE=1`）**: Step 1〜7 の工程は `WALKTHROUGH=1` の回と同じで、省くのは**表示とターンの区切りだけ**。精読の選抜・スレッドの組み立て・4 項目の執筆・読み順の記録（Step 5）・精読ごとの読解とレビュー観点への答え・修正（Step 6）・締めの判定（Step 7）を 1 つも飛ばさない。表示しない分、利用者が解説で見るはずだったもの（入れた修正の確かめ方と副作用・何で確かめたか・答えの出なかった問い）は締めに集めて出す。各 Step の差分はその Step に書く。
 
-**完了基準**: `diff_file` の実パス・`size_tier`・見出しに使う `## size` の値（`total_files` / `total_added` / `total_deleted` / `core_files` / `core_lines`）・`## files` の分類済みファイル一覧・PR/base モードの別・`WALKTHROUGH` と `HIDE_GUIDE` と `FIX_OK` が確定している。PR モードでは `META` の `baseRefName` と `headRefOid` の実値を控えている（Step 7 の 4. で変異テストの `<ref>` を手元の `HEAD` ではなく PR head から求める。シェル変数は Bash 呼び出し間で消える）。`## size` の `total_files` が 0 なら「変更なし」で終了。
+**完了基準**: `diff_file` の実パス・`size_tier`・見出しに使う `## size` の値（`total_files` / `total_added` / `total_deleted` / `core_files` / `core_lines`）・`## files` の分類済みファイル一覧・PR/base モードの別・`WALKTHROUGH` と `HIDE_GUIDE` と `FIX_OK` が確定している。PR モードでは `META` の `baseRefName` と `headRefOid` の実値を控えている（Step 7 の 4. で変異テストの `<ref>` を手元の `HEAD` ではなく PR head から求める。シェル変数は Bash 呼び出し間で消える）。`## size` の `total_files` が 0 なら「変更なし」で終了（呼び出し元のフローの途中なら、そう伝えて同じターンのまま呼び出し元の次の手順へ進む）。
 
 **次は Step 1**（SKILL.md に戻り、その見出しを見る）

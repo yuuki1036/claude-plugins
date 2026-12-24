@@ -38,4 +38,4 @@ if [ -f envs/.backend.env.worktree ]; then echo "WT_READY=1"; else echo "WT_READ
 - **Phase 5.3 / 5.5 は worktree の cwd で走らせる**。dev server の port は Step 2 で割り当てた値を使う（メイン側で動いている dev server を掴まない）
 - **Phase 6 は `code-review:self-review` のまま**。`code-review:review` は自前で `EnterWorktree` するため worktree の二重進入になる
 - **Phase 7 の Event Bus publish はメインリポジトリのルートへ書く**（worktree 相対に書くと teardown で worktree ごと消えるため）。根拠と実装（`--git-common-dir` の親をメインルートにする bash）は Phase 7 の publish 手順（`skills/feature-dev/references/phase-7.md`）が正本 — ここでは二重化せず、worktree 内で続行する回はその手順に従うことだけを押さえる
-- **worktree は Phase 7 で畳まない**（commit / PR が残っている）。後片付けは `code-review:self-review` の最終ステップ、または `dev-workflow:worktree-teardown` / `dev-workflow:worktree-gc` に委ねる
+- **worktree は Phase 7 で畳まない**（commit / PR が残っている）。後片付けは `dev-workflow:worktree-teardown` / `dev-workflow:worktree-gc` に委ねる

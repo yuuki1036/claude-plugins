@@ -163,12 +163,14 @@ DB クライアント（`psql` / `mysql` など）が permissions の deny や h
 
 ### Step 8: 完了レポート
 
-ユーザーに以下を提示して終了:
+ユーザーに以下を提示する:
 
 - worktree path / branch / worktree 名
 - 割当てた DB 名 / port (backend / frontend / db)
 - 書き出した env ファイル一覧
 - 起動コマンド例（env を読み込んだ状態で dev server を起動する手順）
+
+**別のスキルの手順の途中から呼ばれた回（feature-dev の Phase 4.8 など）は、提示した後も同じターンのまま呼び出し元の次の手順へ進む**。Step 1 で `main` か `worktree-ready` と判定してセットアップしなかった回も、判定結果を伝えて同じく進む。port の空きが無いなどのエラーで終えた回は、DB / port を分離できていないことと理由を伝えて同じく進む。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、提示だけして止まると、実装から後ろの手順が実行されない（GitHub issue #715）。単独で起動した回は、提示して終える。
 
 ## override 方法
 

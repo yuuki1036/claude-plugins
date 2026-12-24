@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.54.1] - 2026-12-24
+
+### Fixed
+
+- worktree-setup・worktree-teardown・git-commit-helper・pr-creator と ui-verify の snap が別のスキルの手順の途中から呼ばれた回に、報告の後も同じターンのまま呼び出し元の次の手順へ進むことを書いた（GitHub issue #715）。止まると、feature-dev の実装から後ろや、軽量フローの push と CI の確認、PR の作成が実行されない。git-commit-helper がコミットせずに止まった回（protected branch・利用者が断った・hook に止められた・変異テストを先に回す）は、push へ進まずに中断を報告する。利用者に聞いて答えを待つ回と、単独で起動した回の終わり方は変えていない
+
 ## [1.54.0] - 2026-12-24
 
 ### Added

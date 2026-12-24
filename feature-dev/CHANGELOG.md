@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.21] - 2026-12-24
+
+### Fixed
+
+- worktree の後片付けを self-review の最終ステップに委ねる説明を外した。self-review はフローの途中では worktree の削除を提案しない（GitHub issue #715）。`feature:implemented` の `files_changed` を base との分岐点から数えるようにした。コミットの後に publish すると 0 になっていた
+
 ## [2.33.20] - 2026-12-23
 
 ### Changed

@@ -158,6 +158,8 @@ date +%Y-%m-%d   # {CREATED_DATE} 用。epic.md / spec.md の last-validated に
 - 用語追加があれば all_spec.md を更新
 ```
 
+**別のスキルの手順の途中から呼ばれた回は、報告の後も同じターンのまま呼び出し元の次の手順へ進む**（feature-dev の Phase 1.3・issue-design の Phase 0.5・design-doc の Phase 1 など）。Phase 2 で「中止」が選ばれた回も、作らなかったことを 1 行で伝えて同じく進む。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、報告だけ書いて止まると、spec.md のパスを受け取る手順から後ろが実行されない（GitHub issue #715）。「次のアクション」は利用者への案内で、呼び出し元の手順の代わりではない。単独で起動した回は、この報告で終える。
+
 ---
 
 ## 処理フロー
@@ -190,7 +192,7 @@ date +%Y-%m-%d   # {CREATED_DATE} 用。epic.md / spec.md の last-validated に
 | `verb` | shortPath=true 時 yes | 動詞 |
 | `object` | shortPath=true 時 yes | 対象 |
 
-引数で全て埋まっていれば AskUserQuestion を発火せず非対話で実行する（feature-dev embed 用途）。
+引数で全て埋まっていれば AskUserQuestion を発火せず非対話で実行する（feature-dev embed 用途）。報告の後の進み方は Phase 7 に従う。
 
 ---
 
