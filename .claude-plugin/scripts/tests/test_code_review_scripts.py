@@ -3149,7 +3149,7 @@ class ReviewedTreePublishTest(ScriptTestBase):
 class SelfReviewRecordTest(ScriptTestBase):
     """publish が self-review の回だけ、作業ツリーの git dir に帯の記録を書く（GitHub issue #574）.
 
-    code-review の mod（review-state）はこの記録の tree と今の作業ツリーを比べて「済み / 後に変更あり」を出す。
+    code-review の mod（review-state）はこの記録の tree と今の作業ツリーを比べて「済み / 変更後は未実施」を出す。
     記録を誤ると帯が嘘をつく（別ブランチ・PR レビュー・dry-run の回を「済み」と出す）ので、書かない側を厚く見る。
     """
 
@@ -3177,6 +3177,48 @@ class SelfReviewRecordTest(ScriptTestBase):
                     {"schema": 1, "branch": "feat/x", "head": self.git_out("rev-parse", "HEAD"),
                      "reviewed_tree": self.TREE, "scope": scope})
                 self.assertRegex(data["reviewed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_counts_runs_per_branch(self):
+        """帯に出す回数（GitHub issue #685）。ブランチを行き来しても数え直さず、20 本を超えたら古いものから捨てる."""
+        size = "reviewed_tree=%s\n" % self.TREE
+
+        def run_on(branch: str) -> dict:
+            subprocess.run(["git", "checkout", "-qB", branch], cwd=self.root, check=True, env=self._env())
+            self._tree(size)
+            return json.loads(self.record_path().read_text(encoding="utf-8"))["runs"]
+
+        self.assertEqual(run_on("feat/x"), {"feat/x": 1})
+        self.assertEqual(run_on("feat/y"), {"feat/x": 1, "feat/y": 1})
+        self.assertEqual(run_on("feat/x"), {"feat/x": 2, "feat/y": 1})
+        many = {f"b{i}": 1 for i in range(20)}
+        for name, old, want in (
+                ("回数を持たない古い記録は 1 回と数える", {"schema": 1, "branch": "feat/x"}, {"feat/x": 2}),
+                ("別のブランチの古い記録", {"schema": 1, "branch": "feat/y"}, {"feat/y": 1, "feat/x": 1}),
+                ("上限", {"runs": many}, {**{f"b{i}": 1 for i in range(1, 20)}, "feat/x": 1}),
+                ("読めない値", {"runs": {"feat/x": "3", "a": True, "b": 0}}, {"feat/x": 1}),
+                ("形が違う", {"runs": [1]}, {"feat/x": 1}),
+                ("壊れた記録", None, {"feat/x": 1})):
+            with self.subTest(name):
+                self.record_path().write_text("{x" if old is None else json.dumps(old), encoding="utf-8")
+                self.assertEqual(run_on("feat/x"), want)
+
+    def test_failed_publish_is_not_counted(self):
+        """publish に失敗した回は同じ引数で publish し直すので、数えると 1 回の self-review が ×2 になる."""
+        subprocess.run(["git", "checkout", "-qB", "feat/x"], cwd=self.root, check=True, env=self._env())
+        size = "reviewed_tree=%s\n" % self.TREE
+        self._tree(size)
+        log = self.root / ".claude" / "events.jsonl"
+        log.unlink()
+        log.mkdir()
+        record = self.record_path()
+        record.write_text(json.dumps(dict(json.loads(record.read_text(encoding="utf-8")), reviewed_tree="b" * 40)))
+        with self.assertRaises(AssertionError):  # _tree は最後に events.jsonl を読む。書けていないので落ちる
+            self._tree(size)
+        data = json.loads(record.read_text(encoding="utf-8"))
+        self.assertEqual((data["runs"], data["reviewed_tree"]), ({"feat/x": 1}, self.TREE), "記録は書くが、回数は足さない")
+        log.rmdir()
+        self._tree(size)
+        self.assertEqual(json.loads(record.read_text(encoding="utf-8"))["runs"], {"feat/x": 2})
 
     def test_no_record_for_pr_review_or_without_a_tree(self):
         for text, plugin in (("reviewed_tree=%s\n" % self.TREE, "code-review:review"),

@@ -2719,6 +2719,92 @@ class GuideOrderTest(DiffBaseFixture):
         self.assertEqual(self.git("status", "--porcelain").stdout, " M mine.txt\n?? untracked.txt\n",
                          "本物の index を書き換えない")
 
+    def close(self) -> dict:
+        res = self.run_in(GUIDE_ORDER, "--close")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertRegex(res.stdout, r"^walkthrough=\{", "読み順を記録した回の出力と見分けがつく")
+        return json.loads((self.git_dir / "claude-review-guide.json").read_text(encoding="utf-8"))
+
+    def test_close_adds_what_the_walkthrough_changed(self):
+        """読み合わせの締めで、読み順を記録してから入れた変更と、締めた時点の tree を足す（GitHub issue #685）."""
+        (self.root / "mine.txt").write_text("ガイドの前の未コミットの変更\n")
+        (self.root / "old draft.txt").write_text("ガイドの前からある未追跡のファイル\n")
+        before = self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        closed = self.close()
+        self.assertEqual({k: closed["walkthrough"][k] for k in ("files", "added", "deleted", "tree")},
+                         {"files": 0, "added": 0, "deleted": 0, "tree": before["tree"]}, "ガイドの前の変更は数えない")
+        (self.root / "mine.txt").write_text("a\nb\nc\n")
+        (self.root / "draft.txt").write_text("1\n2\n")
+        (self.root / "bin.dat").write_bytes(b"\0\1")
+        self.git("add", "bin.dat", "old draft.txt")
+        self.git("commit", "-qam", "読み合わせの修正をコミットしても数える")
+        closed = self.close()
+        self.assertEqual({k: closed["walkthrough"][k] for k in ("files", "added", "deleted", "tree")},
+                         {"files": 3, "added": 5, "deleted": 1,
+                          "tree": self.git("rev-parse", "HEAD^{tree}").stdout.strip()})
+        self.assertRegex(closed["walkthrough"]["closed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual({k: v for k, v in closed.items() if k != "walkthrough"}, before, "ほかの欄は変えない")
+        self.assertEqual(self.git("status", "--porcelain").stdout, "?? draft.txt\n")
+        self.assertNotIn("walkthrough", self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt"),
+                         "ガイドを作り直したら、前の読み合わせは残さない")
+
+    def test_close_keeps_a_tree_that_matches_after_new_files_are_added(self):
+        """読み合わせで作ったファイルを git add・commit しただけで、帯が「変更後は未実施」にならない."""
+        self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        (self.root / "new.test").write_text("1\n")
+        w = self.close()["walkthrough"]
+        self.assertEqual((w["files"], w["added"]), (1, 1))
+        self.assertEqual(self.git("status", "--porcelain").stdout, "?? new.test\n", "本物の index を書き換えない")
+        self.git("add", "new.test")
+        self.assertEqual(w["tree_added"], self.git("write-tree").stdout.strip())
+
+    def test_close_does_not_count_plugin_state(self):
+        self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        state = self.root / ".claude"
+        (state / "verification").mkdir(parents=True)
+        for name in (".ui-verify-pending", "events.jsonl", "verification/x.md"):
+            (state / name).write_text("x\n")
+        self.assertEqual(self.close()["walkthrough"]["files"], 0)
+        (state / "settings.json").write_text("{}\n")
+        self.assertEqual(self.close()["walkthrough"]["files"], 1)
+
+    def test_close_counts_all_files_from_a_subdirectory_with_diff_relative(self):
+        (self.root / "sub").mkdir()
+        (self.root / "sub" / "b").write_text("1\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "sub")
+        self.git("config", "diff.relative", "true")
+        self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        (self.root / "mine.txt").write_text("2\n")
+        (self.root / "sub" / "b").write_text("2\n")
+        res = subprocess.run(["bash", str(GUIDE_ORDER), "--close"], cwd=self.root / "sub", env=scrub(),
+                             capture_output=True, text=True)
+        self.assertIn('"files":2', res.stdout, res.stderr)
+
+    def test_records_with_more_untracked_files_than_an_argument_holds(self):
+        many = self.root / ("d" * 100)
+        many.mkdir()
+        for i in range(12000):
+            (many / f"{i:0100d}").touch()
+        self.assertEqual(len(self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")["untracked"]), 12000)
+        self.assertEqual(self.close()["walkthrough"]["files"], 0)
+
+    def test_close_without_a_usable_record_writes_nothing(self):
+        out = self.git_dir / "claude-review-guide.json"
+        res = self.run_in(GUIDE_ORDER, "--close")
+        self.assertEqual((res.returncode, res.stdout, out.exists()), (1, "", False), res.stderr)
+        good = self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        for name, over in {"別のブランチ": {"branch": "other"}, "tree が無い": {"tree": ""}, "版違い": {"schema": 2},
+                           "tree が消えた": {"tree": "0" * 39 + "1"}}.items():
+            with self.subTest(name):
+                text = json.dumps(dict(good, **over))
+                out.write_text(text, encoding="utf-8")
+                res = self.run_in(GUIDE_ORDER, "--close")
+                self.assertEqual((res.returncode, res.stdout), (1, ""), res.stderr)
+                self.assertIn("WARN:", res.stderr)
+                self.assertEqual(out.read_text(encoding="utf-8"), text)
+        self.assertEqual(self.run_in(GUIDE_ORDER, "--close", "--read").returncode, 2)
+
     def test_each_option_may_come_last(self):
         """値を取る 3 つのオプションは、引数の末尾に置いても値を読む."""
         tail = {"--diff-base": self.init, "--base": "main", "--source": "arg"}
