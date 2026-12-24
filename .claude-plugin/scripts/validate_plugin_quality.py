@@ -94,6 +94,11 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
     comment-polish 連結（COMMENT-POLISH マーカーの数）は, Read 先の phase ファイル（`split_skill_files`）も
     SKILL.md の一部として見る
 
+  - hype-words: 文書（md）の地の文に煽りの語（HYPE_WORDS）が無いか. 語を例として挙げる書き方
+    （「」『』・行内コード・フェンスの中）は数えない. 対象は `_hype_word_docs` にある. README や docs だけの
+    変更では Stop hook の検査が走らないので, 止めるのは pre-commit と CI（GitHub issue #730.
+    入れた時点の検出は 0 件）.
+
 検査項目（warnings = 助言, exit code に影響しない）:
   - allowed-tools 最小性 (#14b): frontmatter 宣言ツールが本文で未言及（未使用候補）.
     Read/Write/Edit/Glob/Grep/Bash や MCP ツールは日本語表現・記述的言及の偽陽性が
@@ -277,6 +282,15 @@ SSOT_PIN_LOOSE_RE = re.compile(r"<!--\s*SSOT:")
 # （フェンス付きコードブロックは `_iter_unfenced_lines` 側で除外済み）.
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 SSOT_PIN_LEN = 8
+
+# 意味を足さずに強調だけする語. 普通の文でも使う語（「一気通貫」「シームレス」など）は偽陽性になるので入れない.
+HYPE_WORDS = ("本気で", "フル活用", "圧倒的", "徹底的")
+QUOTED_RE = re.compile(r"「[^「」]*」|『[^『』]*』")
+# 箇条書き・表の行・見出し・中身の無い引用ブロックの行. 閉じ忘れた引用が次の項目まで隠さないように区切る
+PROSE_BREAK_RE = re.compile(r"[-*+] |\d+[.)] |\||#{1,6} |>\s*$")
+HYPE_WORD_DOC_DIRS = (
+    "docs", ".claude-plugin", ".claude/adr", ".claude/designs", ".claude/rules", ".claude/skills", ".claude/commands",
+)
 
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)
 # `{{PLUGIN_ROOT}}` は agent が読むプロンプト側の書き方（読み替え先はオーケストレーターが渡す）
@@ -662,6 +676,50 @@ def pins_to_restamp(changes: dict[str, tuple[str, str]]) -> tuple[list[str], lis
         else:
             moved.append(entry)
     return moved, stale
+
+
+def _hype_word_docs() -> list[Path]:
+    """煽りの語を調べる md. eval の入力（`<plugin>/evals/` と fixture の中身）は文が試料なので外す."""
+    docs = [*ROOT.glob("*.md"), *(ROOT / "evals").glob("*.md"), *(ROOT / "evals/fixtures").glob("*/README.md")]
+    for d in HYPE_WORD_DOC_DIRS:
+        docs += (ROOT / d).rglob("*.md")
+    for manifest in ROOT.glob("*/.claude-plugin/plugin.json"):
+        plugin = manifest.parent.parent
+        docs += (p for p in plugin.rglob("*.md") if p.relative_to(plugin).parts[0] != "evals")
+    return _outside_nested_checkouts(sorted(set(docs)))
+
+
+def _prose_lines(text: str) -> list[tuple[int, str]]:
+    """フェンス・行内コード・引用を除いた (行 index, 本文). 行内コードと引用は, 同じ段落・項目の中なら改行をまたいでも除く."""
+    blocks: list[list[tuple[int, str]]] = []
+    for i, raw in _iter_unfenced_lines(text.splitlines()):
+        line = raw.strip()
+        if not blocks or not line or PROSE_BREAK_RE.match(line) or blocks[-1][-1][0] != i - 1:
+            blocks.append([])
+        blocks[-1].append((i, line))
+    out: list[tuple[int, str]] = []
+    for block in blocks:
+        body = _drop_keeping_lines(INLINE_CODE_RE, "\n".join(line for _, line in block))
+        # 入れ子の引用は内側から外す
+        while (unquoted := _drop_keeping_lines(QUOTED_RE, body)) != body:
+            body = unquoted
+        out += zip((i for i, _ in block), body.split("\n"))
+    return out
+
+
+def _drop_keeping_lines(pattern: re.Pattern[str], text: str) -> str:
+    return pattern.sub(lambda m: "\n" * m.group().count("\n"), text)
+
+
+def check_hype_words(errors: list[str]) -> None:
+    for path in _hype_word_docs():
+        for i, line in _prose_lines(read_text(path)):
+            for word in HYPE_WORDS:
+                if word in line:
+                    errors.append(
+                        f"[hype-words] 煽りの語「{word}」が地の文にある（消すか、何がどれだけかを書く。"
+                        f"語を例に挙げるなら「」か行内コードに入れる）: {path.relative_to(ROOT)}:{i + 1}"
+                    )
 
 
 def check_ssot_pins(errors: list[str], update: bool = False) -> int:
@@ -2802,6 +2860,7 @@ def main() -> int:
     check_test_collection(errors)
     check_duplicate_test_bodies(errors)
     check_ssot_pins(errors)
+    check_hype_words(errors)
     check_event_bus_sync(errors)
     check_shell_repo_local(errors)
     check_context_budget(warnings)
