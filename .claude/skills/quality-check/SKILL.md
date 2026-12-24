@@ -384,7 +384,7 @@ done
 
 description / トリガーフレーズの変更を検出しました。回帰の有無を確認するため、
 `python3 evals/runner.py --k 1 --report evals/reports/$(date +%Y%m%d-%H%M).md`
-の実行を推奨します。
+の実行を推奨します（有料。先に `python3 evals/runner.py --k 1 --estimate` で概算を確かめてください）。
 ```
 
 上の判定は未 push コミット（`origin/main..HEAD`）と working tree の両方を見る。`origin/main` が無い環境では `HEAD`（= working tree のみ）にフォールバックする。
@@ -392,6 +392,7 @@ description / トリガーフレーズの変更を検出しました。回帰の
 ### 手動呼び出し例
 
 ```bash
+python3 evals/runner.py --estimate                                  # 概算だけ（回す前に伝える）
 python3 evals/runner.py --k 1 --report evals/reports/smoke.md       # スモーク
 python3 evals/runner.py --report evals/reports/$(date +%Y%m%d).md   # 本番
 ```
