@@ -2095,6 +2095,12 @@ class RulesForPathsTest(unittest.TestCase):
         self.assertEqual(lib.expand_braces("{a,b,c,d}", 3), ["a", "b", "c"])
         self.assertEqual(len(lib.expand_braces("{a,b}" * 11)), lib.MAX_PATTERNS)
 
+    def test_a_rule_without_frontmatter_is_always_listed(self):
+        """本文に `paths:` と書いてあっても frontmatter ではない。空のファイルも止まらずに出す."""
+        self.rule("body.md", "# 規約\npaths: src/*.ts\n---\n")
+        self.rule("empty.md", "")
+        self.assertEqual(self.run_rules("docs/a.md"), [".claude/rules/body.md", ".claude/rules/empty.md"])
+
     def test_paths_are_read_as_yaml(self):
         """GitHub issue #756."""
         lib = self._lib()
