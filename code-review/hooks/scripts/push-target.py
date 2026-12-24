@@ -120,12 +120,12 @@ def main():
     for part in SPLIT.split(text):
         if part == "(":
             stack.append(here)
-            continue
+            continue  # mutation-ok: 抜けなくても、下の区切りの判定が同じ「(」を読み飛ばす
         if part == ")":
             here = stack.pop() if stack else here
-            continue
-        if SPLIT.fullmatch(part or "x"):
-            continue
+            continue  # mutation-ok: 抜けなくても、下の区切りの判定が同じ「)」を読み飛ばす
+        if SPLIT.fullmatch(part or "x"):  # mutation-ok: 区切りだけの部分は CD にも GIT_PUSH にも合わず、下の `if not m` が読み飛ばす
+            continue  # mutation-ok: 同上
         m = CD.match(part)
         if m:
             here = resolve(here, m.group(1), quoted) if m.group(1) else os.path.expanduser("~")

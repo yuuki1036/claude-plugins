@@ -812,7 +812,8 @@ declared_agents += sum(1 for f in ("recall_skeptic", "meta_reviewer", "md_polish
 _br_decl = payload.get("builtin_review")
 if isinstance(_br_decl, dict):
     _launched = _br_decl.get("launched")
-    if isinstance(_launched, int) and not isinstance(_launched, bool) and _launched > 0:
+    if (isinstance(_launched, int) and not isinstance(_launched, bool) and
+            _launched > 0):  # mutation-ok: 0 は足しても変わらない
         declared_agents += _launched
     if isinstance(payload.get("comment_polish"), dict) and payload["comment_polish"].get("fired") is True:
         declared_agents += 1
@@ -1438,8 +1439,10 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
             # 分解できない回も総数から引く
             for _k in ("agents_builtin", "agents_outside"):
                 _ab = disp.get(_k)
-                if (isinstance(measured, int) and not isinstance(measured, bool)
-                        and isinstance(_ab, int) and not isinstance(_ab, bool)):
+                if (isinstance(measured, int) and  # mutation-ok: measure-tokens.sh の `agents` と、引く 2 つの体数はいつも int（下の and も同じ）
+                        not isinstance(measured, bool)
+                        and isinstance(_ab, int) and  # mutation-ok: 同上
+                        not isinstance(_ab, bool)):
                     measured -= _ab
         # **差の大きさは gap に載せない**（`measurement_gaps` は識別子の配列という契約）。
         # 両フィールドが payload に残っているので、下流はいつでも引き算し直せる
@@ -1620,7 +1623,9 @@ if (is_builtin_core and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
         and isinstance(_tok_layers.get("builtin"), dict)):
     def _num(d, key):
         v = d.get(key) if isinstance(d, dict) else None
-        return v if isinstance(v, int) and not isinstance(v, bool) else None
+        is_count = (isinstance(v, int) and  # mutation-ok: measure-tokens.sh の値は int か None で、None はどちらでも None を返す
+                    not isinstance(v, bool))
+        return v if is_count else None
 
     def _kilo(d, key):
         v = _num(d, key)
@@ -1628,7 +1633,9 @@ if (is_builtin_core and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
 
     def _strs(d, key):
         v = d.get(key) if isinstance(d, dict) else None
-        return sorted({x for x in v if isinstance(x, str) and x}) if isinstance(v, list) else []
+        names = v if isinstance(v, list) else []
+        return sorted({x for x in names
+                       if isinstance(x, str) and x})  # mutation-ok: measure-tokens.sh の版とモデルは空でない文字列だけ
 
     def _usage(d):
         return {"agents": _num(d, "agents"), "turns": _num(d, "turns"),
