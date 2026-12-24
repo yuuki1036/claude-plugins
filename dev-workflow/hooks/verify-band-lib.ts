@@ -46,10 +46,16 @@ export function parseVerification(text: string, branch: string): Verification | 
   return { result: RESULTS.has(value('result')) ? value('result') : '', head, env: env.join(' · '), at: value('last_updated') }
 }
 
-/** `.claude/.ui-verify-pending` の 1 行目（ui-change-reminder.sh が書く 3 値）。それ以外は '' */
-export function parseFlag(text: string): string {
-  const v = (text.split(/\r?\n/)[0] ?? '').trim()
-  return v === 'unverified' || v === 'verified-local' || v === 'verified-snap' ? v : ''
+/** `.claude/.ui-verify-pending`（形の正本は scripts/ui-verify-flag.sh）。知らない状態は unverified に寄せる。古い形は branch が '' */
+export function parseFlag(text: string): { status: string; at: string; branch: string; head: string; changedAt: string } {
+  const [status = '', at = '', branch = '', head = '', changedAt = ''] = text.split(/\r?\n/).map(s => s.trim())
+  const isVerified = status === 'verified-local' || status === 'verified-snap'
+  return { status: isVerified ? status : 'unverified', at, branch, head, changedAt }
+}
+
+/** 今のブランチから見た印の状態。別のブランチの印と、ブランチの分からない印（古い形）は 'other-branch' */
+export function flagState(flag: { status: string; branch: string }, branch: string): string {
+  return flag.branch === branch ? flag.status : 'other-branch'
 }
 
 /** 記録の head が今の HEAD と同じか。短い sha が書かれることがあるので 7 桁以上の前方一致で見る */
@@ -63,12 +69,19 @@ export function verificationPath(dir: string, branch: string): string {
   return `${dir}/.claude/verification/${branch}.md`
 }
 
-const FLAG_TEXT: Record<string, string> = { unverified: '未', 'verified-snap': 'snap で済み', 'verified-local': '目視で済み' }
+const FLAG_TEXT: Record<string, string> = { 'verified-snap': 'snap を実施', 'verified-local': '目視したと申告' }
 
-/** 帯の 1 行。記録も flag も無ければ null */
+/** 帯の 1 行。記録も印も無ければ null */
 export function verifyLine(b: VerifyBand): string | null {
-  if (b.record === null) return b.flag === '' ? null : `動作確認: ${FLAG_TEXT[b.flag]}`
   const r = b.record
+  if (r === null) {
+    if (b.flag === '') return null
+    const text = FLAG_TEXT[b.flag]
+    if (text === undefined) return '動作確認: 未'
+    const notes = ['記録なし', b.isUiChangedAfter ? 'その後に UI の変更あり' : '', b.isCommittedAfter ? 'その後にコミットあり' : '']
+    return `動作確認: ${text}（${notes.filter(s => s !== '').join('・')}）`
+  }
   const head = `動作確認: 済み${r.result === '' ? '' : ` ${r.result}`}${b.isCommittedAfter ? '（その後にコミットあり）' : ''}`
-  return [head, r.env, b.flag === 'unverified' ? 'UI の変更が未確認' : ''].filter(s => s !== '').join(' · ')
+  const isUnverified = b.flag === 'unverified' || b.isUiChangedAfter
+  return [head, r.env, isUnverified ? 'UI の変更が未確認' : ''].filter(s => s !== '').join(' · ')
 }

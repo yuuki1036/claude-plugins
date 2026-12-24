@@ -203,8 +203,7 @@ E2E への昇格（`webapp-testing` / Playwright）時も、Playwright の `webS
 - 結果を報告する際は保存パスを file_path:line_number 形式ではなくプレーンパスで提示
 - **pending flag の更新**: PostToolUse hook が UI 変更検知時に作成する `.claude/.ui-verify-pending` を `verified-snap` ステータスで上書きする（verify / tune / snap のいずれも実行完了時点。verify で pass も fail も 0 件の回は上書きしない — (e)）。これにより commit 前の gate hook が黙る。
   ```bash
-  mkdir -p .claude
-  printf 'verified-snap\n%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .claude/.ui-verify-pending
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify-flag.sh" verified-snap
   ```
   pending flag は 3 値仕様（正本はここ）:
 
@@ -214,9 +213,15 @@ E2E への昇格（`webapp-testing` / Playwright）時も、Playwright の `webS
   | `verified-local` | ローカル目視済み。gate hook は黙る | 手動（撮影せず黙らせたいとき） |
   | `verified-snap` | snap 撮影済み。gate hook は黙る | ui-verify（verify / tune / snap の完了時。verify は pass か fail が 1 件以上の回だけ） |
 
+  印には状態のほかに、ブランチと書いた時点の HEAD も入る。ファイルへ直接書かず、必ずスクリプトで書く（ブランチの抜けた印は、確認済みとして扱われない）。読む側（gate hook と動作確認の帯）の扱い:
+  - 別のブランチの印と、ブランチの無い古い形の印は「未」とする。verify の記録がある回の帯は記録を出し、未コミットの UI の変更があれば「UI の変更が未確認」を添える。gate hook は、これらの印では未コミットの UI の変更が無ければ黙る（今のブランチの `unverified` では、変更の有無を見ずに知らせる）
+  - 確認の後に UI ファイルを変えても、コミットが進んでも「未」には戻さず、帯に添える。UI の変更は、記録があれば「UI の変更が未確認」、印だけなら「その後に UI の変更あり」。コミットは「その後にコミットあり」
+  - 印は作業ツリーに 1 つなので、別のブランチで UI を変えると、先のブランチの印は上書きされる。確認の直後にブランチを切った・改名したときも「未」になるので、同じ値をスクリプトで書き直す
+  - detached HEAD で付けた印は、同じコミットにいる間だけ有効
+
   撮影せず黙らせる場合は次を実行する:
   ```bash
-  printf 'verified-local\n%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .claude/.ui-verify-pending
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify-flag.sh" verified-local
   ```
 
 ## MCP Tool の使い方
