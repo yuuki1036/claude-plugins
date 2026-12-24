@@ -40,7 +40,9 @@ export type VerifyBand = {
   isCommittedAfter: boolean
   /** 印が確認済みになった後に UI ファイルを変えたか。記録のある回は、別のブランチから持ち込んだ未コミットの UI の変更も含む */
   isUiChangedAfter: boolean
-  /** ブランチ・記録・flag のどれかが変わったら、隠した帯をまた出す */
+  /** main の Bash で走らせた自動テストと、その後に変更があるか。このブランチの記録が無ければ null */
+  tests: { runs: { tool: string; result: string }[]; check: 'fresh' | 'changed' | 'unknown' } | null
+  /** ブランチ・記録・flag・自動テストの記録のどれかが変わったら、隠した帯をまた出す */
   key: string
 }
 

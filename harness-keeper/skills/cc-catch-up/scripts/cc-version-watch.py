@@ -183,7 +183,7 @@ def cmd_check(args):
         status = "first"
     elif version_tuple(base) == version_tuple(cur):
         status = "unchanged"
-    elif version_tuple(cur) < version_tuple(base):
+    elif version_tuple(cur) < version_tuple(base):  # mutation-ok: 同じ版は直前の分岐が受ける
         status = "downgraded"
     else:
         status = "changed"

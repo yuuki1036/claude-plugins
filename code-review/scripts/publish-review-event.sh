@@ -814,7 +814,8 @@ declared_agents += sum(1 for f in ("recall_skeptic", "meta_reviewer", "md_polish
 _br_decl = payload.get("builtin_review")
 if isinstance(_br_decl, dict):
     _launched = _br_decl.get("launched")
-    if isinstance(_launched, int) and not isinstance(_launched, bool) and _launched > 0:
+    if (isinstance(_launched, int) and not isinstance(_launched, bool) and
+            _launched > 0):  # mutation-ok: 0 は足しても変わらない
         declared_agents += _launched
     if isinstance(payload.get("comment_polish"), dict) and payload["comment_polish"].get("fired") is True:
         declared_agents += 1
@@ -1441,8 +1442,10 @@ elif os.environ.get("REVIEW_TOKENS_WANTED") == "1":
             # 分解できない回も総数から引く
             for _k in ("agents_builtin", "agents_outside"):
                 _ab = disp.get(_k)
-                if (isinstance(measured, int) and not isinstance(measured, bool)
-                        and isinstance(_ab, int) and not isinstance(_ab, bool)):
+                if (isinstance(measured, int) and  # mutation-ok: measure-tokens.sh の `agents` と、引く 2 つの体数はいつも int（下の and も同じ）
+                        not isinstance(measured, bool)
+                        and isinstance(_ab, int) and  # mutation-ok: 同上
+                        not isinstance(_ab, bool)):
                     measured -= _ab
         # **差の大きさは gap に載せない**（`measurement_gaps` は識別子の配列という契約）。
         # 両フィールドが payload に残っているので、下流はいつでも引き算し直せる
@@ -1624,7 +1627,9 @@ if (is_builtin_core and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
         and isinstance(_tok_layers.get("builtin"), dict)):
     def _num(d, key):
         v = d.get(key) if isinstance(d, dict) else None
-        return v if isinstance(v, int) and not isinstance(v, bool) else None
+        is_count = (isinstance(v, int) and  # mutation-ok: measure-tokens.sh の値は int か None で、None はどちらでも None を返す
+                    not isinstance(v, bool))
+        return v if is_count else None
 
     def _kilo(d, key):
         v = _num(d, key)
@@ -1632,7 +1637,9 @@ if (is_builtin_core and os.environ.get("REVIEW_TOKENS_WANTED") == "1"
 
     def _strs(d, key):
         v = d.get(key) if isinstance(d, dict) else None
-        return sorted({x for x in v if isinstance(x, str) and x}) if isinstance(v, list) else []
+        names = v if isinstance(v, list) else []
+        return sorted({x for x in names
+                       if isinstance(x, str) and x})  # mutation-ok: measure-tokens.sh の版とモデルは空でない文字列だけ
 
     def _usage(d):
         return {"agents": _num(d, "agents"), "turns": _num(d, "turns"),
@@ -1809,8 +1816,10 @@ fi
 PUBLISHED=0
 # shellcheck disable=SC1091
 if source "${CLAUDE_PLUGIN_ROOT:-$HERE/..}/hooks/lib/safe-hook.sh" 2>/dev/null; then
+  # event_bus_publish は書き込みに失敗しても 0 を返すので、書ける場所だったかも見る
   if CLAUDE_PROJECT_DIR="$MAIN_ROOT" SAFE_HOOK_NAME="$PLUGIN" \
-       event_bus_publish "review:completed" "$MERGED"; then
+       event_bus_publish "review:completed" "$MERGED" \
+     && [ -f "$MAIN_ROOT/.claude/events.jsonl" ] && [ -w "$MAIN_ROOT/.claude/events.jsonl" ]; then
     PUBLISHED=1
     echo "published to $MAIN_ROOT/.claude/events.jsonl ($PLUGIN)"
   else
@@ -1839,12 +1848,12 @@ fi
 # ---- 作業中の帯の記録（self-review のみ / GitHub issue #574） -------------------------------
 # code-review の mod（hooks/review-state.tsx）が「今の変更に対して self-review を済ませたか」を出すための記録。
 # events.jsonl には branch が無く（載せると集計先に業務の語が入りうる）、全ブランチ分が 1 本に混ざるので、
-# 作業ツリーごとの git dir に最新の 1 回だけを書く（guide-order.sh の claude-review-guide.json と同じ置き場所）。
-# tree は payload に載せたもの（検証済み）を使い、無い回（tree を作れなかった）は書かない。publish の成否には依らない
+# 作業ツリーごとの git dir に、最新の 1 回とブランチごとの回数を書く（guide-order.sh の claude-review-guide.json と同じ置き場所）。
+# tree は payload に載せたもの（検証済み）を使い、無い回（tree を作れなかった）は書かない。記録は publish に失敗した回も書く（回数を足すのは成功した回だけ）
 if [ "$PLUGIN" = "code-review:self-review" ]; then
   SR_GD=$(git rev-parse --absolute-git-dir 2>/dev/null || true)
   if [ -n "$SR_GD" ]; then
-    REVIEW_PAYLOAD="$MERGED" SR_OUT="$SR_GD/claude-self-review.json" SR_SIZE="$(review_path size)" \
+    REVIEW_PAYLOAD="$MERGED" SR_OUT="$SR_GD/claude-self-review.json" SR_SIZE="$(review_path size)" SR_PUBLISHED="$PUBLISHED" \
       SR_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)" \
       SR_HEAD="$(git rev-parse -q --verify HEAD 2>/dev/null || true)" \
       python3 - <<'PY' || echo "WARN: 帯の記録（claude-self-review.json）を書けなかった" >&2
@@ -1864,6 +1873,20 @@ if tree:
               "reviewed_tree": tree, "scope": scope,
               "reviewed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     out = os.environ["SR_OUT"]
+    # runs: ブランチごとに回した回数（帯に出す / GitHub issue #685）。1 つの作業ツリーでブランチを行き来しても
+    # 数え直しにならないよう、直近に回した 20 本分を持つ。回数を持たない古い記録は 1 回と数える。
+    # publish に失敗した回は同じ引数で publish し直すので、成功した回だけ数える
+    runs = {}
+    try:
+        with open(out, encoding="utf-8") as f:
+            old = json.load(f)
+        prev = old["runs"] if "runs" in old else {old["branch"]: 1}
+        runs = {str(b): n for b, n in prev.items() if type(n) is int and n > 0}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    if os.environ["SR_PUBLISHED"] == "1":
+        runs[record["branch"]] = runs.pop(record["branch"], 0) + 1
+    record["runs"] = dict(list(runs.items())[-20:])
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out), prefix=".claude-self-review.")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(record, f)

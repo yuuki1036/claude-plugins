@@ -25,6 +25,7 @@ Usage:
     python3 evals/runner.py --plugin dev-workflow            # プラグイン絞り込み
     python3 evals/runner.py --case commit-ja                 # ケース ID 絞り込み
     python3 evals/runner.py --k 1                            # k=1 に上書き（スモーク）
+    python3 evals/runner.py --estimate                       # 概算だけを出す（claude を呼ばない）
     python3 evals/runner.py --models claude-opus-5,claude-sonnet-5     # モデル比較
     python3 evals/runner.py --only-tag holdout               # ホールドアウトのみ
     python3 evals/runner.py --exclude-tag holdout,slow       # 除外タグ追加
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -43,6 +45,13 @@ from pathlib import Path
 EVALS_DIR = Path(__file__).resolve().parent
 CASES_DIR = EVALS_DIR / "cases"
 REPORTS_DIR = EVALS_DIR / "reports"
+
+# claude -p 1 回の USD 相当（下限は中央値、上限は 90 パーセンタイル）。2026-12-24 に実行ログから集計:
+# Opus 5.5 は 21 回で 0.258 / 0.463、Opus 5 は 787 回で 0.435 / 0.436。ほかのモデルは測っていない。
+# 既定のモデルの世代が変わったら測り直す
+USD_PER_RUN = (0.25, 0.46)
+# 実行の開始間隔（Opus 5、775 回）の 90 パーセンタイル 9.5 秒を丸めた値
+SECONDS_PER_RUN = 10
 
 PROMPT_WRAPPER = """{user_prompt}
 
@@ -536,6 +545,19 @@ def render_report(results: list[CaseResult], models: list[str]) -> str:
 # ---------- CLI ----------
 
 
+def estimate_text(cases: list[Case], model_labels: list[str]) -> str:
+    """実行前に出す概算。失敗したケースは途中で打ち切るので、回数は最大値."""
+    runs = sum(c.k for c in cases) * len(model_labels)
+    low, high = (runs * usd for usd in USD_PER_RUN)
+    return (
+        f"概算: {len(cases)} ケース × {len(model_labels)} モデル（{', '.join(model_labels)}） = 最大 {runs} 回、"
+        f"約 {low:.2f}〜{high:.2f} USD 相当（Opus 5 / 5.5 の実測）、"
+        f"約 {math.ceil(runs * SECONDS_PER_RUN / 60)} 分（Opus 5 の実測）。ほかのモデルは未測定\n"
+        "claude.ai のログインならプラン枠の消費、API キーなら実際の請求になる"
+        "（`claude auth status` の authMethod・apiKeySource と、環境変数 ANTHROPIC_AUTH_TOKEN の有無で確かめる）"
+    )
+
+
 def _split_csv(value: str | None) -> list[str]:
     if not value:
         return []
@@ -549,6 +571,7 @@ def main() -> int:
     parser.add_argument("--k", type=int, help="全ケースの k を上書き")
     parser.add_argument("--timeout", type=int, default=120, help="claude 呼び出しタイムアウト秒")
     parser.add_argument("--dry-run", action="store_true", help="claude を呼ばず全 PASS で通す")
+    parser.add_argument("--estimate", action="store_true", help="回数・費用・所要時間の概算だけを出して終わる（claude を呼ばない）")
     parser.add_argument("--report", type=Path, help="レポート出力先 (md)")
     parser.add_argument(
         "--models",
@@ -563,6 +586,8 @@ def main() -> int:
         help=f"指定タグを持つケースを除外 (CSV)。デフォルト: {','.join(DEFAULT_EXCLUDE_TAGS)}",
     )
     args = parser.parse_args()
+    if args.k is not None and args.k < 1:
+        parser.error("--k は 1 以上")
 
     paths = sorted(CASES_DIR.glob("*.yaml"))
     if not paths:
@@ -591,6 +616,12 @@ def main() -> int:
 
     models = _split_csv(args.models) or [None]  # type: ignore[list-item]
     model_labels: list[str] = [m or "default" for m in models]
+
+    if args.estimate:
+        print(estimate_text(cases, model_labels))
+        return 0
+    if not args.dry_run:
+        print(estimate_text(cases, model_labels), file=sys.stderr, flush=True)
 
     results: list[CaseResult] = []
     for model in models:

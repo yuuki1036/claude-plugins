@@ -2,6 +2,19 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.2.2] - 2026-12-24
+
+### Changed
+
+- 夜間の変異テストで残っていた、壊しても結果が変わらない箇所に理由つきの印を置いた（GitHub issue #687）。挙動は変わらない
+
+## [2.2.1] - 2026-12-24
+
+### Changed
+
+- eval-runner が、回す前に `evals/runner.py --estimate` で回数・USD 相当・所要時間の概算を出し、プラン枠の消費か実際の請求かを伝えるようにした。API の請求になりうる回と、概算の上限が 35 USD 相当を超える回は、回すかを確かめる（GitHub issue #730）
+- eval-runner の所要時間の目安を、手書きの値から `--estimate` の出力に替えた
+
 ## [2.2.0] - 2026-12-22
 
 ### Added

@@ -109,6 +109,9 @@ graders:
 ## 使い方
 
 ```bash
+# 概算だけを出す（claude を呼ばない。絞り込みの引数と一緒に使える）
+python3 evals/runner.py --estimate
+
 # 全ケース実行（holdout は除外）
 python3 evals/runner.py
 
@@ -157,7 +160,9 @@ python3 evals/runner.py --exclude-tag holdout,slow
 
 ## コスト
 
-- ローカル実行（Max plan / subscription）: 通常セッションと同じ枠
+- 有料。本実行も、最初のケースを回す前に概算（回数・USD 相当・所要時間）を stderr へ出す
+- ローカル実行: claude.ai のログインなら通常セッションと同じプラン枠を消費し、API キーで認証していれば API の請求になる（見分け方は `harness-keeper/skills/eval-runner/SKILL.md` の「概算を伝える」）
+- 1 回あたりの単価と秒数は `runner.py` の `USD_PER_RUN` と `SECONDS_PER_RUN` にある。既定のモデルの世代が変わったら測り直す
 - CI 実行: 現時点では非対応（API key 課金が発生するため）
 
 詳細は各ケース YAML の冒頭コメントを参照。

@@ -26,7 +26,7 @@ let tick: { cancel: () => void } | null = null
 
 /**
  * 起動を数えた agent のターンが終わったか（終わったら数え終える）。turn.complete は review-state が受けて、
- * true なら progress の done を進める（$ は import をまたいで渡せない）
+ * true なら progress の done を進める（$ は import をまたいで渡せない版がある）
  */
 export function agentFinished(agentId: string): boolean {
   return running.delete(agentId)

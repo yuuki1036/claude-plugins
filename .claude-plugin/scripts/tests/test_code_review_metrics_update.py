@@ -861,6 +861,16 @@ class BuiltinVersionsTest(unittest.TestCase):
         r2 = self.bv([self.row("2026-11-02T00:00:00Z", p) for p in base + loud])["rows"][0]
         self.assertEqual((r2["returned_n"], r2["total"]), (5, 18))
 
+    def test_returned_needs_a_count_for_every_severity(self):
+        good = {"important": 1, "pre_existing": 0, "nit": 2}
+        self.assertEqual(mu.builtin_returned(bpayload()), dict(good, total=3))
+        missing = {k: v for k, v in good.items() if k != "nit"}
+        for bad in (None, [], missing, dict(good, nit=-1), dict(good, nit=True), dict(good, nit=None), {}):
+            with self.subTest(returned=bad):
+                p = bpayload()
+                p["builtin_review"]["returned"] = bad
+                self.assertIsNone(mu.builtin_returned(p))
+
     def test_zero_runs_count_important_and_nit_only(self):
         rows = [self.row("2026-11-02T00:00:00Z", bpayload(returned=(0, 2, 0))),
                 self.row("2026-11-03T00:00:00Z", bpayload(returned=(0, 0, 1)))]

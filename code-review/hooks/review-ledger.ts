@@ -117,7 +117,7 @@ async function flush($: EngineInterface) {
 
 /**
  * subagent が起動したとき。`agent.spawn` は matcher 無しでは 1 プラグインに 1 度しか登録できないので、
- * 受けるのは review-progress で、ここは時刻と中身だけを受け取る（$ は import をまたいで渡せない）
+ * 受けるのは review-progress で、ここは時刻と中身だけを受け取る（$ は import をまたいで渡せない版がある）
  */
 export function ledgerSpawned(t: number, e: AgentSpawnInput, r: AgentSpawnResult) {
   if (r.deny !== undefined || r.agentId === undefined) return

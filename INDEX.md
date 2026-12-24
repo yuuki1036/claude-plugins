@@ -14,10 +14,10 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 |-----------|---------|----:|------:|-------|-------|-----|------|
 | [adr-keeper](#adr-keeper) | 0.4.3 | 1 | 1 | - | PreToolUse, SessionStart | - | 設計判断 (ADR) を append-only 蓄積 |
 | [bdd-spec](#bdd-spec) | 0.4.1 | 3 | 3 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 + テストへの変換 |
-| [harness-keeper](#harness-keeper) | 2.2.0 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
-| [code-review](#code-review) | 2.192.0 | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | - | 組み込みの /code-review を中核にしたコードレビュー |
+| [harness-keeper](#harness-keeper) | 2.2.2 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
+| [code-review](#code-review) | 2.193.0 | 6 | 6 | - | SessionStart, Stop, PreToolUse, PostToolUse | - | 組み込みの /code-review を中核にしたコードレビュー |
 | [design-doc](#design-doc) | 0.7.4 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
-| [dev-workflow](#dev-workflow) | 1.53.2 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
+| [dev-workflow](#dev-workflow) | 1.54.0 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
 | [doc-freshness](#doc-freshness) | 0.5.8 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
 | [failure-journal](#failure-journal) | 0.14.1 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
 | [feature-dev](#feature-dev) | 2.33.21 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
@@ -27,7 +27,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [notebooklm-workflow](#notebooklm-workflow) | 0.2.10 | 2 | 2 | - | SessionStart | ✓ | NotebookLM 連携（ソース追加・Q&A） |
 | [plugin-feedback](#plugin-feedback) | 1.4.0 | 1 | 1 | - | SessionStart | - | プラグイン改善要望を GitHub Issue 化 |
 | [plugin-manager](#plugin-manager) | 1.11.11 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
-| [project-hub](#project-hub) | 0.25.1 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
+| [project-hub](#project-hub) | 0.25.2 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
 | [spec-advisor](#spec-advisor) | 0.1.10 | 1 | 1 | - | SessionStart | - | 開発タスクから設計・計画系 spec をルーティング提案 |
 | [writing-polish](#writing-polish) | 0.13.1 | 2 | 2 | 1 | SessionStart | - | 文章を語句レベルで推敲・添削 + 計画書・報告書の組み立てレビュー |
 
@@ -73,7 +73,7 @@ review-guide は PR（または `--base` のローカル diff）を人間が理�
 Git 操作・PR 作成・UI 動作確認・バグ診断・git worktree 並列環境セットアップ。原子性重視コミット、Linear Issue 連携 PR、chrome-devtools MCP による UI 自動化、feedback loop 駆動の 6 Phase バグ診断（diagnose）、PostToolUse 自動 lint チェーン（opt-in）。
 - **commands**: `commit`, `diagnose`, `pr`, `ui-verify`
 - **skills**: `diagnose`, `git-commit-helper`, `pr-creator`, `ui-verify`, `worktree-setup`, `worktree-teardown`, `worktree-gc`
-- **mod**: `/worktree-gc-pane`（worktree-gc の scan → 承認 → reap をモデルを呼ばずにペインで行う。mods が有効な端末・Desktop）/ 動作確認を済ませたか（合否・環境・その後のコミット）をプロンプトの上の帯に出す
+- **mod**: `/worktree-gc-pane`（worktree-gc の scan → 承認 → reap をモデルを呼ばずにペインで行う。mods が有効な端末・Desktop）/ 動作確認を済ませたか（画面の確認の合否・環境と、自動テストの合否）をプロンプトの上の帯に出し、code-review の帯と 1 行に並べる
 - **hooks**: PreToolUse, PostToolUse, SessionStart
 - **mcp**: chrome-devtools（同梱）
 - **publishes**: `commit:created`（Event Bus）

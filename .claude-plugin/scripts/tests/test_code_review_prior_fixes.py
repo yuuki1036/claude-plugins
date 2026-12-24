@@ -1267,7 +1267,9 @@ class PushTargetTest(unittest.TestCase):
                     f"git commit -m \"$(cat <<'EOF'\nfix: {p} を止める\nEOF\n)\"",
                     f"gh pr create --body \"$(cat <<EOF\n手順: {p} origin b\nEOF\n)\"",
                     f"cat <<\\EOF > f\n{p}\nEOF", f"{p} -nv", f"{p} origin :old",
-                    f'cd "$WT" && {p}', f'git -C "$(pwd)" push'):
+                    f'cd "$WT" && {p}', f'git -C "$(pwd)" push',
+                    # 区切りが無いので後ろの語は cd の余分な引数で、push は走らない
+                    f"cd /a {p}"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.target(cmd))
 

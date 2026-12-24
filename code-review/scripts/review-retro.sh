@@ -665,7 +665,8 @@ def total_agents(p):
     br = p.get("builtin_review")
     if isinstance(br, dict):
         launched = br.get("launched")
-        if isinstance(launched, int) and not isinstance(launched, bool) and launched > 0:
+        if (isinstance(launched, int) and not isinstance(launched, bool) and
+                launched > 0):  # mutation-ok: 0 は足しても変わらない
             extra += launched
         cp = p.get("comment_polish")
         if isinstance(cp, dict) and cp.get("fired") is True:
@@ -2277,7 +2278,7 @@ def gap_denom(g):
     if g.startswith("payload:comment_polish"):  # #717 以降の self-review だけ
         return n_comment_polish_era
     if g == "comment-accuracy-mismatch":  # publish が突き合わせられた回だけ（#701）
-        return n_comment_accuracy_judged
+        return n_comment_accuracy_judged  # mutation-ok: この種類は欠測の判定の前に gap_counts から外してあり、ここへ来ない
     if g.startswith("payload:claude_md_compliance"):  # #774 以降の回だけ
         return n_claude_md_era
     if g == "claude-md-compliance-mismatch":  # publish が突き合わせられた回だけ（#774）

@@ -6,20 +6,22 @@
 // claude-review-guide.json）で、ここは読むだけ。記録した tree と今の作業ツリーを `git diff --quiet` で比べる。
 //
 // 読み直すのは session.start と main の turn.complete だけ（prompt.submit のたびに git を叩かない）。どちらも
-// matcher の無いイベントで 1 プラグインに 1 度しか登録できず、$ は import をまたいで渡せない（読み込みで拒否される）
-// ので、2 つの handler はここに置き、guide-diff のコマンドの登録と review-progress の agent の完了もここで受ける
+// matcher の無いイベントで 1 プラグインに 1 度しか登録できず、$ は import をまたいで渡せない版がある（2.1.288 は
+// 読み込みで拒否し、2.1.355 は渡せる）ので、2 つの handler はここに置き、guide-diff のコマンドの登録と review-progress の agent の完了もここで受ける
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { ReviewCheck, ReviewState } from '../types'
 import { agentFinished } from './review-progress'
-import { parseGuideRecord, parseSelfRecord, reviewLine, treeCheck } from './review-state-lib'
-import type { CheckRecord } from './review-state-lib'
+import { parseGuideRecord, parseSelfRecord, reviewParts, treeCheck } from './review-state-lib'
+import type { BandPart, CheckRecord } from './review-state-lib'
 
 const state = atom({ plugin: 'code-review', key: 'reviewState' } as const, null)
 const isHidden = atom({ plugin: 'code-review', key: 'reviewStateHidden' } as const, false)
 /** review-progress の帯の値（同じ key なので同じ値を指す。import した atom は update に渡せない） */
 const progress = atom({ plugin: 'code-review', key: 'progress' } as const, null)
+
+const MARK_COLOR = { '✓': 'success', '⚠': 'warning', '○': 'inactive' } as const satisfies Record<BandPart['mark'], string>
 
 /** 比べる git は index のロックを取らない（利用者や Claude の git 操作とぶつけない） */
 async function git($: EngineInterface, args: string[], cwd: string) {
@@ -37,8 +39,9 @@ async function text($: EngineInterface, path: string): Promise<string | null> {
 
 async function check($: EngineInterface, root: string, rec: CheckRecord): Promise<ReviewCheck> {
   if (rec.tree !== '') {
-    const r = await git($, ['diff', '--quiet', ...(rec.isIndex ? ['--cached'] : []), rec.tree, '--'], root)
-    return treeCheck(r.exitCode)
+    const compare = async (tree: string) => treeCheck((await git($, ['diff', '--quiet', ...(rec.isIndex ? ['--cached'] : []), tree, '--'], root)).exitCode)
+    const c = await compare(rec.tree)
+    return c === 'changed' && rec.treeAdded !== '' && (await compare(rec.treeAdded)) === 'fresh' ? 'fresh' : c
   }
   const head = await git($, ['rev-parse', '-q', '--verify', 'HEAD'], root)
   if (head.exitCode !== 0) return 'unknown'
@@ -52,7 +55,7 @@ async function loadReviewState($: EngineInterface): Promise<ReviewState | null> 
   if (r.exitCode !== 0) return null
   const [root, gitDir, branch] = r.stdout.trim().split('\n')
   if (!root || !gitDir || !branch || branch === 'HEAD') return null
-  const read1 = async (name: string, parse: (t: string) => CheckRecord | null) => {
+  const read1 = async <R extends CheckRecord>(name: string, parse: (t: string) => R | null) => {
     const t = await text($, `${gitDir}/${name}`)
     const rec = t === null ? null : parse(t)
     // 別のブランチで回した記録は、今の変更に対するものではない
@@ -64,6 +67,8 @@ async function loadReviewState($: EngineInterface): Promise<ReviewState | null> 
   return {
     self: self === null ? null : await check($, root, self),
     guide: guide === null ? null : await check($, root, guide),
+    runs: self?.runs ?? null,
+    walkthrough: guide?.walkthrough ?? null,
     key: `${self?.at ?? ''}|${guide?.at ?? ''}`,
   }
 }
@@ -77,7 +82,7 @@ async function refreshReviewState($: EngineInterface) {
     v = null
   }
   const prev = await read($, state)
-  // 新しい記録が来たら（self-review・review-guide を回し直したら）、隠していた帯をまた出す
+  // 新しい記録が来たら（self-review・review-guide を回し直すか、読み合わせを締めたら）、隠していた帯をまた出す
   if (v !== null && prev?.key !== v.key) await update($, isHidden, () => false)
   await update($, state, () => v)
 }
@@ -115,14 +120,22 @@ export function registerReviewState(on: On) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
     const s = await read($, state)
-    const line = s === null ? null : reviewLine(s)
-    if (line === null || e.props.hasSurvey || (await read($, isHidden))) return below
+    const parts = s === null ? [] : reviewParts(s)
+    if (parts.length === 0 || e.props.hasSurvey || (await read($, isHidden))) return below
     const { Box, Button, Text } = $.ui.resolve(e)
     return (
-      <Box flexDirection="column">
+      // key は、ほかのプラグインの帯と 1 行に並べてよい行の目印（並べるのは dev-workflow の hooks/status-row.tsx。
+      // 無ければこの行だけで出る / GitHub issue #685）
+      <Box key="status-line" flexDirection="column">
         <Box gap={1}>
-          <Text dimColor wrap="truncate-end">
-            {line}
+          <Text wrap="truncate-end">
+            {parts.map((p, i) => (
+              <Text key={p.text}>
+                <Text dimColor>{i === 0 ? '' : ' · '}</Text>
+                <Text color={MARK_COLOR[p.mark]}>{p.mark}</Text>
+                <Text dimColor>{` ${p.text}`}</Text>
+              </Text>
+            ))}
           </Text>
           <Button key="hide-review-state" label="隠す" onPress={() => update($, isHidden, () => true)} />
         </Box>

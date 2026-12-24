@@ -12,8 +12,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -145,6 +147,14 @@ class FindingLedgerPublishTest(LedgerFixture):
             with self.subTest(key=key, value=value):
                 self._rejected([finding(**{key: value})], key)
 
+    def test_the_confidence_range_includes_both_ends(self):
+        got = self.ledger([finding(confidence=0, confidence_declared=100)])[0]
+        self.assertEqual((got["confidence"], got["confidence_declared"]), (0, 100))
+
+    def test_a_rejected_value_is_shown_as_written(self):
+        """日本語の値を `\\uXXXX` にすると、入力ファイルのどこを直すかを探せない."""
+        self._rejected([finding(focus="バグ検出")], "バグ検出")
+
     def test_a_missing_key_stops_the_publish(self):
         f = finding()
         del f["trigger"]
@@ -232,6 +242,7 @@ class FindingLedgerCheckTest(LedgerFixture):
                 "+++ /dev/null\n@@ -1,4 +0,0 @@\n-a\n-b\n-c\n-d\n")
         self.path_of("diff").write_text(diff, encoding="utf-8")
         self.assertEqual(self.one(evidence="traced", evidence_refs=["src/gone.ts:4"])["evidence"], "traced")
+        self.path_of("diff").write_text(diff, encoding="utf-8")
         self.assertEqual(self.one(evidence="traced", evidence_refs=["src/gone.ts:5"])["evidence"], "unsupported")
 
     def test_a_quote_from_a_deleted_line_keeps_spec_text(self):
@@ -240,6 +251,7 @@ class FindingLedgerCheckTest(LedgerFixture):
         self.path_of("diff").write_text(diff, encoding="utf-8")
         got = self.one(evidence="spec-text", evidence_refs=["docs/rules.md:2"], evidence_quote="消した条文は残らない")
         self.assertEqual(got["evidence"], "spec-text")
+        self.path_of("diff").write_text(diff, encoding="utf-8")
         got = self.one(evidence="spec-text", evidence_refs=["docs/rules.md:2"], evidence_quote="どこにも無い条文の引用")
         self.assertEqual(got["evidence"], "unsupported")
 
@@ -292,6 +304,63 @@ class FindingLedgerCheckTest(LedgerFixture):
             with self.subTest(quote=quote, refs=refs):
                 got = self.one(evidence="spec-text", evidence_refs=refs, evidence_quote=quote)
                 self.assertEqual((got["evidence_declared"], got["evidence"]), ("spec-text", want))
+
+    def test_the_shortest_quote_that_counts_is_eight_characters(self):
+        for quote, want in (("必ず 全件を報告", "spec-text"), ("必ず 全件を報", "unsupported")):
+            with self.subTest(quote=quote, length=len(quote)):
+                got = self.one(evidence="spec-text", evidence_refs=["docs/rules.md:1"], evidence_quote=quote)
+                self.assertEqual(got["evidence"], want)
+
+    def test_only_deleted_lines_count_as_the_old_text(self):
+        """足した行・前後の行の引用は、作業ツリーに無ければ裏付けにならない."""
+        diff = ("diff --git a/docs/rules.md b/docs/rules.md\n--- a/docs/rules.md\n+++ b/docs/rules.md\n"
+                "@@ -1,2 +1,2 @@\n 前後の行にある条文の本文\n-消した行にある条文の本文\n+足した行にある条文の本文\n")
+        for quote, want in (("消した行にある条文の本文", "spec-text"), ("足した行にある条文の本文", "unsupported"),
+                            ("前後の行にある条文の本文", "unsupported")):
+            with self.subTest(quote=quote):
+                # publish は diff のファイルも片付けるので、毎回書く
+                self.path_of("diff").write_text(diff, encoding="utf-8")
+                got = self.one(evidence="spec-text", evidence_refs=["docs/rules.md:1"], evidence_quote=quote)
+                self.assertEqual(got["evidence"], want)
+
+    def test_old_lines_are_read_only_from_a_git_diff_header(self):
+        """`diff --git` の無い `--- a/x` は見出しと読まない."""
+        body = "--- a/src/gone.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n"
+        for head, want in (("", "unsupported"), ("diff --git a/src/gone.ts b/src/gone.ts\n", "traced")):
+            with self.subTest(head=head):
+                self.path_of("diff").write_text(head + body, encoding="utf-8")
+                self.assertEqual(self.one(evidence="traced", evidence_refs=["src/gone.ts:1"])["evidence"], want)
+
+    def test_an_old_range_covers_its_first_to_last_line(self):
+        diff = ("diff --git a/src/gone.ts b/src/gone.ts\n--- a/src/gone.ts\n+++ /dev/null\n"
+                "@@ -3,2 +2,0 @@\n-c\n-d\n")
+        for lines, want in (("3", "traced"), ("4", "traced"), ("3-4", "traced"), ("2", "unsupported"),
+                            ("5", "unsupported"), ("2-3", "unsupported"), ("4-5", "unsupported")):
+            with self.subTest(lines=lines):
+                self.path_of("diff").write_text(diff, encoding="utf-8")
+                got = self.one(evidence="traced", evidence_refs=["src/gone.ts:" + lines])
+                self.assertEqual(got["evidence"], want)
+
+    def test_the_last_line_counts_without_a_final_newline(self):
+        self.write_tree({"src/open.ts": "a\nb", "src/empty.ts": ""})
+        for ref, want in (("src/open.ts:2", "traced"), ("src/open.ts:3", "unsupported"),
+                          ("src/empty.ts:1", "unsupported")):
+            with self.subTest(ref=ref):
+                self.assertEqual(self.one(evidence="traced", evidence_refs=[ref])["evidence"], want)
+
+    def test_a_file_is_read_up_to_five_mebibytes(self):
+        limit = 5 * 1024 * 1024
+        for size, want in ((limit, "traced"), (limit + 1, "unsupported")):
+            with self.subTest(size=size):
+                self.write_tree({"src/big.ts": "a" * size})
+                self.assertEqual(self.one(evidence="traced", evidence_refs=["src/big.ts:1"])["evidence"], want)
+
+    def test_a_ref_is_read_up_to_1024_characters(self):
+        for length, want in ((1024, "traced"), (1025, "unsupported")):
+            with self.subTest(length=length):
+                ref = "src/a.ts:1（"
+                ref += "注" * (length - len(ref))
+                self.assertEqual(self.one(evidence="traced", evidence_refs=[ref])["evidence"], want)
 
     def test_path_shown_needs_two_distinct_existing_refs(self):
         for refs, want in ((["src/a.ts:1", "src/b.ts:1"], "path-shown"),
@@ -385,6 +454,26 @@ class FindingLedgerKindTest(LedgerFixture):
                           findings_class={"lint": 0, "test": 0, "judgement": len(table)})
         self.assertEqual([g["kind"] for g in got], [k if k != "-" else "unknown" for k in table.values()])
 
+    def test_the_file_is_cleaned_up_to_1024_characters(self):
+        for length, want in ((1024, "implementation"), (1025, "unknown")):
+            with self.subTest(length=length):
+                path = "src/" + "a" * (length - len("src/") - 2)
+                self.write_kinds({path: "implementation"})
+                self.assertEqual(self.ledger([finding(file="`%s`" % path)])[0]["kind"], want)
+
+    def test_a_relative_path_is_looked_up_as_written(self):
+        """表は diff のパスで引くので、相対パスの symlink は指す先に読み替えない."""
+        self.write_tree({"docs/rules.md": "x\n"})
+        (self.root / "src").mkdir(exist_ok=True)
+        (self.root / "src" / "alias.md").symlink_to(self.root / "docs" / "rules.md")
+        self.write_kinds({"src/alias.md": "instruction", "docs/rules.md": "document"})
+        self.assertEqual(self.ledger([finding(file="src/alias.md")])[0]["kind"], "instruction")
+
+    def test_an_absolute_path_outside_the_repo_stays_absolute(self):
+        outside = "%s/outside-of-repo/a.ts" % self.root.parent
+        self.write_kinds({outside: "implementation"})
+        self.assertEqual(self.ledger([finding(file=outside)])[0]["kind"], "implementation")
+
 
 class FindingLedgerContractTest(unittest.TestCase):
     """`## 16` の契約の語彙と、publish が検査する語彙が同じ.
@@ -417,6 +506,27 @@ class FindingLedgerContractTest(unittest.TestCase):
                 for v in want:
                     self.assertIn("`%s`" % v, row)
         self.assertIn("`unsupported`", row)
+
+
+class FindingLedgerWithoutRootTest(unittest.TestCase):
+    """作業ツリーの root が分からない回は、cwd のファイルを根拠に数えない.
+
+    publish は root を必ず渡すので、CLI からは作れない。関数を直接呼ぶ。
+    """
+
+    def test_no_file_is_read_without_a_root(self):
+        import sys
+        sys.path.insert(0, str(PLUGIN / "scripts" / "lib"))
+        import finding_ledger as fl
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = os.path.realpath(tmp.name)
+        Path(root, "here.py").write_text("x = 1\n", encoding="utf-8")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(root)
+        item = finding(evidence="traced", evidence_refs=["here.py:1"])
+        self.assertEqual(fl.build([item], {}, {}, root, ({}, {}))[0]["evidence"], "traced", "前提: root があれば読める")
+        self.assertEqual(fl.build([item], {}, {}, "", ({}, {}))[0]["evidence"], "unsupported")
 
 
 class RetroFindingLedgerTest(LedgerFixture):
@@ -465,7 +575,27 @@ class RetroFindingLedgerTest(LedgerFixture):
     def test_the_text_output_has_the_section(self):
         r = self.retro([self._event([self._row()], "2026-12-11T00:00:00Z")])
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("指摘ごとの記録", r.stdout)
+        self.assertIn("**指摘ごとの記録**（`finding_ledger` を持つ回 n=1・指摘 1 件 / #677）: body 1\n", r.stdout)
+        self.assertIn("機械の検査で下げた申告: 根拠 traced 0/1（0%） / 発現 path-shown 0/1（0%）\n", r.stdout)
+
+    def test_the_text_output_names_what_is_absent(self):
+        r = self.retro([self._event([], "2026-12-11T00:00:00Z")])
+        self.assertIn("指摘 0 件 / #677）: 指摘なし\n", r.stdout)
+        self.assertIn("機械の検査で下げた申告: 根拠 申告なし / 発現 申告なし\n", r.stdout)
+
+    def test_agreement_of_three_or_more_is_one_group(self):
+        r = self.retro([self._event([self._row(agreement=n) for n in (2, 3, 4)], "2026-12-11T00:00:00Z")], "--json")
+        self.assertEqual(json.loads(r.stdout)["finding_ledger"]["agreement"], {"2": 1, "3+": 2})
+
+    def test_the_missing_rate_counts_only_runs_since_the_ledger(self):
+        """記録を始める前の回を分母に入れると、欠測率が薄まって知らせが出ない."""
+        def run(i: int, ledger, gaps: list) -> dict:
+            e = self._event(ledger, "2026-12-11T00:%02d:00Z" % i)
+            e["payload"]["measurement_gaps"] = gaps
+            return e
+        events = ([run(i, None, []) for i in range(50)] + [run(i, [], []) for i in range(50, 55)]
+                  + [run(i, None, ["payload:finding_ledger"]) for i in range(55, 60)])
+        self.assertIn("計測マーカー `payload:finding_ledger` の欠測が 50%（5/10）", self.retro(events).stdout)
 
     def test_no_ledger_runs_print_no_target(self):
         r = self.retro([self._event(None, "2026-12-11T00:00:00Z")], "--json")
