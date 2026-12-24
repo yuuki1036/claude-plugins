@@ -200,6 +200,14 @@ class UiImpactTest(unittest.TestCase):
                 self.assertEqual(out["UI_IMPACT"], "yes")
                 self.assertEqual(out["UI_FILE"], [name])
 
+    def test_ext_only_ignores_scripts_under_ui_layer_directories(self):
+        """gate hook と帯は、印を立てる hook と同じ拡張子の範囲で見る."""
+        repo = Repo(self)
+        repo.write("src/hooks/useX.ts")
+        self.assertEqual(repo.impact("--ext-only")["UI_IMPACT"], "no")
+        repo.write("a.tsx")
+        self.assertEqual(repo.impact("--ext-only")["UI_IMPACT"], "yes")
+
     def test_script_outside_a_ui_layer_directory_is_no(self):
         repo = Repo(self)
         for name in ("src/lib/util.ts", "scripts/build.js", "src/componentsx/a.ts",
