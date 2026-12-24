@@ -2085,6 +2085,11 @@ class RulesForPathsTest(unittest.TestCase):
         spec.loader.exec_module(mod)
         return mod
 
+    def test_an_unclosed_list_ending_in_a_comment_finishes(self):
+        self.rule("open.md", "---\npaths: [a, #\n---\n")
+        self.assertEqual(self.run_rules("a"),
+                         [".claude/rules/open.md", "\t.claude/rules/open.md\t配列の終わりを読めない"])
+
     def test_brace_expansion_stops_at_the_limit_exactly(self):
         lib = self._lib()
         self.assertEqual(lib.expand_braces("{a,b,c,d}", 3), ["a", "b", "c"])

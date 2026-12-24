@@ -658,6 +658,14 @@ class Helpers(unittest.TestCase):
         block = {"content": [{"text": "a"}, {"type": "image"}, "x", {"text": "b"}]}
         self.assertEqual(self.mod.tool_result_text(block), "a\n\nb")
 
+    def test_the_end_of_a_substitution_skips_quoted_and_escaped_parentheses(self):
+        """`$(` の中身を渡し、対応する `)` の次の位置を期待する。`)` は、その位置の手前に置いた."""
+        for inside in ("echo a)", "echo ab)", "echo ')' b)", "echo '(' b)", 'echo ")" b)', 'echo "(" b)',
+                       "echo \\) b)", "echo \\( b)", "echo (a) b)"):
+            with self.subTest(inside=inside):
+                self.assertEqual(self.mod.substitution_end(inside + " tail) x", 0), len(inside))
+        self.assertIsNone(self.mod.substitution_end("echo ')'", 0))
+
     def test_routine_needs_every_word_routine(self):
         self.assertEqual(self.mod.form_of("commit push"), "routine")
         self.assertEqual(self.mod.form_of("commit の前に直して"), "text")
@@ -942,6 +950,12 @@ class Events(Base):
         self.assertEqual(s["unreadable_event_lines"], 3)
         for name in ("summary.json", "summary.md"):
             self.assertNotIn("秘密", (self.out / name).read_text(encoding="utf-8"))
+
+    def test_a_broken_line_does_not_count_the_event_before_it_again(self):
+        self.write([human("作業して")])
+        ev = self.log({"ts": "2026-11-01T00:00:00Z", "plugin": "code-review", "event": "review:completed"}, "{broken")
+        s = self.summary("--events", str(ev))
+        self.assertEqual((s["events"], s["unreadable_event_lines"]), ({"review:completed": 1}, 1))
 
     def test_completion_rate(self):
         self.write([human("作業して"), skill("code-review:review", "k1"), skill("code-review:self-review", "k2")])
@@ -1305,6 +1319,18 @@ class Procedures(Base):
             self.bash("echo \"cost $( \" && git commit -m c", "c3"),  # 閉じない `$(` は文字として読む
         ], slug=PLUGINS_SLUG)
         self.assertEqual(self.procedures()["commit_via_helper"], {"met": 0, "total": 5})
+
+    def test_a_commit_written_inside_quotes_is_not_counted(self):
+        """引用符の中の文は、`;` や `&&` を含んでいても実行されたコマンドではない."""
+        inner = ("; git commit -m b", "&& git commit -m b")
+        # 中身の長さが奇数・偶数のどちらでも、閉じ引用符の位置を読み違えない
+        quoted = [f"echo {q}{pad}{i}{q}" for q in "'\"" for pad in ("", "x") for i in inner]
+        quoted += [f'echo "a \\" {i}"' for i in inner]  # `\"` は引用を閉じない
+        self.write([human("作業して"), *(self.bash(c, f"q{i}") for i, c in enumerate(quoted))], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["commit_via_helper"], {"met": 0, "total": 0})
+        # 同じ文でも、引用符の外なら数える
+        self.write([human("作業して"), *(self.bash("echo x " + i, f"c{n}") for n, i in enumerate(inner))], slug=PLUGINS_SLUG)
+        self.assertEqual(self.procedures()["commit_via_helper"], {"met": 0, "total": 2})
 
     def test_directory_of_another_command_does_not_apply_to_the_commit(self):
         self.write([
