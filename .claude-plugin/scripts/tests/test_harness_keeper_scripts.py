@@ -595,6 +595,13 @@ class FeatureRefsTest(_RepoBase):
         self.assertEqual(d["items"][0]["plugins"][0]["files"], [os.path.join("hubby", "skills", "s", "SKILL.md")])
         self.assertEqual((d["depends"], d["covered_to"]), (1, "2.1.12"))
 
+    def test_only_list_lines_under_a_version_are_items(self):
+        self.plugin("p", "`ListAgents` を引く\n")
+        log = ("- ListAgents before any version\n## 2.1.12\n\nListAgents in a paragraph\n- Fixed `ListAgents`\n"
+               "## Notes\n- ListAgents outside a version\n")
+        self.assertEqual([(i["version"], i["text"]) for i in self.refs(changelog=log)["items"]],
+                         [("2.1.12", "Fixed `ListAgents`")])
+
     def test_a_repo_that_names_nothing_has_no_section(self):
         self.plugin("other", "GitHub に push する。SessionStart hook は ${CLAUDE_PLUGIN_ROOT} を使う\n")
         d = self.refs(after="2.1.8")
