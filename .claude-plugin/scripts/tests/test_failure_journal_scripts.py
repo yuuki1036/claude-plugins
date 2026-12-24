@@ -839,6 +839,16 @@ class JournalLocationTest(unittest.TestCase):
             with self.subTest(cwd=cwd.name):
                 self.assertEqual(self.journal_dir_stderr(cwd), "")
 
+    def test_candidates_in_the_worktree_win_over_an_empty_main_ledger(self):
+        self.init_repo()
+        wt = self.add_worktree()
+        self.put_empty_ledger(self.repo)
+        own = self.put_empty_ledger(wt)
+        (own / "candidates.jsonl").write_text('{"verdict":null}\n', encoding="utf-8")
+        p = subprocess.run([BASH, str(PATHS), "journal-dir"], cwd=wt, capture_output=True, text=True,
+                           timeout=60, check=True, env=isolated_env())
+        self.assertEqual(p.stdout.strip(), str(own))
+
     def lookup_raw(self, cwd: Path) -> subprocess.CompletedProcess:
         return subprocess.run([BASH, str(LOOKUP)], cwd=cwd, capture_output=True, text=True,
                               timeout=60, env=isolated_env())
