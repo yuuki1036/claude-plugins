@@ -134,7 +134,7 @@ jobs:
       # ここを変えて CI で確かめる。認証は要らない（テストの環境に fs / network / process は無く、
       # engine の代わりはテスト自身が答える）
       - name: install-claude-cli
-        run: npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.288
+        run: npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.355
 
       # CLAUDE_PLUGIN_TEST_REQUIRED: CLI が無いときの skip を失敗に変える（入れ損ねたまま緑にしない）
       - name: unit-tests

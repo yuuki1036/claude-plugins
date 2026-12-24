@@ -1,6 +1,6 @@
 {
   "name": "code-review",
-  "version": "2.191.4",
+  "version": "2.192.0",
   "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合とコメント整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
   "author": {
     "name": "yuki"

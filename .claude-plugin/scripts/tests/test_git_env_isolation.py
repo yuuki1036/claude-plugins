@@ -77,6 +77,8 @@ REPRESENTATIVES = {
         "test_feature_dev_session_context.SessionContextTest.test_updates_only_the_mode_and_keeps_the_issue_and_body",
     "test_dev_workflow_scripts.py":
         "test_dev_workflow_scripts.ScanKeepTest.test_primary_worktree_is_kept",
+    "test_dev_workflow_test_run_record.py":
+        "test_dev_workflow_test_run_record.TestRunRecordTest.test_tree_is_the_whole_worktree_with_untracked_files_and_leaves_nothing",
     "test_dev_workflow_detect_checkout.py":
         "test_dev_workflow_detect_checkout.ServerMatchTest.test_main_server_seen_from_worktree_is_foreign",
     "test_dev_workflow_ui_impact.py":

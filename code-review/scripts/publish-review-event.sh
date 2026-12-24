@@ -1801,8 +1801,10 @@ fi
 PUBLISHED=0
 # shellcheck disable=SC1091
 if source "${CLAUDE_PLUGIN_ROOT:-$HERE/..}/hooks/lib/safe-hook.sh" 2>/dev/null; then
+  # event_bus_publish は書き込みに失敗しても 0 を返すので、書ける場所だったかも見る
   if CLAUDE_PROJECT_DIR="$MAIN_ROOT" SAFE_HOOK_NAME="$PLUGIN" \
-       event_bus_publish "review:completed" "$MERGED"; then
+       event_bus_publish "review:completed" "$MERGED" \
+     && [ -f "$MAIN_ROOT/.claude/events.jsonl" ] && [ -w "$MAIN_ROOT/.claude/events.jsonl" ]; then
     PUBLISHED=1
     echo "published to $MAIN_ROOT/.claude/events.jsonl ($PLUGIN)"
   else
@@ -1831,12 +1833,12 @@ fi
 # ---- 作業中の帯の記録（self-review のみ / GitHub issue #574） -------------------------------
 # code-review の mod（hooks/review-state.tsx）が「今の変更に対して self-review を済ませたか」を出すための記録。
 # events.jsonl には branch が無く（載せると集計先に業務の語が入りうる）、全ブランチ分が 1 本に混ざるので、
-# 作業ツリーごとの git dir に最新の 1 回だけを書く（guide-order.sh の claude-review-guide.json と同じ置き場所）。
-# tree は payload に載せたもの（検証済み）を使い、無い回（tree を作れなかった）は書かない。publish の成否には依らない
+# 作業ツリーごとの git dir に、最新の 1 回とブランチごとの回数を書く（guide-order.sh の claude-review-guide.json と同じ置き場所）。
+# tree は payload に載せたもの（検証済み）を使い、無い回（tree を作れなかった）は書かない。記録は publish に失敗した回も書く（回数を足すのは成功した回だけ）
 if [ "$PLUGIN" = "code-review:self-review" ]; then
   SR_GD=$(git rev-parse --absolute-git-dir 2>/dev/null || true)
   if [ -n "$SR_GD" ]; then
-    REVIEW_PAYLOAD="$MERGED" SR_OUT="$SR_GD/claude-self-review.json" SR_SIZE="$(review_path size)" \
+    REVIEW_PAYLOAD="$MERGED" SR_OUT="$SR_GD/claude-self-review.json" SR_SIZE="$(review_path size)" SR_PUBLISHED="$PUBLISHED" \
       SR_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)" \
       SR_HEAD="$(git rev-parse -q --verify HEAD 2>/dev/null || true)" \
       python3 - <<'PY' || echo "WARN: 帯の記録（claude-self-review.json）を書けなかった" >&2
@@ -1856,6 +1858,20 @@ if tree:
               "reviewed_tree": tree, "scope": scope,
               "reviewed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     out = os.environ["SR_OUT"]
+    # runs: ブランチごとに回した回数（帯に出す / GitHub issue #685）。1 つの作業ツリーでブランチを行き来しても
+    # 数え直しにならないよう、直近に回した 20 本分を持つ。回数を持たない古い記録は 1 回と数える。
+    # publish に失敗した回は同じ引数で publish し直すので、成功した回だけ数える
+    runs = {}
+    try:
+        with open(out, encoding="utf-8") as f:
+            old = json.load(f)
+        prev = old["runs"] if "runs" in old else {old["branch"]: 1}
+        runs = {str(b): n for b, n in prev.items() if type(n) is int and n > 0}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    if os.environ["SR_PUBLISHED"] == "1":
+        runs[record["branch"]] = runs.pop(record["branch"], 0) + 1
+    record["runs"] = dict(list(runs.items())[-20:])
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out), prefix=".claude-self-review.")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(record, f)
