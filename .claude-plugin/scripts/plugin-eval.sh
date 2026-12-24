@@ -121,6 +121,7 @@ TOTAL_RUNS=$((CASES * ARMS * RUNS))
 echo "plugin-eval: ${PLUGIN} — 最大 ${CASES} ケース × ${ARMS} アーム × ${RUNS} runs = ${TOTAL_RUNS} run。" \
      "目安 $(awk -v n="$TOTAL_RUNS" 'BEGIN { printf "%.1f〜%.1f USD / 約 %d 分", n*0.25, n*0.5, (n+1)/2 }')" \
      "（Ctrl-C で中止できる）" >&2
+echo "  claude.ai のログインならプラン枠の消費、API キーなら実際の請求になる（claude auth status の authMethod・apiKeySource と、環境変数 ANTHROPIC_AUTH_TOKEN の有無で確かめる）" >&2
 
 # `${arr[@]+"${arr[@]}"}`: bash 3.2（macOS 既定）は `set -u` 下で空配列の展開を unbound 扱いする
 (cd "$REPO_ROOT/$PLUGIN" && claude plugin eval . --no-publish --trust-plugin \

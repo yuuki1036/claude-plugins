@@ -142,6 +142,9 @@ class PluginEvalTest(unittest.TestCase):
         res = self.run_script("demo")
         self.assertIn("1 ケース × 2 アーム × 3 runs = 6 run", res.stderr)
         self.assertIn("1.5〜3.0 USD", res.stderr)
+        self.assertIn("プラン枠の消費", res.stderr)
+        self.assertIn("実際の請求", res.stderr)
+        self.assertIn("ANTHROPIC_AUTH_TOKEN", res.stderr)
 
     def test_the_cost_estimate_follows_runs_and_ablation(self):
         for extra in (["--runs", "1", "--ablation", "none"], ["--runs=1", "--ablation=none"]):
@@ -189,6 +192,7 @@ class PluginEvalTest(unittest.TestCase):
         res = self.run_script("noeval")
         self.assertEqual(res.returncode, 2)
         self.assertIn("claude plugin eval init", res.stderr)
+        self.assertNotIn("プラン枠の消費", res.stderr)
 
     def test_no_arguments_prints_usage(self):
         res = self.run_script()

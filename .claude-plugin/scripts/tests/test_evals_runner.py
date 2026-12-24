@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """`evals/runner.py` の判定ロジックの回帰テスト（GitHub issue #187）.
 
-**なぜあるか**: 620 行あって repo 内で最大の無テスト領域だった。`claude` CLI を叩く部分は
-テストできないが、**判定（grader）とケース選別（タグ）は純粋関数**なので切り離して測れる。
+**なぜあるか**: 620 行あって repo 内で最大の無テスト領域だった。本物の `claude` CLI を
+叩く部分はテストしないが、**判定（grader）とケース選別（タグ）は純粋関数**なので切り離して測れる。
 ここが壊れると eval の緑／赤が意味を失い、しかも「スキル選択の回帰を見ている」つもりの
 まま気づけない（eval 自体が測定器なので、測定器の故障は測定結果からは見えない）。
 
@@ -15,7 +15,11 @@ evals がローカル実行のみ（CI で回さない）という決定とは�
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -147,6 +151,69 @@ class TagFilterTest(unittest.TestCase):
 
     def test_holdout_is_the_default_exclusion(self):
         self.assertIn("holdout", r.DEFAULT_EXCLUDE_TAGS)
+
+
+class EstimateTest(unittest.TestCase):
+    """有料の実行の前に概算が出る（GitHub issue #730）."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "cases").mkdir()
+        shutil.copy(RUNNER, self.dir / "runner.py")
+        (self.dir / "cases" / "demo.yaml").write_text(
+            "plugin: demo\ncases:\n"
+            "  - id: a\n    prompt: a\n    expected_skill: demo:x\n    k: 3\n"
+            "  - id: b\n    prompt: b\n    expected_skill: demo:x\n    k: 1\n", encoding="utf-8")
+        self.called = self.dir / "called"
+        stub = self.dir / "bin" / "claude"
+        stub.parent.mkdir()
+        stub.write_text("#!/usr/bin/env bash\necho \"claude を呼んだ\" >&2\n"
+                        "echo x >> \"$CLAUDE_STUB_LOG\"\necho '{\"skill\": \"demo:x\"}'\n")
+        stub.chmod(0o755)
+
+    def _run(self, *args):
+        env = dict(os.environ, CLAUDE_STUB_LOG=str(self.called))
+        env["PATH"] = str(self.dir / "bin") + os.pathsep + env.get("PATH", "")
+        return subprocess.run([sys.executable, str(self.dir / "runner.py"), *args],
+                              capture_output=True, text=True, env=env, timeout=60)
+
+    def test_estimate_prints_the_cost_and_never_calls_claude(self):
+        report = self.dir / "report.md"
+        res = self._run("--estimate", "--report", str(report))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("2 ケース × 1 モデル（default） = 最大 4 回、約 1.00〜1.84 USD 相当（Opus 5 / 5.5 の実測）、約 1 分", res.stdout)
+        self.assertIn("プラン枠", res.stdout)
+        self.assertIn("実際の請求", res.stdout)
+        self.assertIn("ANTHROPIC_AUTH_TOKEN", res.stdout)
+        self.assertFalse(self.called.exists())
+        self.assertFalse(report.exists(), "概算だけの回がレポートを残すと、合格の記録に見える")
+
+    def test_estimate_follows_k_filters_and_models(self):
+        self.assertIn("最大 2 回、約 0.50〜0.92 USD", self._run("--estimate", "--k", "1").stdout)
+        self.assertIn("1 ケース × 2 モデル（m, n） = 最大 6 回", self._run("--estimate", "--case", "a", "--models", "m,n").stdout)
+
+    def test_k_below_one_is_refused(self):
+        for k in ("0", "-1"):
+            res = self._run("--estimate", "--k", k)
+            self.assertEqual(res.returncode, 2)
+            self.assertNotIn("概算:", res.stdout)
+
+    def test_the_duration_follows_the_number_of_runs(self):
+        self.assertIn("最大 60 回、約 15.00〜27.60 USD 相当（Opus 5 / 5.5 の実測）、約 10 分", self._run("--estimate", "--k", "30").stdout)
+
+    def test_a_real_run_shows_the_estimate_before_the_first_case(self):
+        res = self._run("--case", "b")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(self.called.exists())
+        self.assertLess(res.stderr.index("概算:"), res.stderr.index("running ["))
+        self.assertNotIn("概算:", res.stdout, "レポートに混ぜない")
+
+    def test_dry_run_shows_no_estimate(self):
+        res = self._run("--dry-run")
+        self.assertIn("running [", res.stderr)
+        self.assertNotIn("概算:", res.stdout + res.stderr)
 
 
 class PassCriterionTest(unittest.TestCase):

@@ -36,6 +36,8 @@ python3 .claude-plugin/scripts/validate_plugin_quality.py --update-ssot-pins
 **明示操作**。pre-commit では自動更新しない（自動化すると確認の強制力が消える）。
 **repo 全体の pin を一括で打ち直す**ので、**全消費サイトを確認してから**使う。
 
+版上げ（`bump-version.sh`）で pin の正本の節が変わった回は、版上げの出力の最後に、打ち直しが要る pin と、その前からずれていた pin が並ぶ。
+
 ## 落とし穴
 
 - **新規 pin は hash を手計算しない**。`@00000000` のダミーで宣言し `--update-ssot-pins` で

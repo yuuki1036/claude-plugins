@@ -50,8 +50,8 @@ payload に書くだけで、起動には使わない（`code-review/skills/revi
   足すと上限を超える見込みなので、回す前に聞き直す。最小のセットだけでも、どの回も実測の上端に近いと上限をわずかに超える（3.97 USD が 9 回で 35.73 USD）。
   途中で上限を超えそうになったら、そこで止めて聞き直す
 - **費用の扱い**: claude.ai のログインで動く `claude -p` は、サブスクのプラン枠を消費する（別の課金はない）。
-  USD は枠の消費の目安で、請求額ではない。回す前に `claude auth status` の `authMethod` が `claude.ai` であることを
-  確かめる（API キーで認証していれば API の請求になる）
+  USD は枠の消費の目安で、請求額ではない。回す前に、`claude auth status` の `authMethod` が `claude.ai` で `apiKeySource` が無く、
+  環境変数 `ANTHROPIC_AUTH_TOKEN` も無いことを確かめる（どれかに外れると API の請求になりうる）
 
 ## 実行手順（半自動 runbook）
 

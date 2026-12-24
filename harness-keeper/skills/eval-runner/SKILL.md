@@ -23,7 +23,7 @@ allowed-tools:
 
 - カレントディレクトリが `claude-plugins` リポジトリのルートであること
 - `claude` CLI が PATH 上にあること
-- ローカル実行のみ対応（CI 非対応。Max plan / subscription の通常セッション枠を消費）
+- ローカル実行のみ対応（CI 非対応）。有料で、プラン枠の消費か API の請求かは下の 2 で確かめる
 
 ## ワークフロー
 
@@ -36,14 +36,31 @@ allowed-tools:
 - ケース絞り込み: ケース ID が指定されている場合
 - スモーク: 「軽く」「スモーク」などの語 → `--k 1`
 
-曖昧な場合は `AskUserQuestion` で確認する。
+曖昧な場合は、候補ごとに下の 2 の `--estimate` で概算を出し、金額を添えて `AskUserQuestion` で確認する。
 
 選択肢例:
 - 全プラグインの k=3 回帰テスト（本番品質）
 - 全プラグインの k=1 スモーク（速度優先）
 - 特定プラグインのみ
 
-### 2. 実行
+### 2. 概算を伝える
+
+本実行と同じ絞り込みの引数に `--estimate` を付けると、回数・USD 相当・所要時間の目安だけを出して終わる（`claude` を呼ばない）。`--dry-run` の回では要らない。`--estimate` が無いというエラーが出たら、checkout が古い。main を取り込んでから回す。
+
+```bash
+python3 evals/runner.py --estimate --plugin dev-workflow
+claude auth status | grep -E 'authMethod|apiKeySource'
+[ -z "${ANTHROPIC_AUTH_TOKEN:-}" ] || echo "ANTHROPIC_AUTH_TOKEN あり"
+```
+
+プラン枠の消費とみなすのは、`authMethod` が `claude.ai` で、`apiKeySource` も `ANTHROPIC_AUTH_TOKEN` も無いときだけ。環境変数のキーは claude.ai のログインより優先されるのに、`authMethod` は `claude.ai` のまま出る。
+
+概算（所要時間を含む）と、プラン枠の消費か実際の請求かを伝えてから 3 へ進む。概算に出たモデル（`default` は `claude` の既定のモデル）が「未測定」に当たるなら、金額が外れうることも添える。次のどちらかに当たる回は、伝えた後に `AskUserQuestion` で回すかを確かめる:
+
+- プラン枠の消費とみなせない、または確かめられない（API の請求になりうる）
+- 概算の上限が 35 USD 相当を超える（プラン枠を大きく使う。1 で金額を見て選ばれた回は聞き直さない）
+
+### 3. 実行
 
 ```bash
 # 基本
@@ -56,12 +73,9 @@ python3 evals/runner.py --k 1 --report evals/reports/smoke.md
 python3 evals/runner.py --plugin dev-workflow --report evals/reports/dev-workflow.md
 ```
 
-大量ケースは時間がかかる（1ケース = k × 10-30s）。事前にユーザーに所要時間を伝える:
+ケースは 1 件ずつ順に回る。概算が 2 分以上の回は background で走らせ、終わるのを待つ。レポートは全ケースの後に書かれるので、出力に `report written:` が出たのを確かめてから 4 へ進む（途中で止まった回は、同じ名前の古いレポートが残っていることがある）。
 
-- k=3 × 全16ケース ≈ 8-20分
-- k=1 × 全16ケース ≈ 3-7分
-
-### 3. レポート確認
+### 4. レポート確認
 
 `evals/reports/<timestamp>.md` を Read で読み、サマリーテーブルの FAIL 件数を確認。
 
@@ -72,7 +86,7 @@ python3 evals/runner.py --plugin dev-workflow --report evals/reports/dev-workflo
 
 を抽出してユーザーに報告する。
 
-### 4. 改善提案
+### 5. 改善提案
 
 FAIL が見つかったら以下を提案:
 
