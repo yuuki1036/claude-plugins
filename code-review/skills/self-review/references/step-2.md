@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @586b4bdd -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
 ### 2. 構成の判定（仕様ソース・推敲・design-review・組み込みの範囲 / メインコンテキスト）
 
 **メインコンテキストで決める（Agent ツールは使わない）。** 起動する agent は、組み込みを包む agent（必須）と、条件を満たしたときの仕様整合・コメント整合・規約整合・コメント推敲・Markdown 推敲の 6 種だけ。体数の上限は無い（各 1 体）。

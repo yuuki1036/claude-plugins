@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @e8305e26 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#4 @7cd86cf0 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @586b4bdd -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
 <!-- SSOT: code-review/references/triage-guide.md#2.6 @cda7d57d -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
 ### 2. diff の保存とシグナルダイジェストの取得
