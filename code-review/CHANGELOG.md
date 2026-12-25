@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.2] - 2026-12-25
+
+### Changed
+
+- `comment-polish`・`metrics-update`・`review-guide`・`review-triage` の frontmatter から `effort` を外した。同名の command が先に使われるので、この値は効いていなかった。動作は変わらない（GitHub issue #631）
+
 ## [2.195.1] - 2026-12-25
 
 ### Fixed

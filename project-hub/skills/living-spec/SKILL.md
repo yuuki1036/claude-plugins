@@ -6,7 +6,6 @@ description: >
   「OQ 追加」「Decision log」「決定を記録して OQ を閉じる」「確度ラベル」「収束率」「収束率を見せて」
   「open OQ を見せて」「残ってる OQ」「living spec の現在地」「living spec status」
   「Issue 化前に未確定を詰めたい」「設計を収束させたい」「/living-spec」
-effort: medium
 allowed-tools:
   - AskUserQuestion
   - Bash
