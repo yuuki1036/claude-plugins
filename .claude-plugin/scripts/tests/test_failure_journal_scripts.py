@@ -800,6 +800,15 @@ class JournalLocationTest(unittest.TestCase):
         self.put_empty_ledger(wt)
         self.assertEqual(self.read_from(wt)[2], str(main))
 
+    def test_an_empty_ledger_is_chosen_over_a_place_without_one(self):
+        """記録がまだ無くても、台帳の無いメイン側でなく、台帳のある側を読む."""
+        self.init_repo()
+        wt = self.add_worktree()
+        own = self.put_empty_ledger(wt)
+        self.assertEqual(self.read_from(wt)[2], str(own))
+        main = self.put_empty_ledger(self.repo)
+        self.assertEqual(self.read_from(wt)[2], str(main))
+
     def test_bare_repo_worktree_ignores_the_parent_directory(self):
         """common dir の親は、bare では無関係な置き場."""
         self.init_repo()

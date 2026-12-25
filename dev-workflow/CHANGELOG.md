@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.54.3] - 2026-12-25
+
+### Changed
+
+- `ui-verify-flag.sh` の、rebase 中のブランチ名を探す行に、変異テストの対象から外す印と理由を足した。動作は変わらない（GitHub issue #785）
+
 ## [1.54.2] - 2026-12-25
 
 ### Fixed

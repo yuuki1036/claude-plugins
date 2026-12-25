@@ -412,6 +412,33 @@ class PinNoticeTest(BumpVersionSandbox):
         self.assertIn("版上げを書き込んだ後に", r.stdout)
         self.assertIn("vNEXT", canon.read_text())
 
+    def test_a_pin_to_a_missing_or_non_markdown_file_does_not_hide_the_others(self):
+        self._write("references/canon.md", "# 正本\n\n## 動く節\n\nvNEXT で入った\n")
+        self._pin("references/copy.md", "references/canon.md", "動く節", "## 動く節\n\nvNEXT で入った")
+        self._write("scripts/tool.sh", "# 節\n")
+        self._pin("references/gone.md", "references/missing.md", "節", "消えた正本")
+        self._pin("references/shell.md", "scripts/tool.sh", "節", "md でない正本")
+        self._commit_all()
+        out = self._bump("patch").stdout
+        self.assertIn("references/copy.md:1", out)
+        self.assertNotIn("調べられなかった", out)
+        self.assertNotIn("references/gone.md", out)
+        self.assertNotIn("references/shell.md", out)
+
+    def test_looking_up_pins_leaves_no_bytecode_beside_the_validator(self):
+        """`__pycache__` を無視しない repo でも、版上げのコミットに余計なファイルが混ざらない."""
+        self._commit_all()
+        tools = self.root / "tools"
+        tools.mkdir()
+        for src in (SCRIPT, SCRIPT.with_name("validate_plugin_quality.py")):
+            shutil.copy(src, tools / src.name)
+        env = {k: v for k, v in self._env().items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+        r = subprocess.run(["bash", str(tools / SCRIPT.name), self.PLUGIN, "patch"],
+                           cwd=self.root, capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("調べられなかった", r.stdout, "前提: 検査スクリプトを読み込めている")
+        self.assertEqual(sorted(p.name for p in tools.iterdir()), ["bump-version.sh", "validate_plugin_quality.py"])
+
     def test_a_missing_validator_does_not_fail_the_bump(self):
         self._commit_all()
         lone = self.root / "lone"
