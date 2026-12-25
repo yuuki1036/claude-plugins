@@ -12,6 +12,9 @@
 # 失敗した」と「担当ファイルに変更が無い」を区別できず、未レビューのまま
 # 「問題なし」を返す（reviewer-common.md のフォールバックガードが機能しなくなる）。
 set -uo pipefail
+# macOS の awk は、UTF-8 のロケールで UTF-8 でないバイトに当たるとそこで読むのをやめ、終了コードに出ないまま後ろの変更が落ちる。
+# diff はどの文字コードも含みうるので、バイト列のまま読む（GitHub issue #792）
+export LC_ALL=C
 
 DIFF="${1:-}"
 shift || true

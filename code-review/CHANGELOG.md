@@ -2,13 +2,34 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.195.3] - 2026-12-26
+## [2.195.5] - 2026-12-26
 
 ### Fixed
 
 - コメントに残った外部の ID を commit の前に知らせる hook（`external-id-reminder.sh`）が、`git -C <dir> commit`・`git -c <設定> commit`・`/usr/bin/git commit` で起動しなかったのを直した（GitHub issue #791）。`hooks.json` の `if` を `Bash(*git*commit*)` に変えた
 - 同じ hook が、commit する作業ツリーの staged な変更を見るようにした。以前は `cd <dir> && git commit` でも、hook が動いたディレクトリの変更を見ていた。commit が複数あれば、それぞれの作業ツリーを見る。`if cd <dir>; then git commit; fi` のような cd も読む。`git -C "$DIR" commit` や `cd "$(git rev-parse --show-toplevel)" && git commit` のように作業ツリーを決められない形と、`bash <<EOF` やバッククォートで実行する commit では、何も知らせない。heredoc の本文や `echo git commit` は commit と読まなくなった（GitHub issue #791）
 - 見直していない修正の push を止める hook（`unreviewed-fix-guard.sh`）が、同じコマンドの中に `$'it\'s'` や、`$( )` の中の heredoc を `EOF)"` で閉じた形があると push を見落としていたのを直した。引用・コメント・`$(( ))` の中の `<<` と、`"$(printf "%s" "it's")"` のような入れ子の引用でも見落とさない。`cd -P <dir> && git push` と、`pushd <dir>; popd; git push` でも作業ツリーを正しく読む（GitHub issue #791）
+
+## [2.195.4] - 2026-12-26
+
+### Fixed
+
+- metrics-update の手順書に、別のマシンが publish した回の語彙落ちを特定する方法を書いた（GitHub issue #649）
+
+## [2.195.3] - 2026-12-26
+
+### Fixed
+
+- macOS の UTF-8 ロケールで差分に UTF-8 でない行があると、その行より後ろの変更が `triage-signals.sh` と `diff-slice.sh` に読まれなかったのを直した（GitHub issue #792）。どちらもバイト列のまま読む。`## files` などの並びは、どのロケールでもバイト順になる
+- 同じ原因で、差分に UTF-8 でない行があると、別のファイルを変えた差分が直近のレビューと同じファイルの集合と判定されうるのを直した（GitHub issue #792）
+- ロケールが C のとき、AGENTS.md / CLAUDE.md の「共通層」のような行を層の規約と数えないことがあったのを直した（GitHub issue #792）
+- `## decision-docs` の行数に、全角スペースか NBSP だけの行を数えないようにした（GitHub issue #792）
+
+## [2.195.2] - 2026-12-26
+
+### Fixed
+
+- self-review を `--since` で回したとき、session の cwd がサブディレクトリだと、組み込みの `/code-review` に渡すパスが別の場所を指しえたのを直した（GitHub issue #699）。target を絶対パスで渡す。repo の置き場所に空白がある回は、cwd が最上位なら相対パスを渡し、サブディレクトリなら target を省く（空白を含むパスと同じ扱い）。組み込みが絶対パスで返した指摘は、相対パスに直して報告する
 
 ## [2.195.1] - 2026-12-25
 

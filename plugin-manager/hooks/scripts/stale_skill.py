@@ -240,6 +240,10 @@ def adopt_fork_transcript(payload: dict, state: dict) -> bool:
     `Base directory for this skill: <パス>` の行（パスに版が入っている）と、compaction が残した attachment
     （attachment_reads。transcript の Read が無いところだけ埋める / fill_from_attachments）。同名の command の本文の注入には
     パスが残らないので拾えない（今の installed で埋めると、更新後に fork した回の旧版を新しい版と取り違えて黙る）。
+    親の session_id は状態ファイルに残さない（GitHub issue #630）。`--resume` / `--continue` では session_id が
+    変わらず（公式 docs と CC 2.1.355 の実測）、自分の状態ファイルをそのまま引ける。デスクトップアプリの rewind では
+    変わるが、CC 2.1.353 では SessionStart(fork) で届くのでここで拾える。CC 2.1.335 では SessionStart が来ず、写した行の
+    sessionId も新しい id に書き換わっていて copied_transcript でも見分けられないので、記録を引き継げない
     返り値は state を書き換えたか。transcript がまだ無ければ何もせず、次の hook で試し直す
     """
     if not state.get("fork_pending"):
@@ -261,12 +265,14 @@ def adopt_fork_transcript(payload: dict, state: dict) -> bool:
                 entry = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(entry, dict) and entry.get("type") == "attachment":
-                late.extend(transcript_reads(entry))
+            if not isinstance(entry, dict):
                 continue
-            for path in transcript_reads(entry):
-                # 順に上書きするので、同じプラグインを何度か読んでいれば最後に読んだ版が残る
-                record({"tool_name": "Read", "tool_input": {"file_path": path}}, {"plugins": found}, None)
+            if entry.get("type") == "attachment" and isinstance(entry.get("attachment"), dict):
+                late.extend(attachment_reads(entry["attachment"]))
+            else:
+                for path in transcript_reads(entry):
+                    # 順に上書きするので、同じプラグインを何度か読んでいれば最後に読んだ版が残る
+                    record({"tool_name": "Read", "tool_input": {"file_path": path}}, {"plugins": found}, None)
     fill_from_attachments(found, late)
     # fork した後に PostToolUse が記録した分は transcript の分より新しいので、そちらを勝たせる。
     # ただし Skill の記録の版は呼んだ時点の installed の値で、読み直した証拠ではないので、
@@ -384,12 +390,8 @@ def copied_transcript(payload: dict) -> bool:
     return False
 
 
-def transcript_reads(entry: object) -> list[str]:
-    """transcript の 1 行から、読んだファイルのパスを返す（assistant の Read と、Skill が注入した行と、compaction の後の attachment）."""
-    if not isinstance(entry, dict):
-        return []
-    if entry.get("type") == "attachment" and isinstance(entry.get("attachment"), dict):
-        return attachment_reads(entry["attachment"])
+def transcript_reads(entry: dict) -> list[str]:
+    """transcript の 1 行から、読んだファイルのパスを返す（assistant の Read と、Skill が注入した行。attachment は attachment_reads）."""
     if not isinstance(entry.get("message"), dict):
         return []
     content = entry["message"].get("content")

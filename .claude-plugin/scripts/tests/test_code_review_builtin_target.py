@@ -40,8 +40,8 @@ class BuiltinTargetTest(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), *args], cwd=str(cwd or self.root),
                               capture_output=True, text=True, env=env, timeout=60)
 
-    def kv(self, *args: str) -> dict[str, str]:
-        res = self.run_script(*args)
+    def kv(self, *args: str, cwd: Path | None = None) -> dict[str, str]:
+        res = self.run_script(*args, cwd=cwd)
         self.assertEqual(res.returncode, 0, res.stderr)
         pairs = {}
         for line in res.stdout.splitlines():
@@ -57,6 +57,10 @@ class BuiltinTargetTest(unittest.TestCase):
             f = self.root / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text("x\n", encoding="utf-8")
+
+    def abs_paths(self, *rels: str) -> str:
+        """target に並ぶはずの絶対パス。git は最上位を実体のパスで返すので、macOS の `/var` の symlink を解いておく."""
+        return " ".join(str(self.root.resolve() / rel) for rel in rels)
 
     def write_list(self, name: str, body: str) -> str:
         tmp = tempfile.TemporaryDirectory()
@@ -187,9 +191,9 @@ class BuiltinTargetTest(unittest.TestCase):
         delta = self.write_list("delta", "src/a.ts\ndocs/b.md\n")
         out = self.kv("--base", "main", "--delta-file", delta)
         self.assertEqual(out, {
-            "builtin_args": FIXED + " src/a.ts docs/b.md",
+            "builtin_args": FIXED + " " + self.abs_paths("src/a.ts", "docs/b.md"),
             "builtin_target_mode": "paths",
-            "builtin_target": "src/a.ts docs/b.md",
+            "builtin_target": self.abs_paths("src/a.ts", "docs/b.md"),
             "pushed_skipped": "0",
             "default_base_differs": "unknown",
             "staged_wider": "0",
@@ -210,7 +214,7 @@ class BuiltinTargetTest(unittest.TestCase):
         self.touch("keep.ts")
         delta = self.write_list("delta", "gone.ts\nkeep.ts\n")
         out = self.kv("--base", "main", "--delta-file", delta)
-        self.assertEqual(out["builtin_target"], "keep.ts")
+        self.assertEqual(out["builtin_target"], self.abs_paths("keep.ts"))
         out = self.kv("--base", "main", "--delta-file", self.write_list("delta2", "gone.ts\n"))
         self.assertEqual(out["builtin_target_mode"], "default", "全部が削除なら target を省いて組み込みに見せる")
         self.assertEqual(out["builtin_target"], "")
@@ -227,7 +231,7 @@ class BuiltinTargetTest(unittest.TestCase):
         prior = self.write_list("prior", "b.ts\nc.ts\n")
         out = self.kv("--base", "main", "--delta-file", delta, "--prior-files", prior)
         self.assertEqual(out["builtin_target_mode"], "paths")
-        self.assertEqual(out["builtin_target"], "a.ts b.ts c.ts")
+        self.assertEqual(out["builtin_target"], self.abs_paths("a.ts", "b.ts", "c.ts"))
 
     def test_empty_delta_without_prior_files_calls_nothing(self):
         out = self.kv("--base", "main", "--delta-file", self.write_list("delta", "\n"))
@@ -240,7 +244,35 @@ class BuiltinTargetTest(unittest.TestCase):
         out = self.kv("--base", "main", "--delta-file", self.write_list("delta", ""),
                       "--prior-files", self.write_list("prior", "a.ts\n"))
         self.assertEqual(out["builtin_target_mode"], "paths")
+        self.assertEqual(out["builtin_target"], self.abs_paths("a.ts"))
+
+    def test_paths_point_to_the_same_files_from_a_subdirectory(self):
+        """組み込みが target を cwd から読んでも、最上位から書いた delta のファイルを指す（GitHub issue #699）."""
+        self.touch("src/a.ts", "docs/b.md")
+        sub = self.root / "src"
+        out = self.kv("--base", "main", "--delta-file", self.write_list("delta", "src/a.ts\ndocs/b.md\n"), cwd=sub)
+        self.assertEqual(out["builtin_target_mode"], "paths")
+        targets = out["builtin_target"].split(" ")
+        self.assertEqual([(sub / t).resolve() for t in targets],
+                         [(self.root / rel).resolve() for rel in ("src/a.ts", "docs/b.md")])
+        self.assertEqual(out["builtin_args"], FIXED + " " + self.abs_paths("src/a.ts", "docs/b.md"))
+
+    def test_space_in_the_repo_location(self):
+        """置き場所に空白があると絶対パスは割れる。最上位からは相対パスで渡し、サブディレクトリからは default に落とす."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        spaced = Path(tmp.name) / "sp ace"
+        self.repo.git("worktree", "add", "-q", "--detach", str(spaced), "HEAD")
+        (spaced / "a.ts").write_text("x\n", encoding="utf-8")
+        delta = self.write_list("delta", "a.ts\n")
+        out = self.kv("--base", "main", "--delta-file", delta, cwd=spaced)
+        self.assertEqual(out["builtin_target_mode"], "paths")
         self.assertEqual(out["builtin_target"], "a.ts")
+        (spaced / "sub").mkdir()
+        out = self.kv("--base", "main", "--delta-file", delta, cwd=spaced / "sub")
+        self.assertEqual(out["builtin_target_mode"], "default")
+        self.assertEqual(out["builtin_target"], "")
+        self.assertEqual(out["builtin_args"], FIXED)
 
     def test_path_with_a_space_falls_back_to_default(self):
         delta = self.write_list("delta", "ok.ts\nsp ace.ts\n")
