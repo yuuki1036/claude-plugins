@@ -36,7 +36,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 - doc ごとに `Skill` tool で `design-doc:design-review` を呼ぶ。引数は `--path <repo ルート相対のパス> --embed --effort <実行時 effort>`。2 件のときは 1 件ずつ順に呼ぶ（design-review が自分で agent を並列起動するので、こちらで並列にしない）
   - **`--embed` を落とさない**。落とすと doc への反映の AskUserQuestion で止まり、doc を Edit しうる
   - 戻りの最後の行に `[embed-mode: design-review, no-edit]` が無い・Skill がエラーで終わったときは、その doc を「失敗」として節に 1 行書く。**決定の質のレビューを自分で代わりにやらない**。retry しない
-- design-review が返したらターンを終えず、続きの手順（self-review は Step 7 / review は締めフロー 1）へ進む
+- design-review が返したらターンを終えず、続きの手順（self-review は Step 7 / review は「直っている可能性」を確かめてから締めフロー 1。closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」）へ進む
 
 ## 3. 結果の扱い
 
@@ -49,13 +49,14 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 
 ```
 ### 🧭 決定の品質（design-review / severity マトリクス対象外・採否は議論で決める）
-<doc ごとに、design-review が返した Phase 4 のレポートをそのまま載せる（`## Design Review: <title>` の見出しは `#### <path>` に読み替える。表・詳細・裏取りされた前提は省かない）>
+<doc ごとに、design-review が返した Phase 4 のレポートをそのまま載せる（`## Design Review: <title>` の見出しは `#### <path>` に読み替える。表・詳細・裏取りされた前提は省かない。変えるのは番号を足すことだけで、表の先頭に `#` の列、詳細の各項目の先頭に同じ番号を付ける）>
 <失敗した doc: 「<path>: design-review を実行できなかった（<理由>）」>
 <対象外にした doc があれば 1 節の 1 行>
 ```
 
+- **番号は `D1` からの通し**（表の上から順。doc が 2 件でも振り直さない）。本体のレポートの連番と別の系列にし、本体の番号は変えない。締めフロー 2・3 はこの番号で対象を選ばせる（GitHub issue #682）
 - 起動しなかった回は節ごと省く（`## decision-docs` に doc の行が無い回と区別したいときは、構成表の行で足りる）
-- review では締めフロー 1（指摘の精査）の前に出る。利用者がこの節の指摘の投稿を頼んだら、締めフロー 3（closing-flow-guide の 3）で作るドラフトに含める
+- review では締めフロー 1（指摘の精査）の前に出る。この節の指摘は、締めフロー 2 の解説と 3 のドラフトで本体の指摘と並べて選べる（扱いの正本は closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」）
 
 ## 5. 既知の限界
 
