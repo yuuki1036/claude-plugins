@@ -2131,7 +2131,7 @@ class TriageStartDirTest(DiffScriptTestBase):
 
 
 class RuleLinksTest(unittest.TestCase):
-    """`rule_links.py`（GitHub issue #774）。起点もリンク先も第三者の PR が置けるので、外のファイルは読まず、候補にしない."""
+    """`rule_links.py`（GitHub issue #774）。起点もリンク先も第三者の PR が置けるので、repo の外のファイルは読まず、候補にしない."""
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -2556,13 +2556,13 @@ class RuleLinksTest(unittest.TestCase):
             self.write(rel)
         rows = self.links(" ".join(f"`{n}`" for n in names) + " `docs/conventions/none.md`\n")
         dropped = [r[1:] for r in rows if r[0] == "dropped"]
-        self.assertEqual((rows[2], len(dropped)), (["dropped_total=13"], 10))
+        self.assertEqual((rows[2], len(dropped)), (["dropped_total=1"], 10))
         self.assertEqual(dropped[0], ["docs/conventions/none.md", "CLAUDE.md:1", "実在しない"])
         self.assertEqual([d[0] for d in dropped[1:]], names[:9])
 
     def test_code_span_with_spaces_in_the_file_name(self):
         self.write("docs/rules/my rules.md")
-        for body in ("`docs/rules/my rules.md`", "`@docs/rules/my rules.md`", "`docs/rules/my rules.md # 節`"):
+        for body in ("`docs/rules/my rules.md`", "`@docs/rules/my rules.md`", "`docs/rules/my rules.md # 節`", "`docs/rules/my rules.md:12`"):
             with self.subTest(body=body):
                 self.assertEqual(self.paths("rule", body), ["docs/rules/my rules.md"])
         self.assertEqual(self.links("`docs/rules/no such.md`")[:3], [["rule_total=0"], ["unknown_total=0"], ["dropped_total=0"]])
