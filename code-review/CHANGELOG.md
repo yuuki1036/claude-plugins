@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.4] - 2026-12-26
+
+### Fixed
+
+- metrics-update の手順書に、別のマシンが publish した回の語彙落ちを特定する方法を書いた（GitHub issue #649）
+
 ## [2.195.3] - 2026-12-26
 
 ### Fixed
