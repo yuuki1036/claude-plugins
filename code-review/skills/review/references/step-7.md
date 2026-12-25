@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @6c9e12fc -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @c0d81d21 -->
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @71638659 -->
 ### 7. レポート出力
 
@@ -20,7 +20,7 @@
 **組み込みのレビュー**: {`返った N 件（important a / pre_existing b / nit c）→ 外した x 件・下げた y 件`（仕様ソースが無い回は `→ スコープの判定: 仕様ソースなし`）。PR の会話で修正済みと分かって抜いた指摘があれば `・修正済み z 件` を足す | 失敗した回: `起動し直しても失敗（skill-error・unparsed・agent の失敗）`}（失敗した回は総合判定を Needs work にする。Step 5 の 5.3）
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
 **仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / PR に紐づく Issue / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: `仕様ソースなし`（Step 3 の plan の `spec_source	none`）か `緊急レビューのため未起動`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
-**コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件`（N は報告した件数） | 起動しなかった回: Step 3 の `skip_reason` から写す — `skip_reason` が空（Step 2 のスクリプトが失敗した回）なら `判定できず（⚠️ 欠損観点）`、`no-signal` なら `コメントの変更も挙動の変更も無い`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #701・#712）
+**コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件・読み戻せない値 M 件（確かめた組 A / 確かめられない: <file:line>（理由））`（N と M は報告した件数、M は `[読み戻し]` の付いた指摘。A と理由は出力の `## write-readback` から写し、確かめられない組が無ければその部分を省く。`none` の回は後半を `読み戻し: 対象なし（<理由>）`、節が無い回は `読み戻し: 未確認（出力に節が無い）` にし、⚠️ 欠損観点に書いて `missing_coverage` に `comment-accuracy` を入れる） | 起動しなかった回: Step 3 の `skip_reason` から写す — `skip_reason` が空（Step 2 のスクリプトが失敗した回）なら `判定できず（⚠️ 欠損観点）`、`no-signal` なら `起動していない（コメントの変更も挙動の変更も無い。値を書く候補: 語の一覧に当たる行なし | <path>（採らなかった理由））`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #701・#712・#709。`format-write-omitted` の行がある回は、起動したかによらず末尾に `候補のうち N ファイルは見ていない` を足す）
 **規約整合**: {書式は `rule-docs-guide.md` の 6 節。`skip_reason` が空か `emergency` なら、下の `rule` の有無によらず、その値の文を書く。`rule` も `unknown` も無かった回は、上から見て最初に当たった文を書く — `changed` に `削除` の行がある: `起動していない（この変更が規約の文書を消したか移した: <path>）` / `dropped` の行がある: `起動していない（CLAUDE.md が指す規約に、この変更と照合できるものが無い: <path>（<理由>））` / どちらも無い: `起動していない（CLAUDE.md が規約の文書を指していない）`、`skip_reason` が空の回は `判定できず（⚠️ 欠損観点）`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #774）
 
 ### 🚨 BLOCKER 指摘
@@ -50,6 +50,7 @@
 ### ⚠️ 欠損観点（Agent 失敗による未カバー領域）
 - builtin-review: 起動し直しても `skill-error` → 組み込みのレビューの指摘は無い（総合判定は Needs work）
 - spec-compliance: timeout → 仕様との照合は未検査
+- comment-accuracy: 出力に `## write-readback` の節が無い → 書いた値の読み戻しは未確認
 
 ### 🔎 閾値未満の候補
 {**報告が 4 バケツすべて 0 件 かつ `below_threshold_counts` の合計が 1 件以上の回だけ出す**（それ以外は見出しごと省略）。件数だけ返った閾値未満は 🔁 付録に載らないので、この 1 行が無いと「何も見つからなかった回」と区別がつかない → scoring-guide.md `### 閾値未満の件数通知`}

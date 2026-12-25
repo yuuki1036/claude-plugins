@@ -1,6 +1,6 @@
 # code-review
 
-Claude Code 組み込みの `/code-review` を中核にしたコードレビュープラグイン。組み込みの指摘を severity × confidence の 2 軸スコアに写し、Issue・仕様との照合（spec-compliance）、コードとコメントの食い違い（comment-accuracy）、CLAUDE.md が指す規約の文書との照合（claude-md-compliance）を足して、報告マトリクスでフィルタする。
+Claude Code 組み込みの `/code-review` を中核にしたコードレビュープラグイン。組み込みの指摘を severity × confidence の 2 軸スコアに写し、Issue・仕様との照合（spec-compliance）、コードとコメントの食い違いと書いた値の読み戻し（comment-accuracy）、CLAUDE.md が指す規約の文書との照合（claude-md-compliance）を足して、報告マトリクスでフィルタする。
 
 ## 含まれるスキル
 
@@ -21,7 +21,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 
 セルフレビュー。PR 不要でコミット前・PR 作成前に自分の変更をチェックする。base branch からの全差分（コミット済み + 未コミット）が対象。
 
-中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コードとコメントの食い違い（comment-accuracy の reviewer。コメントか挙動を変えた回だけ / GitHub issue #701）・CLAUDE.md が指す規約の文書との照合（claude-md-compliance の reviewer。規約の文書を指す回だけ / GitHub issue #774）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
+中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コードとコメントの食い違いと書いた値の読み戻し（comment-accuracy の reviewer。コメントか挙動を変えた回と、別の箇所で読まれる形式へ値を書いた回だけ / GitHub issue #701・#709。`--exclude comment-accuracy` で両方止まる）・CLAUDE.md が指す規約の文書との照合（claude-md-compliance の reviewer。規約の文書を指す回だけ / GitHub issue #774）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
 
 組み込みの docs によれば、level を付けずに打った `/code-review` は利用者が最後に打った level を使い、`--max-findings` も利用者が打った値を覚える。`claude -p` で渡した値は覚えないとある。self-review のように Skill として呼んだときに渡した値を覚えるかは書いていない。2026-12-17 に m1 で確かめたのは、self-review の後に `--max-findings all` が残らないことだけで、level が残るかは確かめていない。
 
@@ -161,7 +161,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 |---|---|---|
 | 組み込みを包む agent | 常に 1 体。Skill tool で組み込みの `/code-review high` を 1 回呼び、指摘の JSON 配列をそのまま返す | opus |
 | 仕様整合（spec-compliance） | Issue・session-context・PR に紐づく Issue・knowledge・repo の仕様書のどれかがある回 | opus（`--reviewer-model` で sonnet） |
-| コメント整合（comment-accuracy） | コメントの追加・変更か、挙動の変更がある回 | opus |
+| コメント整合（comment-accuracy） | コメントの追加・変更か、挙動の変更がある回。別の箇所で読まれる形式（ファイル・DB・URL など）へ値を書いた回 | opus |
 | 規約整合（claude-md-compliance） | CLAUDE.md / AGENTS.md が規約の文書（`docs/rules/`・CONTRIBUTING・`.claude/rules/` など）を指している回。リンク先を読んで diff と照合する（GitHub issue #774） | opus |
 | コメント推敲・Markdown 推敲 | self-review だけ | opus |
 

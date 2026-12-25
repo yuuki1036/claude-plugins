@@ -36,7 +36,7 @@ allowed-tools:
 組み込みの `/code-review` は Claude Code に同梱の skill（`code-review`）で、手順は Claude Code が持つ（公開 docs: https://code.claude.com/docs/en/code-review-local ）。self-review はそれを subagent（包む agent）から Skill tool で 1 回呼び、戻った指摘を写す。
 
 - **組み込みが見るもの**: target の差分の正しさのバグと、CLAUDE.md の規約に反する箇所。指摘の severity は Important / Pre-existing / Nit の 3 つ。Opus 5.5 以降では max 未満の effort で Pre-existing と Nit を既定で隠すので、`--include-nits --include-pre-existing` で出させる。target を省くと origin の既定ブランチから先の commit と未コミットの変更を見るが、Opus 5 の medium・high では upstream と比べて push 済みの commit を飛ばす。target には PR 番号・ブランチ名・パス・revision range（`a...b`）を渡せる（範囲の決め方は `scripts/builtin-target.sh`）
-- **組み込みに届かないもの**: Issue・session-context・`--spec` の仕様、CLAUDE.md が指す先の規約の文書（読むとは限らない）、前回の指摘、`--focus` / `--exclude`。仕様との食い違いは spec-compliance の reviewer（仕様ソースがある回だけ）が、コードとコメントの食い違いは comment-accuracy の reviewer（コメントか挙動を変えた回だけ / GitHub issue #701）が、規約の文書との食い違いは claude-md-compliance の reviewer（CLAUDE.md が規約の文書を指す回だけ / GitHub issue #774）が、文面の推敲はコメント推敲と Markdown 推敲の agent が見る
+- **組み込みに届かないもの**: Issue・session-context・`--spec` の仕様、CLAUDE.md が指す先の規約の文書（読むとは限らない）、前回の指摘、`--focus` / `--exclude`。仕様との食い違いは spec-compliance の reviewer（仕様ソースがある回だけ）が、コードとコメントの食い違いと、書いた値を読む側が同じ値に戻せるかは comment-accuracy の reviewer（コメントか挙動を変えた回と、別の箇所で読まれる形式へ値を書いた回だけ / GitHub issue #701・#709）が、規約の文書との食い違いは claude-md-compliance の reviewer（CLAUDE.md が規約の文書を指す回だけ / GitHub issue #774）が、文面の推敲はコメント推敲と Markdown 推敲の agent が見る
 - **実測した挙動**（2026-12-17）: subagent から呼ぶと組み込みは fork で動き、包む agent の下の孫として transcript に残る。target にブランチ名だけを渡すと、そのブランチと origin/HEAD の差だけを見る。複数のパスを空白区切りで渡すと、そのパスを見て ok を返した
 - 組み込みの指示文は repo に写さない（Claude Code の版で変わる。挙動は公開 docs と実測で書く）
 

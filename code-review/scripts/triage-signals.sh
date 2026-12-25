@@ -523,6 +523,31 @@ sig() {
 # 同一 key の複数条件を 1 行に畳む（件数は合算、根拠は最初の 1 件）
 merge_sig() { awk -F'\t' '{n[$1]+=$2; if(!(($1) in e)) e[$1]=$3} END {for(k in n) printf "%s\t%s\t%s\n", k, n[k], e[k]}' | sort; }
 
+# 別の箇所で読まれる形式へ値を書く行（GitHub issue #709）。直列化・ファイル・URL のクエリ・DB・シェルのリダイレクト。
+# リダイレクトは、引用した変数か設定・データの拡張子へのものに限る（`=> $b`・`$a > $b`・`<p>${x}` に当てない）
+DB_WRITE_RE='INSERT |UPDATE |\.create\(|\.update\(|\.save\(|\.insert\(|\.upsert\('
+FORMAT_WRITE_RE='json\.dumps?\(|JSON\.stringify\(|json_encode\(|\.to_(json|yaml|csv)|(json|yaml|xml|toml)\.Marshal'
+FORMAT_WRITE_RE+='|(yaml|YAML|toml|tomli_w|plistlib)\.(safe_)?(dumps?|stringify)\(|csv\.(writer|DictWriter)\('
+FORMAT_WRITE_RE+='|urlencode\(|encodeURIComponent\(|URLSearchParams\(|[?&][A-Za-z0-9_]+=(\$|\{|%s)'
+FORMAT_WRITE_RE+='|(^|[^A-Za-z0-9_])jq +(-[A-Za-z]+ +)*-[A-Za-z]*n'
+FORMAT_WRITE_RE+='|\.write(_text|_bytes|lines|row|rows)?\(|([wW]rite|append)File(Sync)?\(|file_put_contents\('
+FORMAT_WRITE_RE+='|open\(.*, *(mode=)?["'"'"'][rbt]*[wax]|(^|[ |])tee '
+FORMAT_WRITE_RE+='|(^|[[:space:]])>>? *("\$|["'"'"']?[A-Za-z0-9_./~${}-]*\.(jsonl?|ya?ml|toml|ini|conf|cfg|env|csv|tsv|md|txt)([^A-Za-z0-9_]|$))'
+FORMAT_WRITE_RE+="|$DB_WRITE_RE"
+FORMAT_WRITE_SKIP_RE='(stdout|stderr)\.(buffer\.)?write\('
+FORMAT_WRITE_MAX=20
+# 出力形式: format-write\t<件数>\t<path>（件数の多い順）。上限を超えた分は format-write-omitted\t<残りのファイル数>\t-
+format_write_rows() {
+  local lines
+  lines=$(printf '%s\n' "$ADDED_CORE" | cut -f3- | grep -n -E -e "$FORMAT_WRITE_RE" 2>/dev/null \
+    | grep -v -E -e "$FORMAT_WRITE_SKIP_RE" | cut -d: -f1 || true)
+  [ -n "$lines" ] || return 0
+  awk -F'\t' 'NR == FNR {want[$1]; next} FNR in want {n[$2]++} END {for (p in n) printf "%s\t%s\n", n[p], p}' \
+      <(printf '%s\n' "$lines") <(printf '%s\n' "$ADDED_CORE") \
+    | LC_ALL=C sort -t"$(printf '\t')" -k1,1nr -k2,2 \
+    | awk -v max="$FORMAT_WRITE_MAX" 'NR <= max {print "format-write\t" $0} END {if (NR > max) printf "format-write-omitted\t%d\t-\n", NR - max}'
+}
+
 # ---- 注入対象の AGENTS.md / CLAUDE.md（`## agents-md`・`## rule-docs`・層の規約シグナルが使う） ----
 agents_md_list() {
 # **実在判定は `$WT` 基準で行い、出力は repo ルート相対のまま**にする（agent 側は
@@ -721,6 +746,7 @@ echo "$h focus-signals"
   sig import-added     "$IMPORT_RE" added-core
   new_source_sig
 } | merge_sig
+format_write_rows
 
 echo "$h red-flags"
 {
@@ -737,7 +763,7 @@ echo "$h red-flags"
 echo "$h surface"
 # references/scoring-guide.md の「high-risk surface の判定」（正規表現部分のみ。PR 自己申告は別経路）
 {
-  sig db-write     'INSERT |UPDATE |DELETE |\.create\(|\.update\(|\.save\(|\.insert\(|\.upsert\('
+  sig db-write     "$DB_WRITE_RE|DELETE "
   sig money-numeric 'amount|price|balance|quantity|stock|currency|round\(|toFixed\('
   sig authz        'permission|authorize|isAdmin|hasRole|session|jwt|verifyToken|can[A-Z]'
 } | merge_sig

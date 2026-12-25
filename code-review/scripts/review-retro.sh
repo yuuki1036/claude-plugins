@@ -736,7 +736,8 @@ def pct(part, whole):
 # `no-md-prose` / `embed` / `not-installed` は Markdown 推敲（`md_polish`）だけの値（#243）。
 # md の変更がある回にだけ意味を持つ層なので、対象が無い回も分母に入れない
 # `builtin` は中核を組み込みの /code-review に置き換えた self-review と review に、反証・skeptic・meta の層が無いこと（#691・#712）
-# `no-signal` は comment-accuracy の reviewer（`comment_accuracy` / #701。コメントの変更も挙動の変更も無い回）と
+# `no-signal` は comment-accuracy の reviewer（`comment_accuracy` / #701。コメントの変更も挙動の変更も無く、
+# 値を書く候補（#709）も無いか当たらない回）と
 # コメント推敲（`comment_polish` / #717。コメントの変更が無い回）の値。`no-code-file` はコメント推敲だけの値で、
 # 変更が md だけの回
 # `no-rule-docs` / `not-rules` は規約整合（`claude_md_compliance` / #774）の値。照合できる規約の文書が

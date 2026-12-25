@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。Step 3.2 の再レビューの引数と「範囲の行が無ければ旧版」の判定は、code-review の self-review の Step 6（`skills/self-review/references/step-6.md`）「6. レポート出力」の範囲の行と prior-fixes-guide.md「4.」の形を要約したもの。正本が変わったら Step 3.2 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @4560a810 -->
+<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @e95f5739 -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
 <!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @8dd3bf2d -->
@@ -29,7 +29,7 @@ self-review の出力（severity × confidence）を以下マッピングで aut
 | `CRITICAL && confidence < 90` | ループに入れず、Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Step 4 の 6. でまとめて直す |
 
-**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は従来の confidence ≥ 90 閾値を維持して誤検知を防ぐ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたもの（self-review の step-4.md 4.2）を除いてループの対象に入る。confidence の閾値で外れるのは仕様整合と規約整合の CRITICAL だけ。それ以外は修正のたびに再レビューするとループが収束しないので、ループの後に Phase 6 Step 4 の 6. でまとめて直し、Phase 6.9 で確かめる（`low` effort では self-review を回し直さない / GitHub issue #658）。
+**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は従来の confidence ≥ 90 閾値を維持して誤検知を防ぐ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたもの（self-review の step-4.md 4.2）を除いてループの対象に入る。コメント整合の `[読み戻し]`（書いた値を読む側が同じ値に戻せない指摘）の CRITICAL も、両側の行と値が変わる入力がそろえば confidence 95 で対象に入る。confidence の閾値で外れるのは、仕様整合・規約整合・`[読み戻し]` の CRITICAL のうち 90 に届かないもの。それ以外は修正のたびに再レビューするとループが収束しないので、ループの後に Phase 6 Step 4 の 6. でまとめて直し、Phase 6.9 で確かめる（`low` effort では self-review を回し直さない / GitHub issue #658）。
 
 詳細なループ予算ルールは `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 10 を参照。
 
@@ -45,7 +45,7 @@ Determine `max_iterations` based on `${CLAUDE_EFFORT}`:
 | `xhigh` | 3 |
 | `max` | 3 |
 
-上限は往復（修正して再レビューする回数）に掛かり、対象の件数には掛からない。組み込みの important は、self-review が Issue の典拠で外した・下げたものを除いてループに入る（2 回目以降は delta の外の対象が、行番号の無い対象はどの回も `deferred` に回る）。1 回の再レビューの費用は、組み込みの `/code-review high` 1 回（GitHub issue #691 の比較で、組み込みを直接呼んだ回の平均約 1.2 USD。プラン枠で回したときの API 単価での換算）、それを包む agent（opus・high）1 体、仕様ソースがある回は仕様整合の reviewer 1 体、コメントか挙動を変えた回はコメント整合の reviewer 1 体、CLAUDE.md が規約の文書を指す回は規約整合の reviewer 1 体、コメントを変えた回はコメント推敲の agent 1 体ぶん。上限は費用のためではなく、修正が次の指摘を生む連鎖を止めるためにある（GitHub issue #310）。値は旧構成（1 回 11〜13 USD）のときから変えていない。費用が下がっても連鎖の起きやすさは変わらない。2 回目以降で上限の回は `action=ask` で利用者に聞く。同じ表は Phase 6.9 の回し直しの上限も兼ねる。
+上限は往復（修正して再レビューする回数）に掛かり、対象の件数には掛からない。組み込みの important は、self-review が Issue の典拠で外した・下げたものを除いてループに入る（2 回目以降は delta の外の対象が、行番号の無い対象はどの回も `deferred` に回る）。1 回の再レビューの費用は、組み込みの `/code-review high` 1 回（GitHub issue #691 の比較で、組み込みを直接呼んだ回の平均約 1.2 USD。プラン枠で回したときの API 単価での換算）、それを包む agent（opus・high）1 体、仕様ソースがある回は仕様整合の reviewer 1 体、コメントか挙動を変えた回と、別の箇所で読まれる形式へ値を書いた回はコメント整合の reviewer 1 体、CLAUDE.md が規約の文書を指す回は規約整合の reviewer 1 体、コメントを変えた回はコメント推敲の agent 1 体ぶん。上限は費用のためではなく、修正が次の指摘を生む連鎖を止めるためにある（GitHub issue #310）。値は旧構成（1 回 11〜13 USD）のときから変えていない。費用が下がっても連鎖の起きやすさは変わらない。2 回目以降で上限の回は `action=ask` で利用者に聞く。同じ表は Phase 6.9 の回し直しの上限も兼ねる。
 
 If `max_iterations == 0`, skip Step 3 and proceed to Step 4. Otherwise record the loop's starting point (the working tree right after the initial self-review):
 
