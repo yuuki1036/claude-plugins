@@ -42,7 +42,7 @@ current_branch() {
   fi
   if [ "$name" != HEAD ]; then echo "$name"; return; fi
   for dir in rebase-merge rebase-apply; do
-    name="$(cat "$(git rev-parse --git-path "$dir/head-name")" 2>/dev/null)" || continue
+    name="$(cat "$(git rev-parse --git-path "$dir/head-name")" 2>/dev/null)" || continue  # mutation-ok: 読めなければ name は空で、下の case に当たらず次の周へ進む
     case "$name" in
       refs/heads/*) git rev-parse --abbrev-ref "$name" 2>/dev/null || echo "${name#refs/heads/}"; return ;;
     esac
