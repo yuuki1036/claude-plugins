@@ -1,6 +1,7 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @71638659 -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @6c9e12fc -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @d14da2be -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @c0d81d21 -->
 ### 6. レポート出力
 
 **他 skill からオーケストレーションされても定型と publish は省かない**（GitHub issue #232）: feature-dev 等の親 skill が self-review を呼び、手順を親のコンテキストで回す場合でも、**下のテンプレートどおりのレポート → `mark t2` → 6.4 の publish** は self-review の手順として踏む（`--embed` の有無を問わない）。親の集約・要約はこの定型レポートを**出した後に**足すもので、置き換えない。publish を踏まずに Edit / Write / Skill / Agent を呼ぶと publish-guard hook（PreToolUse）が鳴る。
@@ -18,7 +19,7 @@
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
 **前回の指摘への修正**: {Step 1 で `## prior-fixes` が出た回: `N 箇所を確認対象に戻した（観点: <キー>, …）` | 出なかった回はこの行を省く}{4 列目に `直し残し:` のある行があれば、すぐ下に 1 問題 1 行で `- 直し残し: …` を足す。書式と分け方は prior-fixes-guide.md の 1 節（GitHub issue #755）}（GitHub issue #298。絞り込んだ回でも、前回の指摘で入れた修正を見たかが読み手に見えるように）
 **仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / `--spec` / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: Step 2.1 の plan から写す — `spec_source	none` なら `仕様ソースなし`、`--exclude` に `spec-compliance` がある回か `--focus` に無い回は `--focus / --exclude で対象外`、delta が空で前回の対象にも無い回は `delta が空・前回の対象なし`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
-**コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件`（N は報告した件数） | 起動しなかった回: Step 2.2 の `skip_reason` から写す — `no-signal` なら `コメントの変更も挙動の変更も無い`、`scope` なら `--focus / --exclude で対象外`、`no-delta` なら `delta が空・前回の対象なし`}（GitHub issue #701。コメント推敲は文面だけを見るので、食い違いを見たかはこの行で分かる）
+**コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件・読み戻せない値 M 件（確かめた組 A / 確かめられない: <file:line>（理由））`（N と M は報告した件数、M は `[読み戻し]` の付いた指摘。A と理由は出力の `## write-readback` から写し、確かめられない組が無ければその部分を省く。`none` の回は後半を `読み戻し: 対象なし（<理由>）`、節が無い回は `読み戻し: 未確認（出力に節が無い）` にし、⚠️ 欠損観点に書いて `missing_coverage` に `comment-accuracy` を入れる） | 起動しなかった回: Step 2.2 の `skip_reason` から写す — `skip_reason` が空（Step 1 のスクリプトが失敗した回）なら `判定できず（⚠️ 欠損観点）`、`no-signal` なら `起動していない（コメントの変更も挙動の変更も無い。値を書く候補: 語の一覧に当たる行なし | <path>（採らなかった理由））`、`scope` なら `--focus / --exclude で対象外`、`no-delta` なら `delta が空・前回の対象なし`}（GitHub issue #701・#709。`no-signal` の回に `format-write-omitted` の行があれば、末尾に `候補のうち N ファイルは見ていない` を足す。コメント推敲は文面だけを見るので、食い違いを見たかはこの行で分かる）
 **規約整合**: {書式は `rule-docs-guide.md` の 6 節。`skip_reason` が `scope` か `no-delta` か空なら、下の `rule` の有無によらず、その値の文を書く。`rule` も `unknown` も無かった回は、上から見て最初に当たった文を書く — `changed` に `削除` の行がある: `起動していない（この変更が規約の文書を消したか移した: <path>）` / `dropped` の行がある: `起動していない（CLAUDE.md が指す規約に、この変更と照合できるものが無い: <path>（<理由>））` / どちらも無い: `起動していない（CLAUDE.md が規約の文書を指していない）`、`skip_reason` が空の回は `判定できず（⚠️ 欠損観点）`、`scope` なら `--focus / --exclude で対象外`、`no-delta` なら `delta が空・前回の対象なし`}（GitHub issue #774）
 
 ### 🚨 BLOCKER 指摘
@@ -67,7 +68,8 @@
 ### ⚠️ 欠損観点（Agent 失敗による未カバー領域）
 - builtin-review: 起動し直しても unparsed → 組み込みのレビューの指摘は 0 件ではなく未検査（総合判定は Needs work）
 - spec-compliance: agent がエラーで終了 → 仕様との食い違いは未検査
-- comment-accuracy: agent がエラーで終了 → コードとコメントの食い違いは未検査
+- comment-accuracy: agent がエラーで終了 → コードとコメントの食い違いと、書いた値の読み戻しは未検査
+- comment-accuracy: 出力に `## write-readback` の節が無い → 書いた値の読み戻しは未確認
 - claude-md-compliance: 規約の文書の抽出に失敗（<理由>） → CLAUDE.md が指す規約との食い違いは未検査
 
 ### 🔎 閾値未満の候補

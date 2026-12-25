@@ -20,6 +20,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -849,6 +851,31 @@ class CommandMatchTest(HookTestCase):
         for cmd in ("git commit -q \\\n  --amend", "git commit --dry-run; git commit --help"):
             with self.subTest(cmd=cmd):
                 self.assertFalse(fired(script, cmd))
+
+
+class SkillRouteDetectorTest(unittest.TestCase):
+    SCRIPT = Path(__file__).resolve().parents[3] / "dev-workflow" / "hooks" / "scripts" / "detect_skill_route.py"
+
+    def test_a_past_call_that_cannot_be_judged_is_not_read_as_a_created_pr(self):
+        """作ったと読むと、pr-creator で本文を直している途中の作成に「通っていない」と誤って知らせる."""
+        human, skill = CommitRouteCheckTest.human, CommitRouteCheckTest.skill
+        entries = [human("PR 作って"), skill("dev-workflow:pr-creator"),
+                   {"message": {"content": [
+                       {"type": "tool_use", "id": "c", "name": "Bash", "input": {"command": "gh pr create"}}]}},
+                   {"message": {"content": [
+                       {"type": "tool_result", "tool_use_id": "c", "content": "https://github.com/o/r/pull/3"}]}},
+                   human("短くして"), human("OK")]
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "t.jsonl"
+            transcript.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in entries))
+            no_bash = Path(tmp) / "bin"
+            no_bash.mkdir()
+            for path, expected in ((os.environ["PATH"], "bypassed\n"), (str(no_bash), "")):
+                with self.subTest(path=path):
+                    res = subprocess.run([sys.executable, str(self.SCRIPT), "pr"],
+                                         input=json.dumps({"transcript_path": str(transcript)}),
+                                         capture_output=True, text=True, timeout=60, env={**os.environ, "PATH": path})
+                    self.assertEqual((res.returncode, res.stdout, res.stderr), (0, expected, ""))
 
 
 class PrCreateCheckTest(HookTestCase):

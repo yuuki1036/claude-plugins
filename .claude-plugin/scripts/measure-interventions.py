@@ -263,7 +263,8 @@ def command_text(cmd: str) -> str:
             out.append(re.sub(r"^-", "_", re.sub(r"[\s;&|()]", "", text[k + 1:end - 1])))
         elif text[k] == "#":
             end = text.find("\n", k)
-            end = len(text) if end < 0 else end
+            if end < 0:  # mutation-ok: text[k] は `#` なので、見つかった改行の位置は k より後ろで 0 にならない
+                end = len(text)
         else:
             end = m.end()
             out.append("" if m.group(0) == "\\\n" else m.group(0))

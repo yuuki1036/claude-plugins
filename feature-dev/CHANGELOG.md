@@ -5,6 +5,18 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.25] - 2026-12-25
+
+### Changed
+
+- 自動修正の対象から外れる指摘の説明を、code-review の変更に合わせた（GitHub issue #709）。`[読み戻し]` の CRITICAL も、confidence が 90 に届かなければ外れる
+
+## [2.33.24] - 2026-12-25
+
+### Changed
+
+- code-review の self-review が、書いた値を読む側が同じ値に読み戻せるかを確かめるようになった（GitHub issue #709）。Phase 6 の構成の説明・再レビューの費用に、値を書いた回もコメント整合の reviewer が起動することを足した。`[読み戻し]` の CRITICAL は、両側の行と値が変わる入力がそろえば自動修正の対象に入る。Phase 6 の手順は変わらない
+
 ## [2.33.23] - 2026-12-25
 
 ### Changed

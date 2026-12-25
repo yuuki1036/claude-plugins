@@ -531,6 +531,16 @@ class TriageSinceTreeTest(DiffScriptTestBase):
             body.append(line)
         return body
 
+    def test_delta_lists_only_the_writes_added_after_the_start(self):
+        """再レビューの起動判定は `### focus-signals` の `format-write` で見る（GitHub issue #709）."""
+        self.write("src/old.py", "f.write(x)\n")
+        tree = self.snapshot()
+        self.write("src/new.py", "f.write(y)\n")
+        out = self.triage("--since-tree", tree).stdout
+        self.assertIn("format-write\t1\tsrc/old.py", self.section(out, "## focus-signals"))
+        got = [l for l in self.subsection(out, "focus-signals") if l.startswith("format-write")]
+        self.assertEqual(got, ["format-write\t1\tsrc/new.py"])
+
     def test_delta_survives_a_subdirectory_start(self):
         """self-review は cwd がセッション起動 dir のまま。delta の pathspec を cwd 相対で読ませると、
         サブディレクトリからの起動で何にも一致せず、空の delta が成功に見える（縮退も WARN もしない）."""
@@ -1161,6 +1171,113 @@ class TriageSignalTest(DiffScriptTestBase):
     def test_doc_prose_lines_ignore_code_files(self):
         self.write("src/a.ts", "const code = 1\nconst more = 2\n")
         self.assertNotIn("doc-prose-lines", self.sig(self.digest(), "## focus-signals"))
+
+    def format_writes(self, out: str) -> list[str]:
+        return [l for l in self.section(out, "## focus-signals") if l.startswith("format-write")]
+
+    def test_format_write_fires_on_lines_that_write_values(self):
+        """別の箇所で読まれる形式へ値を書く行（GitHub issue #709）。コメントと判定の変更が無くても出る."""
+        for path, line in (
+            ("a.py", "    f.write(text)"), ("a.py", 'with open(path, "w", encoding="utf-8") as f:'),
+            ("a.py", "path.write_text(body)"), ("a.py", "body = json.dumps(row)"),
+            ("a.py", "yaml.safe_dump(meta, f)"), ("a.py", "w = csv.writer(f)"), ("a.py", "q = urlencode(args)"),
+            ("a.ts", "const body = JSON.stringify(row)"), ("a.ts", "await fs.writeFile(p, body)"),
+            ("a.ts", "const doc = yaml.stringify(meta)"), ("a.ts", "go(`/list?q=${word}`)"),
+            ("a.go", "b, err := json.Marshal(row)"), ("a.go", "os.WriteFile(name, b, 0o644)"),
+            ("a.php", "file_put_contents($path, json_encode($row));"),
+            ("a.py", 'cur.execute("INSERT INTO t (name) VALUES (?)", [name])'), ("a.ts", "await db.user.update({ data })"),
+            ("a.sh", 'echo "title: $title" > "$out"'), ("a.sh", "cat > config.yml <<EOF"),
+            ("a.sh", 'printf "%s" "$x" >> ~/.app/settings.json'), ("a.sh", "jq -n --arg t \"$t\" '{t: $t}'"),
+            ("a.sh", 'echo "$x" | tee state'),
+            ("a.py", "sys.stdout.write(json.dumps(row))"), ("a.ts", "process.stdout.write(JSON.stringify(row))"),
+            ("a.go", "json.NewEncoder(w).Encode(row)"), ("a.go", "w := csv.NewWriter(f)"),
+            ("a.go", 'fmt.Fprintf(f, "title: %s\\n", title)'), ("a.go", "f.WriteString(title)"),
+            ("a.java", "Files.writeString(path, body);"), ("a.ts", 'localStorage.setItem("k", word)'),
+            ("a.py", 'with path.open("w") as f:'), ("a.py", "print(title, file=f)"),
+            ("a.ts", 'go("/list?q=" + word)'), ("a.py", 'cur.execute("insert into t values (?)", [name])'),
+            ("a.sh", 'echo "title: $title" > $out'), ("a.sh", 'echo "title=$title" >> $GITHUB_OUTPUT'),
+            ("a.sh", 'echo "title: $title" > $out || exit 1'), ("a.sh", 'echo "$x" > $dir/state'),
+            ("a.sh", 'echo "$x" > ${out}.tmp'), ("a.sh", 'echo "$x" >> $1'), ("a.yml", 'run: echo "v=$v" >> $GITHUB_ENV'),
+            ("hook", 'echo "$x" > $out'),
+            ("a.sh", "body=$(jq --arg t \"$t\" -n '{t: $t}')"), ("a.sh", "jq --null-input '{t: 1}'"),
+            ("a.sh", "jq -nc --arg t \"$t\" '{t: $t}'"), ("a.sh", 'echo "$x">"$out"'), ("a.sh", "cmd &> $out"),
+            ("a.rb", 'File.open(path, "w:UTF-8") do |f|'), ("a.ts", "await fs.open(p, 'wx')"),
+            ("Dockerfile.dev", 'RUN echo "port=$PORT" > /etc/app.conf'), ("rules.mk", "\tjq . in > out.json"),
+            (".bashrc", 'echo "$x" > ~/.app.json'), (".bashrc", 'echo "$x" > $out'), ("a.py", 'rows.append(f"log: {path}")'),
+            ("a.py", 'return f"---\\ntitle: {title}\\n---\\n"'), ("a.py", 'fm = "---\\ntitle: %s\\n" % title'),
+            ("a.py", 'lines.append("title: " + title)'), ("a.py", 'out += f"{key}: {value}\\n"'),
+            ("a.py", 'x = f"- title: {title}"'),
+            ("a.py", "print(title, file=stdout_log)"), ("a.py", 'cur.execute("update t set name = ?", [name])'),
+            ("a.py", 'lines.append(f"title: {title}")'), ("a.ts", "lines.push(`title: ${title}`)"),
+            ("a.go", 'line := fmt.Sprintf("title: %s", title)'), ("a.ts", 'url.searchParams.set("q", word)'),
+        ):
+            with self.subTest(line=line):
+                self.git("reset", "-q", "--hard")
+                self.git("clean", "-fdq")
+                self.write("src/" + path, line + "\n")
+                out = self.digest()
+                self.assertEqual(self.format_writes(out), ["format-write\t1\tsrc/" + path])
+                self.assertFalse({"comment-accuracy", "behavior-change"} & set(self.sig(out, "## focus-signals")))
+
+    def test_format_write_ignores_lines_that_do_not_write_a_format(self):
+        for path, line in (
+            ("src/a.py", "sys.stdout.write(text)"), ("src/a.ts", "process.stderr.write(text)"),
+            ("src/a.py", 'print(f"title: {title}")'), ("src/a.py", 'with open(path, "r") as f:'),
+            ("src/a.php", "$map = ['a' => $b, 'c' => \"$d\"];"), ("src/a.php", "$big = $a > $b;"),
+            ("src/a.tsx", "const x = <p>${name}</p>"), ("src/a.sh", "run > /dev/null 2>&1"),
+            ("src/a.sh", 'echo "failed: $x" >&2'), ("src/a.ts", "const a = b + 1"),
+            ("src/a.py", "print(title, file=sys.stderr)"), ("src/a.go", 'fmt.Fprintln(os.Stderr, "failed", err)'),
+            ("src/a.go", "os.Stdout.WriteString(title)"), ("src/a.php", "if ($a > $b) {"),
+            ("src/a.php", "    && $a > $b"), ("src/a.php", "$c = $a >> $b;"), ("src/a.sh", "if [[ $a > $b ]]; then"),
+            ("src/a.sh", "run 2> $err"), ("src/a.sh", "run >&2"), ("src/a.sh", 'if [[ "${a[0]}" > $b ]]; then'),
+            ("src/a.sh", 'jq . "$f" && sed -n 1p x'), ("src/a.go", 'fmt.Fprintf(os.Stderr, "error: %v\\n", err)'),
+            ("src/a.go", 'fmt.Printf("error: %v", err)'), ("src/a.py", 'sys.stderr.write(f"error: {e}")'),
+            ("src/a.rs", 'eprintln!("error: {e}")'), ("src/a.py", 'print(f"missing file={path}")'),
+            ("src/a.py", "print(title, file=self.stderr)"), ("src/a.go", "fmt.Fprintln(cmd.ErrOrStderr(), err)"),
+            ("src/a.go", 'io.WriteString(os.Stderr, "failed")'), ("src/a.go", 'fmt.Fprintf(stderr, "failed")'),
+            ("src/a.py", 'text = open(os.path.join(d, "abc.txt")).read()'), ("src/a.ts", "limit = n > process.env.MAX"),
+            ("src/a.ts", "this.snackBar.open('Saved', 'action')"), ("src/a.sh", "jq -r .name in | sort -n"),
+            ("src/a.py", 'logger.info(f"title: {title}")'), ("src/a.py", 'raise ValueError(f"title: {title}")'),
+            ("tests/a.test.ts", "fs.writeFile(p, body)"), ("docs/a.md", "`json.dumps(row)` で書く"),
+        ):
+            with self.subTest(line=line):
+                self.git("reset", "-q", "--hard")
+                self.git("clean", "-fdq")
+                self.write(path, line + "\n")
+                self.assertEqual(self.format_writes(self.digest()), [])
+
+    def test_format_write_ignores_removed_writes(self):
+        self.assertEqual(self.format_writes(self._commit_then_rewrite("src/a.py", "f.write(text)\n", "pass\n")), [])
+
+    def test_format_write_keeps_a_path_with_spaces_that_diff_slice_accepts(self):
+        self.write("src/my util.py", "f.write(x)\n")
+        out = self.digest()
+        self.assertEqual(self.format_writes(out), ["format-write\t1\tsrc/my util.py"])
+        self.assertIn("src/my util.py @@", "\n".join(self.section(out, "## hunks")))
+        self.assertIn("test-quality\t1\tsrc/my util.py", self.section(out, "## focus-signals"))
+        diff = re.search(r"(?m)^diff_file=(.*)$", out).group(1)
+        res = subprocess.run(["bash", str(PLUGIN / "scripts/diff-slice.sh"), diff, "src/my util.py"],
+                             capture_output=True, encoding="utf-8", timeout=20)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("+f.write(x)", res.stdout)
+
+    def test_format_write_lists_files_by_count_then_path(self):
+        self.write("src/b.py", "f.write(x)\n")
+        self.write("src/a.py", "f.write(x)\n")
+        self.write("src/c.py", "f.write(x)\nf.write(y)\n")
+        self.assertEqual(self.format_writes(self.digest()),
+                         ["format-write\t2\tsrc/c.py", "format-write\t1\tsrc/a.py", "format-write\t1\tsrc/b.py"])
+
+    def test_format_write_reports_how_many_files_it_left_out(self):
+        for extra, tail in ((20, []), (22, ["format-write-omitted\t2\t-"])):
+            with self.subTest(files=extra):
+                self.git("reset", "-q", "--hard")
+                self.git("clean", "-fdq")
+                for i in range(extra):
+                    self.write(f"src/f{i:02}.py", "f.write(x)\n")
+                rows = self.format_writes(self.digest())
+                self.assertEqual(rows[:20], [f"format-write\t1\tsrc/f{i:02}.py" for i in range(20)])
+                self.assertEqual(rows[20:], tail)
 
     def _commit_then_rewrite(self, path: str, before: str, after: str) -> str:
         self.write(path, before)
@@ -2454,6 +2571,39 @@ class RuleLinksTest(unittest.TestCase):
         self.assertEqual(rows[0], ["rule_total=1500"])
         self.assertTrue(rows[3][2].endswith("10,…"), rows[3])
 
+    def test_repeating_a_reference_does_not_look_up_the_files_again(self):
+        # 所要時間は環境で大きく変わるので、ファイルシステムを引いた回数で比べる
+        script = """
+import os, sys
+calls = [0]
+def count(real):
+    def wrapped(*args, **kwargs):
+        calls[0] += 1
+        return real(*args, **kwargs)
+    return wrapped
+os.stat, os.lstat = count(os.stat), count(os.lstat)
+sys.path.insert(0, sys.argv[1])
+import rule_links
+calls[0] = 0
+rule_links.main(["links", sys.argv[2]])
+print("calls=%d" % calls[0])
+"""
+        self.write("docs/rules/a.md")
+        self.write("docs/guide/a.md")
+
+        def calls(body: str) -> int:
+            self.write("CLAUDE.md", body)
+            res = subprocess.run([sys.executable, "-c", script, str(PLUGIN / "scripts/lib"), str(self.root)],
+                                 input="CLAUDE.md\n", capture_output=True, encoding="utf-8", timeout=30, env=self.env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return int(res.stdout.splitlines()[-1].removeprefix("calls="))
+
+        for ref in ("docs/rules/", "docs/rules/a.md", "docs/rules/none.md", "docs/guide/", "docs/guide/a.md"):
+            with self.subTest(ref=ref):
+                once = calls(f"`{ref}`\n")
+                self.assertGreater(once, 0)
+                self.assertEqual(calls(f"`{ref}`\n" * 50), once)
+
     def test_change_behind_a_symlink_is_marked(self):
         self.write("docs/new/a.md")
         (self.root / "docs/rules").mkdir()
@@ -2626,6 +2776,56 @@ class RuleDocsFlowTest(unittest.TestCase):
         inside = re.search(r"(?s)<!-- COMMENT-RULE:START.*?COMMENT-RULE:END[^\n]*", text).group(0)
         self.assertNotIn("rule_docs", inside)
         self.assertIn("rule_docs:", text.replace(inside, ""))
+
+
+class WriteReadbackFlowTest(unittest.TestCase):
+    """書いた値の読み戻しを、2 つの skill のコメント整合の係が同じ条件・同じ担当で見る（GitHub issue #709）."""
+
+    PROMPT = PLUGIN / "references" / "prompts" / "focus" / "comment-accuracy.md"
+
+    def flow(self, name: str) -> str:
+        return flow_text(PLUGIN / "skills" / name / "SKILL.md")
+
+    def test_both_skills_start_the_reviewer_on_a_write(self):
+        for name in ("review", "self-review"):
+            with self.subTest(skill=name):
+                row = re.search(r"(?m)^\| コメント整合（comment-accuracy） \|.*$", self.flow(name)).group(0)
+                self.assertIn("`format-write`", row)
+                self.assertIn("no-signal", row)
+
+    def test_both_skills_ask_for_the_readback_and_report_it(self):
+        for name in ("review", "self-review"):
+            with self.subTest(skill=name):
+                text = self.flow(name)
+                self.assertNotIn("出すのはコードとコメントの食い違い（A 系統。severity 付き）だけ", text)
+                self.assertIn("出すのはコードとコメントの食い違い（A 系統。severity 付き）と、書いた値の読み戻し", text)
+                self.assertRegex(text, r"(?m)^- \*\*読み戻しの重複\*\*")
+                line = re.search(r"(?m)^\*\*コメント整合\*\*: .*$", text).group(0)
+                for want in ("読み戻せない値 M 件", "読み戻し: 未確認", "判定できず（⚠️ 欠損観点）", "見ていない"):
+                    self.assertIn(want, line)
+
+    def test_a_readback_finding_is_merged_only_after_scoring(self):
+        """先にまとめると、一方のタグ・上限・降格がもう一方にも効き、単独なら本文に出た指摘が消える（#709）."""
+        for name, early, late in (("review", "step-5.md", "step-6.md"), ("self-review", "step-4.md", "step-5.md")):
+            with self.subTest(skill=name):
+                refs = PLUGIN / "skills" / name / "references"
+                rule = re.search(r"(?m)^- \*\*読み戻しの重複\*\*.*$", (refs / early).read_text(encoding="utf-8")).group(0)
+                self.assertIn("ここではまとめない", rule)
+                self.assertIn("手順 6.6", rule)
+                steps = re.findall(r"(?m)^([0-9.]+)\. \*\*", (refs / late).read_text(encoding="utf-8"))
+                self.assertEqual(steps[steps.index("6.6") + 1], "7")
+
+    def test_the_prompt_lists_inputs_that_break_common_readers(self):
+        """囲み文字・引用符・前後の空白・終端は、行単位の読む側で値が変わる。空文字と区切りは変わらない側の対照."""
+        cells = set(re.findall(r'`("(?:[^"\\`]|\\.)*")`', self.PROMPT.read_text(encoding="utf-8")))
+        inputs = {json.loads(c) for c in cells}
+        self.assertLessEqual({"[x]", "{x}", '"x"', " x ", "", "a: b", "x\ny", "x\n---", "true", "01"}, inputs)
+
+    def test_the_prompt_requires_both_sides_and_a_changing_input(self):
+        text = self.PROMPT.read_text(encoding="utf-8")
+        self.assertIn("[読み戻し]", text)
+        self.assertIn("## write-readback", text)
+        self.assertIn("書く側の `file:line`・読む側の `file:line`・値が変わる入力 1 つ", text)
 
 
 class RulesForPathsTest(unittest.TestCase):
@@ -3354,6 +3554,21 @@ class GuideOrderTest(DiffBaseFixture):
         self.assertEqual(self.git("status", "--porcelain").stdout, "?? new.test\n", "本物の index を書き換えない")
         self.git("add", "new.test")
         self.assertEqual(w["tree_added"], self.git("write-tree").stdout.strip())
+
+    def test_close_leaves_out_a_nested_repo_and_files_from_before_the_guide(self):
+        """中に置いた別の repo があっても締めを記録でき、帯が比べる tree に足す未追跡のファイルは、読み合わせで作ったものだけ."""
+        (self.root / "old draft.txt").write_text("ガイドの前からある未追跡のファイル\n")
+        self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        nested = self.root / "nested"
+        nested.mkdir()
+        self.git("init", "-q", str(nested))
+        (nested / "inner.txt").write_text("1\n")
+        (self.root / "new.txt").write_text("1\n")
+        self.assertIn("?? nested/\n", self.git("status", "--porcelain").stdout, "前提: git は中の repo を 1 項目で出す")
+        w = self.close()["walkthrough"]
+        self.assertEqual((w["files"], w["added"], w["deleted"]), (1, 1, 0))
+        self.assertEqual(self.git("ls-tree", "-r", "--name-only", w["tree_added"]).stdout.splitlines(),
+                         sorted([*self.git("ls-files").stdout.splitlines(), "new.txt"]))
 
     def test_close_does_not_count_plugin_state(self):
         self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")

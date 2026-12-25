@@ -1,6 +1,7 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @6c9e12fc -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @71638659 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @c0d81d21 -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @d14da2be -->
 ### 7. レポート出力
 
 **決定系 doc の design-review の行を点検する（レポートを出す前 / 必須 / GitHub issue #607）**: ダイジェストの `## decision-docs` に doc の行（`<数>\t<path>`）があるのに、Step 3 の構成表に `design-review` の行が無ければ、レポートを出さずにここで止まる。`design-review-guide.md` の 1 節で起動するかを決め、構成表を出し直してからレポートへ進む。行は起動しない回にも要る（起動しない理由を書く）。行が無いと、design-review を呼ぶ予定があるかをレポートから読めない。
@@ -20,7 +21,7 @@
 **組み込みのレビュー**: {`返った N 件（important a / pre_existing b / nit c）→ 外した x 件・下げた y 件`（仕様ソースが無い回は `→ スコープの判定: 仕様ソースなし`）。PR の会話で修正済みと分かって抜いた指摘があれば `・修正済み z 件` を足す | 失敗した回: `起動し直しても失敗（skill-error・unparsed・agent の失敗）`}（失敗した回は総合判定を Needs work にする。Step 5 の 5.3）
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
 **仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / PR に紐づく Issue / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: `仕様ソースなし`（Step 3 の plan の `spec_source	none`）か `緊急レビューのため未起動`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
-**コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件`（N は報告した件数） | 起動しなかった回: Step 3 の `skip_reason` から写す — `skip_reason` が空（Step 2 のスクリプトが失敗した回）なら `判定できず（⚠️ 欠損観点）`、`no-signal` なら `コメントの変更も挙動の変更も無い`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #701・#712）
+**コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件・読み戻せない値 M 件（確かめた組 A / 確かめられない: <file:line>（理由））`（N と M は報告した件数、M は `[読み戻し]` の付いた指摘。A と理由は出力の `## write-readback` から写し、確かめられない組が無ければその部分を省く。`none` の回は後半を `読み戻し: 対象なし（<理由>）`、節が無い回は `読み戻し: 未確認（出力に節が無い）` にし、⚠️ 欠損観点に書いて `missing_coverage` に `comment-accuracy` を入れる） | 起動しなかった回: Step 3 の `skip_reason` から写す — `skip_reason` が空（Step 2 のスクリプトが失敗した回）なら `判定できず（⚠️ 欠損観点）`、`no-signal` なら `起動していない（コメントの変更も挙動の変更も無い。値を書く候補: 語の一覧に当たる行なし | <path>（採らなかった理由））`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #701・#712・#709。`no-signal` の回に `format-write-omitted` の行があれば、末尾に `候補のうち N ファイルは見ていない` を足す）
 **規約整合**: {書式は `rule-docs-guide.md` の 6 節。`skip_reason` が空か `emergency` なら、下の `rule` の有無によらず、その値の文を書く。`rule` も `unknown` も無かった回は、上から見て最初に当たった文を書く — `changed` に `削除` の行がある: `起動していない（この変更が規約の文書を消したか移した: <path>）` / `dropped` の行がある: `起動していない（CLAUDE.md が指す規約に、この変更と照合できるものが無い: <path>（<理由>））` / どちらも無い: `起動していない（CLAUDE.md が規約の文書を指していない）`、`skip_reason` が空の回は `判定できず（⚠️ 欠損観点）`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #774）
 
 ### 🚨 BLOCKER 指摘
@@ -50,13 +51,14 @@
 ### ⚠️ 欠損観点（Agent 失敗による未カバー領域）
 - builtin-review: 起動し直しても `skill-error` → 組み込みのレビューの指摘は無い（総合判定は Needs work）
 - spec-compliance: timeout → 仕様との照合は未検査
+- comment-accuracy: 出力に `## write-readback` の節が無い → 書いた値の読み戻しは未確認
 
 ### 🔎 閾値未満の候補
 {**報告が 4 バケツすべて 0 件 かつ `below_threshold_counts` の合計が 1 件以上の回だけ出す**（それ以外は見出しごと省略）。件数だけ返った閾値未満は 🔁 付録に載らないので、この 1 行が無いと「何も見つからなかった回」と区別がつかない → scoring-guide.md `### 閾値未満の件数通知`}
 - 報告閾値 {実効 `review_severity_threshold`} 未満の候補が N 件あります（CRITICAL a / MAJOR b / MINOR c。本文は reviewer が書いていないため省略）。見る場合は `review_severity_threshold` を下げて再実行してください
 
 ### 🔁 報告閾値を割った指摘（参考・人間が覆せる）
-{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。組み込みの nit が実効閾値で落ちた回と、Step 5 の 5.2 で下げた組み込みの nit・もともと MINOR の規約整合の指摘も載る（Step 6 の手順 6.5）。**経路（加減算 / 最初から閾値未満 / 組み込みの nit / スコープで下げた指摘）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
+{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。組み込みの nit が実効閾値で落ちた回と、Step 5 の 5.2 で下げた組み込みの nit・もともと MINOR の規約整合・`[読み戻し]` の指摘も載る（Step 6 の手順 6.5）。**経路（加減算 / 最初から閾値未満 / 組み込みの nit / スコープで下げた指摘）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
 - [調整前: confidence XX / severity MAJOR] xxx の指摘
   ファイル: path/to/file:行番号
   脱落理由: <加減算: 規則名> — confidence XX → YY ／ <調整なし: reviewer の値のまま閾値未満> ／ <調整なし: 実効閾値 <値> 未満（組み込みの nit）> ／ <スコープ: Issue の決定と矛盾して起きない（Issue の file:line）>
@@ -97,7 +99,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 
 0. **head と会話の取り直し（必須）**: 締めフロー 1 の前に、closing-flow-guide `## 0` に従って `refresh-pr-head.sh` で PR の head と会話を取り直し、Step 1 の後に増えたコミット・コメントと、解消済みの可能性がある re-flag の指摘を利用者に示す（締めの応答待ちの間に著者が直しを push しても、直った指摘を re-flag と報告しないため / GitHub issue #608）。3 でドラフトを書く前にももう一度通す。Step 1 の `headRefOid` は書き換えない（子 agent の HEAD 検証と `head_verified` は Step 1 の値との突き合わせのまま）。`--emergency` でも通す
 
-   **0 の後: 決定系 doc の design-review 委譲**（Step 3 で起動すると決めた回だけ）: 先に次の打点を打ち、`Skill` tool で `design-doc:design-review` を `--path <path> --embed --effort ${CLAUDE_EFFORT}` で doc ごとに呼ぶ。戻りは「🧭 決定の品質」の節として出す（PR の worktree の中で呼ぶ）。Step 6 のスコアリングには入れない。呼び方・失敗の扱い・節の書式の正本は `design-review-guide.md` の 2〜4 節。締めフロー 1 より前に置くのは、利用者が決定の質の指摘を見てから精査とドラフトを決められるようにするため（GitHub issue #607）
+   **0 の後: 決定系 doc の design-review 委譲**（Step 3 で起動すると決めた回だけ）: 先に次の打点を打ち、`Skill` tool で `design-doc:design-review` を `--path <path> --embed --effort ${CLAUDE_EFFORT}` で doc ごとに呼ぶ。戻りは「🧭 決定の品質」の節として出す（PR の worktree の中で呼ぶ）。出したら 1 の前に、0 の `## files` と doc のパスを突き合わせ、変わっていれば「直っている可能性」を添える（closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」）。Step 6 のスコアリングには入れない。呼び方・失敗の扱い・節の書式の正本は `design-review-guide.md` の 2〜4 節。締めフロー 1 より前に置くのは、利用者が決定の質の指摘を見てから精査とドラフトを決められるようにするため（GitHub issue #607）
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark ext --pr <PR番号>
@@ -107,9 +109,9 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 
 1. **指摘の精査（必要性ゲート / 任意）**: 報告マトリクス通過後の指摘が **1 件以上** ある場合のみ実行（指摘 0 件、または `--emergency` 時はスキップして 2 へ）。Step 6 の機械フィルタ（閾値を超えるか）に対し（正しさを独立に確かめる層は無い。反証の層は #712 で外した）、**第 3 軸＝必要性（signal/noise）** を人間に委ねるステップ。closing-flow-guide `## 1` に従い AskUserQuestion で要否を確認し、「精査する」なら各指摘を取り下げ / 降格 / 残存に 3 分類して `## 精査結果` と調整後レポートを再出力する。**精査を行わなかった場合は報告マトリクス通過後の全指摘を「残存」とみなす**（以降のステップが参照する「残存・降格した指摘」はこの確定集合を指す）。以降の返答ドラフト・publish は精査後（post）の確定値を使う。
 
-2. **PR・指摘の解説（任意）**: 返答ドラフトの前に PR の全体像や指摘の背景を解説して判断材料を揃える（チャット出力のみ・投稿はしない）。`--emergency` 時はスキップして 3 へ。closing-flow-guide `## 2` に従い AskUserQuestion で対象（PR について / 指摘について）を確認して解説する。解説の結果ユーザーが取り下げ・降格を望んだ場合は 1 の 3 分類に差し戻して調整後レポートを再出力してから 3 へ進む。
+2. **PR・指摘の解説（任意）**: 返答ドラフトの前に PR の全体像や指摘の背景を解説して判断材料を揃える（チャット出力のみ・投稿はしない）。`--emergency` 時はスキップして 3 へ。closing-flow-guide `## 2` に従い AskUserQuestion で対象（PR について / 指摘について）を確認して解説する。「🧭 決定の品質」の節の指摘（D 番号）も対象で、先に挙げる。解説の結果ユーザーが本体の指摘の取り下げ・降格を望んだ場合は 1 の 3 分類に差し戻して調整後レポートを再出力してから 3 へ進む。
 
-3. **投稿コメントのドラフト生成（任意）**: 精査後に残存／降格した指摘が **1 件以上** ある、**または** 総合判定が **Approve / Approve with nits** の場合に実行（どちらにも該当しなければスキップして 4 へ）。closing-flow-guide `## 3` に従い AskUserQuestion で要否と対象を確認し、`reply-tone-guide.md` `## 0 必須ルール` を厳守した文面を生成する（パターン×voice 選定・メタ行・署名・断定抑止・`Skill` tool 経由の writing-polish 推敲を含む）。**投稿は行わずドラフト出力のみ**。ユーザーが GitHub UI で手動投稿する。「🧭 決定の品質」の節の指摘も、利用者が頼めばこの手順でドラフトにする
+3. **投稿コメントのドラフト生成（任意）**: 精査後に残存／降格した指摘が **1 件以上** ある、取り下げずに残った「🧭 決定の品質」の節の指摘（D 番号）が **1 件以上** ある、**または** 総合判定が **Approve / Approve with nits** の場合に実行（どれにも該当しなければスキップして 4 へ）。closing-flow-guide `## 3` に従い AskUserQuestion で要否と対象を確認し、`reply-tone-guide.md` `## 0 必須ルール` を厳守した文面を生成する（パターン×voice 選定・メタ行・署名・断定抑止・`Skill` tool 経由の writing-polish 推敲を含む）。**投稿は行わずドラフト出力のみ**。ユーザーが GitHub UI で手動投稿する。「🧭 決定の品質」の節の指摘も選択肢の対象に入る（番号・`all` の範囲・提示条件は closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」と `## 3`）
 
 4. **このステップの直前に `${CLAUDE_PLUGIN_ROOT}/references/orchestration-measurement.md` を Read する**（publish 先の固定・`TS_FILE` のパス導出・区間の算出式・payload 契約の正本。レビュー本体の実行には不要なのでここまで読まない）。**Event Bus publish (`review:completed`)**: 集計結果を `.claude/events.jsonl` に追記する fire-and-forget の publisher。**指摘の精査を行った場合は精査後（post）の確定件数を使う**（取り下げ・降格を反映）。レポートに必要な数値（critical = confidence ≥ 90 件数、warning = 80 ≤ confidence < 90 件数、missing_coverage 配列）は既に手元にあるはず。
 

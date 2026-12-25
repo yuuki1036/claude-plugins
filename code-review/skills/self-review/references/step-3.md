@@ -31,7 +31,7 @@
        ```
 
      - **前回の指摘への修正**: `## prior-fixes` の行のうち観点が `spec-compliance` の行だけを（diff に入っていない直し残しは除く。Step 2 の 2.2）`prior_fixes:` としてインラインで並べる（読み方は reviewer-common.md「前回の指摘への修正」）
-   - **コメント整合（Step 2.2 で起動すると決めた回）**: comment-accuracy の reviewer を `model: opus`・`effort: high` で 1 体起動する（`--reviewer-model` は効かない。替わるのは spec-compliance の行だけ）。出すのはコードとコメントの食い違い（A 系統。severity 付き）だけで、文面の推敲（B 系統）は上のコメント推敲の agent が出す（comment-accuracy.md が文体を担当外と決めている）
+   - **コメント整合（Step 2.2 で起動すると決めた回）**: comment-accuracy の reviewer を `model: opus`・`effort: high` で 1 体起動する（`--reviewer-model` は効かない。替わるのは spec-compliance の行だけ）。出すのはコードとコメントの食い違い（A 系統。severity 付き）と、書いた値の読み戻し（冒頭に `[読み戻し]`。severity 付き / GitHub issue #709）で、文面の推敲（B 系統）は上のコメント推敲の agent が出す（comment-accuracy.md が文体を担当外と決めている）
      - **Read させる**: `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` と `${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/comment-accuracy.md`、共通ブロック。`pr-context-rules.md` と `session-context.md` は渡さない（仕様と照らす観点ではない）
      - **担当ファイル**: diff の全ファイル（`--since` の回は delta のファイルを先に挙げる）。diff の外のコメントは、comment-accuracy.md の「挙動変更の波及」の手順で reviewer が自分で grep する
      - **スコープの注入**: 仕様整合と同じ 2 行（`review focus` / `already verified`）

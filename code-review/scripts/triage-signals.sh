@@ -189,14 +189,17 @@ fi
 # 内容シグナルは必ずクラスで絞ってから grep する。形式は `<class>\t<path>\t<内容>`。
 extract() { # extract <+|-> <diff> : 追加行 or 削除行
   awk -v sign="$1" '
-    /^diff --git / {
-      f=$4; sub(/^b\//,"",f)
-      if (f ~ /(^|\/)(dist|build|vendor)\/|\.lock$|package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|\.snap$|\.generated\./) c="gen"
-      else if (f ~ /\.(test|spec)\.|(^|\/)(__tests__|tests)\//) c="test"
-      else if (f ~ /\.md$|(^|\/)docs\//) c="doc"
-      else c="core"
-      next
+    function class(f) {
+      if (f ~ /(^|\/)(dist|build|vendor)\/|\.lock$|package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|\.snap$|\.generated\./) return "gen"
+      else if (f ~ /\.(test|spec)\.|(^|\/)(__tests__|tests)\//) return "test"
+      else if (f ~ /\.md$|(^|\/)docs\//) return "doc"
+      return "core"
     }
+    /^diff --git / { f=$4; sub(/^b\//,"",f); c=class(f); head=1; next }
+    # `diff --git` の行は空白を含むパスが割れるので、`---` / `+++` の行で取り直す（末尾のタブは git が足す）。
+    # 引用されたパスと /dev/null は、手前で取った値のままにする
+    head && /^(--- a|\+\+\+ b)\// { f=substr($0,7); sub(/\t$/,"",f); c=class(f); next }
+    /^@@ / { head=0 }
     substr($0,1,1)==sign && substr($0,1,3)!=sign sign sign {
       printf "%s\t%s\t%s\n", c, f, substr($0,2)
     }' "$2"
@@ -479,8 +482,11 @@ printf '%s\n' "$KINDED" | awk -F'\t' -v cap=80 '
 # ---- hunk ヘッダ（関数コンテキスト。core ファイルのみ） -------------------
 echo "## hunks"
 awk '
-  /^diff --git / { f=$4; sub(/^b\//, "", f); next }
+  /^diff --git / { f=$4; sub(/^b\//, "", f); head=1; next }
+  # 空白を含むパスは `---` / `+++` の行で取り直す（extract と同じ）
+  head && /^(--- a|\+\+\+ b)\// { f=substr($0, 7); sub(/\t$/, "", f); next }
   /^@@ / {
+    head=0
     # core（= gen / test / doc を除く）のみ。関数コンテキスト行が Phase 0 の主要な読み物になる
     if (f ~ /(^|\/)(dist|build|vendor)\/|\.lock$|package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|\.snap$|\.generated\./) next
     if (f ~ /\.(test|spec)\.|(^|\/)(__tests__|tests)\//) next
@@ -522,6 +528,55 @@ sig() {
 }
 # 同一 key の複数条件を 1 行に畳む（件数は合算、根拠は最初の 1 件）
 merge_sig() { awk -F'\t' '{n[$1]+=$2; if(!(($1) in e)) e[$1]=$3} END {for(k in n) printf "%s\t%s\t%s\n", k, n[k], e[k]}' | sort; }
+
+# 別の箇所で読まれる形式へ値を書く行（GitHub issue #709）。直列化・ファイル・URL のクエリ・DB
+DB_WRITE_RE='INSERT |UPDATE |\.create\(|\.update\(|\.save\(|\.insert\(|\.upsert\('
+FORMAT_WRITE_RE='json\.dumps?\(|JSON\.stringify\(|json_encode\(|\.to_(json|yaml|csv)|(json|yaml|xml|toml)\.Marshal'
+FORMAT_WRITE_RE+='|(yaml|YAML|toml|tomli_w|plistlib)\.(safe_)?(dumps?|stringify)\(|csv\.(writer|DictWriter)\('
+FORMAT_WRITE_RE+='|(json|xml|yaml|toml|csv)\.New(Encoder|Writer)\(|\.setItem\('
+FORMAT_WRITE_RE+='|urlencode\(|encodeURIComponent\(|URLSearchParams\(|searchParams\.(set|append)\('
+FORMAT_WRITE_RE+='|[?&][A-Za-z0-9_]+=(\$|\{|%s|["'"'"'] *[+.])'
+FORMAT_WRITE_RE+='|(^|[^A-Za-z0-9_])jq +([^|;&]* )?(-[A-Za-z]*n[A-Za-z]*|--null-input)( |$)'
+FORMAT_WRITE_RE+='|\.write(_text|_bytes|lines|row|rows)?\(|([wW]rite|append)File(Sync)?\(|file_put_contents\('
+FORMAT_WRITE_RE+='|Fprint(f|ln)?\(|[wW]riteString\(|print\(.*, *file='
+FORMAT_WRITE_RE+='|(open\(.*, *|\.open\()(mode=)?["'"'"'][rbt]*[wax][btx+]*(:[^"'"'"']*)?["'"'"']|(^|[ |])tee '
+# 拡張子付きの書き先は、変数だけの比較と紛れないのでどのファイルにも当てる（`process.env.X` は `.env.` と続くので外れる）
+FORMAT_WRITE_RE+='|(^|[[:space:]])1?>>? *["'"'"']?[A-Za-z0-9_./~${}-]*\.(jsonl?|ya?ml|toml|ini|conf|cfg|env|csv|tsv|md|txt)([^A-Za-z0-9_.]|$)'
+FORMAT_WRITE_RE+="|insert into [^ ]+ *(\\(|values|select)|update [^ ]+ +set |$DB_WRITE_RE"
+# 標準出力・標準エラーへ書く呼び出し。この部分だけ消してから FORMAT_WRITE_RE を当てる
+# （行ごと外すと、同じ行の直列化 `stdout.write(json.dumps(x))` を拾えない）
+FORMAT_WRITE_STDIO_RE='(stdout|stderr)\.(buffer\.)?write\(|Std(out|err)\.WriteString\(|WriteString\(os\.Std(out|err)'
+FORMAT_WRITE_STDIO_RE+='|Fprint(f|ln)?\(((os\.)?[sS]td(out|err)|[A-Za-z_.]*Or(Out|Err|StdOut|StdErr|Stdout|Stderr)\(\))([^A-Za-z0-9_]|$)'
+FORMAT_WRITE_STDIO_RE+='|, *file=([A-Za-z_]+\.)?std(out|err)([^A-Za-z0-9_]|$)'
+# `title: {title}`・`---\ntitle: {title}`・`{key}: {value}`・`"title: " + title` の形に組み立てる行。
+# 書き込みが別の行（diff の外を含む）にあっても拾う。画面・ログ・例外の文は外す
+FORMAT_BUILD_RE='(["'"'"'`]|\\n) *(- +)?([A-Za-z_][A-Za-z0-9_-]*|\$?\{[A-Za-z0-9_.]+\}): *(\$?\{|%[svq]|\$[A-Za-z_]|["'"'"'] *[+.] *[A-Za-z_$])'
+FORMAT_BUILD_SKIP_RE='(^|[^A-Za-z0-9_])(e?print(ln)?!?|[pP]rint(f|ln)|log|panic!?|fail|die|assert)\(|(^|[^A-Za-z0-9_])(console|log|logger|logging)\.'
+FORMAT_BUILD_SKIP_RE+='|(^|[^A-Za-z0-9_])(print|printf|echo|puts|die) +["'"'"'$]|(^|[^A-Za-z0-9_])(raise|throw|assert) +[A-Za-z]|(Error|Exception|Errorf)\('
+# 変数へのリダイレクト。ほかの言語の比較（`$a > $b`）と見分けられないので、シェルを書くファイルの行にだけ当てる
+SHELL_FILE_RE='(\.(sh|bash|zsh|ksh|bats|ya?ml|mk)|(^|/)(Dockerfile\.[^/]*|\.[a-z_]*(rc|profile)|[^./]+))$'
+SHELL_TEST_RE='\[\[([^]]|\][^]])*\]\]|\(\([^)]*\)\)'
+FORMAT_REDIRECT_RE='(^|[[:space:]"'"'"')}])[1&]?>>? *"?\$[A-Za-z0-9_{(]'
+FORMAT_WRITE_MAX=20
+# 出力形式: format-write\t<件数>\t<path>（件数の多い順）。上限を超えた分は format-write-omitted\t<残りのファイル数>\t-
+format_write_rows() {
+  local LC_ALL=C text lines
+  export LC_ALL
+  text=$(printf '%s\n' "$ADDED_CORE" | cut -f3-)
+  lines=$({
+    printf '%s\n' "$text" | sed -E "s/$FORMAT_WRITE_STDIO_RE//g" | grep -n -E -e "$FORMAT_WRITE_RE" || true
+    printf '%s\n' "$text" | grep -n -E -e "$FORMAT_BUILD_RE" | grep -v -E -e "$FORMAT_BUILD_SKIP_RE" -e "$FORMAT_WRITE_STDIO_RE" || true
+    # 行番号を ADDED_CORE とそろえるため、シェルでないファイルの行は空行にする
+    printf '%s\n' "$ADDED_CORE" | RE="$SHELL_FILE_RE" awk -F'\t' '
+        $2 ~ ENVIRON["RE"] { print substr($0, length($1) + length($2) + 3); next } { print "" }' \
+      | sed -E "s/$SHELL_TEST_RE//g" | grep -n -E -e "$FORMAT_REDIRECT_RE" || true
+  } 2>/dev/null | cut -d: -f1 | sort -un)
+  [ -n "$lines" ] || return 0
+  awk -F'\t' 'NR == FNR {want[$1]; next} FNR in want {n[$2]++} END {for (p in n) printf "%s\t%s\n", n[p], p}' \
+      <(printf '%s\n' "$lines") <(printf '%s\n' "$ADDED_CORE") \
+    | sort -t"$(printf '\t')" -k1,1nr -k2,2 \
+    | awk -v max="$FORMAT_WRITE_MAX" 'NR <= max {print "format-write\t" $0} END {if (NR > max) printf "format-write-omitted\t%d\t-\n", NR - max}'
+}
 
 # ---- 注入対象の AGENTS.md / CLAUDE.md（`## agents-md`・`## rule-docs`・層の規約シグナルが使う） ----
 agents_md_list() {
@@ -623,7 +678,14 @@ new_source_sig() {
   [ "${tests:-0}" -eq 0 ] || return 0
   # 新規ファイルは diff の `new file mode` で見分ける（numstat には新規かどうかが出ない）。
   # 分類は CLASSIFIED の core に限る（awk の分類式をもう 1 つ持たない）
-  news=$(awk '/^diff --git / { f=$4; sub(/^b\//, "", f); next } /^new file mode / { print f }' "$SRC_DIFF" \
+  # パスは `+++` の行を優先する（空白を含むパス / extract と同じ）。中身が空の新規ファイルには `+++` の行が無い
+  news=$(awk '
+      function flush() { if (new) print f; new=0 }
+      /^diff --git / { flush(); f=$4; sub(/^b\//, "", f); head=1; next }
+      /^new file mode / && head { new=1; next }
+      head && /^\+\+\+ b\// { f=substr($0, 7); sub(/\t$/, "", f); next }
+      /^@@ / { head=0 }
+      END { flush() }' "$SRC_DIFF" \
     | sort -u | grep -vE -e "$NEW_SRC_SKIP_RE" \
     | grep -xF -f <(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1=="core" {print $4}') || true)
   n=$(printf '%s\n' "$news" | grep -c . || true)
@@ -649,8 +711,8 @@ decision_type_of() { # decision_type_of <path> : 先頭の frontmatter に type:
        END { exit found ? 0 : 1 }' "$WT/$1" 2>/dev/null
 }
 # 1 行 = `<追加した語を持つ行の数>\t<path>`（多い順）。入力は SRC_DIFF（`## delta` の中では delta）。
-# 語を持つ行の数え方は doc-prose-lines と同じ。パスは `+++ b/` の行から取る — extract の
-# `diff --git` 行の第 4 フィールドでは、空白を含むパスが割れて別のファイルに数えられる。
+# 語を持つ行の数え方は doc-prose-lines と同じ。パスは `+++ b/` の行から取る
+# （`diff --git` 行の第 4 フィールドでは、空白を含むパスが割れて別のファイルに数えられる）。
 # `+++ ` を見出しと読むのは直前が `--- ` の行のときだけ（本文の `++ x` を足した行も `+++ x` になる）
 decision_docs() {
   local tab
@@ -721,6 +783,7 @@ echo "$h focus-signals"
   sig import-added     "$IMPORT_RE" added-core
   new_source_sig
 } | merge_sig
+format_write_rows
 
 echo "$h red-flags"
 {
@@ -737,7 +800,7 @@ echo "$h red-flags"
 echo "$h surface"
 # references/scoring-guide.md の「high-risk surface の判定」（正規表現部分のみ。PR 自己申告は別経路）
 {
-  sig db-write     'INSERT |UPDATE |DELETE |\.create\(|\.update\(|\.save\(|\.insert\(|\.upsert\('
+  sig db-write     "$DB_WRITE_RE|DELETE "
   sig money-numeric 'amount|price|balance|quantity|stock|currency|round\(|toFixed\('
   sig authz        'permission|authorize|isAdmin|hasRole|session|jwt|verifyToken|can[A-Z]'
 } | merge_sig

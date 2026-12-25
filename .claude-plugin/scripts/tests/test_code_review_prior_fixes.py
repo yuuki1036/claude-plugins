@@ -410,6 +410,16 @@ class PriorFixesTest(PriorFixesFixture):
         self.assertEqual(self.prior("bogus").returncode, 2)
 
 
+class PriorFixesLimitTest(PriorFixesFixture):
+    def test_exactly_the_limit_is_recorded_without_a_warning(self):
+        """捨てていないのに「0 件を捨てた」と出すと、記録が欠けたと読まれる."""
+        r = self.record([dict(self.FIX_B, line=i) for i in range(1, 51)])
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "recorded=50\n", ""))
+        r = self.record([dict(self.FIX_B, line=i) for i in range(1, 52)])
+        self.assertEqual(r.stdout, "recorded=50\n")
+        self.assertIn("1 件を捨てた", r.stderr)
+
+
 class PriorFindingsExtraTest(PriorFixesFixture):
     """self-review の `--prior-findings` の分（`match --extra`）を記録分と合わせて出す（GitHub issue #313）."""
 
