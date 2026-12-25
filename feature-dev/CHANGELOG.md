@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.26] - 2026-12-26
+
+### Changed
+
+- 文書整合（`doc-sync`）が見なかった挙動の件数を、次の一手と Issue の更新履歴に添える。`doc-sync` が照合する挙動を 10 件までに固定したので、全件を確かめた結果と読まれないようにした（GitHub issue #631）
+
 ## [2.33.25] - 2026-12-25
 
 ### Changed
