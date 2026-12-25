@@ -11,8 +11,10 @@ self-review を「前回以降」に絞ると、前回の指摘を受けて入�
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1158,7 +1160,8 @@ class UnreviewedFixGuardTest(FixBaseFixture):
         for cmd in ("git -C . push origin HEAD", "cd . && git push -u origin b", "git --no-pager push",
                     # 後ろのコマンドや前のコマンドの -n / -d を push の --dry-run / --delete と取り違えない
                     "git push -u origin HEAD 2>&1 | tail -n 20", "git log -n 3 && git push",
-                    "git branch -d old && git push -u origin HEAD"):
+                    "git branch -d old && git push -u origin HEAD",
+                    "timeout 120 git push", "env X=1 git push", "/usr/bin/git push"):
             with self.subTest(cmd=cmd):
                 self.fix_round(edit=cmd)
                 self.denied(self.hook(cmd))
@@ -1166,9 +1169,36 @@ class UnreviewedFixGuardTest(FixBaseFixture):
     def test_silent_for_commands_that_are_not_push(self):
         self.fix_round()
         for cmd in ("git status", "git commit -m 'git push later'", 'echo "git push"',
-                    "git pushx", "legit push", "git log --grep push", ""):
+                    "git pushx", "legit push", "git log --grep push", "",
+                    # 文字列や heredoc でシェルに渡す push は止めない（README の既知の限界 / #647）
+                    'bash -c "git push"', "sh -c 'git push'", 'eval "git push"', "bash <<'EOF'\ngit push\nEOF"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.hook(cmd).stdout.strip(), "")
+
+    def test_mention_without_quotes_neither_denies_nor_spends_the_block(self):
+        # 引数として書いた push で止めると、blocked= を使い切って本物の push が素通りする（#647）
+        self.fix_round()
+        for cmd in ("echo git push", "rg git push", "gh pr create --title git push"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.hook(cmd).stdout.strip(), "")
+        self.denied(self.hook())
+
+    def test_hooks_json_condition_matches_prefixed_push(self):
+        # `if:` の照合は Claude Code の中にあるので、`*` の一致だけを近似し、期待値は実機で確かめた形に合わせる（#647）。
+        # Claude Code は `$()` を含むコマンドなら合わなくても起動する。それを落とすのは hook の中の判定
+        data = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        conds = [h["if"] for g in data["hooks"]["PreToolUse"] for h in g["hooks"]
+                 if any("unreviewed-fix-guard.sh" in a for a in h["args"])]
+        self.assertEqual(len(conds), 1)
+        m = re.fullmatch(r"Bash\((.*)\)", conds[0])
+        self.assertIsNotNone(m)
+        for cmd in ("git push", "timeout 120 git push", "cd /a && git push", "env X=1 git push",
+                    "/usr/bin/git push", "git -C /a push origin main"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(fnmatch.fnmatchcase(cmd, m.group(1)))
+        for cmd in ("git status", "git log --oneline -1", "ls", "grep -rn push ."):
+            with self.subTest(cmd=cmd):
+                self.assertFalse(fnmatch.fnmatchcase(cmd, m.group(1)))
 
     def test_heredoc_body_mentioning_push_neither_denies_nor_spends_the_block(self):
         # 本文に push と書いたコミット・PR 作成を push とみなすと、blocked= を使い切って本物の push が素通りする
@@ -1255,14 +1285,20 @@ class PushTargetTest(unittest.TestCase):
                     f"! {p}", f"/usr/bin/{p}", f"git --no-pager push", f"git -c a.b=c push",
                     f"{p} -u origin HEAD 2>&1 | tail -n 20", f"git log -n 3 && {p}",
                     f"git branch -d old && {p}", f"grep x <<<\"word\"\n{p}",
-                    f"git commit -m \"$(cat <<'EOF'\nfix: a \\\nEOF\n)\" && {p}"):
+                    f"git commit -m \"$(cat <<'EOF'\nfix: a \\\nEOF\n)\" && {p}",
+                    f"X=1 {p}", f'X="a b" {p}', f"echo origin | xargs -n1 {p}", f"nice -n 10 {p}", f"command {p}",
+                    f"eval {p}", f"/usr/bin/env X=1 {p}", f"if ! {p}; then echo ng; fi",
+                    f"2>/dev/null {p}", f"> log {p}", f"&>log {p}", f"2>&1 {p}", f"a[0]=1 {p}",
+                    f"PATH=$(pwd)/bin:$PATH {p}", f"timeout ${{T}}s {p}", f"GIT_SSH_COMMAND=ssh\\ -i\\ k {p}",
+                    f"$SUDO {p}", f'"$T" 5 {p}', f"op run -- {p}", f"git submodule foreach {p}"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.target(cmd), "/w")
 
     def test_silent_for_commands_that_are_not_push(self):
         p = self.PUSH
         for cmd in ("git status", f"git commit -m '{p} later'", f'echo "{p}"', "git pushx", "legit push",
-                    "git log --grep push", "", f"{p} --dry-run", f"{p} -n origin b", f"{p} --delete origin b",
+                    "git log --grep push", f"echo {p}", f"rg {p}", f"X=1 echo {p}", f">log echo {p}", f"timeout 5 echo {p}", f"/bin/echo {p}", f"git log | xargs grep {p}", f"gh pr create --title {p}",
+                    "", f"{p} --dry-run", f"{p} -n origin b", f"{p} --delete origin b",
                     f"{p} origin -d b", f"{p} origin HEAD \\\n  --dry-run", f"{p} 'origin",
                     f"git commit -m \"$(cat <<'EOF'\nfix: {p} を止める\nEOF\n)\"",
                     f"gh pr create --body \"$(cat <<EOF\n手順: {p} origin b\nEOF\n)\"",
