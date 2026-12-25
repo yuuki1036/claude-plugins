@@ -40,7 +40,7 @@ worktree-setup / worktree-teardown はコマンドを持たず、トリガーフ
 - 概要を What / Why / Outcome の三要素で記述（字数制約と両立）
 - gitignored パス・ローカル限定ドキュメント参照の検出
 - UI PR の Screenshots は、このチェックアウトが今のブランチに切り替わった後に撮った ui-verify の撮影を使い（`scripts/pick-screenshot-dir.sh` が選ぶ）、無ければ snap で撮る。前に別のブランチで撮った画面は添付しない
-- 処理の流れや集計の範囲を変える PR では、変更の要点を 1〜2 枚の図にして添付するかを提案（UI 変更の有無は問わない。`--no-diagrams` で止める）。図の型は主題ごとに選ぶ: 状態の移り変わりは状態遷移図、層をまたぐ呼び出しの順と分岐はシーケンス図、流れ・範囲は箱と矢印。JSON の定義から `scripts/diagram-svg.py` が SVG を組み、`scripts/svg-to-png.sh` で PNG にする
+- 変更の要点を 1〜2 枚の図にして添付するかを聞く（UI 変更の有無は問わない。`--no-diagrams` で止める）。聞くのは、処理の流れ・順序や集計の範囲が変わる PR、変更の境界をレビューで判断してもらう PR、複数の層にまたがる PR。「図も付けて」と頼んだ回は聞かずに作る。PR 本文の承認を省くと明示した回も、これらの条件に当たれば聞かずに作る。図の型は主題ごとに選ぶ: 状態の移り変わりは状態遷移図、層をまたぐ呼び出しの順と分岐はシーケンス図、流れ・範囲は箱と矢印。JSON の定義から `scripts/diagram-svg.py` が SVG を組み、`scripts/svg-to-png.sh` で PNG にする
 - 添付できるかは `scripts/attach-check.sh` が決める（gh の `--attach` 対応・書き込み権限）。guardrail-protect が有効で、base リポジトリが private と確定しないときも添付を外す（public-leak-guard が `gh pr create` ごと止めるため）。外した回は、理由と PR 作成後の手動での添付をレポートで案内する
 - 既定は ready の PR として作成（draft を頼まれたか、リポジトリ規約か設定の `pr_draft_default` が draft を指定すれば draft）
 
