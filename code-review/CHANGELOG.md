@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.193.0] - 2026-12-24
+## [2.193.1] - 2026-12-25
 
 ### Added
 
@@ -15,6 +15,7 @@
 ### Changed
 
 - self-review のスコープの判定（Issue に記録された範囲と決定に照らして外す・下げる）を、規約整合の指摘にも当てる（GitHub issue #774）。レポートの節の名前は「スコープで外した・下げた指摘」に変えた。review も同じ
+- `triage-signals.sh` の `## agents-md` が、各階層の `.claude/CLAUDE.md` も拾うようになった（GitHub issue #774）。ファイルを別の dir へ移した変更では、移動先の AGENTS.md / CLAUDE.md を拾う
 
 ## [2.192.1] - 2026-12-24
 

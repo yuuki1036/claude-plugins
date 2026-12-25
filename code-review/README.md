@@ -1,6 +1,6 @@
 # code-review
 
-Claude Code 組み込みの `/code-review` を中核にしたコードレビュープラグイン。組み込みの指摘を severity × confidence の 2 軸スコアに写し、Issue・仕様との照合（spec-compliance）とコードとコメントの食い違い（comment-accuracy）・CLAUDE.md が指す規約の文書との照合（claude-md-compliance）を足して、報告マトリクスでフィルタする。
+Claude Code 組み込みの `/code-review` を中核にしたコードレビュープラグイン。組み込みの指摘を severity × confidence の 2 軸スコアに写し、Issue・仕様との照合（spec-compliance）、コードとコメントの食い違い（comment-accuracy）、CLAUDE.md が指す規約の文書との照合（claude-md-compliance）を足して、報告マトリクスでフィルタする。
 
 ## 含まれるスキル
 

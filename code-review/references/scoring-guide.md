@@ -145,7 +145,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 
 ### 加算
 
-- CLAUDE.md に明示的に記載あり: **+20**（CLAUDE.md が指す規約の文書の行を引用した `claude-md-compliance` の指摘を含む。`[解釈が分かれる]` の付いた指摘には足さない（下の適用順序の手順 4 で 75 に止める） — 足すと、誤読かもしれない指摘が 95 になって本文に出る / GitHub issue #774）
+- CLAUDE.md に明示的に記載あり: **+20**（CLAUDE.md が指す規約の文書の行を引用した `claude-md-compliance` の指摘を含む。`[解釈が分かれる]` の付いた指摘には足さない（下の適用順序の手順 4 で 75 に止める） — 足しても同じ値になる / GitHub issue #774）
 - 複数エージェントが同一指摘を検出: **+15**（反証レイヤーの `confirmed` verdict もこの発火源として扱う。同時成立でも +15 は一度だけ＝二重計上しない）
 - git blame で過去に同様の修正あり: **+15**
 - **指摘冒頭に `[re-flag: @<既指摘者>]` タグあり**（review skill のみ、PR 行単位 review comment で既指摘 かつ diff で未修正）: **+15**
@@ -269,7 +269,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 | ① | **反証 verdict** — `refuted` の confidence −40 / `severity-inflated` の降格 | 手順 2 ＋「severity 調整ルール（軽微）」（適用順序に番号を持たない） | issue #109 で規定済み |
 | ② | **スコアリングの加減算** — 上記「confidence スコア加減算ルール」の減算、および手順 4（未検証 75）／手順 5（好み・拡張提案 40）の上限クランプ | 手順 3〜5 | **本節で追加** |
 | ③ | **最初から閾値未満** — 反証も加減算も受けず、reviewer の付けた (severity, confidence) のままマトリクスを通らない（例: spec-compliance が 70〜80 で出した MAJOR） | 手順 1（reviewer の自己較正） | **本節で追加**。reviewer は severity の閾値でしか列挙を絞らないので、MAJOR の 60〜94 はこの経路で落ちる |
-| ④ | **組み込みの nit** — 写し替えた MINOR / 80 が実効閾値（review の既定の `MAJOR`）で落ちた（review のみ）か、Issue の決定で下げた（self-review と review） | review の Step 6 の手順 6.5 / self-review の Step 4 | GitHub issue #712 で追加。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
+| ④ | **組み込みの nit** — 写し替えた MINOR / 80 が実効閾値（review の既定の `MAJOR`）で落ちた（review のみ）か、Issue の決定で下げた（self-review と review）。もともと MINOR の規約整合の指摘を、同じ判定で下げたものも含む（GitHub issue #774） | review の Step 6 の手順 6.5 / self-review の Step 4 | GitHub issue #712 で追加。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
 
 - **② は反証が効かない回にしか起きないわけではないが、効かない回では脱落の全量になる**。反証レイヤーの対象は **高 band（BLOCKER 60-94 / CRITICAL 80-94）と high-risk surface の緩和帯に限る**（design-notes/triage-dynamic-gates.md `## 9`）。したがって **MAJOR しか出ない回（surface の緩和帯を除く）では ① が一度も発火せず、記録経路が丸ごと存在しなかった**
 - **severity は問わない**。①は「高 severity を反証で消さない」不変条件があるので 🔁 に出ないが（本文に係争注記で残す）、②にその保護は無く、`[unverified]` の 75 クランプで CRITICAL が、好みクランプの 40 で任意の severity が落ちうる

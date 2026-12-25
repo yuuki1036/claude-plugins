@@ -3,14 +3,15 @@
 
   rule_links.py links <root> [--active-rules <改行区切り>]
       stdin は 1 行 1 件で、起点の文書（root 相対）と、タブで始まる変更ファイルのパス
-  rule_links.py diff <root>                stdin の変更ファイルだけから、起点と当たる規約を求めて `links` と同じ形で出す
+  rule_links.py diff <root>                stdin の変更ファイルだけから、起点と `.claude/rules/` の当たる規約を求めて `links` と同じ形で出す
   rule_links.py files <root> <path>...     指定した文書と、dir の下の文書を列挙する
 
 `links` の出力（タブ区切り）:
   rule_total=<N> / unknown_total=<N> / dropped_total=<N>       打ち切る前の数
   rule     <文書>            <起点:行[,行...]>                 規約の dir は中の文書に展開する
   unknown  <文書か dir/>     <起点:行[,行...]>  <最初の行の前後>
-  dropped  <パス>            <起点:行か ->      <理由>         名前は規約なのに読めないもの・コマンドに渡せない名前の文書・読み残した起点
+  dropped  <パス>            <起点:行か ->      <理由>         名前は規約なのに読めないもの・コマンドに渡せない名前の文書・読み残した起点。
+                                                               実在しないか repo の外を指すものは、書かれたままの字句。変更ファイルに当たらないだけのものは最後
   changed  <文書>            [削除]                            起点・上の候補・参照された規約のうち、この diff が変えたもの。削除が先
   changed_total=<N>                                            changed の行を打ち切ったときだけ出す
 
@@ -47,6 +48,9 @@ MAX_WHERE = 10         # 1 つの文書に付ける起点の行の数
 EXCERPT = 80
 
 UNSAFE = "コマンドに渡せない名前"
+NOT_MATCHED = "変更ファイルに当たらない"
+NO_MATCH_IN_DIR = "変更ファイルに当たる規約が無い"
+OUT_OF_SCOPE = (NOT_MATCHED, NO_MATCH_IN_DIR)    # レポートに書かない理由
 
 DOC_EXTS = doc_locate.DOC_EXTS | {".mdc"}
 ENTRY_NAMES = ("claude.md", "agents.md")
@@ -154,9 +158,13 @@ def references(line):
     out, labels = [], [m.span() for m in LABEL_RE.finditer(line)]
 
     def code(m):
+        whole = m.group(2).split("#", 1)[0].strip()
         token = re.split(r"[\s#]", m.group(2).strip(), maxsplit=1)[0]
         how = "label" if any(a < m.start() and m.end() < b for a, b in labels) else "code"
         out.append((how, re.sub(r":\d+(?:-\d+)?\Z", "", token.lstrip("@")), *m.span()))
+        # 空白を含むファイル名。コマンドと見分けられないので、実在するものだけを拾う bare にする
+        if re.search(r"\s", whole) and is_doc(whole):
+            out.append(("bare", whole.lstrip("@"), *m.span()))
         # コマンドの引数（`cat docs/rules/a.md`）
         args = m.group(2).split(None, 1)[1:]
         out.extend(("bare", cand, *m.span()) for cand, _, _ in bare_paths("".join(args)) if is_doc(cand) or is_rule(cand))
@@ -298,7 +306,10 @@ class Repo:
         return len(self._located) >= MAX_REFS
 
     def _locate(self, how, token, base):
-        """参照の字句を (root 相対パス, 読めない理由) にする。候補にならない字句は (None, None)."""
+        """参照の字句を (root 相対パス, 読めない理由) にする。候補にならない字句は (None, None).
+
+        実在しないか root の外を指す参照は、書かれたままの字句を返す（起点からの相対のことがある）。
+        """
         if re.search(r"[*{<]", token):
             token = glob_dir(token)
         if not token or token[0] == "~" or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:|//", token) \
@@ -317,10 +328,12 @@ class Repo:
                     if self.docs_in(rel):
                         return rel, None
                     if self.in_rules(rel):
-                        return rel, "変更ファイルに当たる規約が無い"
+                        return rel, NO_MATCH_IN_DIR
                     # `src/rules/` のようなコードの置き場所。最後の規約を消した dir のこともあるので、参照は残す
-                    if any(under(f, self.real_dir(rel)) for f in self.files()):
-                        self.refer(rel)
+                    real = self.real_dir(rel)
+                    if any(under(f, real) for f in self.files()):
+                        if is_rule(rel):
+                            self.refer(rel)
                         return None, None
                     return rel, "文書が無い"
                 if not is_doc(rel):
@@ -329,7 +342,7 @@ class Repo:
                     return rel, "読める文書でない"
                 rel = self.in_rules(rel) or rel
                 if under(rel, RULES_DIR) and rel not in self.active:
-                    return rel, "変更ファイルに当たらない"
+                    return rel, NOT_MATCHED
                 return rel, None
         for rel in rels:
             if rel and is_rule(rel):
@@ -376,7 +389,7 @@ def collect(repo, sources):
         if len(sources_of) <= MAX_WHERE and where not in sources_of:
             sources_of.append(where)
 
-    def take(how, token, where, note):
+    def take(how, token, where, span):
         rel, reason = repo.locate(how, token, os.path.dirname(where[0]))
         if rel is None:
             return
@@ -407,7 +420,9 @@ def collect(repo, sources):
                 add(dropped, rel, where, UNSAFE)
             # 地の文の `src/foo` は dir の役割の説明であることが多い。末尾の `/` まで書いたものだけを候補にする
             elif not (is_dir and how == "bare" and not token.endswith("/")):
-                add(unknown, rel + "/" if is_dir else rel, where, note)
+                path = rel + "/" if is_dir else rel
+                # 抜粋は 1 文字ずつ調べるので、参照のたびに作ると記号を並べた入力で時間がかかる
+                add(unknown, path, where, "" if path in unknown else excerpt(*span))
 
     # 上限で切れたときに、最も広く効く root の起点の分が残る順にする
     for src in sorted(entries, key=lambda s: (s.count("/"), s)):
@@ -420,7 +435,7 @@ def collect(repo, sources):
                 add(dropped, src, (src, no), "参照が多すぎて、この行から後ろを読んでいない")
                 break
             for how, token, start, end in references(line):
-                take(how, token, (src, no), excerpt(line, start, end))
+                take(how, token, (src, no), (line, start, end))
             if unread:
                 add(dropped, src, (src, no), unread)
     for path in rules:
@@ -438,8 +453,11 @@ def show_sources(sources):
 
 def cmd_links(repo, stdin_lines):
     sources = [s for s in stdin_lines if s and not s.startswith("\t")]
-    changed = {s[1:] for s in stdin_lines if s.startswith("\t")}
+    # `gh pr diff` の `rename from` は、日本語の名前を git の引用のまま持つ
+    changed = {doc_locate._unquote_git_path(s[1:]) for s in stdin_lines if s.startswith("\t")} - {None}
     tables = collect(repo, sources)
+    # 正常な対象外が、切れたリンクや読み残しを打ち切りの外へ押し出さないようにする
+    tables[2].update({p: tables[2].pop(p) for p in [p for p, (_, why) in tables[2].items() if why in OUT_OF_SCOPE]})
     kinds = (("rule", MAX_RULES), ("unknown", MAX_UNKNOWN), ("dropped", MAX_DROPPED))
     for (kind, _), table in zip(kinds, tables):
         print("%s_total=%d" % (kind, len(table)))

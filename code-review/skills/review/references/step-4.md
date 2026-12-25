@@ -3,7 +3,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @e8305e26 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#1 @87fb6a36 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#4 @34aa6ee5 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#4 @7cd86cf0 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#5 @583c2628 -->
 ### 4. 一括発行（組み込みを包む agent + 仕様整合 + コメント整合 + 規約整合）
 

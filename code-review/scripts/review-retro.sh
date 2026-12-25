@@ -1630,7 +1630,7 @@ meta = layer_stats("meta_reviewer", "gate_schema", 4)
 # 測定不能なので価値に数えない）
 md_polish = layer_stats("md_polish", "gate_schema", 1,
                         value_of=lambda d: num(d.get("suggested")) or 0)
-# 指摘が `finding_ledger` に残る reviewer の層。価値は「`focus` の指摘を本文で報告した」。
+# reviewer の層。価値は「`focus` の指摘を本文で報告した」。
 # 層のオブジェクトは件数を持たないので、`finding_ledger` の要素で数える（`report` が `body` のもの）
 def _ledger_layer(field, focus):
     return layer_stats(field, "gate_schema", 1,
@@ -1821,7 +1821,7 @@ n_builtin_era = sum(1 for e in events
                          or any(str(g).startswith("payload:builtin_review")
                                 for g in (e["p"].get("measurement_gaps") or []))))
 def _layer_era(field):
-    """`payload:<field>*` の分母。層が入る前の回では立ちようがないので、`<field>` か `<field>_run` を持つ回と、
+    """`payload:<field>*` の分母。層が入る前の回では gap が立ちようがないので、`<field>` か `<field>_run` を持つ回と、
     `<field>` を落とした gap を持つ回だけを数える（comment_accuracy は #701・#712、claude_md_compliance は #774）."""
     return sum(1 for e in events
                if _builtin_core(e)

@@ -283,7 +283,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark ext [--pr N]         
 - **`review_scope.schema` も本表に載せない**（GitHub issue #313）。triage-signals.sh を経ない回（旧版・triage が途中で止まった回）には無いのが正常で、`SCHEMA_MARKERS` に入れると `payload:review_scope` の gap が毎回立つ。版は publish の構築ブロックにリテラル（`schema: 1`）で持つ
 - 値を変えるときは**本表と `SCHEMA_MARKERS` を同時に直す**。片方だけ直すと publish の実データ（スクリプトが正）と doc の解釈（本表が正）がずれ、下流の層別が静かに誤る
 
-review 用（`--plugin code-review:review --pr <PR番号>`）— review の中核も組み込みの `/code-review` なので（GitHub issue #712）、層の書き方は下の self-review 用と同じ（`agents` は仕様整合・コメント整合・規約整合の reviewer の体数だけ・3 層は `skip_reason` が `builtin`）。違いは `pr` が PR 番号・`review_mode`（`default` / `emergency`）と `head_verified` を持つ・`comment_polish` と `md_polish` を持たない・`builtin_review.target` が `pr` で `pushed_skipped` が 0 の 4 点。`review_mode` の語彙の残りの 4 つ（`doc-review` / `dba` / `supply-chain` / `skip`）は #712 より前の回にだけ出る:
+review 用（`--plugin code-review:review --pr <PR番号>`）— review の中核も組み込みの `/code-review` なので（GitHub issue #712）、層の書き方は下の self-review 用と同じ（`agents` は仕様整合・コメント整合・規約整合の reviewer の体数だけ・3 層は `skip_reason` が `builtin`）。違いは `pr` が PR 番号・`review_mode`（`default` / `emergency`）と `head_verified` を持つ・`comment_polish` と `md_polish` を持たない・`builtin_review.target` が `pr` で `pushed_skipped` が 0 の 4 点と、`builtin_review`・`comment_accuracy`・`claude_md_compliance` の `skip_reason` の取りうる値。`review_mode` の語彙の残りの 4 つ（`doc-review` / `dba` / `supply-chain` / `skip`）は #712 より前の回にだけ出る:
 
 ```json
 {

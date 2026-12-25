@@ -523,7 +523,7 @@ sig() {
 # 同一 key の複数条件を 1 行に畳む（件数は合算、根拠は最初の 1 件）
 merge_sig() { awk -F'\t' '{n[$1]+=$2; if(!(($1) in e)) e[$1]=$3} END {for(k in n) printf "%s\t%s\t%s\n", k, n[k], e[k]}' | sort; }
 
-# ---- 注入対象の AGENTS.md / CLAUDE.md（`## agents-md` と層の規約シグナルの両方が使う） ----
+# ---- 注入対象の AGENTS.md / CLAUDE.md（`## agents-md`・`## rule-docs`・層の規約シグナルが使う） ----
 agents_md_list() {
 # **実在判定は `$WT` 基準で行い、出力は repo ルート相対のまま**にする（agent 側は
 # repo ルートから読む）。cwd 相対で見ると、リポジトリルート以外から起動したときに
@@ -532,7 +532,8 @@ agents_md_list() {
 # `unterminated quote` を起こし、以降のファイルが丸ごと処理されない
 {
 if [ -f "$WT/.claude/CLAUDE.md" ]; then echo ".claude/CLAUDE.md"; fi
-printf '%s\n' "$CLASSIFIED" | cut -f4 | while IFS= read -r p; do
+# rename の `a/{b => c}/x.ts` の表記では移動先の dir をたどれないので、with_kinds が直した列を使う
+printf '%s\n' "$CLASSIFIED" | with_kinds | cut -f6 | while IFS= read -r p; do
   [ -n "$p" ] && dirname -- "$p"
 done | sort -u | while read -r d; do
   # 終わりの判定は until の条件に「`.` か `/` になったら」と書く。while の条件に `!=` と `&&` で書くと
@@ -805,7 +806,8 @@ fi
 echo "## rule-docs"
 # AGENTS.md / CLAUDE.md が指す規約の文書の候補（GitHub issue #774 / 読み方は `rule-docs-guide.md`）。
 # 0 件と失敗を分けるため、節は毎回出す。`## delta` は AGENTS_MD を上書きするので、その前に置く
-if RULE_DOCS=$({ printf '%s\n' "$AGENTS_MD"; printf '%s\n' "$CLASSIFIED" | with_kinds | cut -f6 | sed "s/^/$(printf '\t')/"
+# macOS の sed と cut は、UTF-8 のロケールで UTF-8 でないバイトに当たると止まるので、バイト列のまま読む
+if RULE_DOCS=$({ export LC_ALL=C; printf '%s\n' "$AGENTS_MD"; printf '%s\n' "$CLASSIFIED" | with_kinds | cut -f6 | sed "s/^/$(printf '\t')/"
                   # with_kinds は rename を移動先だけにする。規約を dir の外へ移した変更を拾うため、移動元も渡す
                   sed -n "s/^rename from /$(printf '\t')/p" "$OUT"; } \
     | python3 "$HERE/lib/rule_links.py" links "$WT" --active-rules "$RULES_MD" 2>&1); then

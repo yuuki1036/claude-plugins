@@ -29,7 +29,7 @@ self-review の出力（severity × confidence）を以下マッピングで aut
 | `CRITICAL && confidence < 90` | ループに入れず、Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Step 4 の 6. でまとめて直す |
 
-**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は従来の confidence ≥ 90 閾値を維持して誤検知を防ぐ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたもの（self-review の step-4.md 4.2）を除いてループの対象に入る。confidence の閾値で外れるのは仕様整合の CRITICAL だけ。それ以外は修正のたびに再レビューするとループが収束しないので、ループの後に Phase 6 Step 4 の 6. でまとめて直し、Phase 6.9 で確かめる（`low` effort では self-review を回し直さない / GitHub issue #658）。
+**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は従来の confidence ≥ 90 閾値を維持して誤検知を防ぐ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたもの（self-review の step-4.md 4.2）を除いてループの対象に入る。confidence の閾値で外れるのは仕様整合と規約整合の CRITICAL だけ。それ以外は修正のたびに再レビューするとループが収束しないので、ループの後に Phase 6 Step 4 の 6. でまとめて直し、Phase 6.9 で確かめる（`low` effort では self-review を回し直さない / GitHub issue #658）。
 
 詳細なループ予算ルールは `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 10 を参照。
 
