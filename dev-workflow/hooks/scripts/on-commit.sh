@@ -33,7 +33,20 @@ fi
 # 入力の cwd（Claude が commit した作業ツリー）へ移ってから判定する。Desktop の worktree のセッションでは、hook は
 # メインのチェックアウトの root で走る（CC の docs の worktrees の頁）。そこで reflog を読むとメインの HEAD を見て、
 # worktree の commit を毎回「HEAD が更新されていない」で落としていた（GitHub issue #429。2026-11-08 を最後に commit:created が出ていなかった）
-if [ -n "$HOOK_CWD" ] && [ -d "$HOOK_CWD" ]; then
+# `git -C <dir> commit` は <dir> へ移る。複数あれば、この repo の最初の dir を選ぶ（出すイベントは 1 コマンドに 1 つ）。
+# 読み取れない dir（変数など）なら cwd のまま見る: 下の reflog の確かめがあるので、出すのはこの repo に実在する新しい commit だけになる
+[ -n "$HOOK_CWD" ] && [ -d "$HOOK_CWD" ] || HOOK_CWD=$PWD
+PROJECT_GCD=""
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then PROJECT_GCD=$(command_match_repo "$CLAUDE_PROJECT_DIR"); fi
+COMMIT_DIRS=$(command_match_git_dirs "$COMMAND" commit "$HOOK_CWD" '--dry-run|--help|--amend' || true)
+COMMIT_DIR=""
+while IFS= read -r dir; do
+  [ -d "$dir" ] || continue
+  if [ -n "$PROJECT_GCD" ] && [ "$(command_match_repo "$dir")" = "$PROJECT_GCD" ]; then COMMIT_DIR=$dir; break; fi
+  [ -n "$COMMIT_DIR" ] || COMMIT_DIR=$dir
+done <<< "$COMMIT_DIRS"
+[ -z "$COMMIT_DIR" ] || HOOK_CWD=$COMMIT_DIR
+if [ "$HOOK_CWD" != "$PWD" ]; then
   cd "$HOOK_CWD" 2>/dev/null || safe_hook_error NotFound "cannot cd to hook cwd"
 fi
 
@@ -42,13 +55,8 @@ git rev-parse --git-dir >/dev/null 2>&1 || safe_hook_error NotFound "not a git r
 
 # 発行先は CLAUDE_PROJECT_DIR の events.jsonl なので、別の repo の commit は発行しない。cwd は Claude の `cd` に付いて
 # 動くので、`cd <別 repo> && git commit` の後は別の repo の reflog を読む（同じ repo の worktree は common dir が同じ）
-# `pwd -P` で揃える（macOS の /tmp と /private/tmp のように、同じ dir が symlink 越しに別の文字列になる）
-if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-  PROJECT_GCD=$(cd "$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P || true)
-  CWD_GCD=$(cd "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P || true)
-  if [ -n "$PROJECT_GCD" ] && [ "$PROJECT_GCD" != "$CWD_GCD" ]; then
-    safe_hook_error Validation "commit in another repository"
-  fi
+if [ -n "$PROJECT_GCD" ] && [ "$PROJECT_GCD" != "$(command_match_repo "$PWD")" ]; then
+  safe_hook_error Validation "commit in another repository"
 fi
 
 # このコマンドが「この」リポジトリに commit を作ったかを、HEAD の reflog の最新エントリで確かめる。

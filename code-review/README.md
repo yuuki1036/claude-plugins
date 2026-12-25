@@ -231,6 +231,12 @@ self-review の Step 7 で直した修正を回し直さないまま push する
 - `timeout 120 git push`・`cd <dir> && git push`・`env X=1 git push`・`/usr/bin/git push` のように、前に何か付いた push も止める
 - 既知の限界: `bash -c "git push"`・`eval "git push"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した push は止めない。`out="$(git push)"` のように、二重引用符の中やバッククォートで実行する push と、`cd "$DIR" && git push`・`git -C "$DIR" push` のように push 先が変数やコマンド置換で決まる push も止めない（GitHub issue #647）
 
+### commit 前の外部 ID の知らせ
+
+`git commit` の前の PreToolUse hook（`hooks/scripts/external-id-reminder.sh`）が、staged なコメントに残った Linear の ID・URL を知らせる（止めない）。見るのは、`cd` と `git -C` を追って決めた、commit する作業ツリーの staged な変更。
+
+既知の限界: `bash -c "git commit"`・`eval "git commit"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した形では知らせない。`out="$(git commit)"` のように、二重引用符の中やバッククォートで実行する commit でも知らせない。`git -C "$DIR" commit`・`cd "$(git rev-parse --show-toplevel)" && git commit`・`--git-dir` 付き・`GIT_DIR=<dir> git commit`・`env -C <dir> git commit`・`cd - && git commit` のように作業ツリーを決められない形でも知らせない（GitHub issue #791）。
+
 ### commit 時のレビュー照合の記録（v2.172.0 / 実験）
 
 commit の時点で、その内容が self-review を通ったかを照合する警告を入れたら、どれだけ鳴るかを測るための記録（GitHub issue #429）。止めない・警告しない・会話に何も注入しない。

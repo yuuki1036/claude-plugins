@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.2] - 2026-12-26
+
+### Fixed
+
+- コメントに残った外部の ID を commit の前に知らせる hook（`external-id-reminder.sh`）が、`git -C <dir> commit`・`git -c <設定> commit`・`/usr/bin/git commit` で起動しなかったのを直した（GitHub issue #791）。`hooks.json` の `if` を `Bash(*git*commit*)` に変えた
+- 同じ hook が、commit する作業ツリーの staged な変更を見るようにした。以前は `git -C <dir> commit` や `cd <dir> && git commit` でも、hook が動いたディレクトリの変更を見ていた。commit が複数あれば、それぞれの作業ツリーを見る。`git -C "$DIR" commit` や `cd "$(git rev-parse --show-toplevel)" && git commit` のように作業ツリーを決められない形と、`bash <<EOF` やバッククォートで実行する commit では、何も知らせない。heredoc の本文や `echo git commit` は commit と読まなくなった（GitHub issue #791）
+- 見直していない修正の push を止める hook（`unreviewed-fix-guard.sh`）が、同じコマンドの中に `$'it\'s'` や、`$( )` の中の heredoc を `EOF)"` で閉じた形があると push を見落としていたのを直した。引用・コメント・算術式の中の `<<` と、`"$(printf "%s" "it's")"` のような入れ子の引用でも見落とさない。`cd -P <dir> && git push` と、`pushd <dir>; popd; git push` でも作業ツリーを正しく読む（GitHub issue #791）
+
 ## [2.195.1] - 2026-12-25
 
 ### Fixed
