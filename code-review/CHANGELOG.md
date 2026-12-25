@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.2] - 2026-12-26
+
+### Fixed
+
+- self-review を `--since` で回したとき、session の cwd がサブディレクトリだと、組み込みの `/code-review` に渡すパスが別の場所を指しえたのを直した（GitHub issue #699）。target を絶対パスで渡す。repo の置き場所に空白がある回は、cwd が最上位なら相対パスを渡し、サブディレクトリなら target を省く（空白を含むパスと同じ扱い）。組み込みが絶対パスで返した指摘は、相対パスに直して報告する
+
 ## [2.195.1] - 2026-12-25
 
 ### Fixed
