@@ -13,7 +13,9 @@ push でなければ何も出さない。判定は字句の近似で、迷う形
 - `;` `&&` `||` `|` `&` 改行 `(` `)` `{` `}` でコマンドに分け、push の引数はそのコマンドの中だけで見る
   （`git push | tail -n 20` の `-n` を --dry-run と読まない）。`-nv` のようにまとめた短いオプションと、
   `:<branch>` の削除の refspec も dry-run・削除として外す
-- コマンドの先頭の `git` は、前に `timeout 120` `env X=1` `if` `!` などが付いていても拾う（語の境界で探す）
+- コマンドの先頭の `git` は、前に `timeout 120` `env X=1` `if` `!` などが付いていても拾う（語の境界で探す）。
+  前に TEXT_COMMANDS（`echo` `rg` など）があれば、git は引数なので拾わない（`timeout 5 echo git push` / #647）。
+  ほかの語は、一覧に無いコマンド（`op run --`）や変数（`$SUDO`）でも拾う
 - 作業ツリーは `cd`（`pushd`）と `git -C` を積み上げて決める。`~` を展開し、`( … )` の中の cd は `)` で戻す
 """
 import os
@@ -26,6 +28,8 @@ GIT_PUSH = re.compile(r"(?:^|[\s!{(;])(?:\S*/)?git\s+((?:-[Cc]\s+\S+\s+|--?(?![C
 CD = re.compile(r"^\s*(?:cd|pushd)(?:\s+--)?(?:\s+([^\s<>&|]+))?(?:\s|$)")
 SPLIT = re.compile(r"(\|\||&&|[;|&\n(){}])")
 MARK = re.compile(r"\x00(\d+)\x00")
+# 引数を実行しないコマンド。前にこれがあれば、後ろの git push は引数
+TEXT_COMMANDS = {"echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "gh", "man", "which", "type"}
 
 
 def strip_heredocs(text):
@@ -99,6 +103,10 @@ def resolve(base, arg, quoted):
     return os.path.normpath(os.path.join(base, os.path.expanduser(path)))
 
 
+def is_argument(lead):
+    return any(os.path.basename(word) in TEXT_COMMANDS for word in lead.split())
+
+
 def is_dry_run_or_delete(args):
     for a in args:
         if a in ("--dry-run", "--delete") or a.startswith(":"):
@@ -131,7 +139,7 @@ def main():
             here = resolve(here, m.group(1), quoted) if m.group(1) else os.path.expanduser("~")
             continue
         m = GIT_PUSH.search(part)
-        if not m:
+        if not m or is_argument(part[:m.start()]):
             continue
         if is_dry_run_or_delete(part[m.end():].split()):
             continue

@@ -8,8 +8,14 @@
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
 safe_hook_init "code-review:unreviewed-fix-guard"
 
-# hooks.json の if: は best-effort で、push でないコマンドにも合う（CC の仕様）ので、ここでも自己判定する
+# hooks.json の if: は best-effort で、push でないコマンドにも合う（CC の仕様）ので、ここでも自己判定する。
+# if: を `Bash(*git*push*)` にしているのは、`Bash(git *)` だと `/usr/bin/git push` で起動しないため（CC 2.1.355 で実測 / #647）
 INPUT=$(safe_hook_input)
+# push の字が無い入力（`echo $(date)` など）は、jq と python3 を呼ぶ前に抜ける
+case "$INPUT" in
+  *push*) ;;
+  *) safe_hook_error Validation "no push in the input" ;;
+esac
 if command -v jq &>/dev/null; then
   TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || true)
   COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)

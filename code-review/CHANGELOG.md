@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.1] - 2026-12-25
+
+### Fixed
+
+- 見直していない修正の push を 1 回止める hook が、`/usr/bin/git push` のような絶対パスの push で起動しなかったのを直した（GitHub issue #647）。起動の条件を `Bash(git *)` から `Bash(*git*push*)` に変えた。`git status` のような単純な git では起動しなくなり、`$()` を含むコマンドでは push と無関係でも起動する。そのため、入力に push の語が無ければすぐ抜けるようにした（中央値 46 ms が 6 ms になった）。`timeout`・`cd`・`env` を前に付けた push は、変更前の条件でも起動することを実測した。`bash -c "git push"` のように文字列や heredoc でシェルに渡した push は止めない（README に既知の限界として書いた）
+- 起動の条件を広げると `echo git push`・`rg git push` でも起動するので、引数として書いた push は本物の push と読まないようにした（GitHub issue #647）
+
 ## [2.195.0] - 2026-12-25
 
 ### Added
