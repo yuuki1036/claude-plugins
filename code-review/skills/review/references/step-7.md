@@ -97,7 +97,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 
 0. **head と会話の取り直し（必須）**: 締めフロー 1 の前に、closing-flow-guide `## 0` に従って `refresh-pr-head.sh` で PR の head と会話を取り直し、Step 1 の後に増えたコミット・コメントと、解消済みの可能性がある re-flag の指摘を利用者に示す（締めの応答待ちの間に著者が直しを push しても、直った指摘を re-flag と報告しないため / GitHub issue #608）。3 でドラフトを書く前にももう一度通す。Step 1 の `headRefOid` は書き換えない（子 agent の HEAD 検証と `head_verified` は Step 1 の値との突き合わせのまま）。`--emergency` でも通す
 
-   **0 の後: 決定系 doc の design-review 委譲**（Step 3 で起動すると決めた回だけ）: 先に次の打点を打ち、`Skill` tool で `design-doc:design-review` を `--path <path> --embed --effort ${CLAUDE_EFFORT}` で doc ごとに呼ぶ。戻りは「🧭 決定の品質」の節として出す（PR の worktree の中で呼ぶ）。Step 6 のスコアリングには入れない。呼び方・失敗の扱い・節の書式の正本は `design-review-guide.md` の 2〜4 節。締めフロー 1 より前に置くのは、利用者が決定の質の指摘を見てから精査とドラフトを決められるようにするため（GitHub issue #607）
+   **0 の後: 決定系 doc の design-review 委譲**（Step 3 で起動すると決めた回だけ）: 先に次の打点を打ち、`Skill` tool で `design-doc:design-review` を `--path <path> --embed --effort ${CLAUDE_EFFORT}` で doc ごとに呼ぶ。戻りは「🧭 決定の品質」の節として出す（PR の worktree の中で呼ぶ）。出したら 1 の前に、0 の `## files` と doc のパスを突き合わせ、変わっていれば「直っている可能性」を添える（closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」）。Step 6 のスコアリングには入れない。呼び方・失敗の扱い・節の書式の正本は `design-review-guide.md` の 2〜4 節。締めフロー 1 より前に置くのは、利用者が決定の質の指摘を見てから精査とドラフトを決められるようにするため（GitHub issue #607）
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark ext --pr <PR番号>
@@ -107,9 +107,9 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 
 1. **指摘の精査（必要性ゲート / 任意）**: 報告マトリクス通過後の指摘が **1 件以上** ある場合のみ実行（指摘 0 件、または `--emergency` 時はスキップして 2 へ）。Step 6 の機械フィルタ（閾値を超えるか）に対し（正しさを独立に確かめる層は無い。反証の層は #712 で外した）、**第 3 軸＝必要性（signal/noise）** を人間に委ねるステップ。closing-flow-guide `## 1` に従い AskUserQuestion で要否を確認し、「精査する」なら各指摘を取り下げ / 降格 / 残存に 3 分類して `## 精査結果` と調整後レポートを再出力する。**精査を行わなかった場合は報告マトリクス通過後の全指摘を「残存」とみなす**（以降のステップが参照する「残存・降格した指摘」はこの確定集合を指す）。以降の返答ドラフト・publish は精査後（post）の確定値を使う。
 
-2. **PR・指摘の解説（任意）**: 返答ドラフトの前に PR の全体像や指摘の背景を解説して判断材料を揃える（チャット出力のみ・投稿はしない）。`--emergency` 時はスキップして 3 へ。closing-flow-guide `## 2` に従い AskUserQuestion で対象（PR について / 指摘について）を確認して解説する。解説の結果ユーザーが取り下げ・降格を望んだ場合は 1 の 3 分類に差し戻して調整後レポートを再出力してから 3 へ進む。
+2. **PR・指摘の解説（任意）**: 返答ドラフトの前に PR の全体像や指摘の背景を解説して判断材料を揃える（チャット出力のみ・投稿はしない）。`--emergency` 時はスキップして 3 へ。closing-flow-guide `## 2` に従い AskUserQuestion で対象（PR について / 指摘について）を確認して解説する。「🧭 決定の品質」の節の指摘（D 番号）も対象で、先に挙げる。解説の結果ユーザーが本体の指摘の取り下げ・降格を望んだ場合は 1 の 3 分類に差し戻して調整後レポートを再出力してから 3 へ進む。
 
-3. **投稿コメントのドラフト生成（任意）**: 精査後に残存／降格した指摘が **1 件以上** ある、**または** 総合判定が **Approve / Approve with nits** の場合に実行（どちらにも該当しなければスキップして 4 へ）。closing-flow-guide `## 3` に従い AskUserQuestion で要否と対象を確認し、`reply-tone-guide.md` `## 0 必須ルール` を厳守した文面を生成する（パターン×voice 選定・メタ行・署名・断定抑止・`Skill` tool 経由の writing-polish 推敲を含む）。**投稿は行わずドラフト出力のみ**。ユーザーが GitHub UI で手動投稿する。「🧭 決定の品質」の節の指摘も、利用者が頼めばこの手順でドラフトにする
+3. **投稿コメントのドラフト生成（任意）**: 精査後に残存／降格した指摘が **1 件以上** ある、取り下げずに残った「🧭 決定の品質」の節の指摘（D 番号）が **1 件以上** ある、**または** 総合判定が **Approve / Approve with nits** の場合に実行（どれにも該当しなければスキップして 4 へ）。closing-flow-guide `## 3` に従い AskUserQuestion で要否と対象を確認し、`reply-tone-guide.md` `## 0 必須ルール` を厳守した文面を生成する（パターン×voice 選定・メタ行・署名・断定抑止・`Skill` tool 経由の writing-polish 推敲を含む）。**投稿は行わずドラフト出力のみ**。ユーザーが GitHub UI で手動投稿する。「🧭 決定の品質」の節の指摘も選択肢の対象に入る（番号・`all` の範囲・提示条件は closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」と `## 3`）
 
 4. **このステップの直前に `${CLAUDE_PLUGIN_ROOT}/references/orchestration-measurement.md` を Read する**（publish 先の固定・`TS_FILE` のパス導出・区間の算出式・payload 契約の正本。レビュー本体の実行には不要なのでここまで読まない）。**Event Bus publish (`review:completed`)**: 集計結果を `.claude/events.jsonl` に追記する fire-and-forget の publisher。**指摘の精査を行った場合は精査後（post）の確定件数を使う**（取り下げ・降格を反映）。レポートに必要な数値（critical = confidence ≥ 90 件数、warning = 80 ≤ confidence < 90 件数、missing_coverage 配列）は既に手元にあるはず。
 

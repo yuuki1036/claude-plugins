@@ -2454,6 +2454,39 @@ class RuleLinksTest(unittest.TestCase):
         self.assertEqual(rows[0], ["rule_total=1500"])
         self.assertTrue(rows[3][2].endswith("10,…"), rows[3])
 
+    def test_repeating_a_reference_does_not_look_up_the_files_again(self):
+        # 所要時間は環境で大きく変わるので、ファイルシステムを引いた回数で比べる
+        script = """
+import os, sys
+calls = [0]
+def count(real):
+    def wrapped(*args, **kwargs):
+        calls[0] += 1
+        return real(*args, **kwargs)
+    return wrapped
+os.stat, os.lstat = count(os.stat), count(os.lstat)
+sys.path.insert(0, sys.argv[1])
+import rule_links
+calls[0] = 0
+rule_links.main(["links", sys.argv[2]])
+print("calls=%d" % calls[0])
+"""
+        self.write("docs/rules/a.md")
+        self.write("docs/guide/a.md")
+
+        def calls(body: str) -> int:
+            self.write("CLAUDE.md", body)
+            res = subprocess.run([sys.executable, "-c", script, str(PLUGIN / "scripts/lib"), str(self.root)],
+                                 input="CLAUDE.md\n", capture_output=True, encoding="utf-8", timeout=30, env=self.env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return int(res.stdout.splitlines()[-1].removeprefix("calls="))
+
+        for ref in ("docs/rules/", "docs/rules/a.md", "docs/rules/none.md", "docs/guide/", "docs/guide/a.md"):
+            with self.subTest(ref=ref):
+                once = calls(f"`{ref}`\n")
+                self.assertGreater(once, 0)
+                self.assertEqual(calls(f"`{ref}`\n" * 50), once)
+
     def test_change_behind_a_symlink_is_marked(self):
         self.write("docs/new/a.md")
         (self.root / "docs/rules").mkdir()
