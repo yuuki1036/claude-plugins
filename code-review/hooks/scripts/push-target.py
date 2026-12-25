@@ -4,7 +4,7 @@
 unreviewed-fix-guard.sh が push に、external-id-reminder.sh が commit に使う。
 
 stdin にコマンド、argv[1] に hook の cwd、argv[2] に `push`（既定）か `commit` を受け、該当すれば
-`<push か commit>\t<作業ツリーの絶対パス>` を出す。push は最初の 1 件だけ、commit は作業ツリーごとに 1 行。
+`<push か commit>\t<作業ツリーの絶対パス>` を出す。push は最初の 1 件だけ、commit はパスごとに 1 行。
 該当しなければ何も出さない。以下の push の説明は commit にも当たる。
 commit で該当から除くのは `--dry-run` 付きだけ（push で除く `-n` や削除の形は見ない）。commit では、`--git-dir`・`--work-tree`
 付きと、GIT_DIR・GIT_WORK_TREE を前置きか先行する export で渡した形、`env -C`・`sudo -D` などを前に置いた形は、作業ツリーを
@@ -16,7 +16,8 @@ commit で該当から除くのは `--dry-run` 付きだけ（push で除く `-n
   here-string の `<<<` は heredoc に数えない。`$( )` の中では、終わりの行に閉じ括弧が続く形（`EOF)"`）も
   終わりと読む。本文の行末の `\\` はつながない（bash も引用付きの heredoc ではつながない）
 - 行末の `\\` の継続行をつなぐ（`git push \\` の次の行の `--dry-run` を別のコマンドと読まない）
-- 引用・コメント・算術式の中の `<<` は heredoc に数えない。`"$( … )"` の中の引用は、外側の引用を閉じない
+- 引用・コメント・`(( ))`・`$(( ))` の中の `<<` は heredoc に数えない（`let x=1<<n`・`$[1<<n]`・`a[1<<n]` は、右辺が数字の
+  ときだけ除く）。`"$( … )"` の中の引用は、外側の引用を閉じない
 - 引用は目印に置き換え、コメントを外す（`echo "git push"`、`# push する`）。引用の中身は cd と `-C` の
   パスを解くときだけ戻す。`$` やバッククォートを含む中身は解けないので、その push 先は決めずに何も出さない
 - `;` `&&` `||` `|` `&` 改行 `(` `)` `{` `}` でコマンドに分け、push の引数はそのコマンドの中だけで見る
@@ -26,7 +27,8 @@ commit で該当から除くのは `--dry-run` 付きだけ（push で除く `-n
   前に TEXT_COMMANDS（`echo` `rg` など）があれば、git は引数なので拾わない（`timeout 5 echo git push` / #647）。
   ほかの語は、一覧に無いコマンド（`op run --`）や変数（`$SUDO`）でも拾う
 - 作業ツリーは `cd`（`pushd`）と `git -C` を積み上げて決める。`~` を展開し、`( … )` の中の cd は `)` で戻す。
-  `popd` は積んだ dir へ戻す。`cd -` と、戻り先の分からない `popd` は決められない形として扱う
+  `popd` は積んだ dir へ戻す。`cd -`・引数なしの `pushd`・戻り先の分からない `popd` は決められない形として扱い、後の絶対パスの
+  移動で決め直す
 """
 import os
 import re
@@ -35,7 +37,7 @@ import sys
 # 選択肢が重ならないようにする（`-C x` に両方が合うと、push で終わらない長い列でバックトラックが指数的に増える）
 GIT_CALL = r"(?:^|[\s!{(;])(?:\S*/)?git\s+((?:-[Cc]\s+\S+\s+|--?(?![Cc]\s)\S+\s+)*)%s(?=\s|$)"
 GIT_CALLS = {"push": re.compile(GIT_CALL % "push"), "commit": re.compile(GIT_CALL % "commit")}
-CD = re.compile(r"^\s*(cd|pushd|popd)(?:\s+-[LPe@]+)*(?:\s+--)?(?:\s+([^\s<>&|]+))?(?:\s|$)")
+CD = re.compile(r"^\s*(?:(?:builtin|command|if|elif|while|until|then|do|else|!)\s+)*(cd|pushd|popd)(?:\s+-[LPe@]+)*(?:\s+--)?(?:\s+([^\s<>&|]+))?(?:\s|$)")
 SPLIT = re.compile(r"(\|\||&&|[;|&\n(){}])")
 MARK = re.compile(r"\x00(\d+)\x00")
 # 後ろのコマンドにも効く設定。単独の `GIT_DIR=x` は export されないので数えない
@@ -78,7 +80,8 @@ def skip_heredocs(text, i, pending):
             if inner and line.lstrip().startswith(term + ")"):
                 return end - len(line.lstrip()) + len(term)
             i = end + 1
-            if line.strip() == term:
+            # 改行が CRLF だと、区切りの語にも行にも `\r` が付く
+            if line.strip() == term.strip():
                 break
     return i
 
@@ -94,8 +97,8 @@ def arithmetic_end(text, i):
 
 
 def closing_quote(text, i, ansi):
-    # i で開いた引用の、閉じる位置を返す。`"…"` と `$'…'` の中では `\` が次の 1 文字を外す
-    # （`'…'` では外さない。`"C:\\"` の閉じ引用符は `\` の直後でも閉じる）
+    # i で開いた引用の、閉じる位置を返す。`"…"` と `$'…'` の中だけ `\` が次の 1 文字を外す
+    # （`"C:\\"` の閉じ引用符は `\` の直後でも閉じる）
     c, j = text[i], i + 1
     while j < len(text) and text[j] != c:
         if (c == '"' or ansi) and text[j] == "\\":
@@ -180,12 +183,13 @@ def unquote(word, quoted):
 
 
 def resolve(base, arg, quoted):
-    if base is None:
-        return None
     path = unquote(arg, quoted)
     if path is None or "$" in path or "`" in path:
         return None
-    return os.path.normpath(os.path.join(base, os.path.expanduser(path)))
+    path = os.path.expanduser(path)
+    if base is None and not os.path.isabs(path):
+        return None
+    return os.path.normpath(os.path.join(base or "/", path))
 
 
 def is_argument(lead):

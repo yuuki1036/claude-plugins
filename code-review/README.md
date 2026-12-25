@@ -235,14 +235,14 @@ self-review の Step 7 で直した修正を回し直さないまま push する
 
 `git commit` の前の PreToolUse hook（`hooks/scripts/external-id-reminder.sh`）が、staged なコメントに残った Linear の ID・URL を知らせる（止めない）。見るのは、`cd` と `git -C` を追って決めた、commit する作業ツリーの staged な変更。
 
-既知の限界: `bash -c "git commit"`・`eval "git commit"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した形では知らせない。`out="$(git commit)"` のように、二重引用符の中やバッククォートで実行する commit でも知らせない。`git -C "$DIR" commit`・`cd "$(git rev-parse --show-toplevel)" && git commit`・`--git-dir` 付き・`GIT_DIR=<dir> git commit`・`env -C <dir> git commit`・`cd - && git commit` のように作業ツリーを決められない形でも知らせない（GitHub issue #791）。
+既知の限界: `bash -c "git commit"`・`eval "git commit"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した形では知らせない。`out="$(git commit)"` のように、二重引用符の中やバッククォートで実行する commit と、変数や alias に入れた git（`$G commit`）でも知らせない。`git -C "$DIR" commit`・`cd "$(git rev-parse --show-toplevel)" && git commit`・`--git-dir` 付き・`GIT_DIR=<dir> git commit`・`env -C <dir> git commit`・`cd - && git commit` のように作業ツリーを決められない形でも知らせない（GitHub issue #791）。
 
 ### commit 時のレビュー照合の記録（v2.172.0 / 実験）
 
 commit の時点で、その内容が self-review を通ったかを照合する警告を入れたら、どれだけ鳴るかを測るための記録（GitHub issue #429）。止めない・警告しない・会話に何も注入しない。
 
 - self-review の Step 1 が、レビューした内容の tree（追跡しているファイルの作業ツリー。`--staged` なら index）を作り、`review:completed` の `reviewed_tree` に載せる
-- `git commit` の後の PostToolUse hook（`hooks/scripts/receipt-log.sh`）が、commit が変えたファイルごとに直近の self-review の tree と比べる。結果は `commit:receipt_checked`（`sha` と `checked` / `matched` / `would_fire` だけ）として `review:completed` と同じ events.jsonl に書く。照合は hook の入力の `cwd`（Claude が commit した作業ツリー。worktree のセッションでは worktree）で行う。メインのチェックアウトに `.claude/` が無い repo・merge の commit・空の commit には書かない
+- `git commit` の後の PostToolUse hook（`hooks/scripts/receipt-log.sh`）が、commit が変えたファイルごとに直近の self-review の tree と比べる。結果は `commit:receipt_checked`（`sha` と `checked` / `matched` / `would_fire` だけ）として `review:completed` と同じ events.jsonl に書く。照合は hook の入力の `cwd`（Claude が commit した作業ツリー。worktree のセッションでは worktree）で行う。メインのチェックアウトに `.claude/` が無い repo・merge の commit・空の commit には書かない。`git -C <dir> commit` や `/usr/bin/git commit` では hook が起動しないので、記録が残らない
 - 集計は `scripts/receipt-report.sh`。区分ごとの件数と「鳴るはずだった」割合を出す。self-review の Step 7 の修正（publish の後に直す）・`git add -p` での部分的な commit・pre-commit の formatter の書き換えは「レビューの後に変わった」に入る。誤って鳴る側の候補はそこから読む。一致しないファイルをどのレビューでも見ていない commit は「レビューの記録が無い」に入る（レビューを飛ばした commit の候補）。見ていたかは、レビューの tree でそのファイルが commit の親と違うかで決める
 
 ```bash

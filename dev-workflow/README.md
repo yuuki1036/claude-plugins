@@ -134,7 +134,7 @@ ui-verify が使う chrome-devtools MCP は `.mcp.json` で同梱配布される
 
 ## Event Bus 連携
 
-git commit が成功すると、PostToolUse hook（`on-commit.sh`）が `commit:created` イベントを Event Bus（`.claude/events.jsonl`）に publish する。payload は `{"sha":"<short>","type":"<conventional commit type>","files":<count>}`。`--amend` / `--dry-run` 系は除外する。commit は hook の入力の `cwd`（Claude が commit した作業ツリー。worktree のセッションでは worktree）で確かめ、`CLAUDE_PROJECT_DIR` と別の repo の commit は発行しない。`git -C <dir> commit` では、`<dir>` の作業ツリーを見る（変数などで `<dir>` を読み取れない回は `cwd` を見る）。
+git commit が成功すると、PostToolUse hook（`on-commit.sh`）が `commit:created` イベントを Event Bus（`.claude/events.jsonl`）に publish する。payload は `{"sha":"<short>","type":"<conventional commit type>","files":<count>}`。`--amend` / `--dry-run` 系は除外する。commit は hook の入力の `cwd`（Claude が commit した作業ツリー。worktree のセッションでは worktree）で確かめ、`CLAUDE_PROJECT_DIR` と別の repo の commit は発行しない。`git -C <dir> commit` では、`<dir>` の作業ツリーを見る（変数などで `<dir>` を読み取れない回と、相対の `<dir>` を渡したコマンドに `cd` もある回は `cwd` を見る）。commit が複数あれば、新しい commit ができている最初の作業ツリーのものを 1 件だけ発行する。
 
 ## コミットの経路の確認
 

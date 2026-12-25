@@ -42,18 +42,25 @@ fi
 DETECT="${CLAUDE_PLUGIN_ROOT}/scripts/detect-external-ids.sh"
 [ -f "$DETECT" ] || safe_hook_error NotFound "detector missing"
 
-# commit ごとに、その作業ツリーの staged diff に対して検出する（exit 1 = 検出あり）。set -e 下で非ゼロを握り潰す。
+# 検出スクリプトは exit 1 = 検出あり。set -e 下で非ゼロを握り潰す。
 COUNT=0
 PLACES=""
+SEEN=$'\n'
+CHECKED=0
 while IFS= read -r LINE; do
   COMMIT_DIR="${LINE#commit	}"
-  git -C "$COMMIT_DIR" rev-parse --git-dir >/dev/null 2>&1 || continue
+  TOP="$(git -C "$COMMIT_DIR" rev-parse --show-toplevel 2>/dev/null)" || continue
+  # staged diff はどのサブディレクトリからでも repo 全体を出すので、同じ作業ツリーは 1 回だけ見る
+  case "$SEEN" in *$'\n'"$TOP"$'\n'*) continue ;; esac
+  SEEN="${SEEN}${TOP}"$'\n'
   OUT="$(cd "$COMMIT_DIR" && bash "$DETECT" --staged 2>/dev/null)" && RC=0 || RC=$?
+  if [ "$RC" -le 1 ]; then CHECKED=1; fi
   if [ "$RC" = 1 ] && [ -n "$OUT" ]; then  # mutation-ok: detect の契約上 RC=1 ⟺ OUT 非空。2 条件は相関し && と || で結果不変（防御的二重確認）
     COUNT=$((COUNT + $(printf '%s\n' "$OUT" | grep -c . || true)))
     PLACES="${PLACES:+${PLACES}・}${COMMIT_DIR}"
   fi
 done <<< "$COMMIT_DIRS"
+[ "$CHECKED" -eq 0 ] && safe_hook_error NotFound "could not read staged comments in the commit directory"
 [ "$COUNT" -eq 0 ] && safe_hook_error NotFound "no external id in staged comments"
 
 # /comment-polish --staged は Claude の cwd の staged を見るので、commit 先が cwd と違うときは実行する場所を添える
