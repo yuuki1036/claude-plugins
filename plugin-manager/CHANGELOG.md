@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.11.12] - 2026-12-25
+
+### Changed
+
+- `hooks/scripts/stale_skill.py` で、transcript の行が attachment かを見る判定を 1 か所にまとめた（GitHub issue #630）。fork の取り込みで同じ判定を 2 回通り、条件も揃っていなかった。挙動は変わらない。親の session_id を状態ファイルに残す案は採らなかった。`--resume` / `--continue` では session_id が変わらず（公式 docs と CC 2.1.355 の実測）、自分の記録をそのまま引けるため。README の「resume で session_id が変わる環境」の説明も、実測した内容に直した
+
 ## [1.11.11] - 2026-12-20
 
 ### Changed
