@@ -207,7 +207,7 @@ Phase 5 (Implementation) に自動差し戻して修正を試行する点は変�
 | `CRITICAL && confidence < 90` | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す（GitHub issue #658） |
 
-self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。`CRITICAL && confidence ≥ 90` の閾値で外れうるのは仕様整合と規約整合の指摘だけ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたものを除いて auto-fix 対象になる（GitHub issue #691）。ただし行番号の無いものは、どの回もループに入れず `deferred` に回す（GitHub issue #703）。
+self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。`CRITICAL && confidence ≥ 90` の閾値で外れるのは、仕様整合・規約整合・`[読み戻し]` の CRITICAL のうち 90 に届かないもの。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたものを除いて auto-fix 対象になる（GitHub issue #691）。ただし行番号の無いものは、どの回もループに入れず `deferred` に回す（GitHub issue #703）。
 
 ### Regression 検知と delta
 

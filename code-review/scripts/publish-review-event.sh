@@ -711,7 +711,7 @@ if isinstance(bt, dict) and isinstance(bt.get("demoted_types"), dict):
 # `builtin_review` は組み込みを包む agent の層（`skill-error` = Skill が失敗した / `unparsed` = 戻り値の
 # JSON 配列を読めない / `wrapper-failed` = 包む agent が起動し直しても結果を返さない / `no-delta` = 見る差分が無い）。
 # `comment_accuracy` は comment-accuracy の reviewer（#701・#712。`no-signal` = コメントの変更も
-# behavior-change も無い / `scope` = `--focus` / `--exclude` で対象外（self-review だけ）/ `no-delta` = delta が空で
+# behavior-change も、値を書く行（format-write の候補を見て判断 / #709）も無い / `scope` = `--focus` / `--exclude` で対象外（self-review だけ）/ `no-delta` = delta が空で
 # 前回の対象にも無い（self-review だけ）/ `emergency` = review の `--emergency`）。
 # `claude_md_compliance` は CLAUDE.md が指す規約の文書と照合する reviewer（#774。`no-rule-docs` = 候補が 0 件 /
 # `not-rules` = 不明の候補だけで、どれも規約でないと判断した / ほかは `comment_accuracy` と同じ）。

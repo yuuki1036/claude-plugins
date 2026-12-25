@@ -36,7 +36,7 @@ allowed-tools:
 組み込みの `/code-review` は Claude Code に同梱の skill（`code-review`）で、手順は Claude Code が持つ（公開 docs: https://code.claude.com/docs/en/code-review-local ）。review はそれを subagent（包む agent）から Skill tool で 1 回呼び、target に PR 番号を渡して、戻った指摘を写す。
 
 - **組み込みが見るもの**: PR の差分の正しさのバグと、CLAUDE.md の規約に反する箇所。指摘の severity は Important / Pre-existing / Nit の 3 つ
-- **組み込みに届かないもの**: PR の本文・会話・行単位のコメント、過去にマージされた PR のレビューコメント、Issue などの仕様（回ごとの文脈は届かない / #691 で確認）。仕様との食い違いは spec-compliance の reviewer（仕様ソースがある回だけ）が、コードとコメントの食い違いは comment-accuracy の reviewer（コメントか挙動を変えた回だけ / GitHub issue #701）が、CLAUDE.md が指す規約の文書との食い違いは claude-md-compliance の reviewer（規約の文書を指す回だけ / GitHub issue #774）が見る。この 3 体には PR の会話と過去のレビューコメントも渡す。組み込みの指摘は、オーケストレーターが写した後に PR の会話に照らしてタグを付ける（Step 5 の 5.4）
+- **組み込みに届かないもの**: PR の本文・会話・行単位のコメント、過去にマージされた PR のレビューコメント、Issue などの仕様（回ごとの文脈は届かない / #691 で確認）。仕様との食い違いは spec-compliance の reviewer（仕様ソースがある回だけ）が、コードとコメントの食い違いと、書いた値を読む側が同じ値に戻せるかは comment-accuracy の reviewer（コメントか挙動を変えた回と、別の箇所で読まれる形式へ値を書いた回だけ / GitHub issue #701・#709）が、CLAUDE.md が指す規約の文書との食い違いは claude-md-compliance の reviewer（規約の文書を指す回だけ / GitHub issue #774）が見る。この 3 体には PR の会話と過去のレビューコメントも渡す。組み込みの指摘は、オーケストレーターが写した後に PR の会話に照らしてタグを付ける（Step 5 の 5.4）
 - **PR へ投稿しない**: 組み込みの `--comment` は使わない。review は返答のドラフトを出すだけで、投稿は利用者が GitHub の画面で行う（締めフロー 3）
 - 組み込みの指示文は repo に写さない（Claude Code の版で変わる。挙動は公開 docs と実測で書く）
 

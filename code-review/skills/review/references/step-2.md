@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @e8305e26 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#4 @7cd86cf0 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @5fbf0bb9 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
 <!-- SSOT: code-review/references/triage-guide.md#2.6 @cda7d57d -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
 ### 2. diff の保存とシグナルダイジェストの取得
@@ -36,7 +36,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 | `## size` | `core_files` / `core_lines` / `size_tier` / `md_ratio` / `generated_ratio` / `migration_files` | レポート冒頭と payload の `size_tier`。plan の `--size-tier` |
 | `## threshold` | `severity_threshold=`（実効報告閾値）/ `severity_threshold_source=`（出どころ）。python3 が無い回は節ごと出ない | Step 4 の共通ブロックの `{{SEVERITY_THRESHOLD}}`・Step 6 手順 6 の実効値・報告閾値の行の注記（orchestration-guide.md `## 2`） |
 | `## files` | 変更ファイルの `class`(core/test/doc/gen) × review の種類（`implementation` / `instruction` / `document`。gen は `-` / triage-guide.md `## 2.6`）× 増減行数 | 仕様整合・コメント整合・規約整合の担当ファイル（種類の列は記録用で、構成の判定には使わない） |
-| `## focus-signals` | 観点判定表（triage-guide.md `## 3`）のヒット数と根拠ファイル | Step 3 のコメント整合の起動判定（`comment-accuracy` と `behavior-change` の行だけを見る） |
+| `## focus-signals` | 観点判定表（triage-guide.md `## 3`）のヒット数と根拠ファイル | Step 3 のコメント整合の起動判定（`comment-accuracy`・`behavior-change`・`format-write`・`format-write-omitted` の行だけを見る） |
 | `## surface` | high-risk surface 判定（`db-write` / `money-numeric` / `authz`） | payload の `recall_skeptic.surface` に写すだけ（起動には使わない） |
 | `## agents-md` | 変更ファイル階層でヒットした AGENTS.md / CLAUDE.md と、変更ファイルに効く `.claude/rules/` の規約のパス | Step 4 の共通ブロック（仕様整合・コメント整合・規約整合の reviewer へパス渡し。orchestration-guide.md `## 4`） |
 | `## rules-unreadable` | `paths:` を読めなかった `.claude/rules/` の規約のパスと理由（タブ区切り。1 件も無ければ節ごと出ない）。規約は外さず `## agents-md` にも出している | Step 3 の構成表の下に載せる（利用者が規約の `paths:` を直せるように）。agent へは渡さない |
