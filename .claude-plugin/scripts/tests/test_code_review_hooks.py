@@ -11,6 +11,7 @@ Stop は全ターンで走るので、暴発すると毎ターン additionalCont
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import shutil
@@ -395,6 +396,64 @@ class ExternalIdReminderTest(HookTestCase):
     def test_malformed_stdin_is_silent(self):
         res = self.run_hook(cwd=self.repo, raw="{not json")
         self.assertNotIn("Unexpected", res.stderr)
+
+    def test_fires_for_prefixed_commit(self):
+        """`if` を広げて起動するようになった形と、push-target.py が読めるようになった形（GitHub issue #791）."""
+        self._stage("f.ts", "// ABC-123\n")
+        for cmd in ("git -C . commit -m x", "/usr/bin/git commit -m x", "git -c user.name=x commit -m x",
+                    "cd . && git commit -m x", "git add f.ts\ngit commit -F - <<'EOF'\nfix: it's\nEOF",
+                    "git commit -m \"$(cat <<'EOF'\nfix: a\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nfix: it's\nEOF)\"",
+                    "git commit -m $'it\\'s'", "cd -P . && git commit -m x", "GIT_DIR=x git status; git commit -m x",
+                    "GIT_DIR=x; git commit -m x", 'git -C "$X" commit -m a; git commit -m b',
+                    'echo "a << b"\ngit commit -m x', 'git commit -m "$(printf "%s" "it\'s")"',
+                    "pushd / && ls; popd && git commit -m x"):
+            with self.subTest(cmd=cmd):
+                self.assertFired(self._commit_hook(cmd), "comment-polish")
+
+    def test_silent_for_unrelated_commands_reached_by_the_widened_condition(self):
+        self._stage("f.ts", "// ABC-123\n")
+        for cmd in ("git log --grep=commit", "git log --grep commit", "git -C . log --grep=commit", 'echo "git commit"',
+                    "echo git commit", "rg git commit", "legit pr commit", "legit commit", "git commit-graph write",
+                    "git show commit", "git add commit.txt", "cat .git/commit", "git status # git commit",
+                    "cat > f <<'EOF'\ngit commit -m x\nEOF", "cat <<EOF\n/usr/bin/git -C . commit\nEOF",
+                    "gh pr create --title 'git commit'", "git commit --dry-run", "git push"):
+            with self.subTest(cmd=cmd):
+                res = self._commit_hook(cmd)
+                self.assertSilent(res)
+                self.assertNotIn("Unexpected", res.stderr)
+
+    def test_reads_the_staged_diff_of_the_tree_being_committed(self):
+        """cwd に ID があっても、別の repo への commit では知らせない。指した先に ID があれば知らせる."""
+        self._stage("f.ts", "// ABC-123\n")
+        with TempGitRepo() as other:
+            TempGitRepo.at(other).commit("init")
+            for cmd in (f"git -C {other} commit -m x", f"cd {other} && git commit -m x", 'git -C "$DIR" commit -m x',
+                        f"git --git-dir={other}/.git commit -m x", f"git --work-tree={other} commit -m x",
+                        f"git -C {other}/gone commit -m x", "cd - && git commit -m x", "GIT_DIR=x git commit -m x",
+                        "export GIT_WORK_TREE=x; git commit -m x", f"env -C {other} git commit -m x", f"cd -P {other} && git commit -m x"):
+                with self.subTest(cmd=cmd):
+                    self.assertSilent(self._commit_hook(cmd))
+            res = self.run_hook(self.bash_payload(f"git -C {self.repo} commit -m x", cwd=str(other)), cwd=other)
+            self.assertFired(res, f"{self.repo} で /comment-polish")
+            # commit が複数あれば、どの作業ツリーも見る
+            both = f"git -C {other} commit -m x && git -C {self.repo} commit -m y"
+            self.assertFired(self._commit_hook(both), "1 件")
+            self.assertFired(self.run_hook(self.bash_payload(both, cwd=str(other)), cwd=other), f"{self.repo} で /comment-polish")
+            # hook がメインのチェックアウトで走る回は、入力の cwd の作業ツリーを見る
+            res = self.run_hook(self.bash_payload("git commit -m x", cwd=str(self.repo)), cwd=other)
+            self.assertFired(res, "comment-polish")
+
+    def test_hooks_json_condition_matches_prefixed_commit(self):
+        # `*` の一致だけを近似する（照合は Claude Code の中にある）
+        data = json.loads((self.plugin_root / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        conds = [h["if"] for g in data["hooks"]["PreToolUse"] for h in g["hooks"]
+                 if "external-id-reminder.sh" in h["args"][0]]
+        self.assertEqual(len(conds), 1)
+        pattern = conds[0].removeprefix("Bash(").removesuffix(")")
+        for cmd, want in (("git commit", True), ("git -C . commit -m x", True), ("/usr/bin/git commit", True),
+                          ("git status", False), ("ls", False)):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(fnmatch.fnmatchcase(cmd, pattern), want)
 
 
 class ReceiptLogTest(HookTestCase):

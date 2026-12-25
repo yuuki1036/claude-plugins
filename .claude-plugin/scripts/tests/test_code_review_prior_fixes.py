@@ -1331,6 +1331,49 @@ class PushTargetTest(unittest.TestCase):
         self.assertEqual(self.target(f"cd /repo/b 2>/dev/null && {p}"), "/repo/b")
         self.assertEqual(self.target(f"cd -- /repo/b && {p}"), "/repo/b")
         self.assertEqual(self.target(f"pushd /repo/b && {p}"), "/repo/b")
+        self.assertEqual(self.target(f"cd -P /repo/b && {p}"), "/repo/b")
+        self.assertEqual(self.target(f"cd -L -- /repo/b && {p}"), "/repo/b")
+        self.assertIsNone(self.target(f"cd - && {p}"))
+        self.assertEqual(self.target(f"(cd - && make); {p}"), "/w")
+
+    def test_ansi_quotes_and_heredoc_closed_with_a_parenthesis(self):
+        """`$'…'` の `\\'` と、`$( )` の中の `EOF)"` を、閉じていない引用と読まない（GitHub issue #791）."""
+        p = self.PUSH
+        self.assertEqual(self.target(f"git commit -m $'it\\'s' && {p}"), "/w")
+        self.assertEqual(self.target(f"git commit -m \"$(cat <<'EOF'\nfix: it's\nEOF)\" && {p}"), "/w")
+        self.assertIsNone(self.target(f"git -C $'/a' push"))
+        # `$( )` の外の heredoc では、`EOF)` は本文
+        self.assertIsNone(self.target(f"cat <<EOF > f\nEOF)\n{p}\nEOF"))
+
+    def test_shift_and_quoted_markers_are_not_heredocs(self):
+        """引用・コメント・算術式の中の `<<` の次の行からを、本文と読まない（GitHub issue #791）."""
+        p = self.PUSH
+        for first in ('echo "a << b"', "git add -A # see <<EOF", "x=$((1 << N))", "((x <<= n))", 'echo "$((1 << N))"',
+                      "sed -i '' 's/<<EOF/x/' f", "cat <<EOF-X\nit's\nEOF-X", "cat <<'E O F'\nit's\nE O F",
+                      "cat <<A <<B\none\nA\nit's\nB"):
+            with self.subTest(first=first):
+                self.assertEqual(self.target(f"{first}\n{p}"), "/w")
+        for cmd in (f"cat <<A <<B\nx\nA\n{p}\nB", f"echo $(date) > f; cat <<EOF > g\nEOF) note\n{p}\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.target(cmd))
+
+    def test_quotes_nested_in_a_substitution(self):
+        """`"$( … "…" … )"` の中の引用は、外側の引用を閉じない（GitHub issue #791）."""
+        p = self.PUSH
+        for first in ('git commit -m "$(printf "%s" "it\'s")"', 'x="$(a "$(b "c\'d")")"', 'x="$( (a "it\'s") )"',
+                      'x="$(a # it\'s\n)"', "x=\"$(cat <<'EOF'\n(a))\nit's\nEOF\n)\"", "x=\"$(a $'it\\'s')\""):
+            with self.subTest(first=first):
+                self.assertEqual(self.target(f"{first} && {p}"), "/w")
+        self.assertIsNone(self.target(f'x="$(a && {p}'))
+
+    def test_popd_returns_to_the_directory_before_pushd(self):
+        p = self.PUSH
+        self.assertEqual(self.target(f"pushd /b && make; popd && {p}"), "/w")
+        self.assertEqual(self.target(f"pushd /b; pushd c; popd; {p}"), "/b")
+        self.assertEqual(self.target(f"pushd /b; (popd; ls); {p}"), "/b")
+        for cmd in (f"popd; {p}", f"pushd; {p}", f"pushd /b; popd +1; {p}"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.target(cmd))
 
     def test_heredoc_body_is_skipped_until_its_terminator(self):
         # 本文の 2 行目以降の push も拾わない（終わりの行を「区切りと違う行」と取り違えると 1 行目で抜ける）
