@@ -77,7 +77,7 @@ CC Catch-Up の **Phase P（剪定モード）** が使用する判定基準。
 
 | 例 | 対応 |
 |----|-----|
-| `effort: max` を全スキルに一律設定 | `xhigh` / `high` へ降格（5.5 以降で新しく決めるときは `medium` から比べる。P-11 参照） |
+| `effort: max` を全スキルに一律設定 | 途中から呼ばれるスキルと、同名の command があるスキルからは外す（improvement-patterns.md の DT-3）。残すものは `xhigh` / `high` へ降格（5.5 以降で新しく決めるときは `medium` から比べる。P-11 参照） |
 | 旧 hook event 名 | 新 event 名へ差し替え |
 | retired model ID のハードコード | 最新モデル ID へ置換 |
 
