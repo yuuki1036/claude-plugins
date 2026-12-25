@@ -2093,6 +2093,31 @@ class TriageStartDirTest(DiffScriptTestBase):
         res = self.run_in(TRIAGE, "--base", base, cwd=self.root)
         self.assertIn("changed\tdocs/rules/a.md\t削除", self.section(res.stdout, "## rule-docs"))
 
+    def test_rule_docs_survives_bytes_that_are_not_utf8(self):
+        self.write("CLAUDE.md", "`docs/rules/a.md`\n")
+        self.write("docs/rules/a.md", "# x\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "rules")
+        (self.root / "latin.txt").write_bytes(b"caf\xe9 \x83\x65\n")
+        self.git("add", "-A")
+        for locale in ("en_US.UTF-8", "C"):
+            with self.subTest(locale=locale):
+                res = subprocess.run(["bash", str(TRIAGE), "--base", "HEAD"], cwd=self.root, capture_output=True,
+                                     env={**self._env(), "LC_ALL": locale}, timeout=60)
+                rows = self.section(res.stdout.decode("utf-8", "replace"), "## rule-docs")
+                self.assertEqual(rows[:2], ["rule_docs=ok", "rule_total=1"])
+
+    def test_moved_file_uses_the_guides_of_its_new_directory(self):
+        self.write("pkg/new/CLAUDE.md", "`docs/rules/a.md`\n")
+        self.write("docs/rules/a.md", "# x\n")
+        self.write("pkg/old/x.ts", "".join(f"const a{i} = {i}\n" for i in range(20)))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "rules")
+        self.git("mv", "pkg/old/x.ts", "pkg/new/x.ts")
+        out = self.digest_from(self.root)
+        self.assertIn("pkg/new/CLAUDE.md", self.section(out, "## agents-md"))
+        self.assertIn("rule_total=1", self.section(out, "## rule-docs"))
+
     def test_rule_docs_failure_carries_the_reason(self):
         with tempfile.TemporaryDirectory() as tmp:
             scripts = Path(tmp) / "scripts"
@@ -2524,6 +2549,34 @@ class RuleLinksTest(unittest.TestCase):
         self.assertEqual({k: len(v) for k, v in kept.items()}, {"rule": 40, "unknown": 30, "dropped": 10})
         self.assertEqual((kept["rule"][0], kept["unknown"][0]), ("docs/rules/r00.md", "docs/u00.md"))
         self.assertEqual(len(self.run_cli("files", str(self.root), "docs/")), 41)
+
+    def test_rules_out_of_scope_do_not_hide_broken_links(self):
+        names = [f".claude/rules/r{i:02}.md" for i in range(12)]
+        for rel in names:
+            self.write(rel)
+        rows = self.links(" ".join(f"`{n}`" for n in names) + " `docs/conventions/none.md`\n")
+        dropped = [r[1:] for r in rows if r[0] == "dropped"]
+        self.assertEqual((rows[2], len(dropped)), (["dropped_total=13"], 10))
+        self.assertEqual(dropped[0], ["docs/conventions/none.md", "CLAUDE.md:1", "実在しない"])
+        self.assertEqual([d[0] for d in dropped[1:]], names[:9])
+
+    def test_code_span_with_spaces_in_the_file_name(self):
+        self.write("docs/rules/my rules.md")
+        for body in ("`docs/rules/my rules.md`", "`@docs/rules/my rules.md`", "`docs/rules/my rules.md # 節`"):
+            with self.subTest(body=body):
+                self.assertEqual(self.paths("rule", body), ["docs/rules/my rules.md"])
+        self.assertEqual(self.links("`docs/rules/no such.md`")[:3], [["rule_total=0"], ["unknown_total=0"], ["dropped_total=0"]])
+
+    def test_removed_document_counts_only_in_a_rule_directory(self):
+        self.write("src/components/x.ts")
+        self.write("src/rules/x.ts")
+        body = "`src/components/` `src/rules/`"
+        self.assertEqual(self.paths("changed", body, changed=("src/components/README.md",)), [])
+        self.assertEqual(self.links(body, changed=("src/rules/a.md",))[3:], [["changed", "src/rules/a.md", "削除"]])
+
+    def test_changed_path_quoted_by_git_is_decoded(self):
+        quoted = '"docs/rules/' + "".join(f"\\{b:03o}" for b in "規約".encode()) + '.md"'
+        self.assertEqual(self.links("`docs/rules/規約.md`", changed=(quoted,))[-1], ["changed", "docs/rules/規約.md", "削除"])
 
     def test_changed_candidates_are_marked(self):
         self.write("docs/rules/a.md")
