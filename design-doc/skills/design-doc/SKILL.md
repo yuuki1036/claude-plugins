@@ -174,6 +174,8 @@ allowed-tools:
 - 実装完了時: phase を current に更新し、乖離があれば追記 or supersede
 ```
 
+**別のスキルの手順の途中から呼ばれた回は、報告の後も同じターンのまま呼び出し元の次の手順へ進む**（issue-design が open を切り出した回の、doc のリンクと open の書き換えなど）。export フローと、supersede を「中止」した回も同じ。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、報告だけ書いて止まると呼び出し元の残りの手順が実行されない（GitHub issue #715）。「次のアクション」は利用者への案内で、呼び出し元の手順の代わりではない。単独で起動した回は、この報告で終える。
+
 ---
 
 ## list フロー
@@ -222,11 +224,11 @@ allowed-tools:
 | `spec` | no | spec.md の相対パス（frontmatter に転記） |
 | `status` | no | 既定 `draft` |
 
-1. 必須引数が欠けていれば error を返して中止（AskUserQuestion にフォールバックしない。呼び出し元の fallback に委ねる）
+1. 必須引数が欠けていれば error を返して export を中止し、同じターンのまま呼び出し元の fallback へ進む（AskUserQuestion にフォールバックしない）
 2. Phase 5 の手順（日付取得 → slug → template 置換 → Write）で書き出す。`content` をテンプレの該当セクションにマッピングし、マッピングできない部分は「採用案」に置く
 3. **実装ブリッジが content に含まれない場合**: 「呼び出し元ワークフロー内で実装に継続するため省略」と自動記入する
 4. **引数が全て埋まっていれば AskUserQuestion を一切発火しない**（writing-polish / adr-keeper 連携も skip）
-5. 書き出したファイルパスを報告して終了（呼び出し元がパスを利用する）
+5. 書き出したファイルパスを報告し、同じターンのまま呼び出し元の次の手順へ進む（feature-dev の Phase 4.5 なら、パスを控えて Phase 4.8 へ。理由は Phase 7 の末尾）
 
 ---
 

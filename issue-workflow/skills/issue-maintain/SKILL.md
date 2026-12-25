@@ -420,6 +420,8 @@ git worktree list --porcelain | grep -B2 -E "branch refs/heads/.*{ISSUE_ID}(-|$)
     削除の意思を確認してから dev-workflow:worktree-teardown を起動。cwd が消えるため必ず最終ステップ）
 ```
 
+**軽量フローの Step 8 から呼ばれた回は、手順 15 のレポートに続けて（手順 16 を行った回は、確認への答えと worktree の削除まで済ませてから）、同じターンのまま軽量フローの「報告」へ進む**。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、レポートで止まると、飛ばした Step と未検査の項目が利用者に届かない（GitHub issue #715）。単独で起動した回は、レポートで終える。
+
 ## 更新履歴への記録形式
 
 ```md

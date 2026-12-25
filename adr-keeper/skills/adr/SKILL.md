@@ -51,6 +51,8 @@ Architecture Decision Record (ADR) を append-only で蓄積するスキル。�
 
 `new` / `supersede` で title が未指定なら、会話文脈から決定を推定し、確定できなければユーザーに 1 度だけ確認する。
 
+**別のスキルの手順の途中から呼ばれた回は、どのモードでも、結果を出した後に同じターンのまま呼び出し元の次の手順へ進む**（一覧が 0 件の回、「記録しない」「中止」が選ばれた回も同じ）。design-doc の Phase 6 なら、残りの候補の ADR を作り、id を doc の `adrs:` に書き足して完了報告まで進む。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、結果だけ書いて止まると呼び出し元の残りの手順が実行されない（GitHub issue #715）。単独で起動した回は、結果を出して終える。
+
 ---
 
 ## Phase 2: list（一覧表示）
@@ -167,7 +169,7 @@ Architecture Decision Record (ADR) を append-only で蓄積するスキル。�
 
 未記入の節が無ければ「未記入の節」のブロックごと省く。
 
-supersede 時は旧 ADR の更新結果も併記する。
+supersede 時は旧 ADR の更新結果も併記する。報告の後の進み方は Phase 1 の末尾に従う。
 
 ---
 

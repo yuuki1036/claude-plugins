@@ -224,6 +224,8 @@ E2E への昇格（`webapp-testing` / Playwright）時も、Playwright の `webS
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify-flag.sh" verified-local
   ```
 
+**snap / tune が別のスキルの手順の途中（pr-creator の Step 4.5 など）から呼ばれた回は、この Step を終えた後も同じターンのまま呼び出し元の次の手順へ進む**。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、保存先の一覧だけ書いて止まると、機密チェック・本文の承認・PR の作成が実行されない（GitHub issue #715）。途中で中止した回（Step 1 の判定で該当しない・既存ブラウザを止めない、など）は、撮れなかった理由を 1 行で伝え、この Step の印を書かずに同じく進む（pr-creator ならスクリーンショット無しで続ける）。利用者の答えを待つ回は、返信を待つ。単独で起動した回は、報告で終える。
+
 ## MCP Tool の使い方
 
 chrome-devtools MCP のツール一覧と典型的な呼び出しパターンは `references/chrome-devtools-cheatsheet.md` を参照。
