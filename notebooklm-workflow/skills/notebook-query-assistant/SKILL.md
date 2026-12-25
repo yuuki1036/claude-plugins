@@ -5,7 +5,6 @@ description: |
   Claude Code セッション中に「あのノートに何が書いてあったか」を聞きたいときや、ノート全体を要約させたいときに使う。
   トリガー: 「NotebookLM に質問」「NotebookLM のノートに質問」「NotebookLM に聞く」「ノートに質問」「ノートに対して質問」「ノートを要約」「ノートをサマリ」「ノートに対して Q&A」「ノートについて聞いて」「リサーチノートを要約」「notebooklm に問い合わせ」「NotebookLM のノートを要約」「/notebook-query」
   引数: [notebook] <question> [--summarize]
-effort: low
 allowed-tools:
   - Bash
   - Read

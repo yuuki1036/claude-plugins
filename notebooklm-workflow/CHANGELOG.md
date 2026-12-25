@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.11] - 2026-12-26
+
+### Fixed
+
+- `notebook-query-assistant` と `notebook-source-adder` を skill の名前で呼んだ後、呼び出し元の手順まで effort が `low` に変わる問題を修正した。frontmatter の `effort: low` は、呼んだ skill の手順が終わってもターンの終わりまで残る。外したので、呼んだ時点の値のまま動く（GitHub issue #631）
+
 ## [0.2.10] - 2026-10-19
 
 ### Fixed
