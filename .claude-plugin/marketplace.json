@@ -18,7 +18,7 @@
     {
       "name": "dev-workflow",
       "description": "Git 操作・PR 作成・UI 動作確認・バグ診断・worktree 並列環境セットアップの開発ワークフロー。原子性重視のコミット、承認ゲート付き PR 作成、chrome-devtools MCP による UI 自動化、feedback loop 駆動の 6 Phase バグ診断、worktree 単位の DB / port 分離を提供する。",
-      "version": "1.54.3",
+      "version": "1.54.4",
       "author": {
         "name": "yuki"
       },
@@ -54,7 +54,7 @@
     {
       "name": "plugin-feedback",
       "description": "プラグインへの改善要望・バグ報告を GitHub Issue として作成。コマンドと自然言語の両方で起動",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "author": {
         "name": "yuki"
       },
@@ -90,7 +90,7 @@
     {
       "name": "doc-freshness",
       "description": "ドキュメント鮮度の機械強制。last-validated / phase frontmatter による stale 検出、行数ガード、internal link 検証、新規 doc grace period 対応。.claude/adr・.claude/designs・.claude/living-specs も走査し append_only: true で append-only 履歴文書の stale 判定を免除。PostToolUse hook で frontmatter 欠落を非ブロッキング検知、SessionStart hook（opt-in）で stale を一括通知",
-      "version": "0.5.8",
+      "version": "0.5.9",
       "author": {
         "name": "yuki"
       },
@@ -99,7 +99,7 @@
     {
       "name": "bdd-spec",
       "description": "BDD spec 駆動の scaffold + 評価プラグイン。create で user story dir + epic.md / spec.md 2ファイル粒度 + 同値分割表 + 状態遷移表（stateful のみ）テンプレを生成し、evaluate で構文/粒度/網羅性（同値分割表⇔Scenario 双方向トレース）/トレーサビリティ/遷移カバレッジ（状態遷移表⇔Scenario、stateful のみ dormant）の 5 観点を severity×confidence で静的レビューし、to-test で埋めた spec から Vitest のテストと照合表を起こす",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "author": {
         "name": "yuki"
       },
