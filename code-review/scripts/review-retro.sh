@@ -1455,7 +1455,7 @@ def layer_stats(field, schema_key, min_schema, value_of=None, major_only_of=None
     返した内訳を effort 帯ごとに `major_only` へ合算する。
 
     `run_value_of` は層のオブジェクトの外（payload 全体）から価値を測る関数で、渡せば `value_of` の代わりに使う。
-    層のオブジェクトが件数を持たない層（comment-accuracy は `finding_ledger` で数える / #701）が渡す。
+    層のオブジェクトが件数を持たない層（comment-accuracy と claude-md-compliance は `finding_ledger` で数える / #701・#774）が渡す。
     """
     if value_of is None:
         value_of = lambda d: num(d.get("findings_added")) or 0  # noqa: E731
@@ -1639,7 +1639,7 @@ def _ledger_layer(field, focus):
                                                   and r.get("report") == "body"))
 
 
-# self-review は #701、review は #712 から
+# コメント整合の reviewer（self-review は #701、review は #712 から）
 comment_accuracy = _ledger_layer("comment_accuracy", "comment-accuracy")
 # CLAUDE.md が指す規約の文書と照合する reviewer（#774）
 claude_md_compliance = _ledger_layer("claude_md_compliance", "claude-md-compliance")

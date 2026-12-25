@@ -7,11 +7,11 @@
   rule_links.py files <root> <path>...     指定した文書と、dir の下の文書を列挙する
 
 `links` の出力（タブ区切り）:
-  rule_total=<N> / unknown_total=<N> / dropped_total=<N>       打ち切る前の数
+  rule_total=<N> / unknown_total=<N> / dropped_total=<N>       打ち切る前の数。dropped は、変更ファイルに当たらないだけのものを数えない
   rule     <文書>            <起点:行[,行...]>                 規約の dir は中の文書に展開する
   unknown  <文書か dir/>     <起点:行[,行...]>  <最初の行の前後>
   dropped  <パス>            <起点:行か ->      <理由>         名前は規約なのに読めないもの・コマンドに渡せない名前の文書・読み残した起点。
-                                                               実在しないか repo の外を指すものは、書かれたままの字句。変更ファイルに当たらないだけのものは最後
+                                                               実在しないか、書かれた字面で repo の外を指すものは、root 相対に直さない。変更ファイルに当たらないだけのものは最後
   changed  <文書>            [削除]                            起点・上の候補・参照された規約のうち、この diff が変えたもの。削除が先
   changed_total=<N>                                            changed の行を打ち切ったときだけ出す
 
@@ -50,7 +50,7 @@ EXCERPT = 80
 UNSAFE = "コマンドに渡せない名前"
 NOT_MATCHED = "変更ファイルに当たらない"
 NO_MATCH_IN_DIR = "変更ファイルに当たる規約が無い"
-OUT_OF_SCOPE = (NOT_MATCHED, NO_MATCH_IN_DIR)    # レポートに書かない理由
+OUT_OF_SCOPE = (NOT_MATCHED, NO_MATCH_IN_DIR)    # この理由の dropped は正常な対象外で、レポートに書かない
 
 DOC_EXTS = doc_locate.DOC_EXTS | {".mdc"}
 ENTRY_NAMES = ("claude.md", "agents.md")
@@ -158,7 +158,7 @@ def references(line):
     out, labels = [], [m.span() for m in LABEL_RE.finditer(line)]
 
     def code(m):
-        whole = m.group(2).split("#", 1)[0].strip()
+        whole = re.sub(r":\d+(?:-\d+)?\Z", "", m.group(2).split("#", 1)[0].strip())
         token = re.split(r"[\s#]", m.group(2).strip(), maxsplit=1)[0]
         how = "label" if any(a < m.start() and m.end() < b for a, b in labels) else "code"
         out.append((how, re.sub(r":\d+(?:-\d+)?\Z", "", token.lstrip("@")), *m.span()))
@@ -308,7 +308,8 @@ class Repo:
     def _locate(self, how, token, base):
         """参照の字句を (root 相対パス, 読めない理由) にする。候補にならない字句は (None, None).
 
-        実在しないか root の外を指す参照は、書かれたままの字句を返す（起点からの相対のことがある）。
+        実在しないか、字面で root の外を指す参照は、root 相対に直さずに返す（起点からの相対のことがある）。
+        symlink で外へ出る dir は root 相対で返す。
         """
         if re.search(r"[*{<]", token):
             token = glob_dir(token)
@@ -460,7 +461,7 @@ def cmd_links(repo, stdin_lines):
     tables[2].update({p: tables[2].pop(p) for p in [p for p, (_, why) in tables[2].items() if why in OUT_OF_SCOPE]})
     kinds = (("rule", MAX_RULES), ("unknown", MAX_UNKNOWN), ("dropped", MAX_DROPPED))
     for (kind, _), table in zip(kinds, tables):
-        print("%s_total=%d" % (kind, len(table)))
+        print("%s_total=%d" % (kind, sum(why not in OUT_OF_SCOPE for _, why in table.values())))
     for (kind, limit), table in zip(kinds, tables):
         for path, (where, note) in list(table.items())[:limit]:
             print("\t".join([kind, shown(path), show_sources(where)] + ([note] if note else [])))

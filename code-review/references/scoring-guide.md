@@ -145,7 +145,7 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 
 ### 加算
 
-- CLAUDE.md に明示的に記載あり: **+20**（CLAUDE.md が指す規約の文書の行を引用した `claude-md-compliance` の指摘を含む。`[解釈が分かれる]` の付いた指摘には足さない（下の適用順序の手順 4 で 75 に止める） — 足しても同じ値になる / GitHub issue #774）
+- CLAUDE.md に明示的に記載あり: **+20**（CLAUDE.md が指す規約の文書の行を引用した `claude-md-compliance` の指摘を含む。`[解釈が分かれる]` の付いた指摘には足さない（下の適用順序の手順 4 で 75 に止める） — 足すと、75 未満の指摘が 75 まで上がり、誤読かもしれない指摘が high-risk surface の閾値を越えうる / GitHub issue #774）
 - 複数エージェントが同一指摘を検出: **+15**（反証レイヤーの `confirmed` verdict もこの発火源として扱う。同時成立でも +15 は一度だけ＝二重計上しない）
 - git blame で過去に同様の修正あり: **+15**
 - **指摘冒頭に `[re-flag: @<既指摘者>]` タグあり**（review skill のみ、PR 行単位 review comment で既指摘 かつ diff で未修正）: **+15**
