@@ -78,7 +78,7 @@ pip install jsonschema pyyaml
 
 新しい深掘り系のスキル・コマンド・agent team を設計するときは、着手前に `docs/pipeline-design.md` を読み、10 原則のどれを採りどれを捨てたかを SKILL.md に一言残す。常に効く要点:
 
-- モデルルーティング: 探索・収集は `sonnet`、判断・検証・統合は `opus` を、agent の frontmatter か skill の本文で明示する（継承に任せない）。effort も frontmatter に書く（main と別のモデルで動く sub は session の effort を継がない / CC 2.1.317）。別名は親（実行時に選んだメインモデル）の世代に解決されるので、モデルに具体 ID をピン留めしない（ピン留めは実行時の選択を無視する。世代の同定が目的の値は除く）。世代と単価の関係・`CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)` の扱いは `docs/pipeline-design.md`
+- モデルルーティング: 探索・収集は `sonnet`、判断・検証・統合は `opus` を、agent の frontmatter か skill の本文で明示する（継承に任せない）。effort も agent の frontmatter に書く（main と別のモデルで動く sub は session の effort を継がない / CC 2.1.317）。別名は親（実行時に選んだメインモデル）の世代に解決されるので、モデルに具体 ID をピン留めしない（ピン留めは実行時の選択を無視する。世代の同定が目的の値は除く）。世代と単価の関係・`CLAUDE_CODE_SUBAGENT_MODEL(_FORCE)` の扱いは `docs/pipeline-design.md`
 - `fable` は使わない（プロジェクト方針）。独立性は別コンテキストでの起動と、発見者の推論を渡さないことで担保する
 - subagent が報告した外部仕様・既定値・バージョン・数値は、実装・起票・レポートに書く前に一次ソースで確かめる。反証の層は findings に効くが、指摘が前提として持ち出す事実には効かない（実測 3 回）
 - 現行世代のモデルで逆効果になる足場を書かない: ①「積極的に委譲せよ」（委譲過剰を招くので、体数の上限を書く）②「自分でダブルチェックせよ」（検証は独立した agent の層に置く）③「重要な指摘だけ報告せよ」（recall が落ちるので、全件を報告させて下流で絞る）。根拠を強制する手順とスコープの定義は残してよい。適用除外の詳細は `docs/pipeline-design.md`
