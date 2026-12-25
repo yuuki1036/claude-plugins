@@ -10,7 +10,7 @@ self-review の**最終ステップ**の正本。`--embed` では実行しない
 
 **発動条件（すべて満たす場合のみ。欠けたら silent skip）**:
 
-1. `--embed` 指定なし（embed mode では呼び出し元の UX を阻害しないため skip）
+1. `--embed` 指定なし（embed mode では呼び出し元の UX を阻害しないため skip）で、呼び出し元のフローの途中でもない（この後に手順が残る回は skip / GitHub issue #715）
 2. worktree 内で実行中: `git rev-parse --git-dir` ≠ `git rev-parse --git-common-dir`
 3. worktree-setup 由来である: `[ -f envs/.backend.env.worktree ]`（マーカーの無い無関係な worktree でレビューのたびに削除プロンプトを出さない）
 4. 未コミット変更が無い: `git status --porcelain` が空（self-review はコミット前ゲートであり、指摘修正やコミット前の作業が残る状態で削除を提案するのは 1 手早い。dirty なら黙って skip する）

@@ -62,7 +62,7 @@
    - **読み合わせ（3.）と 2 回目の self-review（4.）が終わってから**、Phase 7 の最後に 1 回だけ追記する。読み合わせは何ターンも続くので、review-guide を呼んだターンで先に publish しない（`files_changed` にも読み合わせの修正を入れる）
    - feature-dev は `hooks/lib/safe-hook.sh` を同梱しているため、`event_bus_publish` 経由で追記する（規約どおり 1 行 1 イベント）。`SAFE_HOOK_NAME` を `feature-dev` に上書きして publisher を識別する
    - payload は最小限の JSON: `{"feature":"<short description>","files_changed":<count>,"phases_completed":[...]}`
-   - `feature` は 80 文字以内・ダブルクオート/バックスラッシュ/改行は除去。`files_changed` は今セッションで触ったファイル数（git diff の `--name-only` を `wc -l`）。`phases_completed` は実際に走った phase 番号の JSON 配列
+   - `feature` は 80 文字以内・ダブルクオート/バックスラッシュ/改行は除去。`files_changed` は今セッションで触ったファイル数（コミット済みも数える。base との分岐点からの `git diff --name-only $(git merge-base <base> HEAD)` を `wc -l`）。`phases_completed` は実際に走った phase 番号の JSON 配列
    - **worktree 内で実行している場合は書き込み先をメインリポジトリのルートに固定する**（`event_bus_publish` は `CLAUDE_PROJECT_DIR` 未設定時に cwd 相対で書くため、worktree 相対に書くと teardown で worktree ごと消える。`--git-common-dir` は linked worktree からもメインの `.git` を返すので、その親がメインルート）
    - 実行コマンド例（`<...>` を Phase 7 のサマリ情報で埋めてから走らせる）:
      ```bash
