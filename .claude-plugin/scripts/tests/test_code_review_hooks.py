@@ -430,6 +430,7 @@ class ExternalIdReminderTest(HookTestCase):
             for cmd in (f"git -C {other} commit -m x", f"cd {other} && git commit -m x", 'git -C "$DIR" commit -m x',
                         f"git --git-dir={other}/.git commit -m x", f"git --work-tree={other} commit -m x",
                         f"git -C {other}/gone commit -m x", "cd - && git commit -m x", "GIT_DIR=x git commit -m x",
+                        f"if cd {other}; then git commit -m x; fi", f'for d in {other}; do cd "$d" && git commit -m x; done',
                         "export GIT_WORK_TREE=x; git commit -m x", f"env -C {other} git commit -m x", f"cd -P {other} && git commit -m x"):
                 with self.subTest(cmd=cmd):
                     self.assertSilent(self._commit_hook(cmd))
@@ -439,6 +440,14 @@ class ExternalIdReminderTest(HookTestCase):
             both = f"git -C {other} commit -m x && git -C {self.repo} commit -m y"
             self.assertFired(self._commit_hook(both), "1 件")
             self.assertFired(self.run_hook(self.bash_payload(both, cwd=str(other)), cwd=other), f"{self.repo} で /comment-polish")
+            # 同じ作業ツリーを違うパスで 2 回 commit しても、1 回だけ数える
+            (self.repo / "sub").mkdir()
+            res = self._commit_hook("git commit -m x && git -C sub commit -m y")
+            self.assertFired(res, "1 件")
+            self.assertNotIn(f"{self.repo}/sub", res.stdout)
+            # 読めなかった回を、見て 0 件だった回と同じ理由で記録しない
+            self.assertIn("could not read", self._commit_hook(f"git -C {other}/gone commit -m x").stderr)
+            self.assertIn("no external id", self._commit_hook(f"git -C {other} commit -m x").stderr)
             # hook がメインのチェックアウトで走る回は、入力の cwd の作業ツリーを見る
             res = self.run_hook(self.bash_payload("git commit -m x", cwd=str(self.repo)), cwd=other)
             self.assertFired(res, "comment-polish")

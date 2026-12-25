@@ -1346,7 +1346,7 @@ class PushTargetTest(unittest.TestCase):
         self.assertIsNone(self.target(f"cat <<EOF > f\nEOF)\n{p}\nEOF"))
 
     def test_shift_and_quoted_markers_are_not_heredocs(self):
-        """引用・コメント・算術式の中の `<<` の次の行からを、本文と読まない（GitHub issue #791）."""
+        """引用・コメント・算術式の中の `<<` に続く行を、heredoc の本文と読まない（GitHub issue #791）."""
         p = self.PUSH
         for first in ('echo "a << b"', "git add -A # see <<EOF", "x=$((1 << N))", "((x <<= n))", 'echo "$((1 << N))"',
                       "sed -i '' 's/<<EOF/x/' f", "cat <<EOF-X\nit's\nEOF-X", "cat <<'E O F'\nit's\nE O F",
@@ -1356,6 +1356,13 @@ class PushTargetTest(unittest.TestCase):
         for cmd in (f"cat <<A <<B\nx\nA\n{p}\nB", f"echo $(date) > f; cat <<EOF > g\nEOF) note\n{p}\nEOF"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.target(cmd))
+
+    def test_heredoc_terminator_ignores_trailing_whitespace_of_the_word(self):
+        """改行が CRLF のコマンドと、区切りの語の端に空白がある形でも、本文の終わりを見つける（GitHub issue #791）."""
+        p = self.PUSH
+        self.assertEqual(self.target(f'cat <<"EOF"\r\nit\'s\r\nEOF\r\n{p}'), "/w")
+        self.assertEqual(self.target(f"cat <<'EOF '\nit's\nEOF \n{p}"), "/w")
+        self.assertIsNone(self.target(f'cat <<"EOF"\r\n{p}\r\nEOF\r\n'))
 
     def test_quotes_nested_in_a_substitution(self):
         """`"$( … "…" … )"` の中の引用は、外側の引用を閉じない（GitHub issue #791）."""
@@ -1374,6 +1381,25 @@ class PushTargetTest(unittest.TestCase):
         for cmd in (f"popd; {p}", f"pushd; {p}", f"pushd /b; popd +1; {p}"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.target(cmd))
+
+    def test_absolute_move_decides_the_tree_again(self):
+        """移動先が分からなくなっても、絶対パスか `~` で移れば決まる（GitHub issue #791）."""
+        p = self.PUSH
+        for cmd in (f"cd - && cd /b && {p}", f"popd; cd /b && {p}", f"pushd; cd /b; {p}", "cd -; git -C /b push",
+                    f'cd "$X" && cd /b && {p}', 'git -C "$X" -C /b push'):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.target(cmd), "/b")
+        self.assertEqual(self.target(f"cd - && cd ~/r && {p}"), str(Path.home() / "r"))
+        self.assertIsNone(self.target(f"cd /b && cd - && cd sub && {p}"))
+
+    def test_cd_behind_reserved_words(self):
+        p = self.PUSH
+        for cmd in (f"if cd /b; then {p}; fi", f"if true; then cd /b && {p}; fi", f"for d in a; do cd /b; {p}; done",
+                    f"command cd /b && {p}", f"builtin cd /b && {p}", f"if ! cd /b; then exit; fi; {p}"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.target(cmd), "/b")
+        self.assertIsNone(self.target(f'for d in a b; do cd "$d" && {p}; done'))
+        self.assertEqual(self.target(f"echo cd /b; {p}"), "/w")
 
     def test_heredoc_body_is_skipped_until_its_terminator(self):
         # 本文の 2 行目以降の push も拾わない（終わりの行を「区切りと違う行」と取り違えると 1 行目で抜ける）

@@ -295,6 +295,34 @@ class OnCommitTest(HookTestCase):
                     res = self.run_hook(self.bash_payload(f"{first}; git -C {wt} commit -m x", cwd=str(main)), cwd=main)
                     self.assertEqual([e["payload"]["sha"] for e in self._events(main)], [sha], res.stderr)
 
+    def test_first_worktree_with_a_new_commit_is_published(self):
+        """先の commit が作られなかった回・発行済みの回も、後の作業ツリーの commit を出す（GitHub issue #791）."""
+        with TempGitRepo() as main:
+            repo = TempGitRepo.at(main)
+            repo.commit("init", committed_at="2020-01-01T00:00:00")
+            wt = main.parent / (main.name + "-wt")
+            self.addCleanup(shutil.rmtree, wt, True)
+            repo.git("worktree", "add", "-q", "-b", "wt", str(wt))
+            sha = TempGitRepo.at(wt).commit("feat: a", filename="w.txt")
+            both = f"git -C {main} commit -m a; git -C {wt} commit -m b"
+            res = self.run_hook(self.bash_payload(both, cwd=str(main)), cwd=main)
+            self.assertEqual([e["payload"]["sha"] for e in self._events(main)], [sha], res.stderr)
+            res = self.run_hook(self.bash_payload(both, cwd=str(main)), cwd=main)
+            self.assertIn("already published", res.stderr)
+            self.assertEqual(len(self._events(main)), 1)
+
+    def test_undecidable_directory_falls_back_to_the_input_cwd(self):
+        """読み取れない dir が混じる回と、後ろの cd で cwd が動いた回は、入力の cwd を見る（GitHub issue #791）."""
+        with TempGitRepo() as main, TempGitRepo() as other:
+            sha = TempGitRepo.at(main).commit("feat: a")
+            TempGitRepo.at(other).commit("feat: 別の repo")
+            for cmd in ('git -C "$PWD" commit -m a', f'git -C "$PWD" commit -m a; git -C {other} commit -m b',
+                        "git -C .. commit -m x && cd .."):
+                with self.subTest(cmd=cmd):
+                    shutil.rmtree(main / ".claude", True)
+                    res = self.run_hook(self.bash_payload(cmd, cwd=str(main)), cwd=main)
+                    self.assertEqual([e["payload"]["sha"] for e in self._events(main)], [sha], res.stderr)
+
     def test_missing_input_cwd_falls_back_to_hook_directory(self):
         """入力の cwd が無いディレクトリなら移らず、hook の作業ディレクトリで判定する（黙って落とさない）."""
         with TempGitRepo() as repo_path:
@@ -969,7 +997,8 @@ class CommandMatchTest(HookTestCase):
             ("GIT_DIR=/x git status; git commit", "/w"), ("MY_GIT_DIR=/x git commit", "/w"),
             ("export GIT_DIR=/x; git commit", None), ("GIT_DIR=/x; git commit", "/w"),
             ("GIT_DIR=/x; export GIT_DIR; git commit", None), ("declare -gx GIT_DIR=/x; git commit", None),
-            ("export GIT_DIR=/x; unset GIT_DIR; git commit", "/w"), ("env -C /b git commit", None),
+            ("export GIT_DIR=/x; unset GIT_DIR; git commit", "/w"), ("export GIT_DIR=/x; (unset GIT_DIR); git commit", None),
+            ("env -C /b git commit", None),
             ("sudo -D /b git commit", None), ("env --chdir=/b git commit", None), ("direnv exec /b git commit", None),
             ("env X=1 git -C /a commit", "/a"), ("sudo -u me git commit", "/w"), ("GIT_DIR=/x ls; git commit", "/w"),
             ("git commit; export GIT_DIR=/x", "/w"), ("git -C r commit && cd q", "/w/r"),
