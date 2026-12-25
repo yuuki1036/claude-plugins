@@ -4,7 +4,7 @@
 
 review / self-review SKILL.md の各フェーズから参照される実行詳細の正本。SKILL.md 本文は高レベルワークフロー（Phase 一覧・各 Phase の目的と入出力・分岐条件）を保持し、具体的な手順・bash・失敗時の扱いは本ファイル群に置く。review と self-review は Step ごとの本文を `skills/<skill>/references/step-<番号>.md` に分けており（GitHub issue #426 / #447）、その Step の流れは Step ファイルが、review と共有する実行の詳細は本ファイル群が持つ。エージェント構成の決定ロジック（起動条件・上限）は triage-guide.md、プロンプト本文は `${CLAUDE_PLUGIN_ROOT}/references/prompts/` を参照。
 
-> **self-review についての記述は GitHub issue #691 より前、review についての記述は #712 より前のもの**。どちらも中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる Step・Phase の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` と `skills/review/SKILL.md` にある。今の Step が引く節のうち、`## 0` の一括発行と回収、`## 1`〜`## 3.5`、`## 5` の effort・HEAD 検証・部分失敗耐性の reviewer の項は、仕様整合・コメント整合の reviewer にそのまま効く。isolation（`## 0` の表）と最小保証の閾値（`## 5`）は旧構成のもので、今は Step ファイルの記述（包む agent は isolation を使わない・失敗は review の Step 5 の 5.3 と self-review の Step 4 の 4.3）を優先する。
+> **self-review についての記述は GitHub issue #691 より前、review についての記述は #712 より前のもの**。どちらも中核は Claude Code 組み込みの `/code-review high` で、explorer・観点別 reviewer・meta-reviewer・冷や読み skeptic・反証は起動しない。ここに出てくる Step・Phase の番号は今の Step と対応しない。今の手順は `skills/self-review/SKILL.md` と `skills/review/SKILL.md` にある。今の Step が引く節のうち、`## 0` の一括発行と回収、`## 1`〜`## 3.5`、`## 5` の effort・HEAD 検証・部分失敗耐性の reviewer の項は、仕様整合・コメント整合・規約整合の reviewer にそのまま効く。isolation（`## 0` の表）と最小保証の閾値（`## 5`）は旧構成のもので、今は Step ファイルの記述（包む agent は isolation を使わない・失敗は review の Step 5 の 5.3 と self-review の Step 4 の 4.3）を優先する。
 
 ## この分割の読み方（必要になった節だけ Read する）
 
@@ -102,7 +102,7 @@ HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid 2>/dev/null)
 
 | 対象 | 渡し方 | 備考 |
 |---|---|---|
-| **プロンプトテンプレート**（組み込みを包む agent / 仕様整合・コメント整合の reviewer / Markdown 推敲） | `${CLAUDE_PLUGIN_ROOT}/references/prompts/` 配下の**パスのみ**注入し、agent 自身に Read させる。**オーケストレーターは Read しない**。**パスは SKILL.md / 本ファイル群に書かれたフルパスを、`${CLAUDE_PLUGIN_ROOT}` の部分だけプラグインの実パスに置き換えて渡す**（`references/` を省いて短く書き直さない。agent の Read は変数を展開しない） | 複製係数が最大（同一の共通指示が全 agent に付く）。共通指示だけで約 7.3k tokens あり、6 体構成では約 44k tokens の出力複製になっていた。どの agent にどのプロンプトを渡すかは、各 skill の Step ファイルが書く。**フルパスの理由**（GitHub issue #282）: 短い形に `${CLAUDE_PLUGIN_ROOT}/` だけを足すと `references/` が落ち、agent は最初の Read に失敗して 2〜4 往復をプロンプト探しに使う（reviewer 665 体中 39 体。往復は 1 体あたりの cache_read を決める唯一のレバー / #190）。短い形は `validate_plugin_quality.py` の prompt-path 検査が止める |
+| **プロンプトテンプレート**（組み込みを包む agent / 仕様整合・コメント整合・規約整合の reviewer / Markdown 推敲） | `${CLAUDE_PLUGIN_ROOT}/references/prompts/` 配下の**パスのみ**注入し、agent 自身に Read させる。**オーケストレーターは Read しない**。**パスは SKILL.md / 本ファイル群に書かれたフルパスを、`${CLAUDE_PLUGIN_ROOT}` の部分だけプラグインの実パスに置き換えて渡す**（`references/` を省いて短く書き直さない。agent の Read は変数を展開しない） | 複製係数が最大（同一の共通指示が全 agent に付く）。共通指示だけで約 7.3k tokens あり、6 体構成では約 44k tokens の出力複製になっていた。どの agent にどのプロンプトを渡すかは、各 skill の Step ファイルが書く。**フルパスの理由**（GitHub issue #282）: 短い形に `${CLAUDE_PLUGIN_ROOT}/` だけを足すと `references/` が落ち、agent は最初の Read に失敗して 2〜4 往復をプロンプト探しに使う（reviewer 665 体中 39 体。往復は 1 体あたりの cache_read を決める唯一のレバー / #190）。短い形は `validate_plugin_quality.py` の prompt-path 検査が止める |
 | **diff**（`gh pr diff` / `git diff`） | `triage-signals.sh` が `$DIFF_FILE` に保存し、**パス + 担当ファイル名**を注入。agent は `diff-slice.sh` で担当ぶんを切り出す | メインコンテキストは diff 全文を**一度も読まない**（Phase 0 はシグナルダイジェストで回す）。large PR ほど効く |
 | PR コンテキストブロック | `fetch-pr-context.sh` の出力を `$PR_CTX_FILE` に保存し、**パスのみ**注入 | メインコンテキストは Phase 0 のタイプ判定のために 1 回だけ Read する |
 | AGENTS.md / CLAUDE.md（`## 4`） | **元ファイルのパスをそのまま**注入（コピーを作らない） | 既にディスク上にあるので追加コストゼロ。パスは `triage-signals.sh` の `## agents-md` が出す |
@@ -126,6 +126,7 @@ HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid 2>/dev/null)
 - **review のみ**: `{{MAIN_ROOT}}` と `dep-dir` 一覧（`## 1.1`）、PR 番号と `{{HEAD_SHA}}`、`$PR_CTX_FILE` のパス
 - session-context が有効なときはそのパス
 - **過去 PR のレビューコメントのパス**（`past_reviews_file=`。`fetch-past-reviews.sh --save` がパスを出した回だけ / GitHub issue #286）。読み方の規約は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「過去 PR の指摘」
+- **規約の文書のパス**（`rule_docs:`。採った候補を 1 行 1 件。一覧に出ていない候補があれば `rule_docs_omitted: <件数>`、抽出に失敗した回は `rule_docs: 抽出に失敗` / GitHub issue #774）。読むのは規約整合の reviewer とコメント推敲の agent だけ。決め方は `rule-docs-guide.md`
 - 全 agent 共通の重点指示（`--focus` / `--exclude` のスコープ等）
 
 **共通ブロックに入れないもの**（agent ごとに違う / 渡してはいけない）: Read させるテンプレートのパス（`${CLAUDE_PLUGIN_ROOT}/references/prompts/focus/<name>.md` 等）、担当 focus と angle、担当ファイル、explorer 結果の選択的注入、Vault 注入、**explorer の確定事実**（上表のとおり reviewer 限定でインライン。specialist / skeptic には渡さない）、**前回の指摘への修正**（`prior_fixes:`。上表のとおり reviewer と specialist に限ってインライン / #313）、**findings**（反証エージェントに reviewer の理由文を渡さない規約）。
@@ -148,7 +149,7 @@ HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid 2>/dev/null)
 
 変更ファイルパスから対応する `{dir}/AGENTS.md` を探索し、該当層だけを reviewer プロンプトに同梱する。リポジトリ全体の AGENTS.md / CLAUDE.md を毎回フルロードせず、変更があった層のみ拾うことで reviewer 入力 token を典型 30〜50% 削減する。
 
-**探索は `triage-signals.sh` が Phase 0 で済ませている**（`## agents-md` セクション）。オーケストレーターは別途 bash を実行せず、ダイジェストのその行をそのまま使う。ロジック（変更ファイルの親ディレクトリから root まで遡って `AGENTS.md` / `CLAUDE.md` を拾い、`sort -u` する。`.claude/rules/` の規約は、frontmatter の `paths:` が変更ファイルに当たるものと `paths:` を持たないものを足す（`scripts/lib/rules_for_paths.py`）。`paths:` を読めない規約も外さずに足し、理由は別の節 `## rules-unreadable` に出す）はスクリプト側が正本。
+**探索は `triage-signals.sh` が Phase 0 で済ませている**（`## agents-md` セクション）。オーケストレーターは別途 bash を実行せず、ダイジェストのその行をそのまま使う。ロジック（変更ファイルの親ディレクトリから root まで遡って `AGENTS.md` / `CLAUDE.md` / `.claude/CLAUDE.md` を拾い、`sort -u` する。`.claude/rules/` の規約は、frontmatter の `paths:` が変更ファイルに当たるものと `paths:` を持たないものを足す（`scripts/lib/rules_for_paths.py`）。`paths:` を読めない規約も外さずに足し、理由は別の節 `## rules-unreadable` に出す）はスクリプト側が正本。
 
 ヒットした**ファイルのパス一覧**を、各 reviewer のプロンプトに `## 該当層の AGENTS.md / CLAUDE.md` セクション（`.claude/rules/` の規約を含む）として渡し、「最初に Read せよ」と明示する（`## 3.5`。既にディスク上にあるファイルなので本文をプロンプトへ転記しない — reviewer 体数ぶんの複製がそのまま消える）。オーケストレーター自身は読む必要がない。AGENTS.md / CLAUDE.md も、当たる `.claude/rules/` の規約も無いリポジトリでは `## agents-md` が空になるだけで no-op（後方互換）。
 
@@ -186,9 +187,9 @@ Round 2（追加 explorer・再起動 reviewer）は起動しない（2026-12-10
 
 **担当ファイルの割り当ては観点に応じて決める**（`triage-signals.sh` の `## files` と `## focus-signals` の根拠ファイルが材料）。
 
-**全ファイルを渡してよい観点は次の 4 つに限る**（GitHub issue #144）: `cross-cutting` / `pattern-consistency` / `spec-compliance` / `layer-responsibility`（層をまたぐ重複と判断の持ち場は層どうしの関係で、GitHub issue #261）。いずれも**ファイル間の関係そのものが観点**なので、部分集合では判定が成立しない。この 4 つには `--list` で全ファイル名を渡し、必要なぶんを自分で切り出させる。
+**全ファイルを渡してよい観点は次の 5 つに限る**（GitHub issue #144）: `cross-cutting` / `pattern-consistency` / `spec-compliance` / `layer-responsibility`（層をまたぐ重複と判断の持ち場は層どうしの関係で、GitHub issue #261）/ `claude-md-compliance`（CLAUDE.md が指す規約の文書との照合 / GitHub issue #774）。最初の 4 つは**ファイル間の関係そのものが観点**なので、部分集合では判定が成立しない。最後の 1 つは、どの規約がどのファイルに効くかが規約の文書を読むまで決まらない。この 5 つには `--list` で全ファイル名を渡し、必要なぶんを自分で切り出させる。
 
-**それ以外の観点は絞る。** 旧版は最初の 3 つを「等」で開いていたため、`## focus-signals` に根拠ファイルを持つ観点まで既定で全件に落ちていた（実測: `claude-md-compliance` に全変更ファイルを渡した回が重み付き **857k で指摘 1 件**）。絞る材料が本当に無ければ全件を渡してよいが、**その reviewer の構成テーブル `指示` 欄に `担当: 全件` と書く** — 判断して全件にしたのか、既定で落ちたのかを事後に区別できないと、この規約が守られたかどうかを観測できない。
+**それ以外の観点は絞る。** 旧版は最初の 3 つを「等」で開いていたため、`## focus-signals` に根拠ファイルを持つ観点まで既定で全件に落ちていた（実測: 旧構成の `claude-md-compliance` に全変更ファイルを渡した回が重み付き **857k で指摘 1 件**。いまは規約の文書を指す回だけ起動し、読む規約の文書に上限がある。費用は payload の `claude_md_compliance_run` で見る）。絞る材料が本当に無ければ全件を渡してよいが、**その reviewer の構成テーブル `指示` 欄に `担当: 全件` と書く** — 判断して全件にしたのか、既定で落ちたのかを事後に区別できないと、この規約が守られたかどうかを観測できない。
 
 **`class`（core/test/doc/gen）による機械的な絞り込みは採らない**（→ `design-notes/pending-optimizations.md` `## 10`）。
 

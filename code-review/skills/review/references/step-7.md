@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @b8fe192c -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @0eddd4a0 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @6c9e12fc -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @71638659 -->
 ### 7. レポート出力
 
 **決定系 doc の design-review の行を点検する（レポートを出す前 / 必須 / GitHub issue #607）**: ダイジェストの `## decision-docs` に doc の行（`<数>\t<path>`）があるのに、Step 3 の構成表に `design-review` の行が無ければ、レポートを出さずにここで止まる。`design-review-guide.md` の 1 節で起動するかを決め、構成表を出し直してからレポートへ進む。行は起動しない回にも要る（起動しない理由を書く）。行が無いと、design-review を呼ぶ予定があるかをレポートから読めない。
@@ -16,11 +16,12 @@
 
 **総合判定**: {Approve | Approve with nits | Needs work}（scoring-guide.md「レビュー結論（総合判定）」の表に従って決定）
 **総合評価**: X/10 点
-**レビュー構成**: 組み込みのレビュー（/code-review high・target PR #<PR番号>）+ 仕様整合 {1 体|なし} + コメント整合 {1 体|なし}
+**レビュー構成**: 組み込みのレビュー（/code-review high・target PR #<PR番号>）+ 仕様整合 {1 体|なし} + コメント整合 {1 体|なし} + 規約整合 {1 体|なし}
 **組み込みのレビュー**: {`返った N 件（important a / pre_existing b / nit c）→ 外した x 件・下げた y 件`（仕様ソースが無い回は `→ スコープの判定: 仕様ソースなし`）。PR の会話で修正済みと分かって抜いた指摘があれば `・修正済み z 件` を足す | 失敗した回: `起動し直しても失敗（skill-error・unparsed・agent の失敗）`}（失敗した回は総合判定を Needs work にする。Step 5 の 5.3）
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
 **仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / PR に紐づく Issue / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: `仕様ソースなし`（Step 3 の plan の `spec_source	none`）か `緊急レビューのため未起動`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
 **コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件`（N は報告した件数） | 起動しなかった回: Step 3 の `skip_reason` から写す — `skip_reason` が空（Step 2 のスクリプトが失敗した回）なら `判定できず（⚠️ 欠損観点）`、`no-signal` なら `コメントの変更も挙動の変更も無い`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #701・#712）
+**規約整合**: {書式は `rule-docs-guide.md` の 6 節。`skip_reason` が空か `emergency` なら、下の `rule` の有無によらず、その値の文を書く。`rule` も `unknown` も無かった回は、上から見て最初に当たった文を書く — `changed` に `削除` の行がある: `起動していない（この変更が規約の文書を消したか移した: <path>）` / `dropped` の行がある: `起動していない（CLAUDE.md が指す規約に、この変更と照合できるものが無い: <path>（<理由>））` / どちらも無い: `起動していない（CLAUDE.md が規約の文書を指していない）`、`skip_reason` が空の回は `判定できず（⚠️ 欠損観点）`、`emergency` なら `緊急レビューのため未起動`}（GitHub issue #774）
 
 ### 🚨 BLOCKER 指摘
 
@@ -55,14 +56,14 @@
 - 報告閾値 {実効 `review_severity_threshold`} 未満の候補が N 件あります（CRITICAL a / MAJOR b / MINOR c。本文は reviewer が書いていないため省略）。見る場合は `review_severity_threshold` を下げて再実行してください
 
 ### 🔁 報告閾値を割った指摘（参考・人間が覆せる）
-{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。組み込みの nit が実効閾値で落ちた回と、Step 5 の 5.2 で下げた組み込みの nit も載る（Step 6 の手順 6.5）。**経路（加減算 / 最初から閾値未満 / 組み込みの nit）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
+{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。組み込みの nit が実効閾値で落ちた回と、Step 5 の 5.2 で下げた組み込みの nit・もともと MINOR の規約整合の指摘も載る（Step 6 の手順 6.5）。**経路（加減算 / 最初から閾値未満 / 組み込みの nit / スコープで下げた指摘）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
 - [調整前: confidence XX / severity MAJOR] xxx の指摘
   ファイル: path/to/file:行番号
   脱落理由: <加減算: 規則名> — confidence XX → YY ／ <調整なし: reviewer の値のまま閾値未満> ／ <調整なし: 実効閾値 <値> 未満（組み込みの nit）> ／ <スコープ: Issue の決定と矛盾して起きない（Issue の file:line）>
   ※ 判断が誤りと思えばこの指摘は有効。再評価してよい
   ※ 推奨: <見送るのが惜しい理由。修正コストが小さい項目にだけ付ける。閾値を割った理由は上の欄にあるので繰り返さない>
 
-### 🚫 スコープで外した・下げた組み込みの指摘
+### 🚫 スコープで外した・下げた指摘
 {Step 5 の 5.2 で外した・下げた指摘を 1 件 1 行で並べる。この節に `[severity:` と `ファイル:` の字面を書かない。0 件なら見出しごと省く}
 - src/export.ts:40 CSV の列の順を固定していない — 外した: Issue がスコープ外と明記（.claude/issues/X-1.md:22）
 
@@ -123,18 +124,19 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 
    - **報告した指摘を `findings_class` に分類して入れる**（`lint` / `test` / `judgement`。合計は報告件数と一致。分類の基準と「0 件を目標にしない」理由は orchestration-measurement.md `## 16` の「`findings_class` の使い方」）
    - **publish の WARN に `⚠️ 計測:` の追記指示が出たら、レポート末尾にその 1 行を追記する**（#135 / #172。wave 打点漏れ・**全層の wave 分割**（`wave-split`）は実行中に何も起きず、しかも打点漏れは違反の証拠自体を消す）
-   - スクリプトが payload の JSON 妥当性検証・**`missing_coverage` の語彙検証**（識別子以外＝理由つき自由文は `FATAL` で弾く。**理由はレポートの「⚠️ 欠損観点」に書き、フィールドごと落として通さない** / issue #132）・**動的層の `skip_reason` の語彙検証**（`adversarial_verify` / `recall_skeptic` / `meta_reviewer` / `builtin_review` / `comment_accuracy` の許容値は orchestration-measurement.md `## 16` が正本。**外れると `FATAL` で publish せず落ちる**ので、理由の補足はレポート本文に書く。`fired=false` で理由を書き忘れた回だけは落とさず `measurement_gaps` に倒す）・書込先のメインリポジトリ固定・一時ファイルの掃除まで行う（→ orchestration-measurement.md `## 13`）。**`measurement_gaps` / `derived_markers` / `diff_digest` / `tokens` / `agent_prompts` / `models`（**モデル世代**。transcript の `message.model` からの機械計測で、渡しても捨てられる / issue #169）/ `review_kinds`（review の種類。triage-signals.sh が size ファイルに書いた割り当てから作る / #676）と版マーカーの整数（`schema` / `gate_schema` / `attribution_schema` / `calibration_schema`）も渡さない**（`derived_markers` は**打点が落ちた区間を agent の実測時刻で埋めた記録**で、`measurement_gaps` とは排他ではない / issue #161） — 計測ファイル・一時 diff・transcript から算出して注入される（定数の手書きは version drift 中に落ちサンプルが逆の版バケツに入るため v2.65.0 で移した / issue #125）。**渡すのは実行時の事実だけ**で、層のオブジェクト自体（`adversarial_verify` / `recall_skeptic` / `meta_reviewer` / `builtin_review` / `comment_accuracy` / `pre_adjust_counts` / `below_threshold_counts`）と各層の `fired` は**必ず入れる**（落ちると `measurement_gaps` に `payload:<field>` が立つ）。**`agents` の内訳は transcript 由来の `dispatch.agents` と突合される**（issue #154）— 合わないと `agents-mismatch` が立つので、起動した仕様整合・コメント整合の reviewer を数え漏らさない（publish は止まらないが、`agents` は体数と時間・トークンの相関すべての分母なので申告漏れがそのまま集計を歪める）
+   - スクリプトが payload の JSON 妥当性検証・**`missing_coverage` の語彙検証**（識別子以外＝理由つき自由文は `FATAL` で弾く。**理由はレポートの「⚠️ 欠損観点」に書き、フィールドごと落として通さない** / issue #132）・**動的層の `skip_reason` の語彙検証**（`adversarial_verify` / `recall_skeptic` / `meta_reviewer` / `builtin_review` / `comment_accuracy` / `claude_md_compliance` の許容値は orchestration-measurement.md `## 16` が正本。**外れると `FATAL` で publish せず落ちる**ので、理由の補足はレポート本文に書く。`fired=false` で理由を書き忘れた回だけは落とさず `measurement_gaps` に倒す）・書込先のメインリポジトリ固定・一時ファイルの掃除まで行う（→ orchestration-measurement.md `## 13`）。**`measurement_gaps` / `derived_markers` / `diff_digest` / `tokens` / `agent_prompts` / `models`（**モデル世代**。transcript の `message.model` からの機械計測で、渡しても捨てられる / issue #169）/ `review_kinds`（review の種類。triage-signals.sh が size ファイルに書いた割り当てから作る / #676）と版マーカーの整数（`schema` / `gate_schema` / `attribution_schema` / `calibration_schema`）も渡さない**（`derived_markers` は**打点が落ちた区間を agent の実測時刻で埋めた記録**で、`measurement_gaps` とは排他ではない / issue #161） — 計測ファイル・一時 diff・transcript から算出して注入される（定数の手書きは version drift 中に落ち、サンプルが逆の版バケツに入るため v2.65.0 で移した / issue #125）。**渡すのは実行時の事実だけ**で、層のオブジェクト自体（`adversarial_verify` / `recall_skeptic` / `meta_reviewer` / `builtin_review` / `comment_accuracy` / `claude_md_compliance` / `pre_adjust_counts` / `below_threshold_counts`）と各層の `fired` は**必ず入れる**（落ちると `measurement_gaps` に `payload:<field>` が立つ）。**`agents` の内訳は transcript 由来の `dispatch.agents` と突合される**（issue #154）— 合わないと `agents-mismatch` が立つので、起動した仕様整合・コメント整合・規約整合の reviewer を数え漏らさない（publish は止まらないが、`agents` は体数と時間・トークンの相関すべての分母なので申告漏れがそのまま集計を歪める）
 
    **payload 契約の正本は orchestration-measurement.md `## 16`**（フィールドの意味・版マーカー・後方互換をここに複写しない）。review 固有の点のみ:
    - `review_mode` は Step 3 の 3.1 で決めたモード（`default` / `emergency`）。**省かない** — publish はこの値が `default` の回だけ、plan ファイルが無ければ `measurement_gaps` に `plan` として立てる（GitHub issue #387）。欠けた回は `payload:review_mode` が立ち、語彙外は publish が `FATAL` で止める
    - `pr` は Step 1 で取得した PR 番号の文字列（失敗時は `"local"`）。`duration_closing_min` は締めフロー（人間の応答待ち）を捉えるが**改善の効果測定には使わない**（人間の都合で 10 倍振れる）
-   - **組み込みが中核の回の層の書き方**（GitHub issue #712。self-review の Step 6.4 と同じ）: `agents` は `explorer` 0・`reviewer` は仕様整合とコメント整合の reviewer の体数（0〜2）・`specialist` / `round2` / `verify` / `verify_findings` は 0。`adversarial_verify` / `recall_skeptic` / `meta_reviewer` はオブジェクトごと入れ、`fired: false`・`skip_reason: "builtin"` にする（`recall_skeptic.surface` は Step 3 の 3.5 で控えた値）。Step 5 の 5.5 の `builtin_review` を足す。包む agent を `agents` に数えない（`builtin_review.launched` で申告する）
+   - **組み込みが中核の回の層の書き方**（GitHub issue #712。self-review の Step 6.4 と同じ）: `agents` は `explorer` 0・`reviewer` は仕様整合・コメント整合・規約整合の reviewer の体数（0〜3）・`specialist` / `round2` / `verify` / `verify_findings` は 0。`adversarial_verify` / `recall_skeptic` / `meta_reviewer` はオブジェクトごと入れ、`fired: false`・`skip_reason: "builtin"` にする（`recall_skeptic.surface` は Step 3 の 3.5 で控えた値）。Step 5 の 5.5 の `builtin_review` を足す。包む agent を `agents` に数えない（`builtin_review.launched` で申告する）
    - **`comment_accuracy`** は `fired` がコメント整合の reviewer を起動したか、`skip_reason` が起動しなかった回の理由（Step 3 の `no-signal` / `emergency`。Step 2 のスクリプトが失敗した回は空のままにし、`missing_coverage` に `comment-accuracy` を入れる）。**起動しなかった回も必ず入れる**（落とすと `payload:comment_accuracy` が立つ）
-   - `head_verified` は仕様整合・コメント整合の reviewer の `HEAD 検証:` 行の集計（包む agent は数えない。どちらも起動しなかった回は全部 0）
+   - **`claude_md_compliance`** は `fired` が規約整合の reviewer を起動したか、`skip_reason` が起動しなかった回の理由（`no-rule-docs` / `not-rules` / `emergency`。Step 2 のスクリプトか規約の抽出が失敗した回は空のままにし、`missing_coverage` に `claude-md-compliance` を入れる）。**起動しなかった回も必ず入れる**（GitHub issue #774）
+   - `head_verified` は仕様整合・コメント整合・規約整合の reviewer の `HEAD 検証:` 行の集計（包む agent は数えない。どれも起動しなかった回は全部 0）
 
    **publish の直後に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-retro.sh"` を実行する**（→ 同 `## 18`）。出力は**そのままレポートの後ろに出す**（要約・再解釈をしない）。**⚠️ シグナル行が出たときだけ**戻り先ドキュメントを示して 1〜2 行の所見を添え、無い回は集計表だけ出す。失敗しても続行（best-effort）。
 
-5. **agent worktree の掃除（ExitWorktree の直前 / 必須）**: 仕様整合・コメント整合の reviewer は `isolation: "worktree"` で起動するため体数ぶんの worktree が配下に残り、**この状態では `ExitWorktree(remove)` が state 検証に失敗して worktree を畳めない**（GitHub issue #105）。**同じブロックで publish 済みかを確認する**（4 の publish は副作用のみで出力に何も足さないため、脱落しても実行中は気づけない。ここは必須ステップなので通過が保証される / GitHub issue #133。**警告が出たら ExitWorktree の前に 4 へ戻る** — session id が無い環境では `TS_FILE` の slug が worktree のパス由来になり、抜けた後では同じ計測ファイルを引けなくなる / orchestration-measurement.md `## 13.1`）:
+5. **agent worktree の掃除（ExitWorktree の直前 / 必須）**: 仕様整合・コメント整合・規約整合の reviewer は `isolation: "worktree"` で起動するため体数ぶんの worktree が配下に残り、**この状態では `ExitWorktree(remove)` が state 検証に失敗して worktree を畳めない**（GitHub issue #105）。**同じブロックで publish 済みかを確認する**（4 の publish は副作用のみで出力に何も足さないため、脱落しても実行中は気づけない。ここは必須ステップなので通過が保証される / GitHub issue #133。**警告が出たら ExitWorktree の前に 4 へ戻る** — session id が無い環境では `TS_FILE` の slug が worktree のパス由来になり、抜けた後では同じ計測ファイルを引けなくなる / orchestration-measurement.md `## 13.1`）:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" publish-pending --pr <PR番号>

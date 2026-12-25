@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @0eddd4a0 -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @b8fe192c -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @71638659 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @6c9e12fc -->
 ### 6. レポート出力
 
 **他 skill からオーケストレーションされても定型と publish は省かない**（GitHub issue #232）: feature-dev 等の親 skill が self-review を呼び、手順を親のコンテキストで回す場合でも、**下のテンプレートどおりのレポート → `mark t2` → 6.4 の publish** は self-review の手順として踏む（`--embed` の有無を問わない）。親の集約・要約はこの定型レポートを**出した後に**足すもので、置き換えない。publish を踏まずに Edit / Write / Skill / Agent を呼ぶと publish-guard hook（PreToolUse）が鳴る。
@@ -12,13 +12,14 @@
 
 **総合判定**: {Approve | Approve with nits | Needs work}（scoring-guide.md「レビュー結論（総合判定）」の表に従う。例外は `[BLOCKER]` の付いた直し残しがまだ残る回で、指摘が 0 件でも Needs work にする。コミット前ゲートとして「このままコミットしてよいか」の指針）
 **総合評価**: X/10 点
-**レビュー構成**: 組み込みのレビュー（/code-review high・{range: <base>...HEAD | 既定 | パス N 件}）+ 仕様整合 {1 体|なし} + コメント整合 {1 体|なし} + コメント推敲 {1 体|なし} + Markdown 推敲 {1 体|なし}{`--focus` / `--exclude` に組み込みに効かない語彙内の値があった回は末尾に `（--focus / --exclude の <値> は組み込みのレビューには効かない）`}
+**レビュー構成**: 組み込みのレビュー（/code-review high・{range: <base>...HEAD | 既定 | パス N 件}）+ 仕様整合 {1 体|なし} + コメント整合 {1 体|なし} + 規約整合 {1 体|なし} + コメント推敲 {1 体|なし} + Markdown 推敲 {1 体|なし}{`--focus` / `--exclude` に組み込みに効かない語彙内の値があった回は末尾に `（--focus / --exclude の <値> は組み込みのレビューには効かない）`}
 **組み込みのレビュー**: {起動した回: `返った N 件（important a / pre_existing b / nit c）→ 外した x 件・下げた y 件`（仕様ソースが無い回は `→ スコープの判定: 仕様ソースなし`） | 起動しなかった回: `起動していない（<理由: delta が空 / 起動し直しても失敗（skill-error・unparsed・agent の失敗）>）`}（失敗した回は総合判定を Needs work にする。Step 4 の 4.3）
 **範囲**: {`--since` を渡した回: `delta（N ファイル・M 行 / 起点 <tree の先頭 8 桁>）` | `diff 全体（<縮退の理由>）`。`--since` が無く Step 2.3 の `pushed_skipped` が 1 以上（0 として扱った回を除く）か `default_base_differs` が `0` 以外の回か `--staged` の回: `diff 全体`。どれでもない回はこの行を省く}{target を省いて組み込みを起動した回（`builtin_target_mode=default` か、Step 3 で `paths` から既定に落とした回）だけ、`pushed_skipped` が 1 以上（Step 2 で 0 として扱った回を除く）なら `。組み込みのレビュー: push 済みの N commit は見ていない` を、`default_base_differs` が `1` なら `。組み込みのレビュー: origin の既定ブランチからの差を見た（base と起点が違う）` を、`unknown` なら `。組み込みのレビュー: origin/HEAD が無く、組み込みが見た起点を確かめられない` を後ろに足す。`--since` の回に Step 3 で `paths` から既定に落とした回は、delta の記述を残して `。組み込みのレビュー: パスを渡せず既定の範囲で見た` を後ろに足す。`--staged` の回は `。組み込みのレビュー: staged 以外（未ステージ・コミット済み）も見た` を後ろに足す}（GitHub issue #313・#691。縮退の理由は `fallback=` の値を `--staged と併用` / `起点が tree の ID でない` / `起点の tree を引けない` / `--prior-findings を読めない` / `delta を取れない` / `PR のレビュー` と書く。呼び出し元はこの行の有無で code-review が `--since` を知る版かを見分ける）
 **指摘件数**: BLOCKER N 件 / CRITICAL N 件 / MAJOR N 件 / MINOR N 件
 **前回の指摘への修正**: {Step 1 で `## prior-fixes` が出た回: `N 箇所を確認対象に戻した（観点: <キー>, …）` | 出なかった回はこの行を省く}{4 列目に `直し残し:` のある行があれば、すぐ下に 1 問題 1 行で `- 直し残し: …` を足す。書式と分け方は prior-fixes-guide.md の 1 節（GitHub issue #755）}（GitHub issue #298。絞り込んだ回でも、前回の指摘で入れた修正を見たかが読み手に見えるように）
 **仕様整合**: {spec-compliance を起動した回: `<仕様ソース>`（Issue / session-context / knowledge / `--spec` / repo の仕様書 N 件（diff が触った M 件））と照合し、仕様違反 N 件（うち文書への未反映 K 件） | 起動しなかった回: Step 2.1 の plan から写す — `spec_source	none` なら `仕様ソースなし`、`--exclude` に `spec-compliance` がある回か `--focus` に無い回は `--focus / --exclude で対象外`、delta が空で前回の対象にも無い回は `delta が空・前回の対象なし`}（spec-compliance の結論を 1 行で。起動の有無が読み手に見えないと、指摘 0 件が「仕様どおり」と読まれる）
 **コメント整合**: {comment-accuracy を起動した回: `コードとコメントの食い違い N 件`（N は報告した件数） | 起動しなかった回: Step 2.2 の `skip_reason` から写す — `no-signal` なら `コメントの変更も挙動の変更も無い`、`scope` なら `--focus / --exclude で対象外`、`no-delta` なら `delta が空・前回の対象なし`}（GitHub issue #701。コメント推敲は文面だけを見るので、食い違いを見たかはこの行で分かる）
+**規約整合**: {書式は `rule-docs-guide.md` の 6 節。`skip_reason` が `scope` か `no-delta` か空なら、下の `rule` の有無によらず、その値の文を書く。`rule` も `unknown` も無かった回は、上から見て最初に当たった文を書く — `changed` に `削除` の行がある: `起動していない（この変更が規約の文書を消したか移した: <path>）` / `dropped` の行がある: `起動していない（CLAUDE.md が指す規約に、この変更と照合できるものが無い: <path>（<理由>））` / どちらも無い: `起動していない（CLAUDE.md が規約の文書を指していない）`、`skip_reason` が空の回は `判定できず（⚠️ 欠損観点）`、`scope` なら `--focus / --exclude で対象外`、`no-delta` なら `delta が空・前回の対象なし`}（GitHub issue #774）
 
 ### 🚨 BLOCKER 指摘
 
@@ -59,7 +60,7 @@
 {組み込みが `pre_existing` で返した指摘を 1 件 1 行で並べる（Step 4 の 4.1）。番号も `ファイル:` も書かない（指摘として集計され、feature-dev のパーサにも拾われる）。0 件なら見出しごと省く}
 - src/legacy.ts:120 タイムアウトの値を秒とミリ秒で取り違えている — 再試行が 1000 倍遅れる
 
-### 🚫 スコープで外した・下げた組み込みの指摘
+### 🚫 スコープで外した・下げた指摘
 {Step 4 の 4.2 で外した・下げた指摘を 1 件 1 行で並べる。`[severity:` と `ファイル:` の字面を書かない。0 件なら見出しごと省く}
 - src/export.ts:44 CSV の列順が旧版と違う — 外した: Issue が CSV の互換を後の PR に回している（.claude/issues/x/ISSUE-12.md:31）
 
@@ -67,13 +68,14 @@
 - builtin-review: 起動し直しても unparsed → 組み込みのレビューの指摘は 0 件ではなく未検査（総合判定は Needs work）
 - spec-compliance: agent がエラーで終了 → 仕様との食い違いは未検査
 - comment-accuracy: agent がエラーで終了 → コードとコメントの食い違いは未検査
+- claude-md-compliance: 規約の文書の抽出に失敗（<理由>） → CLAUDE.md が指す規約との食い違いは未検査
 
 ### 🔎 閾値未満の候補
 {**報告が 4 バケツすべて 0 件 かつ `below_threshold_counts` の合計が 1 件以上の回だけ出す**（それ以外は見出しごと省略）。件数だけ返った閾値未満は 🔁 付録に載らないので、この 1 行が無いと「何も見つからなかった回」と区別がつかない → scoring-guide.md `### 閾値未満の件数通知`}
 - 報告閾値 {実効 `review_severity_threshold`} 未満の候補が N 件あります（CRITICAL a / MAJOR b / MINOR c。本文は reviewer が書いていないため省略）。見る場合は `review_severity_threshold` を下げて再実行してください
 
 ### 🔁 報告閾値を割った指摘（参考・人間が覆せる）
-{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。**経路（加減算 / 最初から閾値未満 / Step 4 の 4.2 でスコープにより下げた組み込みの nit）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
+{reviewer が `#### 指摘事項` に列挙した指摘が報告マトリクスを通過しなかった場合に載る（総括・related-observations の記述からは起こさない）。**経路（加減算 / 最初から閾値未満 / Step 4 の 4.2 でスコープにより下げた指摘）を問わず記録し、severity 別の扱いは正本に従う** → scoring-guide.md `## 報告閾値を割った指摘の記録`。0 件なら省略}
 - [調整前: confidence XX / severity MAJOR] xxx の指摘
   ファイル: path/to/file:行番号
   脱落理由: <加減算: 規則名> — confidence XX → YY ／ <調整なし: reviewer の値のまま閾値未満> ／ <スコープ: Issue の決定と矛盾して起きない（Issue の file:line）>

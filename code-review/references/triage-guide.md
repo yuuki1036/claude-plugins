@@ -2,7 +2,7 @@
 
 Phase 0 はレビュー実行前にメインコンテキストで diff を分析し、エージェント構成を動的に決定するフェーズ。
 
-> **review の Phase 0（Stage 0〜2）は GitHub issue #712 で起動しなくなった**（self-review は #691）。どちらの skill も中核は組み込みの `/code-review high` で、観点別の構成を決めない。今の手順が引くのは `## 3` の観点判定表の comment-accuracy の行（コメント整合の起動条件）と、`### 6.2` の規模帯（payload の `size_tier`）、`## 2.6` の review の種類（payload の `review_kinds`）だけ。残りの節は `scripts/plan-reviewers.sh`（今は仕様ソースを探すのに使う）と `scripts/lib/reviewer_plan.py` が複製している表の正本として残している。
+> **review の Phase 0（Stage 0〜2）は GitHub issue #712 で起動しなくなった**（self-review は #691）。どちらの skill も中核は組み込みの `/code-review high` で、観点別の構成を決めない。今の手順が引くのは `## 3` の観点判定表の comment-accuracy の行（コメント整合の起動条件）と、`### 6.2` の規模帯（payload の `size_tier`）、`## 2.6` の review の種類（payload の `review_kinds`）だけ。`claude-md-compliance` の reviewer は GitHub issue #774 から再び起動するが、条件は `## 3` の表ではなく `rule-docs-guide.md` にある。残りの節は `scripts/plan-reviewers.sh`（今は仕様ソースを探すのに使う）と `scripts/lib/reviewer_plan.py` が複製している表の正本として残している。
 
 **本ファイルは Phase 0（Stage 0〜2 のエージェント構成決定）で必要な範囲だけを持つ。** 動的ラウンド（meta-reviewer / 冷や読み skeptic / 反証レイヤー。Round 2 は起動しない / #655）の起動ゲートは `design-notes/triage-dynamic-gates.md` に切り出してあり、**そのフェーズの起動可否を判断する段になってから Read する**。実行手順は `design-notes/orchestration-dynamic-rounds.md`、設計判断の履歴は `design-notes/`。節番号は分割前のものを維持している。
 

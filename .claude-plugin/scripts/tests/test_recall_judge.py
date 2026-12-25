@@ -183,7 +183,7 @@ class ParseReport(unittest.TestCase):
                 "### 🗂 既存の問題（この diff より前からある問題・severity 対象外・Step 7 では直さない）",
                 "- src/legacy.ts:120 タイムアウトの値を秒とミリ秒で取り違えている — 再試行が遅れる",
                 "",
-                "### 🚫 スコープで外した・下げた組み込みの指摘",
+                "### 🚫 スコープで外した・下げた指摘",
                 f"- {TSX}:51 InputError で閉じない — 外した: Issue が後の PR に回している",
             ]
         )

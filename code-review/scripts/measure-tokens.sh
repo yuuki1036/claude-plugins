@@ -163,7 +163,8 @@ outside_ids = set()
 agent_role = {}
 ROLE_TEMPLATES = (("/references/prompts/builtin-review.md", "builtin-wrapper"),
                   ("/references/prompts/focus/spec-compliance.md", "spec-compliance"),
-                  ("/references/prompts/focus/comment-accuracy.md", "comment-accuracy"))
+                  ("/references/prompts/focus/comment-accuracy.md", "comment-accuracy"),
+                  ("/references/prompts/focus/claude-md-compliance.md", "claude-md-compliance"))
 # sub 側の Agent / Skill の tool_use id -> 発行した subagent transcript。組み込みの fork が起動した孫を
 # 部分木へ寄せるのに使う
 sub_tool_owner = {}
@@ -858,14 +859,14 @@ models_out = {
 
 # ---- 層ごとの内訳（`layers` / GitHub issue #691）-------------------------------------
 # self-review と review の中核は、包む agent（`builtin-wrapper`）が組み込みの `/code-review` を呼ぶ手順になった（#691・#712）。
-# 組み込み（fork とその孫）・包む agent・spec-compliance と comment-accuracy（#701）の reviewer の usage と所要を分けて出す。
+# 組み込み（fork とその孫）・包む agent・各 reviewer（`_LAYER_OF_ROLE`）の usage と所要を分けて出す。
 # usage の重複除去は上と同じ message.id 単位で、同じキーが部分木と外の両方にあれば外（最初に見た外の
 # ファイル）に帰属させる。所要は層に帰属した usage 行の時刻の幅（外に帰属したキーは持ち主のファイルの行だけ）
 LAYERS_SCHEMA = 1
 _LAYER_OF_ROLE = {"builtin-wrapper": "wrapper", "spec-compliance": "spec_compliance",
-                  "comment-accuracy": "comment_accuracy"}
+                  "comment-accuracy": "comment_accuracy", "claude-md-compliance": "claude_md_compliance"}
 _layer_use = {k: {"turns": 0, "out": 0, "cw": 0, "cr": 0, "inp": 0, "t0": None, "t1": None}
-              for k in ("builtin", "wrapper", "spec_compliance", "comment_accuracy")}
+              for k in ("builtin", "wrapper", "spec_compliance", "comment_accuracy", "claude_md_compliance")}
 for agg in usage_by_msg.values():
     if not agg["side"]:
         continue  # mutation-ok: 最初のファイルが main で役を持たず、下の `_layer is None` が読み飛ばす
@@ -905,6 +906,7 @@ _builtin_files = [f for f in sub_first if f in builtin_tree]
 _wrapper_files = [f for f in sub_first if file_role.get(f) == "builtin-wrapper"]
 _spec_files = [f for f in sub_first if file_role.get(f) == "spec-compliance"]
 _ca_files = [f for f in sub_first if file_role.get(f) == "comment-accuracy"]
+_cmd_files = [f for f in sub_first if file_role.get(f) == "claude-md-compliance"]
 # 起動し直した回は、読めた戻り値のうち最後に呼んだものを採る（包む agent はそれを返している）
 _readable = sorted((ts or "", sid) for sid, ts in skill_calls.items() if skill_counts.get(sid) is not None)
 _returned_counts = skill_counts[_readable[-1][1]] if _readable else None
@@ -920,6 +922,7 @@ layers_out = {
                     models=_union(file_models, _wrapper_files)),
     "spec_compliance": _layer_out("spec_compliance", _spec_files),
     "comment_accuracy": _layer_out("comment_accuracy", _ca_files),
+    "claude_md_compliance": _layer_out("claude_md_compliance", _cmd_files),
 }
 
 # **機械可読モード**（GitHub issue #126）: publish-review-event.sh が review の publish 時に
@@ -1019,7 +1022,7 @@ if os.environ.get("AS_JSON") == "1":
         "agent_prompts": {"total": len(agent_prompts),
                           "handwritten": sum(1 for v in agent_prompts.values() if v)},
         # 層ごとの usage・所要・CC の版・モデル（issue #691）。publish が self-review と review の payload の
-        # `builtin_run` / `spec_run` / `comment_accuracy_run` に載せる
+        # `builtin_run` / `spec_run` / `comment_accuracy_run` / `claude_md_compliance_run` に載せる
         "layers": layers_out,
     }, ensure_ascii=False, separators=(",", ":")))
     sys.exit(0)

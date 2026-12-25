@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @1b8745f4 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @e8305e26 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#1 @87fb6a36 -->
 ### 1. PR の取得と前提確認
 
@@ -40,7 +40,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-pr-context.sh" <PR番号> --save
 
 出力された**パスを控える**（以降 reviewer へ渡す。シェル変数は Bash 呼び出し間で消えるので実パスを使う）。
 
-保存後、**メインコンテキストでも 1 回だけ Read する**（Step 5 の 5.4 で組み込みの指摘を PR の会話と照らすため。仕様整合・コメント整合の reviewer は各自が同じファイルを読む）。スクリプトは PR 説明 / issue コメント / レビューサマリ / 行単位 review コメント（返信チェーン込み）を構造化 markdown で出力する。
+保存後、**メインコンテキストでも 1 回だけ Read する**（Step 5 の 5.4 で組み込みの指摘を PR の会話に照らすため。仕様整合・コメント整合・規約整合の reviewer は各自が同じファイルを読む）。スクリプトは PR 説明 / issue コメント / レビューサマリ / 行単位 review コメント（返信チェーン込み）を構造化 markdown で出力する。
 
 `FATAL:` で終了した場合は **ExitWorktree して理由を報告し終了**する（PR コンテキスト無しでは re-flag 判定ができない）。書込のみ失敗した場合（ディスク・権限）は `--save` を外して標準出力に流し直し、**インライン注入にフォールバック**する（レビュー本体はブロックしない）。
 

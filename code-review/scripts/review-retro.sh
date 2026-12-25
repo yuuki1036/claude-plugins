@@ -739,8 +739,11 @@ def pct(part, whole):
 # `no-signal` は comment-accuracy の reviewer（`comment_accuracy` / #701。コメントの変更も挙動の変更も無い回）と
 # コメント推敲（`comment_polish` / #717。コメントの変更が無い回）の値。`no-code-file` はコメント推敲だけの値で、
 # 変更が md だけの回
+# `no-rule-docs` / `not-rules` は規約整合（`claude_md_compliance` / #774）の値。照合できる規約の文書が
+# 無かった回（指していない・変更ファイルに当たらない・候補がどれも規約でない）
 OUT_OF_SCOPE_SKIPS = {"effort", "config", "emergency", "scope", "scope-rereview",
-                      "no-md-prose", "embed", "not-installed", "builtin", "no-signal", "no-code-file"}
+                      "no-md-prose", "embed", "not-installed", "builtin", "no-signal", "no-code-file",
+                      "no-rule-docs", "not-rules"}
 
 report, signals = [], []
 
@@ -1452,7 +1455,7 @@ def layer_stats(field, schema_key, min_schema, value_of=None, major_only_of=None
     返した内訳を effort 帯ごとに `major_only` へ合算する。
 
     `run_value_of` は層のオブジェクトの外（payload 全体）から価値を測る関数で、渡せば `value_of` の代わりに使う。
-    層のオブジェクトが件数を持たない層（comment-accuracy は `finding_ledger` で数える / #701）が渡す。
+    層のオブジェクトが件数を持たない層（comment-accuracy と claude-md-compliance は `finding_ledger` で数える / #701・#774）が渡す。
     """
     if value_of is None:
         value_of = lambda d: num(d.get("findings_added")) or 0  # noqa: E731
@@ -1627,13 +1630,19 @@ meta = layer_stats("meta_reviewer", "gate_schema", 4)
 # 測定不能なので価値に数えない）
 md_polish = layer_stats("md_polish", "gate_schema", 1,
                         value_of=lambda d: num(d.get("suggested")) or 0)
-# comment-accuracy の reviewer（self-review は #701、review は #712 から）。価値は「focus が comment-accuracy の指摘を報告した」。
+# reviewer の層。価値は「`focus` の指摘を本文で報告した」。
 # 層のオブジェクトは件数を持たないので、`finding_ledger` の要素で数える（`report` が `body` のもの）
-comment_accuracy = layer_stats(
-    "comment_accuracy", "gate_schema", 1,
-    run_value_of=lambda p: sum(1 for r in (p.get("finding_ledger") or [])
-                               if isinstance(r, dict) and r.get("focus") == "comment-accuracy"
-                               and r.get("report") == "body"))
+def _ledger_layer(field, focus):
+    return layer_stats(field, "gate_schema", 1,
+                       run_value_of=lambda p: sum(1 for r in (p.get("finding_ledger") or [])
+                                                  if isinstance(r, dict) and r.get("focus") == focus
+                                                  and r.get("report") == "body"))
+
+
+# コメント整合の reviewer（self-review は #701、review は #712 から）
+comment_accuracy = _ledger_layer("comment_accuracy", "comment-accuracy")
+# CLAUDE.md が指す規約の文書と照合する reviewer（#774）
+claude_md_compliance = _ledger_layer("claude_md_compliance", "claude-md-compliance")
 # コメント推敲の専任 agent（self-review のみ / #717）。`gate_schema` の無い旧版の回（1 と読む）は理由の契約を持たないので版で落とす
 comment_polish = layer_stats("comment_polish", "gate_schema", 2,
                              value_of=lambda d: num(d.get("suggested")) or 0)
@@ -1677,8 +1686,9 @@ n_agents_nested_marker = gap_counts.pop("agents-nested", 0)
 # 組み込みの層の 2 つも欠測ではなく手順外（#691。中核の飛ばしと、戻り値の件数の書き換え）。
 # 外す理由は `agents-abandoned` と同じ 2 つ。シグナルは下の専用の判定が出し、生の件数は `--json` の `builtin_deviation` に残す
 n_builtin_deviation = {g: gap_counts.pop(g, 0) for g in ("builtin-not-invoked", "builtin-relay-mismatch")}
-# コメント整合の起動の申告の食い違い（#701）も同じ理由で外す（申告の誤りで、欠測ではない）
+# コメント整合（#701）と規約整合（#774）の起動の申告の食い違いも同じ理由で外す（申告の誤りで、欠測ではない）
 n_ca_mismatch = gap_counts.pop("comment-accuracy-mismatch", 0)
+n_cmd_mismatch = gap_counts.pop("claude-md-compliance-mismatch", 0)
 # **付録・報告件数の上限超え（#248）も欠測ではなく契約 (a) の違反**なので、同じ理由で外す
 # （「欠測が N%」という呼称が誤りになり、既存データの約半数で上位 2 件枠を占有する）。
 # 上限超えは「検出 → 報告の内訳」が payload から再計算して層ごとに出す（旧版の回にも効く）。
@@ -1810,14 +1820,27 @@ n_builtin_era = sum(1 for e in events
                     and (isinstance(e["p"].get("builtin_review"), dict) or isinstance(e["p"].get("builtin_run"), dict)
                          or any(str(g).startswith("payload:builtin_review")
                                 for g in (e["p"].get("measurement_gaps") or []))))
-# `payload:comment_accuracy*` の分母。#701 より前の self-review と #712 より前の review では立ちようがないので、
-# `comment_accuracy` か `comment_accuracy_run` を持つ回と、`comment_accuracy` を落とした gap を持つ回だけを数える
-n_comment_accuracy_era = sum(1 for e in events
-                             if _builtin_core(e)
-                             and (isinstance(e["p"].get("comment_accuracy"), dict)
-                                  or isinstance(e["p"].get("comment_accuracy_run"), dict)
-                                  or any(str(g).startswith("payload:comment_accuracy")
-                                         for g in (e["p"].get("measurement_gaps") or []))))
+def _layer_era(field):
+    """`payload:<field>*` の分母。層が入る前の回では gap が立ちようがないので、`<field>` か `<field>_run` を持つ回と、
+    `<field>` を落とした gap を持つ回だけを数える（comment_accuracy は #701・#712、claude_md_compliance は #774）."""
+    return sum(1 for e in events
+               if _builtin_core(e)
+               and (isinstance(e["p"].get(field), dict) or isinstance(e["p"].get(field + "_run"), dict)
+                    or any(str(g).startswith("payload:" + field) for g in (e["p"].get("measurement_gaps") or []))))
+
+
+def _layer_judged(field):
+    """起動の申告の食い違いの分母。publish が突き合わせられた回（`<field>` の `fired` を読めて、`<field>_run` が
+    あり、窓が `since-t0`）だけ。それ以外の回では gap が立ちようがない."""
+    return sum(1 for e in events
+               if _builtin_core(e)
+               and isinstance(e["p"].get(field + "_run"), dict)
+               and isinstance((e["p"].get(field) or {}).get("fired"), bool)
+               and isinstance(e["p"].get("tokens"), dict) and e["p"]["tokens"].get("window") == "since-t0")
+
+
+n_comment_accuracy_era = _layer_era("comment_accuracy")
+n_claude_md_era = _layer_era("claude_md_compliance")
 # `payload:comment_polish*` の分母。この gap は `gate_schema` を注入する版（#717）からしか立たない。計測ストアの同期が
 # `gate_schema` を落とした回も数えられるよう、`skip_reason` の値でも見分ける。旧版にも契約外の理由
 # （`rereview` など）を書いた回があるので、キーの有無では見分けない
@@ -1829,14 +1852,8 @@ n_comment_polish_era = sum(1 for e in events
                                         and e["p"]["comment_polish"]["skip_reason"] in COMMENT_POLISH_REASONS)))
                            or any(str(g).startswith("payload:comment_polish")
                                   for g in (e["p"].get("measurement_gaps") or [])))
-# `comment-accuracy-mismatch` の分母。publish が突き合わせられた回（`comment_accuracy` の `fired` を読めて、
-# `comment_accuracy_run` があり、窓が `since-t0`）だけ。それ以外の回では gap が立ちようがない
-n_comment_accuracy_judged = sum(
-    1 for e in events
-    if _builtin_core(e)
-    and isinstance(e["p"].get("comment_accuracy_run"), dict)
-    and isinstance((e["p"].get("comment_accuracy") or {}).get("fired"), bool)
-    and isinstance(e["p"].get("tokens"), dict) and e["p"]["tokens"].get("window") == "since-t0")
+n_comment_accuracy_judged = _layer_judged("comment_accuracy")
+n_claude_md_judged = _layer_judged("claude_md_compliance")
 # `builtin-relay-mismatch` の分母。publish が突合した回（`builtin_run.relay_compared` が真）だけ。
 # `relay_compared` を持たない旧版の回は、包む agent が ok を返し（`fired` が真）、payload の
 # `returned` を読めた回で代える（transcript 側の件数を読めなかった回も入るので、率は低めに出る）
@@ -2262,6 +2279,10 @@ def gap_denom(g):
         return n_comment_polish_era
     if g == "comment-accuracy-mismatch":  # publish が突き合わせられた回だけ（#701）
         return n_comment_accuracy_judged  # mutation-ok: この種類は欠測の判定の前に gap_counts から外してあり、ここへ来ない
+    if g.startswith("payload:claude_md_compliance"):  # #774 以降の回だけ
+        return n_claude_md_era
+    if g == "claude-md-compliance-mismatch":  # publish が突き合わせられた回だけ（#774）
+        return n_claude_md_judged
     if g == "builtin-not-invoked":     # transcript を引けた、中核が組み込みの回だけ（#691・#712）
         return n_builtin_judged
     if g.startswith("payload:builtin_review"):  # 中核が組み込みになった後の回すべて（#691・#712）
@@ -2343,6 +2364,13 @@ def gap_hint(g):
     if g.startswith("payload:comment_accuracy"):
         return ("publish 節（self-review は Step 6.4、review は Step 7 の締めフロー 4）の `comment_accuracy` の記述漏れ。"
                 "**起動しなかった回も** `fired: false` と `skip_reason`（self-review は Step 2.2、review は Step 3）で入れる（#701・#712）")
+    if g.startswith("payload:claude_md_compliance"):
+        return ("publish 節（self-review は Step 6.4、review は Step 7 の締めフロー 4）の `claude_md_compliance` の記述漏れ。"
+                "**起動しなかった回も** `fired: false` と `skip_reason`（rule-docs-guide.md の表の値）で入れる。"
+                "`missing_coverage` に `claude-md-compliance` がある回は記述漏れではなく、`triage-signals.sh` か規約の文書の抽出（`rule_links.py`）の失敗（#774）")
+    if g == "claude-md-compliance-mismatch":
+        return ("publish で `claude_md_compliance.fired` を、実際に起動したか（self-review は Step 3、review は Step 4）に合わせて書く"
+                "（起動していないのに真、起動したのに偽 / #774）")
     if g.startswith("payload:comment_polish"):
         return ("self-review の publish 節（Step 6.4）の `comment_polish` の記述漏れ。**起動しなかった回も** "
                 "`fired: false` と `skip_reason`（Step 2.2 の表の値）で入れる（#717）")
@@ -2442,10 +2470,12 @@ for g, cnt in n_builtin_deviation.items():
     d = gap_denom(g)
     if d >= GAP_MIN_N and pct(cnt, d) >= GAP_RATIO:
         signals.append("組み込みの層の手順外 `%s` が %.0f%%（%d/%d）。%s" % (g, pct(cnt, d), cnt, d, gap_hint(g)))
-if n_comment_accuracy_judged >= GAP_MIN_N and pct(n_ca_mismatch, n_comment_accuracy_judged) >= GAP_RATIO:
-    signals.append("コメント整合の起動の申告の食い違い `comment-accuracy-mismatch` が %.0f%%（%d/%d）。%s"
-                   % (pct(n_ca_mismatch, n_comment_accuracy_judged), n_ca_mismatch, n_comment_accuracy_judged,
-                      gap_hint("comment-accuracy-mismatch")))
+for _label, _gap, _cnt, _judged in (
+        ("コメント整合", "comment-accuracy-mismatch", n_ca_mismatch, n_comment_accuracy_judged),
+        ("規約整合", "claude-md-compliance-mismatch", n_cmd_mismatch, n_claude_md_judged)):
+    if _judged >= GAP_MIN_N and pct(_cnt, _judged) >= GAP_RATIO:
+        signals.append("%sの起動の申告の食い違い `%s` が %.0f%%（%d/%d）。%s"
+                       % (_label, _gap, pct(_cnt, _judged), _cnt, _judged, gap_hint(_gap)))
 # **一括発行の規約違反は欠測と別枠で出す**（#192）。`measurement_gaps` に積まれるだけで
 # 計測は取れており、「計測が取れなかった」と「規約が守られなかった」では読む人の次の一手が
 # 違う。**上の上位 2 件枠とも競合させない** — 枠から溢れると是正先ごと消える。
@@ -2703,7 +2733,8 @@ if as_json:
                            "verification": fl_verification, "agreement": fl_agreement},
         "recall_skeptic": skeptic, "meta_reviewer": meta,
         "adversarial_verify": adversarial,
-        "md_polish": md_polish, "comment_accuracy": comment_accuracy, "comment_polish": comment_polish,
+        "md_polish": md_polish, "comment_accuracy": comment_accuracy,
+        "claude_md_compliance": claude_md_compliance, "comment_polish": comment_polish,
         "round2_fired": round2_fired, "round2_scope": len(round2_scope),
         "round2_dropped_rereview": round2_dropped_rereview,
         "tokens": {"n": len(tok_rows), "n_raw": len(tok_raw),
@@ -2734,6 +2765,7 @@ if as_json:
                               "relay_mismatch": n_builtin_deviation["builtin-relay-mismatch"],
                               "judged": n_builtin_judged, "relay_judged": n_builtin_relay_judged},
         "comment_accuracy_deviation": {"mismatch": n_ca_mismatch, "judged": n_comment_accuracy_judged},
+        "claude_md_compliance_deviation": {"mismatch": n_cmd_mismatch, "judged": n_claude_md_judged},
         # **判定できた回の数を出す**（#207）。分母が小さいうちは ⚠️ が出ないので、
         # 出ないことを「該当なし」と読ませないために母数そのものを見せる
         "fleet_span": {"judged": n_fleet_span_judged, "conflict": n_fleet_span_conflict},
@@ -3176,11 +3208,15 @@ if md_polish["n_raw"]:   # review だけの母集団では出さない（self-re
 if comment_accuracy["n_raw"]:
     print("  - コメント整合（#701・#712）: 起動 %d/%d 回（指摘を報告 %d 回）"
           % (comment_accuracy["fired"], comment_accuracy["n"], comment_accuracy["valuable"]))
+if claude_md_compliance["n_raw"]:
+    print("  - 規約整合（#774）: 起動 %d/%d 回（指摘を報告 %d 回）"
+          % (claude_md_compliance["fired"], claude_md_compliance["n"], claude_md_compliance["valuable"]))
 if comment_polish["n_raw"] > comment_polish["dropped_schema"]:   # 理由を持たない旧版の回だけなら出さない
     print("  - コメント推敲（self-review のみ / #717）: 起動 %d 回（提案あり %d 回）"
           % (comment_polish["fired"], comment_polish["valuable"]))
 for name, st in (("skeptic", skeptic), ("meta", meta), ("反証", adversarial),
-                 ("md 推敲", md_polish), ("コメント整合", comment_accuracy), ("コメント推敲", comment_polish)):
+                 ("md 推敲", md_polish), ("コメント整合", comment_accuracy),
+                 ("規約整合", claude_md_compliance), ("コメント推敲", comment_polish)):
     if st["dropped_schema"] or st["dropped_scope"] or st["dropped_unrecorded"] or st["dropped_rereview"]:
         print("  - %s 母集団: 全 %d 件 → 判定対象 %d 件（版マーカー %s>=%d で除外 %d / "
               "設計上非該当で除外 %d / 発火記録の欠落で除外 %d / 再レビュー・delta で除外 %d）"
@@ -3627,6 +3663,9 @@ else:
     if n_ca_mismatch:
         print("  - コメント整合の起動の申告の食い違い: %d 件（突き合わせた %d 件中）（欠測ではない）"
               % (n_ca_mismatch, n_comment_accuracy_judged))
+    if n_cmd_mismatch:
+        print("  - 規約整合の起動の申告の食い違い: %d 件（突き合わせた %d 件中）（欠測ではない）"
+              % (n_cmd_mismatch, n_claude_md_judged))
     # **補完の待ち行を出し分ける**（issue #161）。「フィールドを持つ回が 0」（旧版のみ）と
     # 「持っているが 1 件も補完していない」（打点が守られた or 補完条件を満たさなかった）は
     # 別の状態で、潰すと「補完機構が入っているのに効いていない」を見逃す

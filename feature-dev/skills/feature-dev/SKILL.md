@@ -82,7 +82,7 @@ Summary:
 - `xhigh`: Multi-explorer (≤5), multi-architect (≤3).
 - `max`: Full upper bounds — explorer ≤6, architect ≤3.
 
-Phase 6 review composition is not decided here: self-review runs a fixed set (the wrapped built-in `/code-review`, plus spec-compliance and polish agents when their conditions hold) that does not follow `${CLAUDE_EFFORT}` (#655 / #691).
+Phase 6 review composition is not decided here: self-review runs a fixed set (the wrapped built-in `/code-review`, plus the spec-compliance, comment-accuracy, and claude-md-compliance reviewers and the polish agents when their conditions hold) that does not follow `${CLAUDE_EFFORT}` (#655 / #691).
 
 ## Cost×Precision Pipeline Principles (adopted / dropped)
 

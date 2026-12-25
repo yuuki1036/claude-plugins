@@ -118,15 +118,15 @@ Phase 4 で architect を起動する前に、メインコンテキストが con
 | `xhigh` | 5 | 3 | 多角的検証 |
 | `max` | 6 | 3 | 上限まで使い、深掘り優先 |
 
-Phase 6 のレビューの構成は self-review が持つ（組み込みの `/code-review` を包む agent と、条件を満たしたときの仕様整合・コメント整合・推敲。体数の上限も実行時 effort との連動も無い / #655・#691）。
+Phase 6 のレビューの構成は self-review が持つ（組み込みの `/code-review` を包む agent と、条件を満たしたときの仕様整合・コメント整合・規約整合・推敲。体数の上限も実行時 effort との連動も無い / #655・#691）。
 
 ## 6. Phase 6 のレビューの構成は code-review の self-review に任せる
 
-Phase 1.7 はレビューの構成を決めない。Phase 6 の self-review は `--focus` を付けずに呼び、構成は self-review が決める（組み込みを包む agent が必須で、仕様整合・コメント整合・コメント推敲・Markdown 推敲は条件を満たしたときだけ。Markdown 推敲は `--embed` では起動しない / self-review の step-2.md 2.2）。
+Phase 1.7 はレビューの構成を決めない。Phase 6 の self-review は `--focus` を付けずに呼び、構成は self-review が決める（組み込みを包む agent が必須で、仕様整合・コメント整合・規約整合・コメント推敲・Markdown 推敲は条件を満たしたときだけ。Markdown 推敲は `--embed` では起動しない / self-review の step-2.md 2.2）。
 
-- **`--focus` を付けない理由**: self-review の `--focus` は組み込みのレビューには効かず、付けると `--focus` に含めなかった仕様整合・コメント整合・コメント推敲が外れる（GitHub issue #691・#701）。旧構成でも、付けると反証が `scope` でスキップされ、auto-fix 対象の CRITICAL が反証を通らずに残った（GitHub issue #283）
+- **`--focus` を付けない理由**: self-review の `--focus` は組み込みのレビューには効かず、付けると `--focus` に含めなかった仕様整合・コメント整合・規約整合・コメント推敲が外れる（GitHub issue #691・#701）。旧構成でも、付けると反証が `scope` でスキップされ、auto-fix 対象の CRITICAL が反証を通らずに残った（GitHub issue #283）
 - **feature-dev が持つ情報の渡し方**: BDD spec は `--spec=<path>` で渡す（self-review の plan が仕様ソースとして拾い、spec-compliance を起動する）。Issue ファイル・`.claude/session-context.md` は self-review 側が自分で読んで spec-compliance の起動条件に使う
-- **`--focus` はどの呼び出しでも付けない**。G-V ループの再レビュー（Section 10）は `--since` / `--prior-findings` で範囲を delta に絞り、組み込みの target は delta のパスと前回の対象のファイルになる（self-review の step-1.md / GitHub issue #313）。`--focus` で絞っても組み込みの範囲は変わらず、`--focus` に含めなかった仕様整合・コメント整合・コメント推敲が外れるだけになる
+- **`--focus` はどの呼び出しでも付けない**。G-V ループの再レビュー（Section 10）は `--since` / `--prior-findings` で範囲を delta に絞り、組み込みの target は delta のパスと前回の対象のファイルになる（self-review の step-1.md / GitHub issue #313）。`--focus` で絞っても組み込みの範囲は変わらず、`--focus` に含めなかった仕様整合・コメント整合・規約整合・コメント推敲が外れるだけになる
 
 ## 7. 出力フォーマット
 
@@ -207,7 +207,7 @@ Phase 5 (Implementation) に自動差し戻して修正を試行する点は変�
 | `CRITICAL && confidence < 90` | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Phase 6 Step 4 の 6. でまとめて直す（GitHub issue #658） |
 
-self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。`CRITICAL && confidence ≥ 90` の閾値で外れうるのは仕様整合の指摘だけ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたものを除いて auto-fix 対象になる（GitHub issue #691）。ただし行番号の無いものは、どの回もループに入れず `deferred` に回す（GitHub issue #703）。
+self-review 内部の confidence しきい値（BLOCKER は 60+、CRITICAL は 80+ で報告される）は v2.0.0 では尊重し、feature-dev 側で再フィルタしない。`CRITICAL && confidence ≥ 90` の閾値で外れうるのは仕様整合と規約整合の指摘だけ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたものを除いて auto-fix 対象になる（GitHub issue #691）。ただし行番号の無いものは、どの回もループに入れず `deferred` に回す（GitHub issue #703）。
 
 ### Regression 検知と delta
 

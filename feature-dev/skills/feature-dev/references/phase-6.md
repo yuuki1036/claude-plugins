@@ -1,15 +1,15 @@
 <!-- 正本依存（SSoT pin）。Phase 6 Step 4 の「範囲の行が無ければ旧版」と Phase 6.9 の `--since` / `--prior-findings` の渡し方は、code-review の self-review の Step 6（`skills/self-review/references/step-6.md`）「6. レポート出力」の範囲の行と prior-fixes-guide.md「4.」の形を要約したもの。正本が変わったら Step 4 と 6.9 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @3b606efb -->
+<!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @4560a810 -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @2abcf151 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @8dd3bf2d -->
 ## Phase 6: Quality Review
 
 **Goal**: `code-review:self-review` skill に委譲して品質ゲートを通し、致命指摘を Generator-Verifier ループで自動 fix する。ループの対象外の指摘は Step 4 でまとめて直す
 
 **モデル切り替えの停止点（Step 0 の前）**: 実行中のメインモデルが**現行世代の Opus より前の世代**（例: Opus 4.8 で実装した）なら、Phase 6 に入る前にここで止まり、次のメッセージを出してターンを終える。ユーザーの返信を待ってから Step 0 へ進む。現行世代（またはそれより上位）で動いているなら止まらず、何も出さずに Step 0 へ進む:
 
-> 🔀 **モデル切り替えポイント**: これから Phase 6（self-review）に入ります。self-review の、組み込みのレビューを包む agent・仕様整合とコメント整合の reviewer・コメント推敲の agent（どれも `opus` 指定）はメインモデルの世代に解決されるため、前の世代のままだと見落としが増えます（組み込みのレビュー自体の世代が包む側に従うかは確かめている途中です）。**現行世代の Opus へ切り替えてから**「続けて」と返信してください。このまま進める場合もそのまま返信で構いません。
+> 🔀 **モデル切り替えポイント**: これから Phase 6（self-review）に入ります。self-review の、組み込みのレビューを包む agent・仕様整合・コメント整合・規約整合の reviewer・コメント推敲の agent（どれも `opus` 指定）はメインモデルの世代に解決されるため、前の世代のままだと見落としが増えます（組み込みのレビュー自体の世代が包む側に従うかは確かめている途中です）。**現行世代の Opus へ切り替えてから**「続けて」と返信してください。このまま進める場合もそのまま返信で構いません。
 
 選択 UI（`AskUserQuestion`）ではなく通常メッセージで止めるのは、ユーザーがモデル選択を操作してから返信する必要があるため。
 
@@ -39,7 +39,7 @@ git diff HEAD 2>/dev/null > /tmp/feature-dev-final-diff.txt
 git diff --name-only HEAD 2>/dev/null > /tmp/feature-dev-final-files.txt
 ```
 
-**レビューの構成はここで選ばない。** 構成は self-review が決める（組み込みを包む agent が必須で、仕様整合・コメント整合・コメント推敲・Markdown 推敲は条件を満たしたときだけ / self-review の step-2.md 2.2・`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 6）。`--focus` は組み込みには効かず、付けると `--focus` に含めなかった仕様整合・コメント整合・コメント推敲が外れる。
+**レビューの構成はここで選ばない。** 構成は self-review が決める（組み込みを包む agent が必須で、仕様整合・コメント整合・規約整合・コメント推敲・Markdown 推敲は条件を満たしたときだけ / self-review の step-2.md 2.2・`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 6）。`--focus` は組み込みには効かず、付けると `--focus` に含めなかった仕様整合・コメント整合・規約整合・コメント推敲が外れる。
 
 ### Step 2: Invoke code-review:self-review
 
@@ -53,7 +53,7 @@ git diff --name-only HEAD 2>/dev/null > /tmp/feature-dev-final-files.txt
 
 self-review 内部の動き（詳細は `code-review:self-review` skill の Step ごとのファイル `skills/self-review/references/step-<番号>.md` 参照）:
 
-- Step 2 で構成を決める（組み込みを包む agent・仕様ソースがあれば仕様整合・コメントか挙動を変えた回はコメント整合・コメントを変えた回はコメント推敲。Markdown 推敲は `--embed` では起動しない。体数の上限も実行時 effort との連動も無い）
+- Step 2 で構成を決める（組み込みを包む agent・仕様ソースがあれば仕様整合・コメントか挙動を変えた回はコメント整合・CLAUDE.md が規約の文書を指す回は規約整合・コメントを変えた回はコメント推敲。Markdown 推敲は `--embed` では起動しない。体数の上限も実行時 effort との連動も無い）
 - Step 3 で一括発行する。組み込みは `/code-review high` で、包む agent が 1 回呼ぶ
 - Step 4 で組み込みの戻りを写す: important は CRITICAL / confidence 90、nit は MINOR / 80、pre_existing は「既存の問題」の節に送り、FINDINGS_JSON に入れない。仕様ソースがある回は、Issue の典拠を示せる指摘だけを外す・下げる
 - Step 5 で **2 軸スコアリング** (confidence 0-100 × severity BLOCKER/CRITICAL/MAJOR/MINOR)。組み込みの指摘はマトリクスと閾値だけを通す
@@ -82,7 +82,7 @@ self-review の出力を severity × confidence で auto-fix トリガーに変�
 | `CRITICAL && confidence < 90` | ループに入れず、Step 4 の 6. でまとめて直す |
 | `MAJOR` / `MINOR` (any confidence) | ループに入れず、Step 4 の 6. でまとめて直す |
 
-**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は confidence ≥ 90 閾値を維持して誤検知を防ぐ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたもの（self-review の step-4.md 4.2）を除いてループの対象に入る。このうち行番号の無いもの（self-review が `line: 0` で渡す）は、どの回もループに入れず `deferred` に回す（直す行も delta との距離も決まらない / GitHub issue #703）。confidence の閾値で外れるのは仕様整合の CRITICAL だけ。それ以外の報告された指摘はループに入れない。修正のたびに再レビューを回すと、その修正が次の回の新しい指摘になってループが収束しない（GitHub issue #310）。ただし直さずに残すと、self-review を直接起動した回（Step 7 が severity によらず全部直す / GitHub issue #589）より質が下がる。feature-dev から呼ばれた self-review 38 回で、MAJOR 7 件と MINOR 97 件が直されないまま残っていた（GitHub issue #658）。そこでループの後の Step 4 でまとめて直し、その修正は Phase 6.9 が差として拾って確かめる（回し直しの上限が 0 の `low` effort では self-review を回し直さない）。
+**Rationale**: BLOCKER は security/data-loss class なので confidence を問わず即修正。CRITICAL は confidence ≥ 90 閾値を維持して誤検知を防ぐ。組み込みの important は写し替えで CRITICAL / 90 になるので、self-review が Issue の典拠で外した・下げたもの（self-review の step-4.md 4.2）を除いてループの対象に入る。このうち行番号の無いもの（self-review が `line: 0` で渡す）は、どの回もループに入れず `deferred` に回す（直す行も delta との距離も決まらない / GitHub issue #703）。confidence の閾値で外れるのは仕様整合と規約整合の CRITICAL だけ。それ以外の報告された指摘はループに入れない。修正のたびに再レビューを回すと、その修正が次の回の新しい指摘になってループが収束しない（GitHub issue #310）。ただし直さずに残すと、self-review を直接起動した回（Step 7 が severity によらず全部直す / GitHub issue #589）より質が下がる。feature-dev から呼ばれた self-review 38 回で、MAJOR 7 件と MINOR 97 件が直されないまま残っていた（GitHub issue #658）。そこでループの後の Step 4 でまとめて直し、その修正は Phase 6.9 が差として拾って確かめる（回し直しの上限が 0 の `low` effort では self-review を回し直さない）。
 
 ループの初期化（`${CLAUDE_EFFORT}` → `max_iterations`）・実行・集計の読み方は `${CLAUDE_PLUGIN_ROOT}/references/review-loop.md` に従う。対象の選別・regression / budget の判定・2 回目以降に delta の外の対象を、どの回も行番号の無い対象を `deferred` に回すこと・範囲外の変更の集計は `scripts/gv-loop.py review` が持ち、Claude はその `action=` に従って Fix と再レビューを回す（GitHub issue #310）。再レビューには `review` が出す `since=` / `prior_findings=` を渡し、self-review は直前の修正からの delta を主に見る（GitHub issue #313）。2 回目以降で上限の回は、続けるかを利用者に聞く。`low` effort は `max_iterations=0` で Step 3 を skip し Step 4 へ直行する。
 

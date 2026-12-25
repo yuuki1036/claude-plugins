@@ -17,4 +17,4 @@ argument-hint: "[PR番号] [--emergency] [--reviewer-model <opus|sonnet>] (省�
 review スキルを使用して、指定されたPR（または現在のブランチに紐づくPR）のコードレビューを実行してください。
 
 引数が指定されている場合はそれをPR番号として使用してください。
-引数に `--reviewer-model <opus|sonnet>`（または `--reviewer-model=<値>`）が指定されている場合は、その値を PR 番号と読み違えず、仕様整合（spec-compliance）の reviewer だけをそのモデルで起動してください（既定は opus。組み込みを包む agent とコメント整合の reviewer は替えない / GitHub issue #674・#712）。値が opus か sonnet でなければ、レビューを始めずに「`--reviewer-model` は opus か sonnet」と伝えて止まってください。
+引数に `--reviewer-model <opus|sonnet>`（または `--reviewer-model=<値>`）が指定されている場合は、その値を PR 番号と読み違えず、仕様整合（spec-compliance）の reviewer だけをそのモデルで起動してください（既定は opus。組み込みを包む agent とコメント整合・規約整合の reviewer は替えない / GitHub issue #674・#712）。値が opus か sonnet でなければ、レビューを始めずに「`--reviewer-model` は opus か sonnet」と伝えて止まってください。

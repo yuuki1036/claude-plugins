@@ -1,6 +1,6 @@
 # code-review
 
-Claude Code 組み込みの `/code-review` を中核にしたコードレビュープラグイン。組み込みの指摘を severity × confidence の 2 軸スコアに写し、Issue・仕様との照合（spec-compliance）とコードとコメントの食い違い（comment-accuracy）を足して、報告マトリクスでフィルタする。
+Claude Code 組み込みの `/code-review` を中核にしたコードレビュープラグイン。組み込みの指摘を severity × confidence の 2 軸スコアに写し、Issue・仕様との照合（spec-compliance）、コードとコメントの食い違い（comment-accuracy）、CLAUDE.md が指す規約の文書との照合（claude-md-compliance）を足して、報告マトリクスでフィルタする。
 
 ## 含まれるスキル
 
@@ -8,20 +8,20 @@ Claude Code 組み込みの `/code-review` を中核にしたコードレビュ�
 
 PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を取得）。
 
-中核は self-review と同じく組み込みの `/code-review`（effort high・target は PR 番号）で、subagent が呼び出して指摘を JSON で返す（GitHub issue #712）。review はその指摘を self-review と同じ表で写し、仕様整合とコメント整合の reviewer（条件を満たした回だけ）を足す。組み込みに届かない PR の会話（行単位のコメント・返信の同意・PR 本文の意図とスコープ）は、オーケストレーターが組み込みの指摘に `[re-flag]` / `[resolved]` / `[intent-conflict]` / `[scope:out]` のタグを付けて confidence と severity に反映する。組み込みの `--comment` は使わず、PR への投稿は利用者が返答のドラフトから行う。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は起動しない
+中核は self-review と同じく組み込みの `/code-review`（effort high・target は PR 番号）で、subagent が呼び出して指摘を JSON で返す（GitHub issue #712）。review はその指摘を self-review と同じ表で写し、仕様整合・コメント整合・規約整合の reviewer（条件を満たした回だけ）を足す。組み込みに届かない PR の会話（行単位のコメント・返信の同意・PR 本文の意図とスコープ）は、オーケストレーターが組み込みの指摘に `[re-flag]` / `[resolved]` / `[intent-conflict]` / `[scope:out]` のタグを付けて confidence と severity に反映する。組み込みの `--comment` は使わず、PR への投稿は利用者が返答のドラフトから行う。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は起動しない
 
 **トリガー**: 「レビューして」「/review」「コードレビュー」
 
 **引数**:
 - `[PR番号]` — 省略時は現在のブランチに紐づく PR を自動取得
-- `--emergency` — 本番ホットフィックス向けの最小構成レビュー（組み込みを包む agent だけ。仕様整合・コメント整合・締めの精査と解説をスキップ。レポート冒頭に「マージ後に通常の /review を実施」バナーを表示）
-- `--reviewer-model <opus|sonnet>` — 仕様整合（spec-compliance）の reviewer を起動するモデル（既定は opus）。組み込みを包む agent とコメント整合の reviewer は替えない。recall fixture でモデルを比べるために足した口（GitHub issue #674）。recall fixture は仕様ソースを持たないので、#712 からは比較には使えない
+- `--emergency` — 本番ホットフィックス向けの最小構成レビュー（組み込みを包む agent だけ。仕様整合・コメント整合・規約整合・締めの精査と解説をスキップ。レポート冒頭に「マージ後に通常の /review を実施」バナーを表示）
+- `--reviewer-model <opus|sonnet>` — 仕様整合（spec-compliance）の reviewer を起動するモデル（既定は opus）。組み込みを包む agent とコメント整合・規約整合の reviewer は替えない。recall fixture でモデルを比べるために足した口（GitHub issue #674）。recall fixture は仕様ソースを持たないので、#712 以降は比較に使えない
 
 ### self-review
 
 セルフレビュー。PR 不要でコミット前・PR 作成前に自分の変更をチェックする。base branch からの全差分（コミット済み + 未コミット）が対象。
 
-中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コードとコメントの食い違い（comment-accuracy の reviewer。コメントか挙動を変えた回だけ / GitHub issue #701）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
+中核は Claude Code 組み込みの `/code-review`（effort high）で、subagent が呼び出して指摘を JSON で返す。self-review はその指摘を severity × confidence のマトリクスに写し（important → CRITICAL、nit → MINOR、pre-existing は「既存の問題」の節に分けて件数に入れない）、Issue・spec との照合（spec-compliance の reviewer）・コードとコメントの食い違い（comment-accuracy の reviewer。コメントか挙動を変えた回だけ / GitHub issue #701）・CLAUDE.md が指す規約の文書との照合（claude-md-compliance の reviewer。規約の文書を指す回だけ / GitHub issue #774）・コメント推敲・Markdown 推敲・計測（`review:completed`）を足す。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer は self-review では起動しない（GitHub issue #691）
 
 組み込みの docs によれば、level を付けずに打った `/code-review` は利用者が最後に打った level を使い、`--max-findings` も利用者が打った値を覚える。`claude -p` で渡した値は覚えないとある。self-review のように Skill として呼んだときに渡した値を覚えるかは書いていない。2026-12-17 に m1 で確かめたのは、self-review の後に `--max-findings all` が残らないことだけで、level が残るかは確かめていない。
 
@@ -30,13 +30,13 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 **引数**:
 - `[base branch]` — 省略時は自動検出、不明なら確認
 - `--staged` — ステージ済みの変更（`git diff --cached`）のみを対象にする
-- `--focus <観点>` — 仕様整合・コメント整合・コメント推敲の起動を絞る（組み込みの /code-review には効かない。Markdown 推敲は止めない — 止めるのは `--exclude md-polish`。カンマ区切りで複数指定可）
+- `--focus <観点>` — 仕様整合・コメント整合・規約整合・コメント推敲の起動を絞る（組み込みの /code-review には効かない。Markdown 推敲を止めるのは `--exclude md-polish`。カンマ区切りで複数指定可）
 - `--exclude <観点1,観点2>` — 同一セッションで既に検証済みの観点をスキップする（組み込みの /code-review には効かない）
 - `--embed` — 他 plugin からの呼び出し用。終端の Step 7（指摘の修正と報告）を skip し、レポート + 機械可読 findings JSON を return する（feature-dev Phase 6 等で使用）
 - `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。組み込みの /code-review には delta のパスと前回の対象のファイルを渡す（feature-dev の G-V ループと Phase 6.9 が渡す）
 - `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する（構成は変わらない。計測で修正確認の回を見分けるために使う）
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
-- `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent・comment-accuracy の reviewer・Markdown 推敲は替えない。recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない（evals/fixtures/recall/README.md）
+- `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent・comment-accuracy と claude-md-compliance の reviewer・Markdown 推敲は替えない。recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない（evals/fixtures/recall/README.md）
 
 ### review-triage
 
@@ -162,6 +162,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 | 組み込みを包む agent | 常に 1 体。Skill tool で組み込みの `/code-review high` を 1 回呼び、指摘の JSON 配列をそのまま返す | opus |
 | 仕様整合（spec-compliance） | Issue・session-context・PR に紐づく Issue・knowledge・repo の仕様書のどれかがある回 | opus（`--reviewer-model` で sonnet） |
 | コメント整合（comment-accuracy） | コメントの追加・変更か、挙動の変更がある回 | opus |
+| 規約整合（claude-md-compliance） | CLAUDE.md / AGENTS.md が規約の文書（`docs/rules/`・CONTRIBUTING・`.claude/rules/` など）を指している回。リンク先を読んで diff と照合する（GitHub issue #774） | opus |
 | コメント推敲・Markdown 推敲 | self-review だけ | opus |
 
 組み込みの指摘は important → CRITICAL / 90、nit → MINOR / 80 に写し、pre-existing は「既存の問題」の節に分けて件数に入れない。実効の報告閾値が MINOR より上の回（review の既定の `MAJOR`）は、nit を本文ではなく 🔁 付録に並べる（self-review の既定は `MINOR` なので本文に出る）。仕様ソースがある回は、Issue に記録されたスコープと決定に照らして外す・下げる（典拠の `file:line` を示せる指摘だけ）。
@@ -189,7 +190,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 - BLOCKER は confidence 60+ で報告（見落としの代償が大きいため不確実でも人間判断を促す）
 - MAJOR / MINOR は confidence 95+ のみ報告（根拠の薄い nitpick を自動除外）。報告閾値を `MINOR` に下げた回は MINOR を 80+ で報告する
 
-仕様整合・コメント整合の指摘の confidence は複数エージェント検出・CLAUDE.md 記載（+20）等で加減算する（explorer の裏付け・冗長ペア合意は GitHub issue #712 より前の review の規則）。組み込みの指摘は写し替えの値に、review では PR の会話のタグの加減算と降格、仕様ソースによる外し・下げだけを掛ける（self-review はスコープの判定だけ）。根拠が個人的好みのみの指摘は 40 で、repo で検証できない外部状態に依拠する指摘は 75 で上限クランプする。詳細は `references/scoring-guide.md` を参照。
+仕様整合・コメント整合・規約整合の指摘の confidence は複数エージェント検出・CLAUDE.md 記載（+20）等で加減算する（explorer の裏付け・冗長ペア合意は GitHub issue #712 より前の review の規則）。組み込みの指摘は写し替えの値に、review では PR の会話のタグの加減算と降格、仕様ソースによる外し・下げだけを掛ける（self-review はスコープの判定だけ）。根拠が個人的好みのみの指摘は 40 で、repo で検証できない外部状態に依拠する指摘は 75 で上限クランプする。詳細は `references/scoring-guide.md` を参照。
 
 ### 総合判定
 
