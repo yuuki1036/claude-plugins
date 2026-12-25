@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.25] - 2026-12-25
+
+### Changed
+
+- 自動修正の対象から外れる指摘の説明を、code-review の変更に合わせた（GitHub issue #709）。`[読み戻し]` の CRITICAL も、confidence が 90 に届かなければ外れる
+
 ## [2.33.24] - 2026-12-25
 
 ### Changed
