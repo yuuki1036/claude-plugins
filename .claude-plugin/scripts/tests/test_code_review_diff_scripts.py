@@ -3355,6 +3355,21 @@ class GuideOrderTest(DiffBaseFixture):
         self.git("add", "new.test")
         self.assertEqual(w["tree_added"], self.git("write-tree").stdout.strip())
 
+    def test_close_leaves_out_a_nested_repo_and_files_from_before_the_guide(self):
+        """中に置いた別の repo があっても締めを記録でき、帯が比べる tree に足す未追跡のファイルは、読み合わせで作ったものだけ."""
+        (self.root / "old draft.txt").write_text("ガイドの前からある未追跡のファイル\n")
+        self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
+        nested = self.root / "nested"
+        nested.mkdir()
+        self.git("init", "-q", str(nested))
+        (nested / "inner.txt").write_text("1\n")
+        (self.root / "new.txt").write_text("1\n")
+        self.assertIn("?? nested/\n", self.git("status", "--porcelain").stdout, "前提: git は中の repo を 1 項目で出す")
+        w = self.close()["walkthrough"]
+        self.assertEqual((w["files"], w["added"], w["deleted"]), (1, 1, 0))
+        self.assertEqual(self.git("ls-tree", "-r", "--name-only", w["tree_added"]).stdout.splitlines(),
+                         sorted([*self.git("ls-files").stdout.splitlines(), "new.txt"]))
+
     def test_close_does_not_count_plugin_state(self):
         self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
         state = self.root / ".claude"
