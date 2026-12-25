@@ -113,6 +113,12 @@ done
 # 実行は paid（子 claude が自分の認証で走る）なので **ここでは回さない**。止めて、
 # 回すコマンドを示すだけ。`PLUGIN_EVAL_SKIP=1` で 1 回だけ迂回できる
 # （別マシンで小さな typo を直すときなど。CI には eval が無いので迂回しても落ちない）
+#
+# main などを取り込むコミットでは、相手側の変更も HEAD との差分に入る。eval の入力が相手
+# （`MERGE_HEAD`）と丸ごと同じプラグインは、このコミットが作った内容ではなく、測るかは相手側のコミットで
+# 決まっているので飛ばす（相手側が eval を通ったかは見ない / GitHub issue #790）。
+# ファイル単位では外さない: ブランチと相手が別々のファイルを変えたとき、合わせた内容はどちらでも測っていない
+eval_dirs=(skills commands agents references evals)
 if [ "${PLUGIN_EVAL_SKIP:-}" != "1" ]; then
   eval_errors=()
   for plugin_json in */.claude-plugin/plugin.json; do
@@ -125,8 +131,12 @@ if [ "${PLUGIN_EVAL_SKIP:-}" != "1" ]; then
       continue
     fi
     eval_inputs=$(echo "$staged_files" \
-      | grep -E "^${plugin_dir}/(skills|commands|agents|references|evals)/" || true)
+      | grep -E "^${plugin_dir}/($(IFS='|'; echo "${eval_dirs[*]}"))/" || true)
     [ -n "$eval_inputs" ] || continue
+    # 取り込みでない（MERGE_HEAD が無い）ときも比較の失敗も exit 128 で、下の検査へ進む
+    if git diff --cached --quiet MERGE_HEAD -- "${eval_dirs[@]/#/${plugin_dir}/}" 2>/dev/null; then
+      continue
+    fi
 
     marker="${plugin_dir}/evals/results/.last-eval"
     current_fp=$(bash .claude-plugin/scripts/plugin-eval.sh --fingerprint "$plugin_dir")

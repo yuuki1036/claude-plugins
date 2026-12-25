@@ -128,6 +128,49 @@ class PreCommitTest(unittest.TestCase):
         self.write("demo/evals/results/.last-eval",
                    "fingerprint=%s\nexit=%d\nat=2026-01-01T00:00:00Z\n" % (fingerprint, code))
 
+    # ---- 取り込みのコミットの fixture（GitHub issue #790）-----------------------
+    def bump(self, plugin: str, version: str) -> None:
+        self.stage(f"{plugin}/.claude-plugin/plugin.json",
+                   '{"name":"%s","version":"%s"}' % (plugin, version))
+        self.stage(f"{plugin}/CHANGELOG.md", f"# Changelog\n\n## {version}\n")
+
+    def start_branches(self) -> None:
+        """eval ケースを持つ demo と other を main に置き、そこから切った work に移る."""
+        self.git("branch", "-M", "main")
+        for plugin in ("demo", "other"):
+            self.write(f"{plugin}/evals/c/prompt.md", "do it\n")
+            self.write(f"{plugin}/skills/s/SKILL.md", "元の本文\n")
+            self.write(f"{plugin}/references/r.md", "元の参照\n")
+            self.bump(plugin, "1.0.0")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "baseline")
+        self.git("switch", "-q", "-c", "work")
+
+    def commit_on_main(self, *rels: str) -> None:
+        """main 側で rels を変えて（版も上げて）commit し、work に戻る."""
+        self.git("switch", "-q", "main")
+        for rel in rels:
+            self.stage(rel, "main の変更\n")
+            self.bump(rel.split("/")[0], "1.1.0")
+        self.git("commit", "-qm", "main 側")
+        self.git("switch", "-q", "work")
+
+    def commit_on_work(self, rel: str) -> None:
+        self.stage(rel, "work の変更\n")
+        self.git("commit", "-qm", "work 側")
+
+    def merge_main(self) -> None:
+        self.git("merge", "-q", "--no-commit", "--no-ff", "main")
+        self.assertTrue((self.root / ".git" / "MERGE_HEAD").exists(), "取り込みの途中になっていない")
+
+    def assert_eval_required(self, *plugins: str) -> None:
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("plugin eval required", res.stdout)
+        for plugin in ("demo", "other"):
+            check = self.assertIn if plugin in plugins else self.assertNotIn
+            check(f"plugin-eval.sh {plugin}", res.stdout)
+
     # ---- 通す側 -------------------------------------------------------------
     def test_nothing_staged_is_a_no_op(self):
         res = self.run_hook()
@@ -295,6 +338,81 @@ class PreCommitTest(unittest.TestCase):
         res = self.run_hook()
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn("plugin eval required", res.stdout)
+
+    # ---- 取り込みのコミットでの plugin eval（GitHub issue #790）------------------
+    def test_a_merge_does_not_gate_plugins_changed_only_on_main(self):
+        self.start_branches()
+        self.commit_on_main("demo/skills/s/SKILL.md")
+        self.commit_on_work("src/note.txt")
+        self.merge_main()
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_a_merge_does_not_gate_a_file_deleted_only_on_main(self):
+        self.start_branches()
+        self.git("switch", "-q", "main")
+        self.git("rm", "-q", "demo/references/r.md")
+        self.bump("demo", "1.1.0")
+        self.git("commit", "-qm", "main 側")
+        self.git("switch", "-q", "work")
+        self.commit_on_work("src/note.txt")
+        self.merge_main()
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_a_merge_gates_only_the_plugin_the_branch_also_changed(self):
+        """ブランチと main が別々のファイルを変えると、合わせた内容はどちらでも測っていない."""
+        self.start_branches()
+        self.commit_on_main("demo/skills/s/SKILL.md", "other/skills/s/SKILL.md")
+        self.commit_on_work("demo/references/r.md")
+        self.merge_main()
+        self.assert_eval_required("demo")
+
+    def test_a_merge_gates_a_file_the_branch_deleted(self):
+        self.start_branches()
+        self.commit_on_main("demo/skills/s/SKILL.md")
+        self.git("rm", "-q", "demo/references/r.md")
+        self.git("commit", "-qm", "work 側")
+        self.merge_main()
+        self.assert_eval_required("demo")
+
+    def test_a_merge_gates_every_kind_of_eval_input(self):
+        """比べるディレクトリが 1 つでも欠けると、そこだけの変更が素通りする."""
+        self.start_branches()
+        self.commit_on_main("demo/skills/s/SKILL.md")
+        self.commit_on_work("src/note.txt")
+        self.merge_main()
+        for name in ("skills", "commands", "agents", "references", "evals"):
+            with self.subTest(name):
+                self.stage(f"demo/{name}/added.md")
+                self.assert_eval_required("demo")
+                self.git("rm", "-qf", f"demo/{name}/added.md")
+
+    def test_a_merge_compares_the_index_not_the_working_tree(self):
+        """取り込みの途中に足した変更は、作業ツリーだけ元に戻しても commit に入る."""
+        self.start_branches()
+        self.commit_on_main("demo/skills/s/SKILL.md")
+        self.commit_on_work("src/note.txt")
+        self.merge_main()
+        self.stage("demo/skills/s/SKILL.md", "取り込み中の変更\n")
+        self.write("demo/skills/s/SKILL.md", "main の変更\n")
+        self.assert_eval_required("demo")
+
+    def test_a_commit_without_merge_head_is_gated_even_if_it_matches_main(self):
+        self.start_branches()
+        self.commit_on_main("demo/skills/s/SKILL.md")
+        self.commit_on_work("src/note.txt")
+        self.git("merge", "-q", "--squash", "--ff", "main")
+        self.assertFalse((self.root / ".git" / "MERGE_HEAD").exists())
+        self.assert_eval_required("demo")
+
+    def test_a_merge_is_gated_when_the_comparison_fails(self):
+        self.start_branches()
+        self.commit_on_main("demo/skills/s/SKILL.md")
+        self.commit_on_work("src/note.txt")
+        self.merge_main()
+        self.write(".git/MERGE_HEAD", "1" * 40 + "\n")
+        self.assert_eval_required("demo")
 
     # ---- ゲート自体の欠落（GitHub issue #176）--------------------------------
     def test_a_missing_ssot_gate_blocks(self):
