@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.3] - 2026-12-26
+
+### Fixed
+
+- macOS の UTF-8 ロケールで差分に UTF-8 でない行があると、その行より後ろの変更が `triage-signals.sh` と `diff-slice.sh` に読まれなかったのを直した（GitHub issue #792）。どちらもバイト列のまま読む。`## files` などの並びは、どのロケールでもバイト順になる
+- 同じ原因で、差分に UTF-8 でない行があると、別のファイルを変えた差分が直近のレビューと同じファイルの集合と判定されうるのを直した（GitHub issue #792）
+- ロケールが C のとき、AGENTS.md / CLAUDE.md の「共通層」のような行を層の規約と数えないことがあったのを直した（GitHub issue #792）
+- `## decision-docs` の行数に、全角スペースか NBSP だけの行を数えないようにした（GitHub issue #792）
+
 ## [2.195.2] - 2026-12-26
 
 ### Fixed
