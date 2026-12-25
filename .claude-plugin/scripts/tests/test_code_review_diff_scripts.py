@@ -1189,6 +1189,27 @@ class TriageSignalTest(DiffScriptTestBase):
             ("a.sh", 'echo "title: $title" > "$out"'), ("a.sh", "cat > config.yml <<EOF"),
             ("a.sh", 'printf "%s" "$x" >> ~/.app/settings.json'), ("a.sh", "jq -n --arg t \"$t\" '{t: $t}'"),
             ("a.sh", 'echo "$x" | tee state'),
+            ("a.py", "sys.stdout.write(json.dumps(row))"), ("a.ts", "process.stdout.write(JSON.stringify(row))"),
+            ("a.go", "json.NewEncoder(w).Encode(row)"), ("a.go", "w := csv.NewWriter(f)"),
+            ("a.go", 'fmt.Fprintf(f, "title: %s\\n", title)'), ("a.go", "f.WriteString(title)"),
+            ("a.java", "Files.writeString(path, body);"), ("a.ts", 'localStorage.setItem("k", word)'),
+            ("a.py", 'with path.open("w") as f:'), ("a.py", "print(title, file=f)"),
+            ("a.ts", 'go("/list?q=" + word)'), ("a.py", 'cur.execute("insert into t values (?)", [name])'),
+            ("a.sh", 'echo "title: $title" > $out'), ("a.sh", 'echo "title=$title" >> $GITHUB_OUTPUT'),
+            ("a.sh", 'echo "title: $title" > $out || exit 1'), ("a.sh", 'echo "$x" > $dir/state'),
+            ("a.sh", 'echo "$x" > ${out}.tmp'), ("a.sh", 'echo "$x" >> $1'), ("a.yml", 'run: echo "v=$v" >> $GITHUB_ENV'),
+            ("hook", 'echo "$x" > $out'),
+            ("a.sh", "body=$(jq --arg t \"$t\" -n '{t: $t}')"), ("a.sh", "jq --null-input '{t: 1}'"),
+            ("a.sh", "jq -nc --arg t \"$t\" '{t: $t}'"), ("a.sh", 'echo "$x">"$out"'), ("a.sh", "cmd &> $out"),
+            ("a.rb", 'File.open(path, "w:UTF-8") do |f|'), ("a.ts", "await fs.open(p, 'wx')"),
+            ("Dockerfile.dev", 'RUN echo "port=$PORT" > /etc/app.conf'), ("rules.mk", "\tjq . in > out.json"),
+            (".bashrc", 'echo "$x" > ~/.app.json'), (".bashrc", 'echo "$x" > $out'), ("a.py", 'rows.append(f"log: {path}")'),
+            ("a.py", 'return f"---\\ntitle: {title}\\n---\\n"'), ("a.py", 'fm = "---\\ntitle: %s\\n" % title'),
+            ("a.py", 'lines.append("title: " + title)'), ("a.py", 'out += f"{key}: {value}\\n"'),
+            ("a.py", 'x = f"- title: {title}"'),
+            ("a.py", "print(title, file=stdout_log)"), ("a.py", 'cur.execute("update t set name = ?", [name])'),
+            ("a.py", 'lines.append(f"title: {title}")'), ("a.ts", "lines.push(`title: ${title}`)"),
+            ("a.go", 'line := fmt.Sprintf("title: %s", title)'), ("a.ts", 'url.searchParams.set("q", word)'),
         ):
             with self.subTest(line=line):
                 self.git("reset", "-q", "--hard")
@@ -1205,6 +1226,18 @@ class TriageSignalTest(DiffScriptTestBase):
             ("src/a.php", "$map = ['a' => $b, 'c' => \"$d\"];"), ("src/a.php", "$big = $a > $b;"),
             ("src/a.tsx", "const x = <p>${name}</p>"), ("src/a.sh", "run > /dev/null 2>&1"),
             ("src/a.sh", 'echo "failed: $x" >&2'), ("src/a.ts", "const a = b + 1"),
+            ("src/a.py", "print(title, file=sys.stderr)"), ("src/a.go", 'fmt.Fprintln(os.Stderr, "failed", err)'),
+            ("src/a.go", "os.Stdout.WriteString(title)"), ("src/a.php", "if ($a > $b) {"),
+            ("src/a.php", "    && $a > $b"), ("src/a.php", "$c = $a >> $b;"), ("src/a.sh", "if [[ $a > $b ]]; then"),
+            ("src/a.sh", "run 2> $err"), ("src/a.sh", "run >&2"), ("src/a.sh", 'if [[ "${a[0]}" > $b ]]; then'),
+            ("src/a.sh", 'jq . "$f" && sed -n 1p x'), ("src/a.go", 'fmt.Fprintf(os.Stderr, "error: %v\\n", err)'),
+            ("src/a.go", 'fmt.Printf("error: %v", err)'), ("src/a.py", 'sys.stderr.write(f"error: {e}")'),
+            ("src/a.rs", 'eprintln!("error: {e}")'), ("src/a.py", 'print(f"missing file={path}")'),
+            ("src/a.py", "print(title, file=self.stderr)"), ("src/a.go", "fmt.Fprintln(cmd.ErrOrStderr(), err)"),
+            ("src/a.go", 'io.WriteString(os.Stderr, "failed")'), ("src/a.go", 'fmt.Fprintf(stderr, "failed")'),
+            ("src/a.py", 'text = open(os.path.join(d, "abc.txt")).read()'), ("src/a.ts", "limit = n > process.env.MAX"),
+            ("src/a.ts", "this.snackBar.open('Saved', 'action')"), ("src/a.sh", "jq -r .name in | sort -n"),
+            ("src/a.py", 'logger.info(f"title: {title}")'), ("src/a.py", 'raise ValueError(f"title: {title}")'),
             ("tests/a.test.ts", "fs.writeFile(p, body)"), ("docs/a.md", "`json.dumps(row)` で書く"),
         ):
             with self.subTest(line=line):
@@ -1215,6 +1248,18 @@ class TriageSignalTest(DiffScriptTestBase):
 
     def test_format_write_ignores_removed_writes(self):
         self.assertEqual(self.format_writes(self._commit_then_rewrite("src/a.py", "f.write(text)\n", "pass\n")), [])
+
+    def test_format_write_keeps_a_path_with_spaces_that_diff_slice_accepts(self):
+        self.write("src/my util.py", "f.write(x)\n")
+        out = self.digest()
+        self.assertEqual(self.format_writes(out), ["format-write\t1\tsrc/my util.py"])
+        self.assertIn("src/my util.py @@", "\n".join(self.section(out, "## hunks")))
+        self.assertIn("test-quality\t1\tsrc/my util.py", self.section(out, "## focus-signals"))
+        diff = re.search(r"(?m)^diff_file=(.*)$", out).group(1)
+        res = subprocess.run(["bash", str(PLUGIN / "scripts/diff-slice.sh"), diff, "src/my util.py"],
+                             capture_output=True, encoding="utf-8", timeout=20)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("+f.write(x)", res.stdout)
 
     def test_format_write_lists_files_by_count_then_path(self):
         self.write("src/b.py", "f.write(x)\n")
@@ -2725,6 +2770,17 @@ class WriteReadbackFlowTest(unittest.TestCase):
                 line = re.search(r"(?m)^\*\*コメント整合\*\*: .*$", text).group(0)
                 for want in ("読み戻せない値 M 件", "読み戻し: 未確認", "判定できず（⚠️ 欠損観点）", "見ていない"):
                     self.assertIn(want, line)
+
+    def test_a_readback_finding_is_merged_only_after_scoring(self):
+        """先にまとめると、一方のタグ・上限・降格がもう一方にも効き、単独なら本文に出た指摘が消える（#709）."""
+        for name, early, late in (("review", "step-5.md", "step-6.md"), ("self-review", "step-4.md", "step-5.md")):
+            with self.subTest(skill=name):
+                refs = PLUGIN / "skills" / name / "references"
+                rule = re.search(r"(?m)^- \*\*読み戻しの重複\*\*.*$", (refs / early).read_text(encoding="utf-8")).group(0)
+                self.assertIn("ここではまとめない", rule)
+                self.assertIn("手順 6.6", rule)
+                steps = re.findall(r"(?m)^([0-9.]+)\. \*\*", (refs / late).read_text(encoding="utf-8"))
+                self.assertEqual(steps[steps.index("6.6") + 1], "7")
 
     def test_the_prompt_lists_inputs_that_break_common_readers(self):
         """囲み文字・引用符・前後の空白・終端は、行単位の読む側で値が変わる。空文字と区切りは変わらない側の対照."""
