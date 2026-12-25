@@ -496,6 +496,23 @@ class DetectRecentReviewTest(ScriptTestBase):
         self.assertIn("code-review:review", out)
         self.assertNotIn("code-review:self-review", out)
 
+    def test_files_key_reads_past_bytes_that_are_not_utf8(self):
+        """UTF-8 でない行の後ろのファイルもキーに入り、キーはロケールで変わらない."""
+        def key(name: str, locale: str) -> str:
+            diff = self.root / "latin.diff"
+            diff.write_bytes(b"diff --git a/a.txt b/a.txt\n+caf\xe9 \x83\x65\n"
+                             + f"diff --git a/{name} b/{name}\n+x\n".encode())
+            res = subprocess.run(["bash", "-c", '. "$1"; review_diff_keys "$2"', "_",
+                                  str(PLUGIN / "scripts/lib/review-paths.sh"), str(diff)],
+                                 capture_output=True, text=True, env={**os.environ, "LC_ALL": locale}, timeout=60)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return res.stdout.split(" ")[1]
+
+        for locale in ("en_US.UTF-8", "C.UTF-8", "C"):
+            with self.subTest(locale=locale):
+                self.assertNotEqual(key("b.ts", locale), key("c.ts", locale))
+                self.assertEqual(key("b.ts", locale), key("b.ts", "C"))
+
     def test_a_different_file_set_is_not_reported(self):
         self.previous_review()
         (self.root / "src" / "other.ts").write_text("const y = 2\n", encoding="utf-8")

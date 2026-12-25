@@ -193,7 +193,8 @@ review_diff_keys() {
   digest=$(cksum < "$f" 2>/dev/null | awk '{print $1"-"$2}')
   # `diff --git a/X b/X` の b 側パスを拾って一意化・ソートしてから cksum にかける。
   # 連結 diff で同じファイルが 2 回現れても集合としては 1 つに畳まれる
-  files=$(awk '/^diff --git /{print $NF}' "$f" 2>/dev/null | sed 's|^b/||' | sort -u | cksum | awk '{print $1"-"$2}')
+  # macOS の awk は UTF-8 のロケールで UTF-8 でない行に当たると止まり、後ろのファイルが落ちるので、バイト列のまま読む
+  files=$(export LC_ALL=C; awk '/^diff --git /{print $NF}' "$f" 2>/dev/null | sed 's|^b/||' | sort -u | cksum | awk '{print $1"-"$2}')
   [ -n "$digest" ] || return 1
   printf '%s %s' "$digest" "$files"
 }

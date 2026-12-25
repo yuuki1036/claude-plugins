@@ -2,11 +2,32 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.195.2] - 2026-12-25
+## [2.195.5] - 2026-12-26
 
 ### Changed
 
 - `comment-polish`・`metrics-update`・`review-guide`・`review-triage` の frontmatter から `effort` を外した。同名の command が先に使われるので、この値は効いていなかった。動作は変わらない（GitHub issue #631）
+
+## [2.195.4] - 2026-12-26
+
+### Fixed
+
+- metrics-update の手順書に、別のマシンが publish した回の語彙落ちを特定する方法を書いた（GitHub issue #649）
+
+## [2.195.3] - 2026-12-26
+
+### Fixed
+
+- macOS の UTF-8 ロケールで差分に UTF-8 でない行があると、その行より後ろの変更が `triage-signals.sh` と `diff-slice.sh` に読まれなかったのを直した（GitHub issue #792）。どちらもバイト列のまま読む。`## files` などの並びは、どのロケールでもバイト順になる
+- 同じ原因で、差分に UTF-8 でない行があると、別のファイルを変えた差分が直近のレビューと同じファイルの集合と判定されうるのを直した（GitHub issue #792）
+- ロケールが C のとき、AGENTS.md / CLAUDE.md の「共通層」のような行を層の規約と数えないことがあったのを直した（GitHub issue #792）
+- `## decision-docs` の行数に、全角スペースか NBSP だけの行を数えないようにした（GitHub issue #792）
+
+## [2.195.2] - 2026-12-26
+
+### Fixed
+
+- self-review を `--since` で回したとき、session の cwd がサブディレクトリだと、組み込みの `/code-review` に渡すパスが別の場所を指しえたのを直した（GitHub issue #699）。target を絶対パスで渡す。repo の置き場所に空白がある回は、cwd が最上位なら相対パスを渡し、サブディレクトリなら target を省く（空白を含むパスと同じ扱い）。組み込みが絶対パスで返した指摘は、相対パスに直して報告する
 
 ## [2.195.1] - 2026-12-25
 

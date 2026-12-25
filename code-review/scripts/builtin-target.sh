@@ -9,7 +9,7 @@
 # 出力（stdout、1 行 1 キー）:
 #   builtin_args=high --include-nits --include-pre-existing --max-findings all[ <target>]（none の回は空）
 #   builtin_target_mode=range|default|paths|none
-#   builtin_target=<target か空>
+#   builtin_target=<target か空>（paths の回は絶対パス。置き場所に空白がある repo の最上位で呼んだ回だけは相対パス）
 #   pushed_skipped=N   upstream にある commit の数（組み込みが Opus 5 の medium / high で飛ばす数）
 #   default_base_differs=0|1|unknown  組み込みの起点（origin の既定ブランチとの分岐点）が self-review の起点と違えば 1。
 #                      origin/HEAD が無く起点を引けない回は unknown
@@ -22,6 +22,7 @@
 #   delta あり          → paths（delta と前回の対象の和。0 件なら none = 組み込みを呼ばない。
 #                         全部が削除したファイルなら default。削除が呼び出し側を壊したかを組み込みに見せる）
 #                         組み込みの target は空白区切りの文字列なので、空白を含むパスが 1 つでもあれば default に落とす
+#                         （repo の置き場所に空白があり、cwd がサブディレクトリの回も同じ）
 #   未コミットの変更なし → range（`<base>...HEAD`）
 #   未コミットの変更あり → default（target を省く。組み込みは origin の既定ブランチから先の commit と作業ツリーを見る。
 #                         公開 docs（code-review-local）では、Opus 5 の medium / high だけは upstream と比べて
@@ -69,13 +70,20 @@ if [ -n "$DELTA_FILE" ]; then
   if [ -z "$PATHS" ]; then
     MODE="none"
   else
-    case "$PATHS" in
+    # 組み込みがパスを cwd から読むか repo の最上位から読むかは公開 docs に無いので、どちらでも同じファイルを指す
+    # 絶対パスで渡す（GitHub issue #699）
+    ROOT="$(git rev-parse --show-toplevel)/"
+    # 置き場所に空白がある repo では絶対パスを渡せない。cwd が最上位なら相対パスのままでも同じファイルを指す
+    case "$ROOT" in
+      *[[:blank:]]*) if [ -z "$(git rev-parse --show-prefix)" ]; then ROOT=""; fi ;;
+    esac
+    case "$ROOT$PATHS" in
       *[[:blank:]]*) MODE="default" ;;
       *)
         # 削除したファイルは target に渡せない（組み込みがパスを開けない）ので、作業ツリーにあるものだけ残す
-        EXISTING=""; TOP=$(git rev-parse --show-toplevel)
+        EXISTING=""
         while IFS= read -r p; do
-          if [ -e "$TOP/$p" ]; then EXISTING="${EXISTING}${EXISTING:+ }${p}"; fi
+          if [ -e "${ROOT}${p}" ]; then EXISTING="${EXISTING}${EXISTING:+ }${ROOT}${p}"; fi
         done <<EOF
 $PATHS
 EOF
