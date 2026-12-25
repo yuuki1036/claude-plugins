@@ -1439,6 +1439,8 @@ class StaleSkillTest(HookTestCase):
             # attachment が dict でない行。印は値として別のキーに持たせる（attachment の文字列に書くと
             # json.dumps が引用符をエスケープして前段で読み飛ばされ、dict でない attachment の判定まで届かない）
             json.dumps({"type": "attachment", "attachment": path, "note": "compact_file_reference"}),
+            # dict でない行（前段で読み飛ばされず、dict かの判定まで届く）
+            json.dumps(["compact_file_reference", path]),
         ]
         res = self.fork_start(self.transcript(extra_lines=odd))
         self.assertQuiet(res)
