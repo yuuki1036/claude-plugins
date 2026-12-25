@@ -251,6 +251,9 @@ class Repo:
         self._files = None
         self._docs = {}
         self._located = {}
+        # 参照のたびに引き直すと、同じ dir や文書を何度も書いた入力で時間がかかる
+        self._real = {}
+        self._is_dir = {}
         self.rule_refs = set()    # 参照された規約の文書と dir。実在しないものと、symlink の実体も含む
 
     def files(self):
@@ -265,7 +268,14 @@ class Repo:
         return self._files
 
     def real_dir(self, rel):
-        return real_path(self.root, rel)
+        if rel not in self._real:
+            self._real[rel] = real_path(self.root, rel)
+        return self._real[rel]
+
+    def is_dir(self, rel):
+        if rel not in self._is_dir:
+            self._is_dir[rel] = os.path.isdir(os.path.join(self.root, rel))
+        return self._is_dir[rel]
 
     def in_rules(self, rel):
         """`.claude/rules/` の下を指すなら、そのパス（別の場所からの symlink は実体のパス）。違えば None."""
@@ -406,7 +416,7 @@ def collect(repo, sources):
             if reason:
                 add(dropped, rel, where, reason)
                 return
-            is_dir = os.path.isdir(os.path.join(repo.root, target))
+            is_dir = repo.is_dir(target)
             if is_dir:
                 # 同じ dir への参照を並べると、参照の数と文書の数の積で時間がかかる
                 seen_at = expanded.setdefault(target, set())
@@ -416,7 +426,7 @@ def collect(repo, sources):
             for doc in repo.docs_in(target) if is_dir else [rel]:
                 add(*((dropped, doc, where, UNSAFE) if is_unsafe(doc) else (rules, doc, where, "")))
         elif not reason:
-            is_dir = os.path.isdir(os.path.join(repo.root, rel))
+            is_dir = repo.is_dir(rel)
             if is_unsafe(rel):
                 add(dropped, rel, where, UNSAFE)
             # 地の文の `src/foo` は dir の役割の説明であることが多い。末尾の `/` まで書いたものだけを候補にする
