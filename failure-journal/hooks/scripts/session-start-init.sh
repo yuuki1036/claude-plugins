@@ -5,7 +5,7 @@
 # 設計方針:
 #   - 失敗の大半（実測 ~97.5%）は Claude の自己訂正で人間の目に触れず、手動 /log-failure
 #     では拾えない。検知できる唯一の主体（Claude 自身）に、検知した瞬間 candidates.jsonl へ
-#     1 行書かせる ambient ルールを毎セッション注入する（spec-advisor と同型のパターン）
+#     1 行書かせる ambient ルールを毎セッション注入する
 #   - SessionStart は compaction の後にも source=compact で走るので、compaction で消えたルールもここで入れ直す
 #     （PostCompact の stdout は context に入らないので登録しない / GitHub issue #543）
 
