@@ -12,11 +12,29 @@ safe_hook_init "dev-workflow:ui-verify-gate"
 INPUT=$(safe_hook_input)
 if command -v jq &>/dev/null; then
   COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
+  HOOK_CWD=$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)
 else
   COMMAND=$(echo "$INPUT" | grep -oE '"command"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"command"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
+  HOOK_CWD=$(echo "$INPUT" | grep -oE '"cwd"[[:space:]]*:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"cwd"[[:space:]]*:[[:space:]]*"([^"]+)"/\1/' || true)
 fi
 [ -z "$COMMAND" ] && safe_hook_error Validation "empty command"
 command_match_git "$COMMAND" commit >/dev/null || safe_hook_error Validation "not a git commit command"
+
+# 印は、`-C` の先でなく hook が動いたディレクトリのものを見る（書く側の ui-change-reminder.sh も、編集したファイルの
+# 場所によらずここに書く）。別の repo への commit と、`-C` の先を決められない回は知らせない（GitHub issue #791）。
+# hook のディレクトリの配下にある repo（submodule など）は、編集の印がここに付くので同じ作業とみなす
+[ -d "$HOOK_CWD" ] || HOOK_CWD=$PWD
+COMMIT_DIRS=$(command_match_git_dirs "$COMMAND" commit "$HOOK_CWD") || safe_hook_error Validation "commit directory is undecidable"
+HERE_REPO=$(command_match_repo "$PWD")
+HERE=$(pwd -P)
+SAME_REPO=0
+while IFS= read -r dir; do
+  REPO=$(command_match_repo "$dir")
+  [ -n "$REPO" ] || continue
+  if [ "$REPO" = "$HERE_REPO" ]; then SAME_REPO=1; fi
+  case "$(cd "$dir" && pwd -P)" in "$HERE"/*) SAME_REPO=1 ;; esac
+done <<< "$COMMIT_DIRS"
+if [ "$SAME_REPO" = 0 ]; then safe_hook_error Validation "commit directory is not in this repository (another repository, missing, or not a repository)"; fi
 
 STATE_DIR=".claude"
 FLAG_SH="${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify-flag.sh"

@@ -1492,6 +1492,31 @@ class TriageSignalTest(DiffScriptTestBase):
         self.write("src/a.ts", "const x = 1\n")
         self.assertNotIn("layer-responsibility", self.sig(self.digest(), "## focus-signals"))
 
+    def test_layer_signal_reads_japanese_the_same_in_any_locale(self):
+        """「共通層」の行は数え、「階層」だけの行は数えない。バイト単位で読むロケールでも同じ（GitHub issue #792）."""
+        self.write("AGENTS.md", "- shared/ は共通層\n- docs/ の情報階層を整える\n- docs/ の階層は domain/ 層と別\n")
+        self.write("src/a.ts", "const x = 1\n")
+        self.add()
+        for locale in ("en_US.UTF-8", "C.UTF-8", "C"):
+            with self.subTest(locale=locale):
+                res = self.run_in(TRIAGE, "--base", "HEAD", env={**self._env(), "LC_ALL": locale})
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(self.sig(res.stdout, "## focus-signals").get("layer-responsibility"), 2)
+
+    def test_full_width_space_and_nbsp_are_read_as_blank_in_any_locale(self):
+        """全角スペースと NBSP の字下げの後のコメントを数え、それだけの行は語を持つ行に数えない."""
+        self.write("a.ts", "　// 上限\n\u00a0// 下限\n")
+        self.write("rfc/g.md", "　\n\u00a0\n本文\n")
+        self.add()
+        for locale in ("en_US.UTF-8", "C.UTF-8", "C"):
+            with self.subTest(locale=locale):
+                res = self.run_in(TRIAGE, "--base", "HEAD", env={**self._env(), "LC_ALL": locale})
+                self.assertEqual(res.returncode, 0, res.stderr)
+                got = self.sig(res.stdout, "## focus-signals")
+                self.assertEqual(got.get("comment-accuracy"), 2)
+                self.assertEqual(got.get("doc-prose-lines"), 1)
+                self.assertIn("1\trfc/g.md", self.section(res.stdout, "## decision-docs"))
+
     def test_layer_signal_stays_silent_without_core_changes(self):
         """doc だけの変更には照合するコードが無いので出さない."""
         self.write("AGENTS.md", "- usecase/ に判定ロジックを置かない\n")
@@ -1945,6 +1970,14 @@ class TriageExplorerSignalTest(DiffScriptTestBase):
         self.assertEqual(got.get("lib/db.ts"), "?", "2 文字は数えない")
         self.assertEqual(got.get("lib/abc.ts"), "0", "3 文字は数える")
 
+    def test_basename_length_is_counted_in_characters(self):
+        """日本語の名前も文字数で数える（バイト数だと 1 文字で下限を通る）."""
+        self.write("lib/型.ts", "export const x = 1\n")
+        self.write("lib/金額型.ts", "export const x = 1\n")
+        got = self.rows()
+        self.assertEqual(got.get("lib/型.ts"), "?")
+        self.assertEqual(got.get("lib/金額型.ts"), "0")
+
 
 class TriageHostDepsTest(DiffScriptTestBase):
     """`## host-deps`（子 agent に渡すメインリポジトリ側の依存 dir）."""
@@ -2223,6 +2256,46 @@ class TriageStartDirTest(DiffScriptTestBase):
                                      env={**self._env(), "LC_ALL": locale}, timeout=60)
                 rows = self.section(res.stdout.decode("utf-8", "replace"), "## rule-docs")
                 self.assertEqual(rows[:2], ["rule_docs=ok", "rule_total=1"])
+
+    def test_files_after_bytes_that_are_not_utf8_are_still_read(self):
+        """UTF-8 でない行の後ろのファイルも、シグナル・hunk・切り出しのどれからも落ちない（GitHub issue #792）."""
+        self.write("a.txt", "a\n")
+        self.write("b.ts", "const a = 1\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        (self.root / "a.txt").write_bytes(b"caf\xe9 \x83\x65\n")
+        self.write("b.ts", "// 上限は 10 件\nconst a = 1\n")
+        diff = self.root.parent / (self.root.name + "-latin.diff")
+        self.addCleanup(diff.unlink, missing_ok=True)
+
+        def run(script: Path, *args: str) -> str:
+            res = subprocess.run(["bash", str(script), *args], cwd=self.root, capture_output=True,
+                                 env={**self._env(), "LC_ALL": locale}, timeout=60)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn(b"multibyte", res.stderr)
+            return res.stdout.decode("utf-8", "replace")
+
+        for locale in ("en_US.UTF-8", "C.UTF-8", "C"):
+            with self.subTest(locale=locale):
+                out = run(TRIAGE, "--base", "HEAD", "--out", str(diff))
+                self.assertIn("comment-accuracy\t1\tb.ts", self.section(out, "## focus-signals"))
+                self.assertEqual([r.split(" ")[0] for r in self.section(out, "## hunks")], ["a.txt", "b.ts"])
+                self.assertEqual(run(SLICE, str(diff), "--list").splitlines(), ["a.txt", "b.ts"])
+                sliced = run(SLICE, str(diff), "b.ts")
+                self.assertIn("+// 上限は 10 件", sliced)
+                self.assertNotIn("a.txt", sliced)
+
+    def test_rule_docs_failure_reason_is_cut_between_characters(self):
+        """長い理由を切っても、日本語の文字が途中で割れない."""
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = Path(tmp) / "scripts"
+            shutil.copytree(PLUGIN / "scripts", scripts)
+            (scripts / "lib/rule_links.py").write_text("import sys\nsys.exit('あ' * 300)\n", encoding="utf-8")
+            res = subprocess.run(["bash", str(scripts / "triage-signals.sh"), "--base", "HEAD"], cwd=self.root,
+                                 capture_output=True, env=self._env(), timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        row = self.section(res.stdout.decode("utf-8"), "## rule-docs")[0]
+        self.assertRegex(row, r"^rule_docs=failed\tあ{50,200}$")
 
     def test_moved_file_uses_the_guides_of_its_new_directory(self):
         self.write("pkg/new/CLAUDE.md", "`docs/rules/a.md`\n")

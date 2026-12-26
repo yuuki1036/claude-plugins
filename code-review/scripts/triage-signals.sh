@@ -20,6 +20,9 @@
 # `## delta`（GitHub issue #313）は diff 全体の節を出し終えてから最後に出す（内容シグナルの入力を
 # delta に入れ替えて同じ関数で数えるので、後ろに diff 全体の節を置かない）。
 set -uo pipefail
+# macOS の awk は、UTF-8 のロケールで UTF-8 でないバイトに当たるとそこで読むのをやめ、終了コードに出ないまま後ろの変更が落ちる。
+# diff はどの文字コードも含みうるので、バイト列のまま読む。正規表現の `[^…]` と `.` は 1 バイトに当たり、`[[:space:]]` は全角スペースと NBSP に当たらない（GitHub issue #792）
+export LC_ALL=C
 
 PR=""; BASE=""; OUT=""; STAGED=0; SINCE_GIVEN=0; SINCE_TREE=""; PRIOR_FINDINGS=""
 while [ $# -gt 0 ]; do
@@ -151,8 +154,8 @@ build_delta() {
   done < "$list.deleted"
   while IFS= read -r -d '' p; do
     paths+=("$p")
-  # バイト順で重複を除く（ロケールの照合順では、別のパスが等しいとみなされて 1 つ落ちることがある）
-  done < <(LC_ALL=C sort -zu "$list")
+  # バイト順（冒頭の LC_ALL=C）で重複を除く。ロケールの照合順では、別のパスが等しいとみなされて 1 つ落ちることがある
+  done < <(sort -zu "$list")
   if [ "${#paths[@]}" -eq 0 ]; then
     return 1
   fi
@@ -201,7 +204,9 @@ extract() { # extract <+|-> <diff> : 追加行 or 削除行
     head && /^(--- a|\+\+\+ b)\// { f=substr($0,7); sub(/\t$/,"",f); c=class(f); next }
     /^@@ / { head=0 }
     substr($0,1,1)==sign && substr($0,1,3)!=sign sign sign {
-      printf "%s\t%s\t%s\n", c, f, substr($0,2)
+      s=substr($0,2)
+      gsub(/　|\302\240/," ",s)  # 冒頭の LC_ALL=C では `[[:space:]]` が全角スペースと NBSP に当たらない
+      printf "%s\t%s\t%s\n", c, f, s
     }' "$2"
 }
 # 内容シグナルの入力を <diff> から作る（`## delta` は delta の patch で作り直す）
@@ -560,8 +565,7 @@ FORMAT_REDIRECT_RE='(^|[[:space:]"'"'"')}])[1&]?>>? *"?\$[A-Za-z0-9_{(]'
 FORMAT_WRITE_MAX=20
 # 出力形式: format-write\t<件数>\t<path>（件数の多い順）。上限を超えた分は format-write-omitted\t<残りのファイル数>\t-
 format_write_rows() {
-  local LC_ALL=C text lines
-  export LC_ALL
+  local text lines
   text=$(printf '%s\n' "$ADDED_CORE" | cut -f3-)
   lines=$({
     printf '%s\n' "$text" | sed -E "s/$FORMAT_WRITE_STDIO_RE//g" | grep -n -E -e "$FORMAT_WRITE_RE" || true
@@ -624,15 +628,16 @@ RULES_UNREADABLE=$(printf '%s\n' "$RULES_ROWS" | awk 'sub(/^\t/, "")')
 # 規約の中身は読まない（層の区分と照合は reviewer の仕事）。ここで決めるのは「照合の相手が
 # 文書化されているか」だけで、core の変更が無い回（doc だけ等）は照合するコードが無いので出さない
 LAYER_DIR_RE='[A-Za-z0-9_-]+/'
-# `階層` は「情報階層」のような層の規約でない語に当たるので除く。`依存` 単独は「依存なし」に当たるので方向に限る
-LAYER_ROLE_RE='(^|[^階])層|レイヤ|[Ll]ayer|責務|役割|置く|置かない|置き場|禁止|import|依存方向'
+# `依存` 単独は「依存なし」に当たるので方向に限る
+LAYER_ROLE_RE='層|レイヤ|[Ll]ayer|責務|役割|置く|置かない|置き場|禁止|import|依存方向'
 layer_rule_sig() {
   local f c n=0 ex=""
   printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1=="core"' | grep -q . || return 0
   while IFS= read -r f; do
     # AGENTS_MD は実在ファイルだけを列挙しているので存在判定は要らない
     [ -n "$f" ] || continue
-    c=$(grep -E -e "$LAYER_DIR_RE" "$WT/$f" 2>/dev/null | grep -c -E -e "$LAYER_ROLE_RE" 2>/dev/null || true)
+    # `階層` は「情報階層」のような層の規約でない語に当たるので、消してから数える
+    c=$(grep -E -e "$LAYER_DIR_RE" "$WT/$f" 2>/dev/null | sed 's/階層/ /g' | grep -c -E -e "$LAYER_ROLE_RE" 2>/dev/null || true)
     [ "${c:-0}" -gt 0 ] || continue
     n=$((n + c))
     [ -n "$ex" ] || ex="$f"
@@ -719,7 +724,7 @@ decision_docs() {
   tab=$(printf '\t')
   awk 'prev ~ /^--- / && /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); prev = $0; next }
        /^diff --git / { f = "" }
-       f != "" && /^\+/ && substr($0, 2) ~ /[^[:space:]|>*+-]/ { n[f]++ }
+       f != "" && /^\+/ { s = substr($0, 2); gsub(/　|\302\240/, " ", s); if (s ~ /[^[:space:]|>*+-]/) n[f]++ }
        { prev = $0 }
        END { for (p in n) printf "%d\t%s\n", n[p], p }' "$SRC_DIFF" 2>/dev/null \
   | while IFS="$tab" read -r n p; do
@@ -816,10 +821,12 @@ echo "$h explorer-signals"
 printf '%s\n' "$CLASSIFIED" | cut -f4 | grep -E '(^|/)(utils|shared|lib|common|helpers|core)/' | head -10 \
   | while IFS= read -r f; do
       base=$(basename -- "$f"); base="${base%.*}"
+      # 冒頭の LC_ALL=C では `${#base}` がバイト数になるので、UTF-8 の 2 バイト目以降を除いて文字数にする
+      chars=$(printf '%s' "$base" | tr -d '\200-\277')
       n="?"
       # 3 文字未満の basename（`db` 等）は word 一致でも誤ヒットが多すぎるので数えない。
       # `-w` + 固定文字列で import/require/from のいずれの記法も拾う（言語非依存の粗い近似）
-      if [ "${#base}" -ge 3 ]; then
+      if [ "${#chars}" -ge 3 ]; then
         # **`git grep` の既定 pathspec は cwd**。self-review は worktree に入らず cwd が
         # セッション起動 dir のままなので、リポジトリルート以外から起動すると探索範囲が縮む。
         # `-C "$WT"` + `--full-name` で repo ルート基準に固定する（`$f` も repo ルート相対
@@ -869,15 +876,19 @@ fi
 echo "## rule-docs"
 # AGENTS.md / CLAUDE.md が指す規約の文書の候補（GitHub issue #774 / 読み方は `rule-docs-guide.md`）。
 # 0 件と失敗を分けるため、節は毎回出す。`## delta` は AGENTS_MD を上書きするので、その前に置く
-# macOS の sed と cut は、UTF-8 のロケールで UTF-8 でないバイトに当たると止まるので、バイト列のまま読む
-if RULE_DOCS=$({ export LC_ALL=C; printf '%s\n' "$AGENTS_MD"; printf '%s\n' "$CLASSIFIED" | with_kinds | cut -f6 | sed "s/^/$(printf '\t')/"
+if RULE_DOCS=$({ printf '%s\n' "$AGENTS_MD"; printf '%s\n' "$CLASSIFIED" | with_kinds | cut -f6 | sed "s/^/$(printf '\t')/"
                   # with_kinds は rename を移動先だけにする。規約を dir の外へ移した変更を拾うため、移動元も渡す
                   sed -n "s/^rename from /$(printf '\t')/p" "$OUT"; } \
     | python3 "$HERE/lib/rule_links.py" links "$WT" --active-rules "$RULES_MD" 2>&1); then
   echo "rule_docs=ok"
   printf '%s\n' "$RULE_DOCS"
 else
-  printf 'rule_docs=failed\t%s\n' "$(printf '%s\n' "$RULE_DOCS" | tail -n 1 | tr -d '\000-\037' | cut -c1-200)"
+  REASON=$(printf '%s\n' "$RULE_DOCS" | tail -n 1 | tr -d '\000-\037' | cut -c1-200)
+  # cut は 200 バイトで切るので、割れた末尾の文字を iconv で落とす
+  if command -v iconv >/dev/null 2>&1; then
+    REASON=$(printf '%s' "$REASON" | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)
+  fi
+  printf 'rule_docs=failed\t%s\n' "$REASON"
 fi
 
 echo "## host-deps"

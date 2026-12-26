@@ -23,7 +23,7 @@
      影響: <failure_scenario>
   ```
 
-  `line` が無い要素は `ファイル: <file>` だけにする
+  `line` が無い要素は `ファイル: <file>` だけにする。`file`・`summary`・`failure_scenario` に repo の中の絶対パスがあれば、repo の最上位からの相対パスに直して写す（「既存の問題」の節に写すときも同じ。`--since` の回は target を絶対パスで渡す。手元のパスを報告にも FINDINGS_JSON にも出さない / GitHub issue #699）
 - **FINDINGS_JSON**（Step 6.5）: `title` ← `summary`、`impact` ← `failure_scenario`、`focus` ← `builtin-review`、`file` と `line`（無ければ `0`）。`suggested_fix` は省く。仕様整合の指摘は今のまま `focus` が `spec-compliance`、コメント整合の指摘は `comment-accuracy`、規約整合の指摘は `claude-md-compliance`
 - **`pre_existing` は数えない**: 報告件数・`pre_adjust_counts`・FINDINGS_JSON・`finding_ledger` に入れない。payload の `builtin_review.returned.pre_existing` にだけ数える（この diff より前からある問題で、Step 7 で直す対象でも G-V ループの対象でもない）
 - **重複**: 同じ `file:line` で要旨が同じ指摘が仕様整合と組み込みの両方にあれば、仕様整合の方を残し、`finding_ledger` の `agreement` を 2 にする（仕様の典拠を持つ側を残す）。コメント整合と組み込みの両方にあれば、**組み込みの方を残し**、`agreement` を 2 にする（GitHub issue #701）。コメント整合は仕様の典拠を持たないので、reviewer の方を残す理由が無い。組み込みの方を残せば、severity は組み込みから写した値のまま、4.2 のスコープの判定も通り、`focus` も回ごとに変わらない（feature-dev の G-V ループは `file:line:focus` で同じ指摘を見分ける）
