@@ -15,7 +15,7 @@ effort: medium
 # spec-advise — 設計・計画の spec ルーティング
 
 開発タスクを受けて、**実装に入る前に**「どの設計・計画系成果物を先に書くべきか」を判定し提案する。
-判定の正本は `references/routing-rubric.md`（この skill と ambient rule が共有する SSoT）。
+判定の正本は `references/routing-rubric.md`。
 
 ## このスキルの責務境界
 
@@ -53,4 +53,3 @@ effort: medium
 ## dormant / 独立性
 
 - 連携先（`bdd-spec` / `design-doc` / `adr-keeper` / `feature-dev` / `issue-design`）はすべて optional。未導入は提案肢から外し、全て未導入なら沈黙する（プラグイン独立性）。
-- ambient 経路: SessionStart hook が `rules/advisor-rule.md` を注入し、明示起動でなくても開発タスク検知時に本ルーティングを促す。対象プラグインが 1 つも無ければ注入しない。
