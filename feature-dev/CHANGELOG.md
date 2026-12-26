@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.26] - 2026-12-25
+
+### Changed
+
+- code-review の self-review の Step 1 で `--focus` / `--exclude` の語彙の説明が変わったのに合わせて、review-loop と Phase 6・6.9・7 の SSoT pin を打ち直した。本文の要約は変わらない（GitHub issue #718）
+
 ## [2.33.25] - 2026-12-25
 
 ### Changed

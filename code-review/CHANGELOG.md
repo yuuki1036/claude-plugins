@@ -2,6 +2,24 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.2] - 2026-12-25
+
+### Changed
+
+- `plan-reviewers.sh` は仕様ソースを探すだけになった（GitHub issue #718）。見つける仕様ソースは変わらない。reviewer の構成は GitHub issue #691 と #712 で使わなくなっていた
+- `reviewed_tree` の説明を、今の用途（作業中の帯が、レビューの後の変更を見る）に直した（GitHub issue #718）
+
+### Fixed
+
+- plan ファイルの書き込みが途中で失敗すると、書きかけのファイルが残り、publish が `plan` の欠測を記録しなかったのを直した（GitHub issue #718）
+- plan が exit 1 で終わったときの扱い（仕様ソースの行が出ていればそのまま使い、出ていなければ検出の失敗として扱う）を、review と self-review の手順に書いた。retro が挙げる `plan` の欠測の理由には、plan の失敗も足した（GitHub issue #718）
+
+### Removed
+
+- `plan-reviewers.sh` の `check` と、構成を決めるための引数（`--size-tier` / `--activated` / `--prior` / `--delta` / `--rereview` / `--focus` / `--exclude`）（GitHub issue #718）。渡すと exit 2 で止まる
+- commit した内容を直近の self-review と照合して `commit:receipt_checked` に記録する実験と、その集計の `receipt-report.sh`（GitHub issue #429・#718）。commit の後の hook が 1 つ減る。記録済みの行は events.jsonl に残る
+- 起動しなくなった reviewer の構成を検算する手順（`orchestration-guide.md` の `## 8`）と、`triage-guide.md` の plan の出力の読み方（GitHub issue #718）
+
 ## [2.195.1] - 2026-12-25
 
 ### Fixed

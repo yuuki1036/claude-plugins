@@ -6,7 +6,7 @@
 
 | ファイル | 対応するガイド |
 |---|---|
-| `orchestration-rationale.md` | `orchestration-guide.md` 系（並列発行 / HEAD SHA / ファイル経由渡し / effort 設計 / 観点カバレッジ検算） |
+| `orchestration-rationale.md` | `orchestration-guide.md` 系（並列発行 / HEAD SHA / ファイル経由渡し / effort 設計 / 旧 `## 8` の観点カバレッジ検算） |
 | `triage-rationale.md` | `triage-guide.md` 系（規模キャップの実測 / wave 可視化 / 縮小のロールバック条件と監視 / 未解決の観測） |
 | `scoring-rationale.md` | `scoring-guide.md`（2 軸の必要性 / `severity-inflated` の穴 / パネル運用の将来拡張） |
 | `pr-context-format.md` | `scripts/fetch-pr-context.sh` の出力フォーマット |

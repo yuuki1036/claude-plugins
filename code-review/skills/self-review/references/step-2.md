@@ -1,5 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @80074d24 -->
 ### 2. 構成の判定（仕様ソース・推敲・design-review・組み込みの範囲 / メインコンテキスト）
 
 **メインコンテキストで決める（Agent ツールは使わない）。** 起動する agent は、組み込みを包む agent（必須）と、条件を満たしたときの仕様整合・コメント整合・規約整合・コメント推敲・Markdown 推敲の 6 種だけ。体数の上限は無い（各 1 体）。
@@ -9,14 +10,15 @@
 仕様ソースは自分で判定せず、`plan-reviewers.sh plan` に探させる（session-context / Issue ファイル / `--spec` / `--spec-source` / repo の仕様書 / GitHub issue #351・#352）:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --size-tier <Step 1 の size_tier> --activated "" \
-  [--spec <path>] [--spec-source knowledge:<path>] [--delta] [--rereview]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan \
+  [--spec <path>] [--spec-source knowledge:<path>]
 ```
 
-- `--focus` / `--exclude` は渡さない（起動は下の 2.2 で決める）。`--since` の回（`scope_mode=delta`）は `--size-tier` に `delta_size_tier` を渡して `--delta` を足す。`--rereview` の回は `--rereview` を足す
-- 読むのは `spec_source` と `spec_missing` の行だけ。reviewer の行・上限の行は使わず、`check` も呼ばない（plan ファイルが残るので publish の plan の gap は立たない）
+- self-review の `--focus` / `--exclude` / `--since` / `--rereview` は plan に渡さない（受け付けない。起動は下の 2.2 で決める）
+- 読むのは `spec_source` と `spec_missing` の行。plan を呼ぶと plan ファイルが残り、publish の `plan` の gap は立たない
 - `spec_missing` の行は、レポートの「⚠️ 欠損観点」に `--spec のファイルが無い: <path>` と書く
 - **delta が空（`delta_files=0`）の回は plan を呼ばない**。仕様整合は前回の対象に `spec-compliance` の行があるときだけ、その行を確かめに起動する（仕様ソースは前回と同じなので、Issue ファイルなどを読み直させる）
+- exit 1 で `spec_source` の行が出ている回は、plan ファイルを書けなかっただけなので、出た `spec_source` と `spec_missing` の行をそのまま使う（publish は `plan` の gap を立てる）。行が 1 つも出ていない回は検出の失敗で、「仕様ソースなし」と読まない。仕様整合を確かめられなかったと、stderr の理由を添えてレポートの「⚠️ 欠損観点」に書く
 - exit 2 は引数の誤り（理由は stderr）。直して呼び直す
 
 #### 2.2 起動の判定
