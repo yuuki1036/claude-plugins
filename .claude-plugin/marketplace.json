@@ -9,7 +9,7 @@
     {
       "name": "code-review",
       "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合・コメント整合・規約整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
-      "version": "2.195.4",
+      "version": "2.195.5",
       "author": {
         "name": "yuki"
       },
@@ -18,7 +18,7 @@
     {
       "name": "dev-workflow",
       "description": "Git 操作・PR 作成・UI 動作確認・バグ診断・worktree 並列環境セットアップの開発ワークフロー。原子性重視のコミット、承認ゲート付き PR 作成、chrome-devtools MCP による UI 自動化、feedback loop 駆動の 6 Phase バグ診断、worktree 単位の DB / port 分離を提供する。",
-      "version": "1.54.3",
+      "version": "1.54.5",
       "author": {
         "name": "yuki"
       },

@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import shutil
@@ -256,6 +257,71 @@ class OnCommitTest(HookTestCase):
             self.assertEqual([e["payload"]["sha"] for e in events], [sha], res.stderr)
             self.assertEqual(events[0]["payload"]["type"], "feat")
             self.assertFalse((wt / ".claude" / "events.jsonl").exists(), "worktree の側へ書いている")
+
+    def test_dash_c_publishes_the_commit_of_that_worktree(self):
+        """`git -C <worktree> commit`: cwd でなく、指した作業ツリーの commit を出す（GitHub issue #791）."""
+        with TempGitRepo() as main:
+            repo = TempGitRepo.at(main)
+            repo.commit("init", committed_at="2020-01-01T00:00:00")
+            wt = main.parent / (main.name + "-wt")
+            self.addCleanup(shutil.rmtree, wt, True)
+            repo.git("worktree", "add", "-q", "-b", "wt", str(wt))
+            sha = TempGitRepo.at(wt).commit("feat: a", filename="w.txt")
+            res = self.run_hook(self.bash_payload(f'git -C "{wt}" commit -m x', cwd=str(main)), cwd=main)
+            self.assertEqual([e["payload"]["sha"] for e in self._events(main)], [sha], res.stderr)
+
+    def test_dash_c_to_another_repository_is_not_published(self):
+        """`git -C <別の repo> commit`: この repo に新しい commit があっても、それを今の commit として出さない."""
+        with TempGitRepo() as main, TempGitRepo() as other:
+            TempGitRepo.at(main).commit("feat: この repo")
+            TempGitRepo.at(other).commit("feat: 別の repo")
+            res = self.run_hook(self.bash_payload(f"git -C {other} commit -m y", cwd=str(main)), cwd=main)
+            self.assertIn("commit in another repository", res.stderr)
+            self.assertEqual(self._events(main), [])
+
+    def test_later_commit_to_this_repository_is_published(self):
+        """先に別の repo への commit や --dry-run があっても、この repo の作業ツリーの commit を出す."""
+        with TempGitRepo() as main, TempGitRepo() as other:
+            repo = TempGitRepo.at(main)
+            repo.commit("init", committed_at="2020-01-01T00:00:00")
+            wt = main.parent / (main.name + "-wt")
+            self.addCleanup(shutil.rmtree, wt, True)
+            repo.git("worktree", "add", "-q", "-b", "wt", str(wt))
+            TempGitRepo.at(other).commit("feat: 別の repo")
+            sha = TempGitRepo.at(wt).commit("feat: a", filename="w.txt")
+            for first in (f"git -C {other} commit -m y", f"git -C {main} commit --dry-run"):
+                with self.subTest(first=first):
+                    shutil.rmtree(main / ".claude", True)
+                    res = self.run_hook(self.bash_payload(f"{first}; git -C {wt} commit -m x", cwd=str(main)), cwd=main)
+                    self.assertEqual([e["payload"]["sha"] for e in self._events(main)], [sha], res.stderr)
+
+    def test_first_worktree_with_a_new_commit_is_published(self):
+        """先の commit が作られなかった回・発行済みの回も、後の作業ツリーの commit を出す（GitHub issue #791）."""
+        with TempGitRepo() as main:
+            repo = TempGitRepo.at(main)
+            repo.commit("init", committed_at="2020-01-01T00:00:00")
+            wt = main.parent / (main.name + "-wt")
+            self.addCleanup(shutil.rmtree, wt, True)
+            repo.git("worktree", "add", "-q", "-b", "wt", str(wt))
+            sha = TempGitRepo.at(wt).commit("feat: a", filename="w.txt")
+            both = f"git -C {main} commit -m a; git -C {wt} commit -m b"
+            res = self.run_hook(self.bash_payload(both, cwd=str(main)), cwd=main)
+            self.assertEqual([e["payload"]["sha"] for e in self._events(main)], [sha], res.stderr)
+            res = self.run_hook(self.bash_payload(both, cwd=str(main)), cwd=main)
+            self.assertIn("already published", res.stderr)
+            self.assertEqual(len(self._events(main)), 1)
+
+    def test_undecidable_directory_falls_back_to_the_input_cwd(self):
+        """読み取れない dir が混じる回と、後ろの cd で cwd が動いた回は、入力の cwd を見る（GitHub issue #791）."""
+        with TempGitRepo() as main, TempGitRepo() as other:
+            sha = TempGitRepo.at(main).commit("feat: a")
+            TempGitRepo.at(other).commit("feat: 別の repo")
+            for cmd in ('git -C "$PWD" commit -m a', f'git -C "$PWD" commit -m a; git -C {other} commit -m b',
+                        "git -C .. commit -m x && cd .."):
+                with self.subTest(cmd=cmd):
+                    shutil.rmtree(main / ".claude", True)
+                    res = self.run_hook(self.bash_payload(cmd, cwd=str(main)), cwd=main)
+                    self.assertEqual([e["payload"]["sha"] for e in self._events(main)], [sha], res.stderr)
 
     def test_missing_input_cwd_falls_back_to_hook_directory(self):
         """入力の cwd が無いディレクトリなら移らず、hook の作業ディレクトリで判定する（黙って落とさない）."""
@@ -530,6 +596,37 @@ class UiVerifyGateTest(HookTestCase):
             for cmd in ("git push", "ls", 'echo "git commit"'):
                 with self.subTest(cmd=cmd):
                     self.assertSilent(self.run_hook(self.bash_payload(cmd), cwd=root))
+
+    def test_dash_c_reads_the_mark_where_the_hook_runs(self):
+        """印は書く側と同じく hook の作業ディレクトリのものを見る。別の repo への commit では黙る（GitHub issue #791）."""
+        with TempGitRepo() as here, TempGitRepo() as other, tempfile.TemporaryDirectory() as plain:
+            TempGitRepo.at(here).commit("init")
+            wt = here.parent / (here.name + "-wt")
+            self.addCleanup(shutil.rmtree, wt, True)
+            TempGitRepo.at(here).git("worktree", "add", "-q", "-b", "wt", str(wt))
+            web = here / "web"
+            web.mkdir()
+            self._setup(web, enabled=True, pending="unverified")
+            for form in ("git commit -m x", "git -C . commit -m x", "git -C .. commit", f"git -C {web} commit",
+                         f"git -C {wt} commit -m x", f'git -C "{wt}" commit -m x', "GIT_DIR=x git status; git commit",
+                         f"git -C {other} commit; git -C {wt} commit"):
+                with self.subTest(form=form):
+                    self.assertFired(self.run_hook(self.bash_payload(form, cwd=str(web)), cwd=web), "ui-verify")
+            for form in (f"git -C {other} commit -m x", f"git -C {plain} commit", f"git -C {other}/gone commit",
+                         'git -C "$DIR" commit -m x', "GIT_DIR=x git commit"):
+                with self.subTest(form=form):
+                    res = self.run_hook(self.bash_payload(form, cwd=str(web)), cwd=web)
+                    self.assertSilent(res)
+                    self.assertNotIn("Unexpected", res.stderr)
+            # hook のディレクトリの配下の別の repo は、印がここに付くので知らせる
+            inner = web / "inner"
+            inner.mkdir()
+            TempGitRepo.at(inner).git("init", "-q")
+            self.assertFired(self.run_hook(self.bash_payload("git -C inner commit", cwd=str(web)), cwd=web), "ui-verify")
+            # hook がメインのチェックアウトで走る回も、書き方で結果が変わらない
+            for form in ("git commit", "git -C . commit", f"git -C {wt} commit"):
+                with self.subTest(form=form, cwd="wt"):
+                    self.assertFired(self.run_hook(self.bash_payload(form, cwd=str(wt)), cwd=web), "ui-verify")
 
     def test_never_blocks(self):
         with TempGitRepo() as root:
@@ -833,12 +930,117 @@ class CommandMatchTest(HookTestCase):
                     self.assertFalse(fired(script, cmd))
 
     def test_quoted_directory_does_not_hide_the_subcommand(self):
-        """`git -C "$DIR" commit` のように、値がクオートの中でも拾う."""
+        """`git -C "$DIR" commit` のように、値がクオートの中でも拾う.
+
+        ui-verify-gate だけは、別の repo への commit で知らせないよう、dir を決められない形で黙る（GitHub issue #791）
+        """
         for script, git, fired in self._cases():
             sub = git.split()[1]
-            for cmd in (f'git -C "$DIR" {sub}', f'git --git-dir "$D/.git" --work-tree "$D" {sub}', f"git -c 'user.name=a b' {sub} -q", f'"$BIN"/git {sub}'):
+            for cmd in (f'git -C "$DIR" {sub}', f'git --git-dir "$D/.git" --work-tree "$D" {sub}'):
+                with self.subTest(script=script, cmd=cmd):
+                    self.assertEqual(fired(script, cmd), "ui-verify-gate" not in script)
+            for cmd in (f"git -c 'user.name=a b' {sub} -q", f'"$BIN"/git {sub}'):
                 with self.subTest(script=script, cmd=cmd):
                     self.assertTrue(fired(script, cmd))
+
+    #: `if` を `*` で挟む形に広げて、hook が起動するようになった形（GitHub issue #791）
+    PREFIXED = ("git -C . {s}", "git -c user.name=x {s}", "/usr/bin/git {s}", "git --no-pager -C . {s}")
+    #: 広げた `if` に合うが、commit・push でないコマンド
+    WIDENED_SILENT = (
+        "git log --grep={s}", "git log --grep {s}", "git -C . log --grep={s}", 'echo "git {s}"', "echo 'git -C . {s}'",
+        "echo /usr/bin/git {s}", "legit pr {s}", "legit {s}", "git {s}-graph write", "git show {s}", "git help {s}",
+        "git add {s}.txt", "cat .git/{s}.txt", "rg 'git {s}' docs", "ls .github/{s}", "git status # {s}",
+        "cat > f <<'EOF'\ngit -C . {s}\nEOF", "cat <<EOF\n/usr/bin/git {s}\nEOF", "git config alias.c {s}",
+        "gh pr create --title 'git {s}'", "git tag -m 'git {s}' v1", "python3 -c 'print(\"git {s}\")'",
+    )
+
+    def test_prefixed_forms_fire(self):
+        for script, git, fired in self._cases():
+            for form in self.PREFIXED:
+                cmd = form.replace("{s}", git.split()[1])
+                with self.subTest(script=script, cmd=cmd):
+                    self.assertTrue(fired(script, cmd))
+
+    def test_unrelated_commands_reached_by_the_widened_condition_are_silent(self):
+        for script, git, fired in self._cases():
+            for form in self.WIDENED_SILENT:
+                cmd = form.replace("{s}", git.split()[1])
+                with self.subTest(script=script, cmd=cmd):
+                    self.assertFalse(fired(script, cmd))
+
+    def test_directory_with_a_newline_is_undecidable(self):
+        """1 行 1 件で出すので、改行を含む dir は出さない."""
+        lib = self.plugin_root / "hooks" / "lib" / "command-match.sh"
+        proc = subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; command_match_git_dirs "git commit" commit "$2"',
+                               "_", str(lib), "/a\nb"], capture_output=True, text=True, timeout=30)
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (1, "", ""))
+
+    def test_directory_of_the_call(self):
+        """command_match_git_dirs: git が見る dir を呼び出しごとに出し、決められなければ 1 を返す."""
+        lib = self.plugin_root / "hooks" / "lib" / "command-match.sh"
+        home = str(Path.home())
+        for cmd, want in (
+            ("git commit", "/w"), ("/usr/bin/git commit -m x", "/w"), ("git -c a=b --no-pager commit", "/w"),
+            ("git -C /a commit", "/a"), ("git -C sub commit", "/w/sub"), ("git -C /a -C b commit", "/a/b"),
+            ('git -C "/a/b" commit -m "x"', "/a/b"), ("git -C '/a/b' commit", "/a/b"),
+            ("git -C ~/r commit", home + "/r"), ("git -C ~ commit", home), ("git -c 'x=a b' -C /a commit", "/a"),
+            ("cd q && git -C /a commit", "/a"), ("git -C /a push && git -C /b commit", "/b"),
+            ("git -C /a commit; git -C /b commit", "/a\n/b"), ('git -C "$X" commit; git -C /b commit', "/b"),
+            ("git -C /a commit && git commit", "/a\n/w"), ('git commit -m "GIT_DIR=x"', "/w"),
+            ("cd q && git commit", "/w"),
+            ('git commit -m "cd x"; git -C r commit', "/w\n/w/r"), ('echo "cd x"; git -C r commit', "/w/r"),
+            ('git -C "$X" commit', None), ("git -C $X commit", None), ("git -C '/a b' commit", None),
+            ('git -C "$X" -C b commit', None), ("git --git-dir=/x commit", None),
+            ("git --git-dir /x --work-tree /y commit", None), ("GIT_DIR=/x git commit", None),
+            ("GIT_WORK_TREE=/x git commit", None), ("cd q && git -C r commit", None),
+            ("git -C /a commit --dry-run; git -C /b commit -m x", "/b"), ("git -C /a commit --amend", None),
+            ("GIT_DIR=/x git status; git commit", "/w"), ("MY_GIT_DIR=/x git commit", "/w"),
+            ("export GIT_DIR=/x; git commit", None), ("GIT_DIR=/x; git commit", "/w"),
+            ("GIT_DIR=/x; export GIT_DIR; git commit", None), ("declare -gx GIT_DIR=/x; git commit", None),
+            ("export GIT_DIR=/x; unset GIT_DIR; git commit", "/w"), ("export GIT_DIR=/x; (unset GIT_DIR); git commit", None),
+            ("env -C /b git commit", None),
+            ("sudo -D /b git commit", None), ("env --chdir=/b git commit", None), ("direnv exec /b git commit", None),
+            ("env X=1 git -C /a commit", "/a"), ("sudo -u me git commit", "/w"), ("GIT_DIR=/x ls; git commit", "/w"),
+            ("git commit; export GIT_DIR=/x", "/w"), ("git -C r commit && cd q", "/w/r"),
+            ('git -C "/プロジェクト" commit', "/プロジェクト"), ("git -C /プロジェクト commit", "/プロジェクト"),
+            ('git -C "/a/b(c)" commit', None), ('git -C "~/r" commit', None), ('git -C "/a/$X" commit', None),
+            ("pushd q; git -C . commit", None), ("if cd q; then git -C r commit; fi", None), ("git -C /a push", None), ("ls", None),
+        ):
+            with self.subTest(cmd=cmd):
+                proc = subprocess.run(
+                    ["bash", "-c", 'set -euo pipefail; source "$1"; command_match_git_dirs "$2" commit /w "--dry-run|--amend"', "_", str(lib), cmd],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(proc.stderr, "")
+                self.assertEqual((proc.returncode, proc.stdout.strip()), (1, "") if want is None else (0, want))
+
+    CONDITIONS = {"on-commit.sh": "commit", "ui-verify-gate.sh": "commit", "commit-route-check.sh": "commit",
+                  "push-reminder.sh": "push"}
+
+    def test_hooks_json_conditions_match_prefixed_forms(self):
+        """`if:` の照合は Claude Code の中にあるので、`*` の一致だけを近似し、期待値は実機で確かめた形に合わせる."""
+        data = json.loads((self.plugin_root / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        conds: dict[str, list[str]] = {}
+        for groups in data["hooks"].values():
+            for hook in (h for g in groups for h in g["hooks"] if "if" in h):
+                conds.setdefault(Path(hook["args"][0]).name, []).append(hook["if"])
+        self.assertEqual(set(conds), {*self.CONDITIONS, "pr-create-check.sh"})
+        for name, patterns in conds.items():
+            # 同じ hook を `if` 違いで 2 つ登録すると、1 つのコマンドで 2 回動きうる
+            self.assertEqual(len(patterns), 1, name)
+            pattern = patterns[0].removeprefix("Bash(").removesuffix(")")
+            if name == "pr-create-check.sh":
+                hit = ("gh pr create", "gh pr ready 5", "/opt/homebrew/bin/gh pr create", "gh -R o/r pr new")
+                miss = ("gh issue list", "gh api x", "git status", "ls")
+            else:
+                sub = self.CONDITIONS[name]
+                hit = (f"git {sub}", *(f.replace("{s}", sub) for f in self.PREFIXED))
+                miss = ("git status", "git log -1", "ls", f"echo {sub}")
+            for cmd in hit:
+                with self.subTest(name=name, cmd=cmd):
+                    self.assertTrue(fnmatch.fnmatchcase(cmd, pattern))
+            for cmd in miss:
+                with self.subTest(name=name, cmd=cmd):
+                    self.assertFalse(fnmatch.fnmatchcase(cmd, pattern))
 
     def test_on_commit_reads_flags_of_the_commit_only(self):
         """除外する `--amend` などは、commit の引数にあるときだけ効く."""

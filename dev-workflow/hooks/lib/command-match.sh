@@ -152,3 +152,75 @@ command_match_gh_pr() {
   local opts='((-R|--repo)[[:space:]]+[^[:space:]]+[[:space:]]+|--?[^[:space:]]+[[:space:]]+)*'
   __command_match_calls "$1" "gh[[:space:]]+${opts}pr[[:space:]]+${opts}($2)"
 }
+
+# Usage: command_match_git_dirs <command> <サブコマンドの ERE> <Claude の cwd> [<引数にあれば除く ERE>] [ran]
+# 該当した git が見る dir を、呼び出しごとに 1 行ずつ出す（GitHub issue #791）。`-C` が無ければ cwd を出し、前の `cd` は追わない。
+# dir を決められない呼び出しは出さず、1 つも出せなければ 1 を返す。決められないのは次の形:
+# - `-C` の値が変数・置換か、空白・括弧などのシェルの記号を含むクオート
+# - `--git-dir`・`--work-tree` の指定と、GIT_DIR・GIT_WORK_TREE の前置きか先行する export（`unset` で戻す。
+#   command_match_split が括弧を落とすので、括弧の中だけの export も後ろに効くものとし、括弧のあるコマンドの unset では戻さない）
+# - git を別の dir で動かす前置き（`env -C`・`sudo -D`・`direnv exec` など）と、改行を含む dir
+# - 前に cd がある相対の `-C`（command_match_split が括弧を落とすので、`(cd x; ls); git -C r commit` も含む）。
+#   第 5 引数が ran なら、後ろに cd がある回も含む（PostToolUse の cwd は、コマンドの cd で動いた後の値）
+command_match_git_dirs() {
+  local LC_ALL=C command commands line lead word words expect dir args exported=0 moved=0 found=1
+  local call="${__COMMAND_MATCH_POS}git([[:space:]]|\$)" var='GIT_(DIR|WORK_TREE)='
+  local plain='[^][:space:]["'\''$`\()<>;&|#*?{}!~]+'
+  local cd_re='^[[:space:]]*((builtin|command|if|elif|while|until|then|do|else|[{!])[[:space:]]+)*(cd|pushd|popd)([[:space:]]|$)'
+  # 単独の `GIT_DIR=x` は export されず、後ろの git に効かないので数えない
+  local export_re='^[[:space:]]*(export|(declare|typeset)[[:space:]]+-[A-Za-z]*x[A-Za-z]*)[[:space:]](.*[[:space:]])?GIT_(DIR|WORK_TREE)([=[:space:]]|$)'
+  local unset_re='^[[:space:]]*unset[[:space:]](.*[[:space:]])?GIT_(DIR|WORK_TREE)([[:space:]]|$)'
+  local chdir_re='(^|[[:space:]])(([^[:space:]]*/)?(env|sudo|doas)[[:space:]](.*[[:space:]])?(-[CD]|--chdir)|direnv[[:space:]]+exec[[:space:]])'
+  # `-C "/a/b"` のように、クオートしなくても同じ値はクオートを外して読む（command_match_split は中身を捨てる）。
+  # 2 種のクオートを、パターン内の後方参照で 1 本にまとめない。BSD の sed -E では合わない
+  command=$(sed -E -e "s/(-C[[:space:]]+)\"(${plain})\"/\1\2/g" -e "s/(-C[[:space:]]+)'(${plain})'/\1\2/g" <<< "$1")
+  commands=$(command_match_split "$command")
+  if [ "${5:-}" = ran ] && grep -qE "$cd_re" <<< "$commands"; then moved=1; fi
+  while IFS= read -r line; do
+    if ! [[ "$line" =~ $call ]]; then
+      if [[ "$line" =~ $cd_re ]]; then moved=1; fi
+      if [[ "$line" =~ $export_re ]]; then exported=1; elif [[ "$1" != *"("* && "$line" =~ $unset_re ]]; then exported=0; fi
+      continue
+    fi
+    lead=${BASH_REMATCH[0]}
+    line=${line:${#lead}}
+    if [ "$exported" = 1 ] || [[ "$lead" =~ (^|[[:space:]])$var ]] || [[ "$lead" =~ $chdir_re ]]; then continue; fi
+    dir=$3 expect="" args=""
+    read -r -a words <<< "$line"
+    for word in ${words[@]+"${words[@]}"}; do
+      case "$expect" in
+        dir)
+          expect=""
+          case "$word" in
+            *[?$]*) dir="" ;;
+            /*) dir=$word ;;
+            "~"|"~/"*) dir="${HOME}${word#\~}" ;;
+            *) if [ "$moved" = 1 ] || [ -z "$dir" ]; then dir=""; else dir="${dir}/${word}"; fi ;;
+          esac
+          continue ;;
+        value) expect=""; continue ;;
+        args) args="$args $word"; continue ;;
+      esac
+      case "$word" in
+        -C) expect=dir ;;
+        -c|--namespace) expect=value ;;
+        --git-dir*|--work-tree*) continue 2 ;;
+        -*) ;;
+        *) [[ "$word" =~ ^($2)$ ]] || continue 2
+          expect=args ;;
+      esac
+    done
+    if [ "$expect" != args ] || [ -z "$dir" ] || [[ "$dir" == *$'\n'* ]]; then continue; fi
+    if [ -n "${4:-}" ] && [[ "$args" =~ $4 ]]; then continue; fi
+    printf '%s\n' "$dir"
+    found=0
+  done <<< "$commands"
+  return "$found"
+}
+
+# Usage: command_match_repo <dir>
+# dir の repo の共通の git dir を出す（同じ repo の worktree は同じ値）。repo でなければ空。
+# `pwd -P` で揃える（macOS の /tmp と /private/tmp のように、同じ dir が symlink 越しに別の文字列になる）
+command_match_repo() {
+  (cd "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P) || true
+}
