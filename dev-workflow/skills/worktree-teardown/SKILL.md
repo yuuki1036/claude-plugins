@@ -4,7 +4,6 @@ description: |
   git worktree の安全な破棄。DB drop / port 解放 / env クリーンアップを cleanup チェックリストで確認する。
   teardown 漏れ（DB drop 失敗・port leak）を検知して警告する。
   トリガー: 「worktree 破棄」「worktree 削除」「並列開発環境クリーンアップ」「worktree teardown」「/worktree-teardown」
-effort: medium
 allowed-tools:
   - Bash
   - Read

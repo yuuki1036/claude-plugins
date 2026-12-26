@@ -5,7 +5,6 @@ description: >
   実装方針の検討時や過去に似た問題を解決した可能性がある時に自動的に使用する。
   リンク切れ・孤立・重複の点検や修復は knowledge-lint に任せる（このスキルは閲覧のみ）。
   トリガー: 「知見」「過去に似た」「前にもやった」「ナレッジを検索」「/knowledge」
-effort: low
 allowed-tools:
   - Read
   - Glob

@@ -6,7 +6,6 @@ description: |
   トリガー: コミットを頼まれた時。言い回しは問わない（「コミットして」「変更をコミット」「〜をコミットしてください」「/git-commit-helper」）。
   git commit を直接打つ前に、このスキルを通す。
   引数: --no-protect (Protected branchへの直接コミット許可), --with-push (コミット後に自動プッシュ)
-effort: medium
 allowed-tools:
   - Bash
   - Read

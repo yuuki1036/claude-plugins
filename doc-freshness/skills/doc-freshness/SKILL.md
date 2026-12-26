@@ -6,7 +6,6 @@ description: >
   superseded 参照禁止、新規 doc grace period をチェックする。
   トリガー: 「doc 鮮度」「ドキュメント鮮度」「stale doc 検出」「doc lint」「ドキュメントが古い」
   「/doc-freshness-check」「last-validated チェック」「phase superseded 検出」
-effort: medium
 allowed-tools:
   - Read
   - Glob

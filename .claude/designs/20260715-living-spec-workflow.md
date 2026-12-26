@@ -100,7 +100,7 @@ living-spec-workflow/
 │   ├── living-spec.md                # init / oq / decision / spec / status
 │   └── living-spec-maintain.md       # 整合 + 鮮度
 ├── skills/
-│   ├── living-spec/                  # CRUD 系（effort: medium 固定）
+│   ├── living-spec/                  # CRUD 系（effort は書かない。2026-12-25 に外した / #631）
 │   │   ├── SKILL.md
 │   │   └── references/
 │   │       ├── template.md           # scaffold テンプレ（プレースホルダ方式）

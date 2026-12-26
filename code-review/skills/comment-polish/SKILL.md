@@ -6,7 +6,6 @@ description: >
   self-review からは --embed で全件適用される。
   トリガー: 「コメント精査」「コメント整理」「コメントを直して」「コメントの ID を消して」「コメント推敲して適用」「/comment-polish」
   引数: [base branch] [--staged] [--embed] [--from-findings <path>] [--github]
-effort: medium
 allowed-tools:
   - Bash
   - Read

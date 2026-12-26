@@ -4,7 +4,6 @@ description: |
   git worktree ベースの並列開発環境セットアップ。DB 名 / port を worktree 名から導出して衝突を防ぐ。
   Claude Code を複数並列で走らせる際の DB レコード競合・port 衝突を回避するために使う。
   トリガー: 「worktree 作成」「並列開発環境セットアップ」「worktree セットアップ」「並列環境構築」「/worktree-setup」
-effort: medium
 allowed-tools:
   - Bash
   - Read
