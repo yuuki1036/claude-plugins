@@ -231,4 +231,10 @@ self-review の Step 7 で直した修正を回し直さないまま push する
 - `timeout 120 git push`・`cd <dir> && git push`・`env X=1 git push`・`/usr/bin/git push` のように、前に何か付いた push も止める
 - 既知の限界: `bash -c "git push"`・`eval "git push"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した push は止めない。`out="$(git push)"` のように、二重引用符の中やバッククォートで実行する push と、`cd "$DIR" && git push`・`git -C "$DIR" push` のように push 先が変数やコマンド置換で決まる push も止めない（GitHub issue #647）
 
+### commit 前の外部 ID の知らせ
+
+`git commit` の前の PreToolUse hook（`hooks/scripts/external-id-reminder.sh`）が、staged なコメントに残った Linear の ID・URL を知らせる（止めない）。見るのは、`cd` と `git -C` を追って決めた、commit する作業ツリーの staged な変更。
+
+既知の限界: `bash -c "git commit"`・`eval "git commit"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した形では知らせない。`out="$(git commit)"` のように、二重引用符の中やバッククォートで実行する commit と、変数や alias に入れた git（`$G commit`）でも知らせない。`git -C "$DIR" commit`・`cd "$(git rev-parse --show-toplevel)" && git commit`・`--git-dir` 付き・`GIT_DIR=<dir> git commit`・`env -C <dir> git commit`・`cd - && git commit` のように作業ツリーを決められない形でも知らせない（GitHub issue #791）。
+
 同一 diff への二重レビュー（self-review 直後に PR レビューを回す等）は `scripts/detect-recent-review.sh` が diff の内容ダイジェスト（同じ skill の再実行で一致）と変更ファイルの集合（skill を跨いでも一致するが、中身が同じとは限らない）で突合し、検出時に一致の強さに応じた文で続行可否を確認する。同じ skill の回し直しで中身が変わった（ファイル集合だけが一致した）回は重複と見なさず、確認を出さない。

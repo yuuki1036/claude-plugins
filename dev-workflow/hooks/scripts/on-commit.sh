@@ -24,31 +24,24 @@ fi
 [ -z "$COMMAND" ] && safe_hook_error Validation "empty command"
 
 COMMIT_ARGS=$(command_match_git "$COMMAND" commit) || safe_hook_error Validation "not a git commit command"
+SKIP_FLAGS='--dry-run|--help|--amend'
 # 除外するフラグが、すべての commit に付いているときだけ終わる。--amend は HEAD を上書きするので、新規 commit イベントとは
 # 扱わない（dedup の責務をこちらに寄せる）
-if ! grep -qvE -- '--dry-run|--help|--amend' <<< "$COMMIT_ARGS"; then
+if ! grep -qvE -- "$SKIP_FLAGS" <<< "$COMMIT_ARGS"; then
   safe_hook_error Validation "skipped commit flavor"
 fi
 
-# 入力の cwd（Claude が commit した作業ツリー）へ移ってから判定する。Desktop の worktree のセッションでは、hook は
+# 入力の cwd（Claude が commit した作業ツリー）で判定する。Desktop の worktree のセッションでは、hook は
 # メインのチェックアウトの root で走る（CC の docs の worktrees の頁）。そこで reflog を読むとメインの HEAD を見て、
 # worktree の commit を毎回「HEAD が更新されていない」で落としていた（GitHub issue #429。2026-11-08 を最後に commit:created が出ていなかった）
-if [ -n "$HOOK_CWD" ] && [ -d "$HOOK_CWD" ]; then
-  cd "$HOOK_CWD" 2>/dev/null || safe_hook_error NotFound "cannot cd to hook cwd"
-fi
-
-# git リポジトリ外なら無視
-git rev-parse --git-dir >/dev/null 2>&1 || safe_hook_error NotFound "not a git repository"
-
-# 発行先は CLAUDE_PROJECT_DIR の events.jsonl なので、別の repo の commit は発行しない。cwd は Claude の `cd` に付いて
-# 動くので、`cd <別 repo> && git commit` の後は別の repo の reflog を読む（同じ repo の worktree は common dir が同じ）
-# `pwd -P` で揃える（macOS の /tmp と /private/tmp のように、同じ dir が symlink 越しに別の文字列になる）
-if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-  PROJECT_GCD=$(cd "$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P || true)
-  CWD_GCD=$(cd "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P || true)
-  if [ -n "$PROJECT_GCD" ] && [ "$PROJECT_GCD" != "$CWD_GCD" ]; then
-    safe_hook_error Validation "commit in another repository"
-  fi
+# `git -C <dir> commit` は <dir> を見る。読み取れない dir（変数など）が混じる回は、cwd も見る。複数あれば、新しい commit が
+# できている最初の dir を選ぶ（出すイベントは 1 コマンドに 1 つ）
+[ -n "$HOOK_CWD" ] && [ -d "$HOOK_CWD" ] || HOOK_CWD=$PWD
+PROJECT_GCD=""
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then PROJECT_GCD=$(command_match_repo "$CLAUDE_PROJECT_DIR"); fi
+COMMIT_DIRS=$(command_match_git_dirs "$COMMAND" commit "$HOOK_CWD" "$SKIP_FLAGS" ran || true)
+if [ "$(grep -c . <<< "$COMMIT_DIRS" || true)" -lt "$(grep -cvE -- "$SKIP_FLAGS" <<< "$COMMIT_ARGS" || true)" ]; then
+  COMMIT_DIRS="${COMMIT_DIRS:+${COMMIT_DIRS}$'\n'}${HOOK_CWD}"
 fi
 
 # このコマンドが「この」リポジトリに commit を作ったかを、HEAD の reflog の最新エントリで確かめる。
@@ -59,27 +52,52 @@ fi
 # 約 6 分）。reflog の時刻は HEAD を更新した時点＝ hook の後。窓の 600 秒は Bash ツールの timeout 上限
 REFLOG_WINDOW_SEC=600
 NOW=$(date +%s)
-LATEST=$(git reflog -n 1 --date=unix --format='%h %gd %gs' 2>/dev/null || true)
-[ -z "$LATEST" ] && safe_hook_error NotFound "no reflog entry for HEAD"
-SHA=$(printf '%s' "$LATEST" | awk '{print $1}')
-REFLOG_TS=$(printf '%s' "$LATEST" | sed -E 's/^[^ ]+ HEAD@\{([0-9]+)\}.*/\1/')
-REFLOG_ACTION=$(printf '%s' "$LATEST" | awk '{print $3, $4}')
-case "$REFLOG_TS" in ''|*[!0-9]*) safe_hook_error Validation "unparseable reflog: $LATEST" ;; esac
-if [ $((NOW - REFLOG_TS)) -gt "$REFLOG_WINDOW_SEC" ]; then  # mutation-ok: 窓ちょうど 600 秒の 1 秒の境界は、実行中に秒が進むので決定的にテストできない
-  safe_hook_error Validation "HEAD was not updated by this command"
-fi
-case "$REFLOG_ACTION" in
-  "commit (amend):"*) safe_hook_error Validation "latest reflog entry is an amend" ;;
-  commit*) ;;
-  *) safe_hook_error Validation "latest reflog entry is not a commit: $REFLOG_ACTION" ;;
-esac
-
 # 同じ sha を発行済みなら出さない（窓の中で別 repo の commit が走ったときの重複を止める）。
 # subscriber 側の dedup は引き続き必要（publisher はベストエフォートで冪等にしているだけ）
 # パイプ + `grep -q` にしない: pipefail 下で tail が SIGPIPE を受けると条件が偽に倒れ、重複を通す
 PUBLISHED=$(event_bus_tail "commit:created" 50 || true)
-if [[ "$PUBLISHED" == *"\"sha\":\"${SHA}\""* ]]; then
-  safe_hook_error Validation "commit:created for ${SHA} already published"
+
+# <dir> の HEAD が未発行の新しい commit なら、SHA に入れて 0 を返す。でなければ理由を SKIP_KIND と SKIP_REASON に入れて 1 を返す
+find_new_commit() {
+  local latest reflog_ts action
+  SKIP_KIND=NotFound
+  if ! git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then SKIP_REASON="not a git repository"; return 1; fi
+  # 発行先は CLAUDE_PROJECT_DIR の events.jsonl なので、別の repo の commit は発行しない。cwd は Claude の `cd` に付いて
+  # 動くので、`cd <別 repo> && git commit` の後は別の repo の reflog を読む（同じ repo の worktree は common dir が同じ）
+  if [ -n "$PROJECT_GCD" ] && [ "$PROJECT_GCD" != "$(command_match_repo "$1")" ]; then
+    SKIP_KIND=Validation
+    SKIP_REASON="commit in another repository"
+    return 1
+  fi
+  latest=$(git -C "$1" reflog -n 1 --date=unix --format='%h %gd %gs' 2>/dev/null || true)
+  if [ -z "$latest" ]; then SKIP_REASON="no reflog entry for HEAD"; return 1; fi
+  SKIP_KIND=Validation
+  SHA=$(printf '%s' "$latest" | awk '{print $1}')
+  reflog_ts=$(printf '%s' "$latest" | sed -E 's/^[^ ]+ HEAD@\{([0-9]+)\}.*/\1/')
+  action=$(printf '%s' "$latest" | awk '{print $3, $4}')
+  case "$reflog_ts" in ''|*[!0-9]*) SKIP_REASON="unparseable reflog: $latest"; return 1 ;; esac
+  if [ $((NOW - reflog_ts)) -gt "$REFLOG_WINDOW_SEC" ]; then  # mutation-ok: 窓ちょうど 600 秒の 1 秒の境界は、実行中に秒が進むので決定的にテストできない
+    SKIP_REASON="HEAD was not updated by this command"
+    return 1
+  fi
+  case "$action" in
+    "commit (amend):"*) SKIP_REASON="latest reflog entry is an amend"; return 1 ;;
+    commit*) ;;
+    *) SKIP_REASON="latest reflog entry is not a commit: $action"; return 1 ;;
+  esac
+  if [[ "$PUBLISHED" == *"\"sha\":\"${SHA}\""* ]]; then
+    SKIP_REASON="commit:created for ${SHA} already published"
+    return 1
+  fi
+}
+
+COMMIT_DIR=""
+while IFS= read -r dir; do
+  if find_new_commit "$dir"; then COMMIT_DIR=$dir; break; fi
+done <<< "$COMMIT_DIRS"
+[ -n "$COMMIT_DIR" ] || safe_hook_error "$SKIP_KIND" "$SKIP_REASON"
+if [ "$COMMIT_DIR" != "$PWD" ]; then
+  cd "$COMMIT_DIR" 2>/dev/null || safe_hook_error NotFound "cannot cd to the commit directory"
 fi
 
 SUBJECT=$(git log -1 --format=%s "$SHA" 2>/dev/null || true)
