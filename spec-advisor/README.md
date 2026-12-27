@@ -16,10 +16,9 @@
 
 判定の正本は [`skills/spec-advise/references/routing-rubric.md`](skills/spec-advise/references/routing-rubric.md)。
 
-## 2 つの起動経路
+## 起動
 
-- **Ambient**: SessionStart hook が短い標準指示を注入し、開発タスクを説明したときに自動でルーティングを促す。提案先の設計プラグインが 1 つも入っていなければ何も注入しない（inert）。compaction の後にも入れ直し、subagent の compaction では入れない。
-- **明示**: `/spec-advise` または「何から設計する？」「先に仕様書く？」等のフレーズで `spec-advise` skill を起動。
+`/spec-advise` か、「何から設計する？」「先に仕様書く？」等のフレーズで `spec-advise` skill を起動する。
 
 ## 設計方針
 
@@ -30,4 +29,4 @@
 
 ## 依存（すべて optional）
 
-`bdd-spec` / `design-doc` / `adr-keeper` / `feature-dev` / `issue-design`（`issue-workflow`）。1 つも無い環境では advisor は inert。
+`bdd-spec` / `design-doc` / `adr-keeper` / `feature-dev` / `issue-design`（`issue-workflow`）。1 つも無い環境では何も提案しない。

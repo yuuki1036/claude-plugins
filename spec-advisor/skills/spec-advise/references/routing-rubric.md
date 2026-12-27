@@ -1,7 +1,7 @@
 # spec ルーティング rubric
 
 開発タスクの説明から、実装着手前に書くべき設計・計画系成果物を判定する基準。
-`spec-advise` skill と ambient rule（`rules/advisor-rule.md`）がこの表を参照する。
+`spec-advise` skill がこの表を参照する。
 
 **SSoT の構成（重要）**: WHAT/HOW/WHY の 3 軸コア（下の `ROUTING-AXES` 区間）は
 正本 `.claude-plugin/lib/routing-axes.md` の複製で、`issue-workflow` の

@@ -819,7 +819,7 @@ class PushCheckTest(FixBaseFixture):
         self.assertEqual({k for k in ("next", "reviewed", "blocked") if k in self.fixbase()},
                          {"next", "reviewed", "blocked"})
         self.prior("before-fix", args=("--since", a["fix_base"]))
-        self.assertEqual(set(self.fixbase()), {"tree", "reruns"})
+        self.assertEqual(set(self.fixbase()), {"tree", "reruns", "branch", "head"})
         self.assertEqual(self.fixbase()["reruns"], "1")
 
     def test_silent_without_a_record(self):
@@ -874,6 +874,502 @@ class PushCheckTest(FixBaseFixture):
 
     def test_push_check_rejects_arguments(self):
         self.assertEqual(self.prior("push-check", args=("--since", "x")).returncode, 2)
+
+
+class PushCheckMergedMainTest(FixBaseFixture):
+    """取り込んだ main の変更と別のブランチの記録を、見直していない修正に数えない（GitHub issue #804）.
+
+    直す前の作業ツリーと今の作業ツリーを丸ごと比べていたので、main を取り込むたびに main の分まで数え、
+    1 回止めた修正でもまた止まっていた。
+    """
+
+    BODY = "".join(f"l{i}\n" for i in range(1, 21))
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("branch", "-M", "main")
+        self.write("src/a.ts", self.BODY)
+        self.commit("base")
+        self.publish_main()
+        self.git("switch", "-q", "-c", "feat")
+        self.write("src/own.ts", "own\n")
+        self.commit("own")
+
+    def out(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True,
+                              env=self._env()).stdout.strip()
+
+    def commit(self, msg: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", msg)
+
+    def publish_main(self, ref: str = "refs/remotes/origin/main") -> None:
+        self.git("update-ref", ref, "main")
+
+    def main_adds(self, rel: str, body: str, publish: bool = True) -> None:
+        """main に 1 コミット足して、元のブランチへ戻る（作業ツリーはコミット済みであること）."""
+        back = self.out("symbolic-ref", "--short", "HEAD")
+        self.git("switch", "-q", "main")
+        self.write(rel, body)
+        self.commit("main: " + rel)
+        if publish:
+            self.publish_main()
+        self.git("switch", "-q", back)
+
+    def merge_main(self) -> None:
+        self.git("merge", "-q", "--no-edit", "main")
+
+    def fix(self, commit: bool = True) -> None:
+        """a.ts を 1 行直す Step 7（追加 1・削除 1）."""
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY.replace("l2\n", "FIX\n"))
+        self.assertEqual(self.kv(self.prior("after-fix").stdout)["next"], "rerun")
+        if commit:
+            self.commit("fix")
+
+    def check(self, **env: str) -> dict[str, str]:
+        r = subprocess.run(["bash", str(PRIOR), "push-check"], cwd=self.root, capture_output=True, text=True,
+                           env=self._env(**env), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stderr, "")
+        return self.kv(r.stdout)
+
+    def assertBlocked(self, files: int, lines: int, **env: str) -> None:
+        got = self.check(**env)
+        self.assertEqual((got["push_check"], got.get("changed_files"), got.get("changed_lines")),
+                         ("block", str(files), str(lines)), got)
+
+    def assertPassed(self, reason: str) -> None:
+        self.assertEqual(self.check(), {"push_check": "pass", "reason": reason})
+
+    # ---- main の分を除いて数える ----
+
+    def test_merged_main_is_not_counted(self):
+        self.fix()
+        self.main_adds("src/m.ts", "m\n" * 50)
+        self.merge_main()
+        self.assertBlocked(1, 2)
+
+    def test_main_changes_in_the_fixed_file_are_not_counted(self):
+        self.fix()
+        self.main_adds("src/a.ts", self.BODY.replace("l19\n", "MAIN\n"))
+        self.merge_main()
+        self.assertBlocked(1, 2)
+
+    def test_main_merged_twice_before_the_push_is_not_counted(self):
+        self.fix()
+        for i in range(2):
+            self.main_adds(f"src/m{i}.ts", "m\n" * 5)
+            self.merge_main()
+        self.assertBlocked(1, 2)
+
+    def test_main_taken_in_before_committing_the_fix_is_not_counted(self):
+        self.fix(commit=False)
+        self.git("stash")
+        self.main_adds("src/m.ts", "m\n" * 5)
+        self.merge_main()
+        self.git("stash", "pop")
+        self.commit("fix")
+        self.assertBlocked(1, 2)
+
+    def test_rebasing_onto_main_is_not_counted(self):
+        self.fix()
+        self.main_adds("src/m.ts", "m\n" * 5)
+        self.git("rebase", "-q", "main")
+        self.assertBlocked(1, 2)
+
+    def test_the_default_branch_is_read_from_origin_head(self):
+        self.publish_main("refs/remotes/origin/trunk")
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        self.fix()
+        self.main_adds("src/m.ts", "m\n" * 5, publish=False)
+        self.publish_main("refs/remotes/origin/trunk")
+        self.merge_main()
+        self.assertBlocked(1, 2)
+
+    def test_lines_written_to_resolve_a_conflict_are_counted(self):
+        """修正と関係のない衝突でも、解消で書いた行は誰も見ていない."""
+        self.write("src/own2.ts", "feat\n")
+        self.commit("own2")
+        self.fix()
+        self.main_adds("src/own2.ts", "main\n")
+        r = subprocess.run(["git", "merge", "-q", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.assertNotEqual(r.returncode, 0)
+        self.write("src/own2.ts", "resolved\n")
+        self.commit("merge")
+        got = self.check()
+        self.assertEqual((got["push_check"], got["changed_files"]), ("block", "2"))
+
+    def test_a_line_slipped_into_the_merge_commit_is_counted(self):
+        self.fix()
+        self.main_adds("src/m.ts", "m\n" * 5)
+        self.git("merge", "-q", "--no-commit", "--no-ff", "main")
+        self.write("src/m.ts", "m\n" * 5 + "mine\n")
+        self.commit("merge")
+        self.assertBlocked(2, 3)
+
+    # ---- 1 回止めた修正 ----
+
+    def test_a_blocked_fix_is_not_blocked_again_after_merging_main(self):
+        self.fix()
+        self.assertBlocked(1, 2)
+        for i in range(2):
+            self.main_adds(f"src/m{i}.ts", "m\n" * 5)
+            self.merge_main()
+            self.assertPassed("already-blocked")
+
+    def test_a_fix_blocked_after_a_merge_is_not_blocked_after_the_next_merge(self):
+        self.fix()
+        self.main_adds("src/m0.ts", "m\n")
+        self.merge_main()
+        self.assertBlocked(1, 2)
+        self.main_adds("src/m1.ts", "m\n")
+        self.merge_main()
+        self.assertPassed("already-blocked")
+
+    def test_a_new_fix_after_merging_main_is_blocked(self):
+        self.fix()
+        self.assertBlocked(1, 2)
+        self.main_adds("src/m.ts", "m\n" * 5)
+        self.merge_main()
+        self.write("src/own.ts", "own\nmore\n")
+        self.assertBlocked(2, 3)
+
+    def test_a_conflict_resolved_by_keeping_our_side_is_blocked_again(self):
+        """変更と削除の衝突は tree に目印が入らず、自分の側を残すと取り込んだだけの tree と同じになる."""
+        self.write("src/old.ts", "old\n")
+        self.commit("old")
+        self.merge_to_main()
+        self.git("switch", "-q", "feat")
+        self.write("src/old.ts", "ours\n")
+        self.commit("ours")
+        self.fix()
+        self.assertBlocked(1, 2)
+        self.git("switch", "-q", "main")
+        self.git("rm", "-q", "src/old.ts")
+        self.write("src/m.ts", "m\n")
+        self.commit("rm")
+        self.publish_main()
+        self.git("switch", "-q", "feat")
+        r = subprocess.run(["git", "merge", "-q", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.assertNotEqual(r.returncode, 0)
+        self.commit("merge")
+        self.assertBlocked(1, 2)
+
+    # ---- main の分を見分けられない回は、main の分も数えて止める ----
+
+    def test_without_the_recorded_head_everything_is_counted(self):
+        """前の版の記録には branch も head も無い."""
+        self.fix()
+        path = self.fixbase_path()
+        path.write_text("".join(line for line in path.read_text(encoding="utf-8").splitlines(True)
+                                if not line.startswith(("branch=", "head="))), encoding="utf-8")
+        self.main_adds("src/m.ts", "m\n" * 5)
+        self.merge_main()
+        self.assertBlocked(2, 7)
+
+    def test_without_a_remote_default_branch_everything_is_counted(self):
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.fix()
+        self.main_adds("src/m.ts", "m\n" * 5, publish=False)
+        self.merge_main()
+        self.assertBlocked(2, 7)
+
+    def test_unpushed_commits_of_the_local_main_are_counted(self):
+        self.fix()
+        self.main_adds("src/m.ts", "m\n" * 5, publish=False)
+        self.merge_main()
+        self.assertBlocked(2, 7)
+
+    def test_a_git_without_merge_tree_write_tree_counts_everything(self):
+        self.fix()
+        self.main_adds("src/m.ts", "m\n" * 5)
+        self.merge_main()
+        # --write-tree の無い版は、それを rev と読んで失敗する（128）
+        bindir = self.root / "tmp" / "oldgit"
+        bindir.mkdir(parents=True)
+        stub = bindir / "git"
+        stub.write_text('#!/bin/sh\n[ "$1" = merge-tree ] && exit 128\nexec "%s" "$@"\n' % shutil.which("git"),
+                        encoding="utf-8")
+        stub.chmod(0o755)
+        self.assertBlocked(2, 7, PATH=f"{bindir}{os.pathsep}{self._env()['PATH']}")
+
+    def test_merging_another_branch_is_counted(self):
+        """main 以外から入った変更は、レビュー済みかが分からない."""
+        self.fix()
+        self.git("switch", "-q", "-c", "other", "main")
+        self.write("src/o.ts", "o\n" * 5)
+        self.commit("other")
+        self.git("switch", "-q", "feat")
+        self.git("merge", "-q", "--no-edit", "other")
+        self.assertBlocked(2, 7)
+
+    # ---- 別のブランチの記録 ----
+
+    def test_a_record_of_another_branch_is_not_used(self):
+        self.fix()
+        self.git("switch", "-q", "-c", "next", "main")
+        self.write("src/n.ts", "n\n")
+        self.commit("next")
+        self.assertPassed("other-branch")
+        # 元のブランチに戻れば、記録はまだ効いている
+        self.git("switch", "-q", "feat")
+        self.assertBlocked(1, 2)
+
+    def merge_to_main(self) -> None:
+        """今のブランチを merge commit で main へ入れ、main の上に残る."""
+        branch = self.out("symbolic-ref", "--short", "HEAD")
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "--no-edit", branch)
+        self.publish_main()
+
+    def start_next(self) -> None:
+        """今の位置から、修正と同じファイルの別の行も変える次のブランチを始める."""
+        self.git("switch", "-q", "-c", "next")
+        body = (self.root / "src/a.ts").read_text(encoding="utf-8")
+        self.write("src/a.ts", body.replace("l19\n", "NEXT\n"))
+        self.commit("next")
+
+    def test_a_record_of_a_merged_branch_is_not_used(self):
+        for name, delete in (("kept", False), ("deleted", True)):
+            with self.subTest(name):
+                self.git("switch", "-q", "-C", "feat")
+                self.prior("before-fix")
+                self.write("src/a.ts", self.BODY.replace("l2\n", name + "\n"))
+                self.prior("after-fix")
+                self.commit("fix")
+                self.merge_to_main()
+                if delete:
+                    self.git("branch", "-D", "feat")
+                self.git("branch", "-f", "next")
+                self.git("branch", "-D", "next")
+                self.start_next()
+                self.assertPassed("other-branch")
+                self.git("switch", "-q", "main")
+
+    def test_a_line_shared_with_another_branch_is_not_the_fix(self):
+        """記録したブランチが修正の前に足した見出しと、記号だけの行は、別のブランチも書く."""
+        head = "## [vNEXT] - 2026-12-27\n"
+        self.write("src/a.ts", head + self.BODY)
+        self.commit("changelog")
+        self.prior("before-fix")
+        self.write("src/a.ts", head + self.BODY + "if (a) {\nfoo()\n}\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        self.git("switch", "-q", "-c", "next", "main")
+        self.write("src/a.ts", head + self.BODY + "while (b) {\nbar()\n}\n")
+        self.commit("next")
+        self.assertPassed("other-branch")
+
+    def test_a_record_is_not_used_on_a_branch_cut_from_an_older_main(self):
+        self.git("branch", "old", "main")
+        self.main_adds("src/m.ts", "m\n")
+        self.git("switch", "-q", "-C", "feat", "main")
+        self.write("src/own2.ts", "own\n")
+        self.commit("own")
+        self.fix()
+        self.git("switch", "-q", "old")
+        self.write("src/n.ts", "n\n")
+        self.commit("n")
+        self.assertPassed("other-branch")
+
+    def test_a_reworked_fix_on_a_branch_cut_from_the_recorded_one_is_blocked(self):
+        """直した行がそのままの形で残っていなくても、記録したブランチのコミットを引き継いでいれば止める."""
+        def reworded():
+            self.write("src/a.ts", self.BODY + "foo(1);\n")
+
+        def moved():
+            self.write("src/a.ts", self.BODY)
+            self.write("src/new.ts", "foo(1)\n")
+
+        for flow in (reworded, moved):
+            with self.subTest(flow.__name__):
+                self.git("switch", "-q", "-C", "feat")
+                self.prior("before-fix")
+                self.write("src/a.ts", self.BODY + "foo(1)\n")
+                self.prior("after-fix")
+                self.git("switch", "-q", "-C", "b")
+                flow()
+                self.commit("fix")
+                self.assertEqual(self.check()["push_check"], "block")
+
+    def test_a_fix_that_deletes_a_file_is_blocked_on_a_branch_cut_from_the_recorded_one(self):
+        self.write("src/k.ts", "k\n")
+        self.commit("k")
+        self.prior("before-fix")
+        (self.root / "src/own.ts").unlink()
+        self.prior("after-fix")
+        self.git("switch", "-q", "-c", "b")
+        self.commit("fix")
+        self.assertBlocked(1, 1)
+
+    def test_the_number_of_git_calls_does_not_depend_on_the_number_of_files(self):
+        """hook は 10 秒で打ち切られる。1 ファイルごとに git を起動すると、60 ファイルほどで間に合わない."""
+        real, counts = shutil.which("git"), []
+        for files in (1, 30):
+            self.git("switch", "-q", "-C", "feat", "main")
+            self.prior("before-fix")
+            for i in range(files):
+                self.write(f"src/f{i}.ts", f"fix {i}\n")
+            self.prior("after-fix")
+            self.commit("fix")
+            self.git("switch", "-q", "-C", "next", "main")
+            for i in range(files):
+                self.write(f"src/f{i}.ts", f"other {i}\n")
+            self.commit("next")
+            bindir = self.root / "tmp" / f"count{files}"
+            bindir.mkdir(parents=True)
+            log = bindir / "log"
+            stub = bindir / "git"
+            stub.write_text('#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' % (log, real), encoding="utf-8")
+            stub.chmod(0o755)
+            self.assertEqual(self.check(PATH=f"{bindir}{os.pathsep}{self._env()['PATH']}"),
+                             {"push_check": "pass", "reason": "other-branch"})
+            counts.append(len(log.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual(counts[0], counts[1])
+
+    def test_a_fix_made_while_merging_main_counts_only_the_fix(self):
+        """マージをコミットする前の作業ツリーには main と衝突の解消が入っているので、もう一度合わせない."""
+        self.write("src/o.ts", "ours\n")
+        self.commit("o")
+        self.main_adds("src/o.ts", "theirs\n")
+        r = subprocess.run(["git", "merge", "-q", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.assertNotEqual(r.returncode, 0)
+        self.write("src/o.ts", "both\n")
+        self.git("add", "-A")
+        self.fix()
+        self.assertBlocked(1, 2)
+
+    def test_a_merged_fix_that_only_drops_a_line_is_not_used(self):
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY.replace("l2\n", ""))
+        self.prior("after-fix")
+        self.commit("fix")
+        self.merge_to_main()
+        self.start_next()
+        self.assertPassed("other-branch")
+
+    def test_a_carried_fix_that_only_restores_a_line_of_main_is_blocked(self):
+        """戻した行は main にもあるので、持ち越したかの手がかりにならない."""
+        self.write("src/a.ts", self.BODY.replace("l2\n", "").replace("l9\n", ""))
+        self.commit("drop two")
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY.replace("l9\n", ""))
+        self.prior("after-fix")
+        self.git("switch", "-q", "-c", "b")
+        self.commit("fix")
+        self.assertBlocked(1, 1)
+
+    def test_a_record_made_on_main_is_not_used_after_the_fix_was_merged(self):
+        self.git("switch", "-q", "main")
+        self.fix(commit=False)
+        self.git("switch", "-q", "-c", "cut")
+        self.commit("fix")
+        self.assertBlocked(1, 2)
+        self.merge_to_main()
+        self.git("branch", "-D", "cut")
+        self.start_next()
+        self.assertPassed("other-branch")
+
+    def test_a_record_of_a_deleted_branch_is_not_used(self):
+        self.fix()
+        self.git("switch", "-q", "main")
+        self.git("branch", "-D", "feat")
+        self.start_next()
+        self.assertPassed("other-branch")
+
+    def test_a_stashed_fix_does_not_block_another_branch(self):
+        self.fix(commit=False)
+        self.git("stash")
+        self.git("switch", "-q", "main")
+        self.start_next()
+        self.assertPassed("other-branch")
+
+    def test_a_record_of_another_branch_is_used_without_a_remote_default_branch(self):
+        """main が分からなければ、修正が push に入るかを決められない."""
+        self.fix()
+        self.git("switch", "-q", "main")
+        self.start_next()
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertEqual(self.check()["push_check"], "block")
+
+    def test_a_fix_carried_to_another_branch_is_blocked(self):
+        """修正が今のブランチの変更に入っていれば、記録したブランチの先端がどこにあっても止める."""
+        def uncommitted():
+            self.fix(commit=False)
+            self.git("switch", "-q", "-c", "b")
+            self.commit("fix")
+
+        def uncommitted_over_a_newer_main():
+            self.fix(commit=False)
+            self.git("stash")
+            self.main_adds("src/m.ts", "m\n")
+            self.merge_main()
+            self.git("stash", "pop")
+            self.git("switch", "-q", "-c", "b")
+            self.commit("fix")
+
+        def stacked_and_the_first_branch_moved_on():
+            self.fix()
+            self.git("switch", "-q", "-c", "b")
+            self.git("switch", "-q", "feat")
+            self.write("src/later.ts", "later\n")
+            self.commit("later")
+            self.git("switch", "-q", "b")
+
+        def cherry_picked():
+            self.fix()
+            self.git("switch", "-q", "-c", "b", "main")
+            self.git("cherry-pick", "feat")
+
+        def rebased_and_renamed():
+            self.fix()
+            self.main_adds("src/m.ts", "m\n")
+            self.git("rebase", "-q", "main")
+            self.git("branch", "-m", "b")
+
+        def moved_to_another_path():
+            self.fix()
+            self.git("switch", "-q", "-c", "b")
+            self.git("mv", "src/a.ts", "src/moved.ts")
+            self.commit("mv")
+
+        base = self.out("rev-parse", "main")
+        for flow in (uncommitted, uncommitted_over_a_newer_main, stacked_and_the_first_branch_moved_on,
+                     cherry_picked, rebased_and_renamed, moved_to_another_path):
+            with self.subTest(flow.__name__):
+                self.git("switch", "-q", "-C", "main", base)
+                self.publish_main()
+                self.git("switch", "-q", "-C", "feat")
+                flow()
+                self.assertEqual(self.check()["push_check"], "block")
+                self.git("switch", "-q", "main")
+                for name in ("b", "feat"):
+                    subprocess.run(["git", "branch", "-D", name], cwd=self.root, capture_output=True, env=self._env())
+
+    def test_a_carried_fix_that_only_removes_lines_is_blocked(self):
+        for name, own in (("line of main", False), ("own line", True)):
+            with self.subTest(name):
+                self.git("switch", "-q", "-C", "feat", "main")
+                body = self.BODY
+                if own:
+                    body += "OWN\n"
+                    self.write("src/a.ts", body.replace("l19\n", "KEPT\n"))
+                    self.commit("own")
+                self.prior("before-fix")
+                text = (self.root / "src/a.ts").read_text(encoding="utf-8")
+                self.write("src/a.ts", text.replace("OWN\n" if own else "l2\n", ""))
+                self.prior("after-fix")
+                self.git("switch", "-q", "-C", "b")
+                self.commit("fix")
+                self.assertBlocked(1, 1)
+
+    def test_a_fix_made_on_a_detached_head_is_blocked(self):
+        self.git("switch", "-q", "--detach")
+        self.fix()
+        self.git("switch", "-q", "-c", "named")
+        self.assertBlocked(1, 2)
 
 
 class RerunStateTest(FixBaseFixture):
