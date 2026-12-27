@@ -1,11 +1,11 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @d14da2be -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f9db4e7a -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @e0880feb -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @817bb94b -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @583c2628 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
 ### 5. スコアリングとフィルタリング（2軸: confidence × severity）
 
-仕様整合・コメント整合・規約整合の reviewer の出力と、Step 4 で写した組み込みの指摘を統合し、`${CLAUDE_PLUGIN_ROOT}/references/scoring-guide.md` を Read で読み込んでスコアリングする。**組み込みの指摘は手順 2〜4.5（反証の反映・加減算・降格・クランプ）を通さず、手順 5 のマトリクスと手順 6 の userConfig だけを通す**（写し替えで値を決めてあり、組み込みは reviewer の申告の形を持たない）。仕様整合・コメント整合・規約整合の指摘は全手順を通す。
+仕様整合・コメント整合・規約整合の reviewer の出力と、Step 4 で写した組み込みの指摘を統合し、`${CLAUDE_PLUGIN_ROOT}/references/scoring-guide.md` を Read で読み込んでスコアリングする。**組み込みの指摘は手順 3〜4.5（加減算・降格・クランプ）を通さず、手順 5 のマトリクスと手順 6 の userConfig だけを通す**（写し替えで値を決めてあり、組み込みは reviewer の申告の形を持たない）。仕様整合・コメント整合・規約整合の指摘は全手順を通す。
 
 1. **各指摘の base confidence と severity を取得**
    - 仕様整合・コメント整合・規約整合の reviewer の出力の `[confidence: XX]` と `[severity: BLOCKER|CRITICAL|MAJOR|MINOR]` をパースする。組み込みの指摘は Step 4 で写した値を使う
@@ -13,7 +13,7 @@
    - **この時点の severity 別件数を控える**（= `pre_adjust_counts`。組み込みの指摘は写した後の値（CRITICAL と MINOR）で数え、`pre_existing` と 4.2 で外した指摘は入れない。統合・dedup 後、手順 2 以降の verdict 反映・加減算・降格・フィルタを**一切かける前**の生の分布）。Step 6.4 の publish で使う。**手順 5 通過後の件数との差が「調整で消えた分」**であり、これが無いと「reviewer が検出しなかった」と「検出したが調整で消えた」を事後に区別できない（orchestration-measurement.md `## 16`）
    - **指摘ごとの申告も控える**（`finding_ledger` の入力。Step 6.4 の publish の直前に書く）: 指摘ごとに、出した reviewer の観点名・dedup でまとめた reviewer の数・この時点の severity / confidence・reviewer の出力の「根拠の種類」「根拠の行」「発現の条件」。組み込みの指摘は観点名 `builtin-review`、根拠の種類と発現の条件は `undeclared`、根拠の行は `[]` にする（組み込みは申告しない）。4.2 で外した指摘も `report: "withdrawn"` で入れる。最終の severity / confidence は、決まったところで足す（書き方は orchestration-measurement.md `## 16` の「`finding_ledger` の入力ファイル」/ GitHub issue #677）
    - **base 検算は `pre_adjust_counts` を控えた後に行う**（降格が「調整で消えた分」として会計されるため）。`退行` / 「変更前は X だった」を根拠にする仕様整合・コメント整合・規約整合の指摘は `git show <diff_base>:<path>`（`## meta` の `diff_base=`）で base 側を検算する（orchestration-guide.md `## 5`「origin 主張の base 検算」/ #124 (d)）
-2. **反証 verdict の反映**: self-review は反証の層を持たない（何もしない）
+2. **欠番**（旧版の反証 verdict の反映）
 3. **confidence への加算・減算ルールを適用**して 0-100 にクランプ
 4. **severity 調整**: `[scope:out]` / `[resolved: ...]` タグ付きは severity を 1 段階下げる（self-review では PR タグは通常出ない）
 4.5. **加減算で報告閾値を割った指摘を控える**（issue #128）: 手順 3〜4 の減算・クランプ・降格の結果、手順 5 の報告マトリクスを通過しなくなる指摘は、**severity を問わず** 🔁 付録に「調整前の (severity, confidence) / 適用した規則名 / 遷移後の値」を記録する。**加減算を受けずに reviewer の付けた値のまま閾値を割っている指摘（③）も同じ枠に記録する**。self-review は反証の層を持たないので、本経路が脱落の全量になる。正本: scoring-guide.md `## 報告閾値を割った指摘の記録`

@@ -1,10 +1,10 @@
 ---
 id: 20261210183043
-status: accepted
-phase: current
-last-validated: 2026-12-10
+status: superseded
+phase: superseded
+last-validated: 2026-12-27
 supersedes: []
-superseded-by: null
+superseded-by: "20261227131958"
 append_only: true
 tags: [code-review, scoring, calibration]
 ---

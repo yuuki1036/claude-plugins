@@ -1,7 +1,7 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#0 @0f64e3e0 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @e8305e26 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @583c2628 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#0 @b6ec1020 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @9ec85aa6 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
 ### 3. 一括発行（組み込みを包む agent + 仕様整合 + コメント整合 + 規約整合 + 推敲）
 
 **プロンプトテンプレートは Read しない。パスを渡して agent 自身に読ませる**（orchestration-guide.md `## 3.5`）。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）。`isolation: "worktree"` は使用しない。
@@ -51,6 +51,8 @@ spec-compliance の reviewer を起動するモデルを指定する。既定は
 recall fixture で Opus と Sonnet の見逃し・誤検知・費用を比べるために足した口で、既定を替えるものではない（2026-12-11 決定）。GitHub issue #691 から替わるのは spec-compliance の行だけになり、recall fixture は仕様ソースを持たないので、fixture での比較には使えない。payload は reviewer のモデルを持たないので（sub のモデルは集合の `models.sub_distinct` だけ）、`sonnet` で回して publish した回は retro で Opus の回と分けられない。**付けるのは利用者か呼び出し元 skill の手順だけ**で、モデルが自分の判断で足さない
 
 **回収**: 全員の結果が届くまで次へ進まない（一部の結果で写し替えを始めない／届いていない体の結果を推測で埋めない）。**回収した直後**に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark wave` を実行する（打点→`t2` = agent 非稼働が保証される synthesis 区間。後勝ちなので、下の起動し直しの後にも打つ / orchestration-measurement.md `## 14`）。
+
+**起動する agent が 0 体の回**（delta が空で、agent に渡す前回の対象も無い）: `mark t1` と `mark wave` を続けて打つ。`## prior-fixes` に直し残しの行（4 列目がある行）があれば、先にメインが今のコードで確かめる（prior-fixes-guide.md の 1 節）。残っていて直すべき問題は通常の指摘として Step 5 へ渡し、無ければ指摘 0 件で Step 6 へ進む。payload の `builtin_review` は Step 4 の 4.4 の `no-delta` の形（`launched` は 0、`target` は `"none"`）で書く。
 
 **包む agent の起動し直し**: 包む agent の出力の `BUILTIN_REVIEW_STATUS:` が `ok` でない（`skill-error` / `unparsed`）、`<!-- BUILTIN_REVIEW_JSON_START -->` と `<!-- BUILTIN_REVIEW_JSON_END -->` の間の JSON 配列を読めない、または agent がエラーで終わった回は、**包む agent 1 体だけを 1 回だけ**起動し直し、回収した直後にもう一度 `mark wave` を打つ。`builtin_target_mode` が `paths` で `skill-error` だった回は、args から `builtin_target` の部分を除いた値で起動し直す（target を省いた既定の範囲に落とす。複数のパスを受け付けない版への備え）。この回の Step 6 の **範囲** の行と payload の `pushed_skipped` には、Step 2.3 が `paths` の回にも出した `pushed_skipped` / `default_base_differs`（既定に落としたときの値）を使う。起動し直しても `ok` にならなければ、Step 4 の失敗の扱いに進む。仕様整合・コメント整合・規約整合・推敲の agent の失敗は起動し直さず、`missing_coverage` に記録して続行する（コメント整合の失敗は `comment-accuracy`、規約整合の失敗は `claude-md-compliance`。部分失敗耐性 / orchestration-guide.md `## 5`）
 

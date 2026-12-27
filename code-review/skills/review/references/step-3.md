@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f9db4e7a -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @817bb94b -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @499b6809 -->
 ### 3. 構成の判定（モード・仕様ソース・コメント整合・規約整合・design-review・組み込みの args / メインコンテキスト）
 
 **メインコンテキストで決める（Agent ツールは使わない）。** 起動する agent は、組み込みを包む agent（必須）と、条件を満たしたときの仕様整合・コメント整合・規約整合の 4 種だけ。体数の上限は無い（各 1 体）。組み込みが PR の差分全体を見るので、観点ごとの reviewer・explorer・specialist・冷や読み skeptic・meta-reviewer・反証の層は起動しない（GitHub issue #712）。

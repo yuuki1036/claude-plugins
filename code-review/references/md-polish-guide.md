@@ -4,10 +4,7 @@ diff で追加・変更した Markdown の散文を writing-polish（別プラ�
 
 **読むタイミング**: Step 2 で起動すると決まったとき（下の 1 節）。skip と決まった回は読まない（skip の記録は self-review の Step 2（`skills/self-review/references/step-2.md`）の 1 行で足りる）。
 
-- **なぜ要るか**: 語句・トーン・冗長は writing-polish の領分と triage-guide が境界を引いている（`## 3` の doc-substance の境界）が、diff 内の md 散文をそこへ渡す経路が無かった。コメント推敲（B 系統）の対象はコード内コメントだけ、doc-substance は語句の指摘を低 confidence で申告して好みクランプに落とすので、md の文面はどの担当からも漏れていた
-- **なぜ別枠か**: B 系統と同じ理由。推敲は severity を持たず、報告マトリクス（MINOR は 95+）と好みクランプ 40 の 2 段を構造的に通らない
-- **なぜ self-review だけか**: 他人の PR に文面の推敲を投稿するのは越権になりやすい（B 系統を self-review 限定にした判断と同じ）
-- **なぜ独立の 1 体か**: 他の agent に連結すると、writing-polish の手順と規約（tone-guide）がその agent のコンテキストに入り本務を圧迫する。Step 3 の一括発行に相乗りさせるので壁時計は増えない
+別枠の 1 体にした理由は `design-notes/orchestration-rationale.md` にある（レビュー中は読まない）。
 
 ## 1. 起動条件と skip の理由
 
@@ -38,7 +35,7 @@ Step 1 のダイジェストの `## md-polish`（`md-prose-lines.sh --count` の
 
 ## 3. 結果の扱い（Step 3 の回収後・Step 5 の手前）
 
-- **出力の検証**: `## Markdown 推敲提案` の見出しがあり、提案が 1 件以上あるか `該当なし` と書いてあれば正常。**要約行の次の行が `推敲不能` で始まる回（writing-polish を 1 ファイルも呼べなかった）は失敗として扱う**（`該当なし` の成功に数えると、推敲して何も無かった回と区別できない）。reviewer 用の形式検証と auto-retry（orchestration-guide.md `## 5`）は**当てない**（この agent は `### レビュー結果` を出さない）
+- **出力の検証**: `## Markdown 推敲提案` の見出しがあり、提案が 1 件以上あるか `該当なし` と書いてあれば正常。**要約行の次の行が `推敲不能` で始まる回（writing-polish を 1 ファイルも呼べなかった）は失敗として扱う**（`該当なし` の成功に数えると、推敲して何も無かった回と区別できない）。reviewer 用の「妥当な出力の条件」（orchestration-guide.md `## 5` の部分失敗耐性）は**当てない**（この agent は `### レビュー結果` を出さない）
 - **失敗**（agent がエラーで終わった・見出しが無い）: retry しない。`missing_coverage` に `md-polish` を記録し、`md_polish.suggested` を `-1` にし、レポートの節に「失敗」と 1 行書く。レビュー本体は続行する
 - **Step 5 の手順 1〜6 と反証を通さない**。severity 欠落を CRITICAL とみなす既定も当てない。報告件数・`findings_class`・`pre_adjust_counts`・`below_threshold_counts`・🔁 付録・`appendix` のどれにも数えない（数えると publish の合計突合や `payload:appendix.exceeds-body` が壊れる）
 - **二重掲載の除去**: Step 5 を通過して Step 6 に残った A 系統の指摘と**同一 file:line** の提案だけを落とす（B 系統と同じ規則）

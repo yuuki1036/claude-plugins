@@ -6,7 +6,7 @@
 - `diff-slice.sh` は「レビュー対象の切り出し」。取りこぼすと**レビューしていない差分が
   「レビュー済み」になる**。空出力 + exit 0 を避ける設計（exit 3）は入っているが、
   **`--list` と切り出し本体が別実装**なので両者が食い違うと誰も気づけない。
-- `triage-signals.sh` は Phase 0 の体数・観点・予算の入力。誤ると全体の配分が狂う。
+- `triage-signals.sh` は起動の判定・観点・規模の帯の入力。誤ると起動する係と計測の層別が狂う。
   `size_tier` の帯境界は triage-guide.md `### 6.2` の複製なので**両側から測る**
   （片側だけだと `>` / `>=` の取り違えが素通りする）。
 
@@ -774,8 +774,8 @@ class TriageSinceTreeTest(DiffScriptTestBase):
     def test_path_signals_in_the_delta_come_from_the_delta_only(self):
         """パスの分類（CLASSIFIED）と新規ソースの判定（SRC_DIFF）に依るシグナルも delta で作り直す.
 
-        内容シグナルだけを見ると、入れ替えを消しても緑のまま（delta の観点・explorer の選定が diff 全体に戻り、
-        #313 で削りたかった体数がそのまま残る）.
+        内容シグナルだけを見ると、入れ替えを消しても緑のまま（delta のシグナルが diff 全体に戻り、
+        起動の判定が delta の外の変更で決まる / #313）.
         """
         self.write("src/big.ts", "".join("const x%d = 1\n" % i for i in range(600)))
         self.write("lib/l.ts", "export const l = 1\n")
@@ -868,7 +868,7 @@ class TriageSizeTierTest(DiffScriptTestBase):
         self.assertEqual(files["docs/g.md"], "doc")
         self.assertEqual(files["src/real.ts"], "core")
         # **core は帯の判定に使う数**なので test / doc / gen を除く（triage-guide `### 6.1`）。
-        # テスト・doc は観点判定の起動根拠にはなるが体数を押し上げる根拠にはしない
+        # テスト・doc は観点のシグナルには数えるが、帯には数えない
         size = self.kv(res.stdout, "## size")
         self.assertEqual(size["core_files"], "1")
         self.assertEqual(size["total_files"], "5")
@@ -1161,7 +1161,7 @@ class TriageSignalTest(DiffScriptTestBase):
         """語を持つ行だけを数える（空行・区切りのみの行は数えない）.
 
         **箇条書きは数える**（本文が箇条書きで書かれた doc が大半なので、除外すると
-        doc-substance の起動閾値がほぼ届かなくなる）。数えないのは「マーカーだけの行」。
+        件数がほとんど出なくなる）。
         """
         self.write("docs/g.md", "real prose line\n- list item\n\n---\n|---|---|\n> \n")
         self.write("src/a.ts", "const code = 1\n")
@@ -1927,10 +1927,10 @@ class TriageDecisionDocsTest(DiffScriptTestBase):
 
 
 class TriageExplorerSignalTest(DiffScriptTestBase):
-    """`shared-module` の importers 概数（explorer の下限判定に使う / GitHub issue #122）.
+    """`shared-module` の importers 概数（旧版の explorer の下限判定に使った / GitHub issue #122）.
 
     **誤差は両方向に出る**前提の粗い近似だが、「数えられなかった」を 0 に潰さないことが
-    要求仕様（0 は下限判定を最も緩く通してしまう）。
+    要求仕様（0 だと「呼び出し元が無い」と読めてしまう）。
     """
 
     def rows(self) -> dict[str, str]:

@@ -2,17 +2,19 @@
 id: 20261210-confidence-calibration
 title: code-review の確信度の校正（統合値・複数の指標・review の種類ごとの目標精度）
 status: draft
-phase: target
-last-validated: 2026-12-11
+phase: current
+last-validated: 2026-12-27
 supersedes: []
 superseded-by: null
 issue: null
 spec: null
-adrs: [20261210183041, 20261210183042, 20261210183043]
+adrs: [20261210183041, 20261210183042, 20261210183043, 20261227131958]
 tags: [code-review, scoring, calibration, metrics]
 ---
 
 # code-review の確信度の校正（統合値・複数の指標・review の種類ごとの目標精度）
+
+> **実装の状況（2026-12-27）**: 実装ブリッジの単位 1（種類の記録 / GitHub #676）と単位 2（`finding_ledger` / GitHub #677）は実装済みで、今も使っている。**単位 3〜8 は行わない**（GitHub #677）。単位 3〜7 は、レビューの中核を組み込みの `/code-review` に置き換え（GitHub #691・#712）、前提にしていた reviewer の構成が無くなったため（2026-12-19 決定）。単位 8 は、単位 3 をやめて写す元の仕組みができないことと、design-doc に指摘を計測する経路が無いため（2026-12-22 決定）。確信度は今の加減算のまま使う（ADR-20261227131958）。下の本文は決めた時点の設計で、段 2 以降は実装されていない。
 
 ## TL;DR
 
@@ -55,7 +57,7 @@ tags: [code-review, scoring, calibration, metrics]
 - 正解ラベルは、抜き取った回に足す独立した確かめ役を主にし、利用者の判断でそのずれを補正する（2026-12-10 決定）。補正に使う利用者の判断は review の締めフロー 1（指摘の精査）だけにし、self-review の回は確かめ役のラベルだけで数える（2026-12-11 決定。下の採用案の 5）
 - 報告した指摘の目標の精度は severity ごとに 1 つで、3 つの種類に同じ値を当てる。BLOCKER 50% / CRITICAL 70% / MAJOR 80% / MINOR 90%。「確かめられない」のラベルは除いて数える（2026-12-10 決定）
 - 統合値は指標の組で表を引いて帯を決め、帯の中を自己申告で並べる方式（下の採用案の 4）を目指す（2026-12-10 決定）
-- #655（マージ済み）の後、反証は effort を見ずに、対象の帯の指摘が 1 件以上ある回で動く。対象の帯は BLOCKER 60〜94 / CRITICAL 80〜94 で、high-risk surface の指摘は CRITICAL 70〜79 / MAJOR 85〜94 も入る。95 以上の BLOCKER・CRITICAL だけの回には動かない。meta-reviewer は BLOCKER か CRITICAL がある回に動く（`code-review/references/triage-dynamic-gates.md` の `## 8`・`## 9`。2026-12-10 決定）
+- #655（マージ済み）の後、反証は effort を見ずに、対象の帯の指摘が 1 件以上ある回で動く。対象の帯は BLOCKER 60〜94 / CRITICAL 80〜94 で、high-risk surface の指摘は CRITICAL 70〜79 / MAJOR 85〜94 も入る。95 以上の BLOCKER・CRITICAL だけの回には動かない。meta-reviewer は BLOCKER か CRITICAL がある回に動く（`code-review/references/design-notes/triage-dynamic-gates.md` の `## 8`・`## 9`。2026-12-10 決定）
 - self-review の Step 7 は報告した指摘を自動で直すので、「直したか」は当たりの代わりにならない（`code-review/skills/self-review/references/step-7.md`）
 - design-review は severity を BLOCKER / MAJOR / MINOR の 3 段で持ち、0〜100 の確信度が 50 未満の指摘を MINOR に下げる（BLOCKER は下げずに注記で残し、Phase 4.5 で反証されても消さない）。Phase 4.5 の反証は 支持 / 反証 / 保留 を返し、Phase 5 で利用者が指摘ごとに反映するかを選ぶ（`design-doc/skills/design-review/SKILL.md`）
 - プラグインの間に依存を作らない（ルートの CLAUDE.md の「プラグイン開発ルール」）。code-review と design-doc で同じ定義を使うときは、正本と複製で持つ
@@ -126,7 +128,7 @@ tags: [code-review, scoring, calibration, metrics]
 | B | 41〜79 | S・A・C のどれにも当たらないもの（既定の行）。根拠が「repo の外」なら上限 75（今の未検証の上限と同じ） |
 | C | 0〜40 | 根拠が「好み・拡張提案」。または MAJOR / MINOR で検証が退けられた |
 
-- BLOCKER / CRITICAL で検証が退けられた指摘は帯 C に入れず、ほかの指標で決まる帯のまま反証メモを付ける。今の不変条件（`scoring-guide.md` の「反証レイヤーの verdict 反映」。高い severity の指摘を報告から消さない）と同じで、帯 C に入れると報告マトリクスで消える
+- BLOCKER / CRITICAL で検証が退けられた指摘は帯 C に入れず、ほかの指標で決まる帯のまま反証メモを付ける。今の不変条件（`code-review/references/design-notes/scoring-rationale.md` の「反証レイヤーの verdict 反映」。高い severity の指摘を報告から消さない）と同じで、帯 C に入れると報告マトリクスで消える
 - 帯の中の位置は、自己申告を帯の範囲へ線形に写す（帯 A で自己申告 50 なら 87）。帯 B は範囲が広いので、根拠「計測」の指摘や発現「推測」の指摘も自己申告で 41〜79 に並ぶ
 - high-risk surface の緩めた切り線（CRITICAL 70 / MAJOR 85）も、帯を同じ範囲に写すのでそのまま使える
 - 切り線と帯の重なり: MAJOR・MINOR の切り線 95 に届くのは帯 S だけで、帯 S には反証の支持か機械での再現が要る。反証が MAJOR を対象にするのは high-risk surface の緩めた帯だけなので、表の方式では通常の surface の MAJOR がほとんど報告されなくなる。閾値 MINOR の回の MINOR は切り線が 80 なので、帯 A で届く。段 5 の比較では、方式ごとに層別の報告件数の変化も並べ、切り替えるなら帯と切り線の対応も一緒に決め直す
@@ -229,8 +231,12 @@ tags: [code-review, scoring, calibration, metrics]
 - [local] 種類は triage がファイルごとの表（一時ファイル）を書き、publish がそれを引く（#677）。割り当ての規則を triage の外に複製しない
 - [local] 段 1 で足した値: 報告の `withdrawn`（review の締めフロー 1 で取り下げた指摘）、検証の `reproduced`（機械で再現）、根拠の種類の `unsupported`（機械の確かめで下げた申告）、根拠の種類・発現の条件の `undeclared`（申告の欄が無い出力）、種類と surface の `unknown`（種類の表に無いファイル・ファイルを持たない指摘・surface の判定が無い回）（#677）
 - [local] 段 1 の「規約・仕様の条文」の確かめは、引用が根拠の行のどれかのファイルにあるかだけを見る（#677）。引いたファイルが規約・仕様の文書かは見ない。種類の表は diff に入ったファイルしか持たず、diff の外の規約を引く指摘を下げてしまうため
+- [→ADR-20261227131958] 指標の表へは切り替えず、今の加減算を続ける（単位 7 をやめたのは 2026-12-19 / #677）。ADR-20261210183043 を置き換えた
+- [local] ADR-20261210183041・20261210183042 は supersede しない（2026-12-27）。当たりの定義で区分を切ることと、3 つの種類を triage が割り当てて記録することは、今も続いているため。使わなくなった部分（目標の精度・design-review への写し）と、名前での割り当ては ADR-20261227131958 の「関連」に書いた。上の「ADR は単位 1 のマージの後に supersede する」はこれで取り消す
 
 ## 未解決事項 (open)
+
+単位 3〜8 を行わないので、下の項目はどれも決めないまま閉じる（#677）。
 
 - **comment-accuracy の指摘の種類**: コードの中のコメントの誤りは、読み手が誤る点では文書の定義に近い。(a) ファイルの割り当てどおり実装で数える — Pros: 規則が 1 つで済む / Cons: 実装の層に文書の定義の指摘が混ざる (b) comment-accuracy の指摘だけ文書で数える — Pros: 当たりの定義が揃う / Cons: 割り当ての例外が生まれる。現時点の方向性: (a)（件数が少なければ層の精度は動かない）。確定タイミング: 段 1 の記録で comment-accuracy の件数を見た後
 - **CLAUDE.md・rules を見る観点**: 今の doc-substance は CLAUDE.md・AGENTS.md を高価値の文書として見ている。この設計でも規約は文書に入るが、モデルが従う点では指示文にも近い。(a) 文書のまま — Pros: 利用者の分類（規約は文書）どおり / Cons: 指示文としての矛盾（手順が割れる）を doc-substance の観点で見落としうる (b) 規約だけ指示文に寄せる — Pros: モデルの行動への影響で判定できる / Cons: 規約の事実との食い違いを見る観点が薄くなる。現時点の方向性: (a)。確定タイミング: 段 3 で文書の層の外れの中身を見た後
@@ -260,13 +266,13 @@ tags: [code-review, scoring, calibration, metrics]
    - 6: 構成を変える前と後の層ごとの精度を設計書に追記する
    - 7: 切り替えの前に、比べた結果（各方式の層ごとの精度と区間。反証のラベルを外した値）を設計書に追記する
 3. **実装完了時の doc 更新手順**
-   - 段 5 の切り替えまで済んだら frontmatter の `phase: target` を `current` に、`last-validated` を更新する
+   - 段 5 の切り替えまで済んだら frontmatter の `phase: target` を `current` に、`last-validated` を更新する → 段 5 を行わないので、単位 1・2 が実装済みの状態で `current` にした（2026-12-27）
    - 段ごとに、実装と食い違った箇所（帯の行・抜き取りの割合・層の件数の下限）をこの設計書に追記する。方式ごと変わったら supersede する
 
 ## 関連
 
 - 関連 Issue: #655（effort の分岐をやめる・反証と meta-reviewer の起動条件）、#657（報告閾値の実効値を Step 1 で機械的に決める）
 - 関連 spec: なし
-- 関連 ADR: [ADR-20261210183041](../adr/20261210183041-calibration-strata-by-hit-definition.md)（区分を当たりの定義で切る）、[ADR-20261210183042](../adr/20261210183042-review-kinds-implementation-instruction-document.md)（review の種類の 3 つ）、[ADR-20261210183043](../adr/20261210183043-confidence-score-from-indicator-table.md)（統合値を指標の組で決める）、[ADR-20260703204045](../adr/20260703204045-surface-aware-report-threshold.md)（high-risk surface の報告閾値）
+- 関連 ADR: [ADR-20261210183041](../adr/20261210183041-calibration-strata-by-hit-definition.md)（区分を当たりの定義で切る）、[ADR-20261210183042](../adr/20261210183042-review-kinds-implementation-instruction-document.md)（review の種類の 3 つ）、[ADR-20261210183043](../adr/20261210183043-confidence-score-from-indicator-table.md)（統合値を指標の組で決める。ADR-20261227131958 が置き換えた）、[ADR-20261227131958](../adr/20261227131958-keep-confidence-adjustments-without-indicator-table.md)（今の加減算を続ける）、[ADR-20260703204045](../adr/20260703204045-surface-aware-report-threshold.md)（high-risk surface の報告閾値）
 - 関連 design doc: [20260703-code-review-recall-high-risk-surface](20260703-code-review-recall-high-risk-surface.md)（recall fixture の設計）、[20261121-metrics-update-skill](20261121-metrics-update-skill.md)（計測の更新の手順）
-- 関連ファイル: `code-review/references/scoring-guide.md`、`code-review/references/triage-guide.md`（`## 2.5`）、`code-review/references/triage-dynamic-gates.md`（`## 9`）、`code-review/references/orchestration-measurement.md`（`## 16`）、`code-review/skills/metrics-update/SKILL.md`、`design-doc/skills/design-review/SKILL.md`
+- 関連ファイル: `code-review/references/scoring-guide.md`、`code-review/references/triage-guide.md`（`## 2.5`）、`code-review/references/design-notes/triage-dynamic-gates.md`（`## 9`）、`code-review/references/orchestration-measurement.md`（`## 16`）、`code-review/skills/metrics-update/SKILL.md`、`design-doc/skills/design-review/SKILL.md`

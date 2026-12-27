@@ -17,7 +17,7 @@
 
 ## `severity-inflated` の穴（v2.41.0 で塞いだ）
 
-- **`severity-inflated` の穴（v2.41.0 で塞いだ）**: 旧規約は `severity-inflated` を「全 severity で 1 段階下げる」としていたため、**BLOCKER 60-79 → CRITICAL 60-79（要 80）/ CRITICAL 80-94 → MAJOR 80-94（要 95）** が報告マトリクスを割って silent に消えていた。`refuted` 経路しか塞いでいない不変条件は、反証レイヤーの effort を下げる根拠には使えない（orchestration-guide.md `## 5` の「扱い側で保険が効いている」はこの修正込みで成立する）
+- **`severity-inflated` の穴（v2.41.0 で塞いだ）**: 旧規約は `severity-inflated` を「全 severity で 1 段階下げる」としていたため、**BLOCKER 60-79 → CRITICAL 60-79（要 80）/ CRITICAL 80-94 → MAJOR 80-94（要 95）** が報告マトリクスを割って silent に消えていた。`refuted` 経路しか塞いでいない不変条件は、反証レイヤーの effort を下げる根拠には使えない（`orchestration-rationale.md` の「扱い側で保険が効いている」はこの修正込みで成立する）
 
 
 ## パネル運用時の集計（将来拡張）
@@ -59,7 +59,7 @@
 同じ 19 サンプルが `triage-dynamic-gates.md ## 9` のロールバック条件の判定材料でもあった。**`uncertain` 0% / `refuted` 6%** で、どちらの戻し条件（uncertain 増 → effort を `max` に戻す / refuted 増 → バッチ 5 → 3）にも該当しない。**`effort: high` とバッチサイズ 5 を維持**する判定を `## 9` に記録し、「サンプルが貯まるまでは判断しない」の保留状態を解消した。
 
 - `uncertain` が 0 なのは判定を避けているのではなく**判定できている**と読む（`adversarial-verify.md` は根拠を出せない場合に `uncertain` を選ぶよう指示しており、実測 1 件では 9 件すべてに `file:line` 付き根拠が返っていた。1 件は実ブラウザでの再現まで実施）
-- **`orchestration-guide.md ## 5` の注記は閉じていない** — 「不変条件（高 severity 非削除）を緩めるときは反証 effort を `max` に戻すか同時に判断する」は verdict 分布とは独立の条件なので、本判定に巻き込まない
+- **反証 effort の注記（`orchestration-rationale.md`「反証エージェントだけ effort を下げた理由」）は閉じていない** — 「不変条件（高 severity 非削除）を緩めるときは反証 effort を `max` に戻すか同時に判断する」は verdict 分布とは独立の条件なので、本判定に巻き込まない
 
 **上流ガード（`prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」）を入れた根拠は n=1 のデータである。** review 1 件の `severity_inflated` 6 件の軸別内訳（pre-existing 1 / intended 2 / misread 1 / 影響が過大 2）から「半分は base を先に見れば避けられた」と読んだ。
 
@@ -134,3 +134,57 @@
 **切り分ける唯一の方法**: `review_severity_threshold = "MINOR"`（抑制なし）の対照サンプルを同規模 PR で数件取り、`pre_adjust_counts.minor`（schema 2 同士）を比較する。抑制ありの群で有意に少なければ、形成段階の recall が落ちている。
 
 **撤去条件**: 上の対照比較で形成段階の劣化が確認されたら、#117 は撤去して下流フィルタに戻す（削減効果より recall を優先する。CLAUDE.md の規約が本則）。
+
+## 反証レイヤーの verdict 反映（旧版の規則 / GitHub issue #718 で移した）
+
+`adversarial_verify` を持つ旧版の記録を読むときの規則。今はどちらの skill も反証を起動しない（self-review は #691、review は #712）。
+
+反証レイヤー（review の Phase 5.9 / self-review の 4.9）が動いた回は、対象指摘に独立反証エージェントの **verdict** が付いた。Step 6 オーケストレーターは適用順序の手順 2（今は欠番）でこれを **機械適用** する（reviewer 判断は介入させない）。**プロンプトではなくこの手順で「高 severity を消さない」を構造的に保証する**のが本機構の核。
+
+### verdict → 操作の対応
+
+| verdict | severity | 操作 |
+|---|---|---|
+| `refuted`（file:line 反証根拠あり） | **BLOCKER / CRITICAL** | **delta を適用しない。** 指摘本文の先頭に `⚠️ 反証メモ: <軸>（<根拠 file:line>、要確認）` を付与（= 係争中）。confidence / severity は据え置き → 報告マトリクス境界を跨がない |
+| `refuted`（file:line 反証根拠あり） | **MAJOR / MINOR** | confidence **−40**（実質マトリクス外）。ただし **取り下げ理由を必ず付録に記録**（誤却下を人間が覆せる経路を残す。理由には軸名と反証 file:line を含める） |
+| `confirmed`（独立にパス再現） | 全 severity | 既存「複数エージェント同一指摘 +15」の **発火源として扱う**。反証 confirm と複数エージェント検出が同時成立しても **+15 は一度だけ**（二重計上の排他） |
+| `uncertain`（具体根拠なし） | 全 severity | confidence **−10** + 本文に `（反証: 未確定）` を付記。**単独では何も落とせない**（怠惰な却下で本物を殺さないため） |
+| `severity-inflated`（影響過大の根拠あり） | **BLOCKER / CRITICAL** | **降格後に報告マトリクスを割る場合は severity を据え置き**、本文先頭に `⚠️ 反証メモ: severity 過大の疑い（<根拠 file:line>、要確認）` を付与する（= 係争中）。割らない場合のみ 1 段階下げる。判定は降格後の (severity, confidence) を報告マトリクスに当てて行う |
+| `severity-inflated`（影響過大の根拠あり） | **MAJOR / MINOR** | **既存「severity 調整ルール（軽微）」の一項目として** severity を 1 段階下げる。**退行 invariant 検算・pre-existing / intended 申告（#114）で既に下げている場合は二重適用しない**（理由欄の記載で判別。同じ軸を 2 回引くと過小評価になる）。**降格の結果 severity が報告マトリクス / `review_severity_threshold` を割って脱落する場合は、`refuted` の MAJOR/MINOR と同じく取り下げ理由を付録（🔁）に記録する**（verdict 種別・軸名・反証 file:line を含める。降格で消える指摘だけ silent に落ちて `refuted` との透明性が食い違うのを防ぐ / GitHub issue #109） |
+
+### 不変条件（機械保証）
+
+- **高 severity（BLOCKER / CRITICAL）の指摘は反証レイヤーで報告から消えない。** `refuted` は confidence/severity を据え置き、`severity-inflated` は報告マトリクスを割る降格をしない。いずれも本文に反証メモを付すのみで、最終判断は人間に残す（false-negative の構造的防止）
+  - **この不変条件は反証レイヤーの effort 引き下げの前提になっている**（`orchestration-rationale.md` の「反証エージェントだけ effort を下げた理由」）。緩める変更をするときは反証 effort を `max` に戻すかを同時に判断する
+  - **高 severity は仮に降格で消えても「🔁 報告閾値を割った指摘」には出さない**（**反証由来の脱落に限った話**。あの節の① = `refuted` の −40 と `severity-inflated` の降格 / issue #109）。高 severity は係争注記付きで本文に残すのが唯一の正しい扱い。**② の加減算由来には高 severity の保護が無いので、そちらは severity を問わず記録する**（scoring-guide.md `## 報告閾値を割った指摘の記録` / issue #128）
+- **security specialist 由来（specialist-injection / -secret-handling / -destructive-op / -input-validation / -guardrail-bypass）の指摘は反証対象外**（triage-dynamic-gates.md `## 9` のゲートで除外）。万一 verdict が付いても confidence / severity は据え置き、反証メモも付さない（誤反証の代償が非対称に大きい）
+- 係争メモは `[...]` タグ語彙を増やさず本文の `⚠️ 反証メモ:` で表す（reviewer 自己申告タグ `[scope:out]` 等はオーケストレーターでなく reviewer が付与する系統。producer を記法で区別する）
+- verdict が付いていない指摘（反証レイヤー未起動・対象外・反証失敗）は本ステップを no-op として素通りする（後方互換）。**no-op なのは confidence 計算だけで、「検証済み」を意味しない** — 層が動いた回で対象帯の外だった指摘には指摘単位のマーカーが付く（`orchestration-dynamic-rounds.md ## 10` 手順 4 / GitHub issue #196）
+
+> **バッチはパネルではない**: 現行は常に **1 指摘 1 verdict**（反証エージェント 1 体が最大 5 件を担当するバッチ運用）。同じ指摘に複数 verdict が付くことは無いので、**バッチ内の verdict 同士を合算・相殺してはならない**（triage-dynamic-gates.md `## 9`）。パネル運用（1 指摘を複数体で反証）は将来拡張で、集計規則は上の「パネル運用時の集計」。
+
+### 付録との関係
+
+反証由来の脱落（`refuted` の −40・`severity-inflated` の降格）は、付録の経路 ① として記録していた（#109）。反証の対象は高 band の BLOCKER / CRITICAL と high-risk surface の緩和帯に限られていたので、MAJOR しか出ない回では ① が一度も発火せず、記録の経路が丸ごと無かった。経路 ② と ③ を足したのはこのため（#128）。
+
+## 旧版だけで発火した加減算と、doc-substance の扱い（GitHub issue #718 で移した）
+
+| 規則 | 値 | 発火しなくなった理由 |
+|---|---|---|
+| 同一観点の冗長ペアが合意 / 片方のみ検出 | +10 / −5 | ペアを起動しない（2026-12-10 / #655） |
+| explorer の発見と一致 | +10 | explorer を起動しない（#691・#712） |
+| reviewer-security の CRITICAL / BLOCKER、reviewer-migration のデータ損失 | +10 | 専任の reviewer がいない（同上） |
+| reviewer-pattern-consistency のスタイル的指摘 | −15 | 同上 |
+| 反証の `confirmed`（複数エージェント検出の +15 と同じ発火源。二重計上しない） | +15 | 反証を起動しない（同上） |
+
+**doc-substance の指摘は 2 軸で扱いを分けていた**。主張の真偽（A 軸）は code:line か内部矛盾の doc:line の組を示せなければ好みとしてクランプし、文書としての成立性（B 軸）は doc:line と破られた期待を示せていればクランプしなかった。裏取りの相手がコードではなく doc の種別の期待構造なので、code:line が無いことだけを理由に好みとみなすと正しい指摘が落ちる。語句を最小差分で言い換えれば済む指摘は writing-polish の領分とし、成立性の指摘を名乗っていてもクランプした。
+
+**内容誤りを CRITICAL へ上げる規則には、入口に 3 つの除外を置いていた**。上げた後は「高 severity を反証で消さない」不変条件で残り続けるため。
+
+- 矛盾の相手が、doc の参照しない別の経路や古いパス（裏取りの誤読）
+- 同じ PR が参照先のコードを doc と整合する形で同時に変えている
+- doc がその挙動を「将来・計画中・既知の制約」と明示している
+
+コードが doc より古いこと自体は、上げない理由にしなかった（新しい doc の変更が古い安定したコードと矛盾するのは、doc が間違っている典型）。
+
+**閾値 MINOR の回に反証の対象を広げなかった理由**（#295）: 誤った MINOR が通っても影響は小さく、直す前に訂正の伝播前ガードが一次ソースを引く。

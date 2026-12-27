@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Phase 0 用の決定的シグナルダイジェストを出力する。
+# レビューの前段（各 skill の Step 1）が読む決定的シグナルダイジェストを出力する。
 #
-# 目的: オーケストレーター（メインコンテキスト）に diff 全文を載せずに Phase 0 を回す。
+# 目的: オーケストレーター（メインコンテキスト）に diff 全文を載せずに、起動する係を決められるようにする。
 # diff はファイルへ保存し、本スクリプトは「事実」だけを compact に出力する。
-# モード決定・体数決定は triage-guide.md が行う。**ただし `size_tier` の帯境界だけは
+# モードと、起動する係は各 skill の Step ファイルが決める（シグナルの読み方は triage-guide.md）。**ただし `size_tier` の帯境界だけは
 # 本スクリプトに複製されている**（正本は triage-guide.md `### 6.2`。変更時は両方直すこと）。
-# 語彙は triage-guide.md `## 3`（観点判定表 / red-flag）と
+# red-flag のパターンは本スクリプトが正本。観点の語彙は triage-guide.md `## 3` の観点判定表と
 # references/scoring-guide.md の「high-risk surface の判定」に一致させること。
 # 一時ファイルのパス導出は lib/review-paths.sh が正本（式をここに複製しない）。
 #
@@ -352,8 +352,8 @@ fi
 # size_tier は triage-guide.md `### 6.2` の帯定義を機械適用する（stdin は CLASSIFIED の形）。
 # **判定は large → medium → small の順**（条件が重なる場合は大きい帯が勝つ）。
 # large = ファイル > 10 **または** 行数 > 500。ここを OR で書かないと
-# 「15 ファイル / 50 行」「2 ファイル / 600 行」が medium へ落ち、規模キャップで
-# fleet が無言で半減する（ガイドは後者を large の worked example に挙げている）。
+# 「15 ファイル / 50 行」「2 ファイル / 600 行」が medium へ落ち、payload の
+# `size_tier` と retro の層別がずれる（ガイドは後者を large の worked example に挙げている）。
 tier_of() {
   awk -F'\t' '
     $1=="core" {cf++; cl+=$2+$3}
@@ -434,14 +434,14 @@ printf '%s\n' "$DOC_ONLY_LINE" | tee "$SIZE_FILE" 2>/dev/null
 } 2>/dev/null >> "$SIZE_FILE" || true
 if [ -z "$CLASSIFIED" ]; then
   # numstat が取れなかった場合。「変更 0 件」と同じ small に潰すと、
-  # 大規模 PR が最小構成で処理されても誰も気づけない
+  # 大規模 PR が small として記録・層別されても誰も気づけない
   echo "size_tier=unknown"
   echo "numstat=failed"
   echo "WARN: numstat が空のため size_tier を判定できない" >&2
 else
   echo "size_tier=$(printf '%s\n' "$CLASSIFIED" | tier_of)"
 fi
-# モード判定の入力比率（判定そのものは triage-guide `## 2.5` が行う）
+# 旧版のモード判定に使った比率（triage-guide `## 2.5`）
 printf '%s\n' "$CLASSIFIED" | awk -F'\t' '
   {tf++}
   $4 ~ /\.md$/ {md++}
@@ -700,7 +700,7 @@ new_source_sig() {
 }
 
 # 決定系 doc（RFC / ADR / design doc / GitHub issue #334）。決定の質は design-review の視点別 reviewer に渡し
-# （`## decision-docs`）、design-doc が無効な回は doc-substance の B 軸「決定の質」で補う。doc-substance の
+# （`## decision-docs`）、design-doc が無効な回に補う係は無い。観点 doc-substance の
 # 高価値 doc にも数える（`decision_sig`）。判定はパス（`adr(s)/` `rfc(s)/` `decision(s)/`（単数・複数とも）・
 # `.claude/designs/`）か、frontmatter の `type: rfc | adr`。frontmatter は作業ツリーのファイルを読む
 # （diff に type の行が出るとは限らない）
@@ -773,15 +773,14 @@ echo "$h focus-signals"
   decision_sig
   # 任意 *.md の**語を持つ行**（空行と、マーカー・区切りだけの行 — `---` / `|---|---|` /
   # `> ` / `* * *` — を除く）。**箇条書きの本文は数える**: 本文が箇条書きで書かれた doc が
-  # 大半で、除外すると doc-substance の起動閾値にほぼ届かなくなる。
-  # 起動閾値（概ね 10 行以上）の判定は triage-guide `## 3` に委ね、ここは件数だけ出す
+  # 大半で、除外すると件数がほとんど出なくなる
   sig doc-prose-lines  '[^[:space:]|>*+-]' doc
   # 既存の判定・戻り値を変えた行（GitHub issue #269 の型 2）。**消えた側**（テスト以外のコード）で
   # 数える — 足しただけの判定には「古い前提を述べている diff 外の記述」が無い。comment-accuracy の
   # 起動条件（triage-guide `## 3`）に使い、中身の照合（diff 外の grep）は reviewer の仕事
   sig behavior-change  '(^|[^A-Za-z0-9_])(if|elif|case|when|switch|return)([^A-Za-z0-9_]|$)|[!=<>]=|&&|\|\|' removed-core
   # 既存の doc の節を書き換えた行数（#269 の型 3）。消えた側の語を持つ行で数える — 書き換えた節が
-  # 同じ文書の変えていない節と矛盾しうるのは、既存の記述に手を入れたときだけ。閾値は triage-guide
+  # 同じ文書の変えていない節と矛盾しうるのは、既存の記述に手を入れたときだけ
   sig doc-rewritten-lines '[^[:space:]|>*+-]' removed-doc
   layer_rule_sig
   pattern_sig
@@ -797,8 +796,8 @@ echo "$h red-flags"
   sig specialist-secret-handling  '(password|secret|api_key|apiKey|private_key) *=|BEGIN PRIVATE KEY|Authorization:|console\.log\(.*(password|token)'
   sig specialist-input-validation 'JSON\.parse\(.*req\.|parseInt\(.*req\.|RegExp\(.*user'
   sig specialist-guardrail-bypass '--no-verify|--no-gpg-sign|disable_'
-  # 骨抜きは「設定ファイルからのルール削除」で起きる。パスで候補を出し、
-  # 実際に削除があるかの判定（＝ specialist を起こすか）は triage-guide `## 3` に委ねる
+  # 骨抜きは「設定ファイルからのルール削除」で起きる。ここはパスで候補を出すだけで、
+  # 実際に削除があるかは見ない
   sig lint-config-changed '\.golangci\.yml|\.eslintrc|lefthook\.yml|pre-commit|redocly\.yaml|tsconfig\.json|ruff\.toml|\.rubocop\.yml' paths
 } | merge_sig
 
@@ -811,13 +810,11 @@ echo "$h surface"
 } | merge_sig
 
 echo "$h explorer-signals"
-# triage-guide `## 3` explorer の必要性判定
-# shared-module には **呼び出し元の概数**を添える（同節の explorer 下限判定 / GitHub issue
-# #122）。数えないと「型引数を 1 つ足しただけの共通モジュール変更」にも explorer が 1 体
-# 張り付く。**誤差は両方向に出る**: basename の word 一致は doc の言及も拾って過大に振れる
+# 共通モジュールの変更に**呼び出し元の概数**を添える（GitHub issue #122。旧版が explorer を起動するかの
+# 判定に使った）。**誤差は両方向に出る**: basename の word 一致は doc の言及も拾って過大に振れる
 # 一方、**追跡済みファイルの literal 一致しか見ない**ので未追跡ファイル・barrel / path alias
-# 経由の import は取り逃して過小にも振れる。**数えられない場合は `?`**（下限判定は起動する側
-# に倒す。0 に潰すと下限を最も緩く通してしまう）
+# 経由の import は取り逃して過小にも振れる。**数えられない場合は `?`**（0 に潰すと「呼び出し元が
+# 無い」と読めてしまう）
 printf '%s\n' "$CLASSIFIED" | cut -f4 | grep -E '(^|/)(utils|shared|lib|common|helpers|core)/' | head -10 \
   | while IFS= read -r f; do
       base=$(basename -- "$f"); base="${base%.*}"

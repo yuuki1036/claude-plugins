@@ -1,10 +1,11 @@
+<!-- SSOT: code-review/references/prompts/reviewer-common.md#2軸スコアリング @4568fefe -->
 # 2軸スコアリングガイド（confidence × severity）
 
 ## 設計思想
 
 レビュー指摘の品質は **2 つの独立した軸** で判定する:
 
-1. **confidence (確信度)** — *指摘が事実として正しい確率*。0-100。reviewer が証拠（diff・ファイル Read・explorer 結果）でどれだけ裏付けられるか
+1. **confidence (確信度)** — *指摘が事実として正しい確率*。0-100。reviewer が証拠（diff・ファイル Read）でどれだけ裏付けられるか
 2. **severity (重大度)** — *指摘が現実に与える影響の大きさ*。BLOCKER / CRITICAL / MAJOR / MINOR の 4 段階。「もしこの指摘が当たっていた場合に何が起きるか」で判定
 
 2 軸化により **「BLOCKER は不確実でも報告」「MINOR はほぼ確実な時だけ報告」** という非対称な報告ルールを表現できる（単一軸で起きるジレンマの整理: `design-notes/scoring-rationale.md`）。
@@ -21,7 +22,7 @@
 | 75 | 高 | 検証済みの問題。実際に発生する |
 | 100 | 確実 | 確実にバグ。証拠あり。高頻度で発生 |
 
-reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメント参照）を踏まえて値を決める。**境界値（75-85）や他 reviewer と矛盾する場合は段階的に検討**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` を参照）。
+reviewer が証拠（diff、ファイル Read、ドキュメント参照）を踏まえて値を決める。**境界値（75-85）や他 reviewer と矛盾する場合は段階的に検討**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` を参照）。
 
 ---
 
@@ -38,7 +39,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 - **「もし指摘が真なら何が起きるか」で判定する**（confidence と独立）
 - **付与の前に base 状態を確認する**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」/ GitHub issue #114）。PR が触れていない不備は除外、PR 前から同じ・PR が意図した変更は 1 段階下げてから申告する。**影響を先に見積もってから base を見ると過大評価が入る**（実測値の正本: `design-notes/scoring-rationale.md`）
-- **降格される典型 4 型**（同ファイルの「降格される典型パターン」/ v2.62.0・GitHub issue #123 A）: base 由来 / 読み違え / 影響の過大見積もり / カテゴリの取り違え。**反証レイヤーの verdict の過半が `severity_inflated`** という実測を受けて、下流で降格するより上流で severity 定義を精密にする方針。オーケストレーター側の調整規則（下記「severity 調整ルール」）は変えていない — reviewer が理由欄に降格の型を書くので、**二重適用ガードは従来どおり理由欄の記載で判別する**
+- **降格される典型 4 型**（同ファイルの「降格される典型パターン」/ v2.62.0・GitHub issue #123 A）: base 由来 / 読み違え / 影響の過大見積もり / カテゴリの取り違え。下流で降格するより、上流で severity の定義を精密にする（→ 根拠: `design-notes/scoring-rationale.md`）。オーケストレーター側の調整規則（下記「severity 調整ルール」）は変えていない — reviewer が理由欄に降格の型を書くので、**二重適用ガードは従来どおり理由欄の記載で判別する**
 - セキュリティ・データ整合性・本番事故に直結するものは原則 BLOCKER または CRITICAL
 - 「動くけど将来困る」系は MAJOR
 - 「あれば良い」程度は MINOR
@@ -46,7 +47,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 ### review の種類と種類ごとの severity の目安（GitHub issue #676 / ADR-20261210183042）
 
-確信度の校正（設計書 `.claude/designs/20261210-confidence-calibration.md`）で、報告した指摘の精度を数える区分。何を当たりとするかで 3 つに分ける。
+確信度の校正（GitHub issue #677）で、報告した指摘の精度を数えるために作った区分。何を当たりとするかで 3 つに分ける。
 
 | 種類（値） | 対象 | 当たりの定義 |
 |---|---|---|
@@ -56,7 +57,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 
 ファイルへの割り当ての規則は `triage-guide.md` の `## 2.6`。
 
-**今は記録だけ**。種類は `review:completed` の payload の `review_kinds` に載るだけで、reviewer の severity の付け方・Step 6 の調整・報告マトリクスには使わない。severity の正本は上の定義の表のまま。下の目安を reviewer に渡すのは校正の段 4（設計書の「段階」）。
+**記録だけに使う**。種類は `review:completed` の payload の `review_kinds` と、`finding_ledger` の各指摘の `kind` に載るだけで、reviewer の severity の付け方・下の加減算と severity 調整・報告マトリクスには使わない。severity の正本は上の定義の表のまま。下の目安を reviewer に渡す案は行わない（2026-12-19 決定 / GitHub issue #677）。
 
 | severity | 実装 | LLM 向けの指示文 | 文書 |
 |---|---|---|---|
@@ -92,8 +93,7 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 実効報告閾値（orchestration-guide.md `## 2`。userConfig `review_severity_threshold: MINOR`、self-review の既定、または doc だけの diff で下げた回）が `MINOR` の回は、**MINOR 行を confidence 80+ で通す**（CRITICAL と同じ帯）。BLOCKER / CRITICAL / MAJOR の行は変えない。
 
 - **閾値を MINOR に下げるのは MINOR を本文で読むため**だが、95+ のままでは閾値を下げても本文に届かなかった。reviewer は閾値に合わせて MINOR の本文を書いて返す（`## below-threshold` は 0 件になる）のに、後段のマトリクスで 95 未満が全部 🔁 付録へ落ち、指摘件数「MINOR 0 件」・Step 7 で直すものなし、で終わる（実測: 閾値を MINOR に下げた self-review で confidence 40〜85 の MINOR 9 件がすべて付録へ落ちた）。上の「書かせて捨てる」組み合わせを、閾値を下げた回にだけ作っていた
-- **80 で切る理由**: 根拠の無い好みは 40、repo で検証できない外部状態に依拠する指摘（`[unverified]`）は 75 で頭打ちになるので、どちらも 80 では通らない。pattern-consistency の「明確な不統一」（70-85）のうち 80 以上と、file:line で裏付けた MINOR が通る
-- **反証レイヤーの対象は広げない**。MINOR は反証のゲート帯（design-notes/triage-dynamic-gates.md `## 9`）に入っていない。誤った MINOR が通っても影響は小さく、Step 7 で直す前に訂正の伝播前ガードが一次ソースを引く
+- **80 で切る理由**: 根拠の無い好みは 40、repo で検証できない外部状態に依拠する指摘（`[unverified]`）は 75 で頭打ちになるので、どちらも 80 では通らない。組み込みの nit（MINOR / 80 で写す）と、file:line で裏付けた MINOR が通る
 - **閾値が `MAJOR` 以上の回は 95+ のまま**（`MINOR` は閾値で足切りされるので、この行は効かない。review の既定がこれ。self-review の既定は `MINOR` / #297）
 
 ### surface-aware 閾値（high-risk surface に限る recall 補正 / ADR-20260703204045）
@@ -108,8 +108,8 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 | **MINOR** | 95+（実効閾値 MINOR の回は 80+） | 通常 surface と同じ（変更なし） |
 
 - **目的**: high-risk surface では CRITICAL 見落としのコストが nit 偽陽性のコストを大きく上回るため、その層に限って recall を優先する（見落としコストが偽陽性コストを上回る層の非対称扱い）。低リスク surface の noise は据え置く
-- **効かせる箇所は適用順序の手順 7 の一点のみ**（下記「適用順序」参照）。precision の本丸（手順 2〜6 = 反証 verdict 反映 / 加減算 / `[unverified] min75` / `≤40 好みクランプ`）と Phase 5.9 の specialist 反証除外は**不変**。緩和は報告マトリクスのフィルタ段でのみ適用する
-- **緩和帯の反証吸収**: high-risk surface で新規報告化する CRITICAL 70-79 / MAJOR 85-94 は、反証レイヤー（Phase 5.9）の対象に含める（この帯の指摘だけでも反証は起動する）（design-notes/triage-dynamic-gates.md `## 9` の high-risk surface 例外ゲート）。緩めた recall を独立反証が吸収する二段構えを保つ（GitHub issue #691・#712 から反証はどちらの skill でも動かないので、今は吸収する層が無い）
+- **効かせる箇所は適用順序の手順 7 の一点のみ**（下記「適用順序」参照）。precision の本丸（手順 3〜6 = 加減算 / `[unverified] min75` / `≤40 好みクランプ`）は**不変**。緩和は報告マトリクスのフィルタ段でのみ適用する
+- **緩和帯を吸収する層は今は無い**: 旧版では、この帯で新しく報告する指摘（CRITICAL 70-79 / MAJOR 85-94）を反証レイヤーが独立に確かめていた。今はどちらの skill も反証を持たない（GitHub issue #691・#712）
 
 #### high-risk surface の判定
 
@@ -120,11 +120,11 @@ reviewer が証拠（diff、ファイル Read、explorer 結果、ドキュメ�
 3. **認可・認証**: 権限チェック / セッション / トークン / ロール判定に関わる変更
 4. **PR 自己申告 D1-High**: PR 本文・ラベルで著者が「高リスク」「D1-High」「要注意」と申告した変更（`${CLAUDE_PLUGIN_ROOT}/references/prompts/pr-context-rules.md` の D1-High 検出で拾う。review のみ）
 
-1〜3 は `scripts/triage-signals.sh` が diff の正規表現で `## surface` に出す。正規表現は ORM 抽象の深い経由（動的メソッド・ラッパー越しの書込）を取り逃しうるので、reviewer がコードを読んで触れると判断したら `[surface:high-risk]` を申告する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「high-risk surface フラグ」）。オーケストレーターは **正規表現のヒット・reviewer の申告・PR 自己申告 D1-High のどれか 1 つで** high-risk surface とする。旧版の起動ゲート（冷や読み skeptic）での使い方は design-notes/triage-dynamic-gates.md `## 8.5`
+1〜3 は `scripts/triage-signals.sh` が diff の正規表現で `## surface` に出す。正規表現は ORM 抽象の深い経由（動的メソッド・ラッパー越しの書込）を取り逃しうるので、reviewer がコードを読んで触れると判断したら `[surface:high-risk]` を申告する（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「high-risk surface フラグ」）。オーケストレーターは **正規表現のヒット・reviewer の申告・PR 自己申告 D1-High のどれか 1 つで** high-risk surface とする
 
 ### severity が付与されていない指摘の扱い（後方互換）
 
-reviewer が severity を付与しなかった場合は **CRITICAL とみなして** 従来の confidence ≥ 80 フィルタを適用する（過剰報告は避ける一方、見落としは避ける安全側のデフォルト）。Phase A 完了直後の移行期間中は両方式が混在する可能性がある。
+reviewer が severity を付与しなかった場合は **CRITICAL とみなして** 従来の confidence ≥ 80 フィルタを適用する（過剰報告も見落としも避ける安全側のデフォルト）。
 
 ---
 
@@ -141,19 +141,15 @@ reviewer が severity を付与しなかった場合は **CRITICAL とみなし�
 
 ## confidence スコア加減算ルール
 
-reviewer が付与した confidence を、以下のルールで Step 6 でオーケストレーターが加減算する。**最終値は 0-100 にクランプ**。
+reviewer が付与した confidence を、以下のルールで、オーケストレーターが加減算する（review の Step 6・self-review の Step 5）。**最終値は 0-100 にクランプ**。
 
 ### 加算
 
 - CLAUDE.md に明示的に記載あり: **+20**（CLAUDE.md が指す規約の文書の行を引用した `claude-md-compliance` の指摘を含む。`[解釈が分かれる]` の付いた指摘には足さない（下の適用順序の手順 4 で 75 に止める） — 足すと、75 未満の指摘が 75 まで上がり、誤読かもしれない指摘が high-risk surface の閾値を越えうる / GitHub issue #774）
-- 複数エージェントが同一指摘を検出: **+15**（反証レイヤーの `confirmed` verdict もこの発火源として扱う。同時成立でも +15 は一度だけ＝二重計上しない）
+- 複数エージェントが同一指摘を検出: **+15**
 - git blame で過去に同様の修正あり: **+15**
 - **指摘冒頭に `[re-flag: @<既指摘者>]` タグあり**（review skill のみ、PR 行単位 review comment で既指摘 かつ diff で未修正）: **+15**
 - セキュリティ関連: **+10**
-- 同一観点の冗長ペアが合意（独立した視点からの裏付け）: **+10**（冗長ペアは起動しない（#655）ので現行では発火しない。angle 内挿 1 体には適用しない — triage-guide.md `## 7`）
-- explorer の発見と一致する指摘（探索結果で裏付けあり）: **+10**（doc-substance の「主張がコードと食い違う」指摘を grounding explorer / reviewer が code:line で裏取りした場合もこの発火源。doc-substance 専用の新規加点は作らない）
-- reviewer-security の CRITICAL/BLOCKER 判定: **+10**
-- reviewer-migration のデータ損失判定: **+10**
 
 ### 減算
 
@@ -162,8 +158,6 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 - 自動生成コード: **-30**
 - セッションコンテキストの設計判断と一致する指摘: **-30**
 - セッションコンテキストの「スコープ外」に該当する指摘: **-50**
-- 同一観点の冗長ペアで片方のみ検出（確信度が下がる）: **-5**（同上: 実ペアのみ。angle 内挿 1 体には適用しない）
-- reviewer-pattern-consistency のスタイル的指摘: **-15**
 - **指摘冒頭に `[intent-conflict]` タグあり**（PR 説明の意図と矛盾、spec-compliance の仕様違反判定は対象外、review skill のみ）: **-20**
 - **指摘冒頭に `[resolved: @<同意者>]` タグあり**（PR 会話で LGTM/resolved 等の同意あり、review skill のみ）: **-30**
 - **指摘冒頭に `[scope:out]` タグあり**（PR 説明で「このPRではやらない」「別 PR」と明記された範囲、review skill のみ）: **-50**
@@ -175,10 +169,6 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 - 目的: LLM レビュー最大の弱点である「根拠なき好みベースの偽陽性」を機械的に刈り取る（Google eng-practices "The Standard": 技術的事実とデータは意見・個人的好みに優先する）
 - 同等に有効な代替実装が複数あり、純粋に好みが割れるだけのケースは著者の選択を尊重し、このクランプを適用する
 - 規約違反・実害の証拠を伴う指摘はクランプ対象外（通常のスコアリングを行う）
-- **doc-substance の主観抑制もこのクランプで行う（2 軸で扱いを分ける）**:
-  - **A 軸（主張の真偽）**: doc の論理 / 有用性 / 内容誤り指摘で根拠（code:line または内部矛盾の doc:line ×2）を示せないものは「表現の好み」とみなしてクランプする
-  - **B 軸（文書としての成立性 — 完全性 / doc 種別適合 / 読み手前提 / WHY 根拠 / ナビ）**: **doc:line（欠落・誤配置・孤立の発生箇所）＋ 破られた期待（doc 種別の契約 / その doc が宣言する対象読者・スコープ / 手順が参照する未記載の前提）を示せていればクランプしない**。裏取りの相手がコードではなく doc 種別の期待構造であるため、code:line が無いことだけを理由に「好み」とみなさない（旧版の doc-substance の grounding 規則。この観点の prompt は GitHub issue #712 で削除）。逆に「**語句を最小差分で言い換えれば済む**」だけの指摘（writing-polish の領分）は B 軸を騙っていてもクランプする（self-review では diff の md の散文を Markdown 推敲 agent が別枠で拾う / `md-polish-guide.md`）
-  - doc-substance の MAJOR は反証レイヤーの対象外（design-notes/triage-dynamic-gates.md `## 9` のゲートは高 band BLOCKER 60-94 / CRITICAL 80-94 と、high-risk surface の緩和帯に限る）。そのため「最小差分 reword か否か」のクランプが B 軸ノイズの唯一の抑制機構になる
 
 ### 上限クランプ: 未検証の外部状態主張（claim grounding / GitHub issue #71）
 
@@ -199,60 +189,27 @@ reviewer が付与した confidence を、以下のルールで Step 6 でオー
 ### 適用順序
 
 1. reviewer が付与した base confidence を取得
-2. **反証 verdict の反映**（反証レイヤー = review の Phase 5.9 が動いた場合のみ。self-review の 4.9 は GitHub issue #691、review の 5.9 は #712 で外したので、今はどちらでも動かない。下記「反証レイヤーの verdict 反映」を参照）。**高 severity の `refuted` はここで delta を適用せず注記のみ付与**して以降に進む。verdict が無い指摘は no-op
+2. **欠番**（GitHub issue #712 より前の版の、反証 verdict の反映。外からの参照を切らないように番号を残す。旧版の規則は `design-notes/scoring-rationale.md`）
 3. 上記の加算・減算をすべて適用（独立に加算、最後に合算）
 4. **未検証クランプ**: `[unverified: ...]` か `[解釈が分かれる]` のタグ付きの指摘は confidence を `min(値, 75)` に制限
 5. **好みベース・拡張提案の上限クランプ**: 根拠が個人的好みのみの指摘と、`[extension: ...]` タグ付きの指摘は confidence を `min(値, 40)` に制限（未検証クランプと両方該当するときはこちらが優先）
 6. 0-100 にクランプ
-7. severity と組み合わせて報告マトリクスでフィルタ。**このとき high-risk surface フラグ付きの指摘には surface-aware 閾値（CRITICAL 70+ / MAJOR 85+）を適用する**（surface 判定は `### surface-aware 閾値` の「high-risk surface の判定」。手順 2〜6 の precision 機構は不変で、緩和はこの手順 7 の一点のみ）。**実効報告閾値が `MINOR` の回は MINOR 行を 80+ で通す**（上の「実効報告閾値が MINOR の回」。こちらも手順 7 だけで効かせる）
+7. severity と組み合わせて報告マトリクスでフィルタ。**このとき high-risk surface フラグ付きの指摘には surface-aware 閾値（CRITICAL 70+ / MAJOR 85+）を適用する**（surface 判定は `### surface-aware 閾値` の「high-risk surface の判定」。手順 3〜6 の precision 機構は不変で、緩和はこの手順 7 の一点のみ）。**実効報告閾値が `MINOR` の回は MINOR 行を 80+ で通す**（上の「実効報告閾値が MINOR の回」。こちらも手順 7 だけで効かせる）
 
 ---
 
 ## severity 調整ルール（軽微）
 
-severity は基本的に reviewer の判定を尊重するが、以下の場合のみ Step 6 で調整する:
+severity は基本的に reviewer の判定を尊重するが、以下の場合のみ、加減算と同じ Step で調整する:
 
 - **タグ `[scope:out]` または `[resolved: ...]` が付いた指摘**: severity を 1 段階下げる（BLOCKER → CRITICAL、CRITICAL → MAJOR、MAJOR → MINOR、MINOR → そのまま）
 - **退行指摘で invariant が incidental と検算された場合**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「退行指摘の invariant 検算」: 隣接経路で同 invariant が未強制と確認）: severity を 1 段階下げる。reviewer が検算済みで既に下げている場合は二重適用しない（指摘理由の「incidental と判断」記載で判別）
-- **pre-existing / intended と申告された指摘**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」/ GitHub issue #114）: **reviewer が既に 1 段階下げているので追加調整しない**。理由欄の「pre-existing（`git blame` で PR 前のコミット由来）」「intended（典拠: …）」記載で判別する。**同じ軸で反証レイヤーが `severity-inflated` を返した場合も二重適用しない**（下記 `severity-inflated` の排他条件に合流させる）
-- **オーケストレーターの base 検算で pre-existing と判定した場合**（v2.63.0 / `orchestration-guide.md ## 5`「origin 主張の base 検算」/ GitHub issue #124 (d)）: **reviewer 側の申告が無ければここで 1 段階下げる**（PR がその行を触っていなければ降格ではなく**除外**）。理由欄に `base 検算: <結果>（git show ...）` と残す。**理由欄に既に `pre-existing` / `intended` の申告がある指摘には適用しない**（二重適用の防止。判別は上記の記載で行う）。**この項が要るのは冷や読み skeptic が `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` の base 確認規約を継承しないため** — 直前の項（reviewer 申告あり）だけでは skeptic 由来の誤帰属が降格されない
+- **pre-existing / intended と申告された指摘**（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」/ GitHub issue #114）: **reviewer が既に 1 段階下げているので追加調整しない**。理由欄の「pre-existing（`git blame` で PR 前のコミット由来）」「intended（典拠: …）」記載で判別する
+- **オーケストレーターの base 検算で pre-existing と判定した場合**（v2.63.0 / `orchestration-guide.md ## 5`「origin 主張の base 検算」/ GitHub issue #124 (d)）: **reviewer 側の申告が無ければここで 1 段階下げる**（PR がその行を触っていなければ降格ではなく**除外**）。理由欄に `base 検算: <結果>（git show ...）` と残す。**理由欄に既に `pre-existing` / `intended` の申告がある指摘には適用しない**（二重適用の防止。判別は上記の記載で行う）。
 - **複数 reviewer が同一指摘を BLOCKER と判定**: severity を BLOCKER のまま維持（混乱を防ぐ）
-- **doc-substance の裏取り済み内容誤りの CRITICAL 昇格（grounding ガード付き）**: doc の主張とコードが code:line で矛盾し裏取りできた指摘は CRITICAL に昇格する。**ただし昇格は、矛盾の相手が「doc が実際に参照する・実在する・現行の」コード経路である場合に限る**。次のいずれかでは昇格させず MAJOR に留める / 取り下げる:
-  - (a) 矛盾の相手が doc の参照しない別経路や stale なパス（grounding 誤読。例: doc は `src/api` を指すのに未参照の `src/legacy` と突き合わせている）
-  - (b) この PR が当該参照先コードを doc と整合する形で**同時変更済み**（`git blame` で doc 行と当該コード行が同一 PR の同時変更＝実矛盾なし。見かけの矛盾は (a) の別経路由来）
-  - (c) doc が当該挙動を「将来 / 計画中 / 既知の制約」と明示（intended）
-  - **コードが doc より古いこと自体は昇格を妨げない**（安定した既存コードに対する doc の誤記は正当な CRITICAL 内容誤り。新しい doc 変更が古い安定コードと矛盾するのは典型的な「doc が間違っている」ケース）。昇格後は「高 severity 非削除」不変条件で反証 refuted でも残るため、入口で (a)-(c) を絞る
 - それ以外: reviewer の判定をそのまま使用
 
 severity の頻繁な上書きは reviewer のキャリブレーションを崩すため、原則として最小限の調整に留める。
-
----
-
-## 反証レイヤーの verdict 反映（review の Phase 5.9）
-
-反証レイヤー（review の Phase 5.9。self-review の Phase 4.9 は #691、review の 5.9 は #712 で外した）が動いた場合、対象指摘には独立反証エージェントの **verdict** が付く。Step 6 オーケストレーターは適用順序の冒頭（手順 2）でこれを **機械適用** する（reviewer 判断は介入させない）。**プロンプトではなくこの手順で「高 severity を消さない」を構造的に保証する**のが本機構の核。
-
-### verdict → 操作の対応
-
-| verdict | severity | 操作 |
-|---|---|---|
-| `refuted`（file:line 反証根拠あり） | **BLOCKER / CRITICAL** | **delta を適用しない。** 指摘本文の先頭に `⚠️ 反証メモ: <軸>（<根拠 file:line>、要確認）` を付与（= 係争中）。confidence / severity は据え置き → 報告マトリクス境界を跨がない |
-| `refuted`（file:line 反証根拠あり） | **MAJOR / MINOR** | confidence **−40**（実質マトリクス外）。ただし **取り下げ理由を必ず付録に記録**（誤却下を人間が覆せる経路を残す。理由には軸名と反証 file:line を含める） |
-| `confirmed`（独立にパス再現） | 全 severity | 既存「複数エージェント同一指摘 +15」の **発火源として扱う**。反証 confirm と複数エージェント検出が同時成立しても **+15 は一度だけ**（二重計上の排他） |
-| `uncertain`（具体根拠なし） | 全 severity | confidence **−10** + 本文に `（反証: 未確定）` を付記。**単独では何も落とせない**（怠惰な却下で本物を殺さないため） |
-| `severity-inflated`（影響過大の根拠あり） | **BLOCKER / CRITICAL** | **降格後に報告マトリクスを割る場合は severity を据え置き**、本文先頭に `⚠️ 反証メモ: severity 過大の疑い（<根拠 file:line>、要確認）` を付与する（= 係争中）。割らない場合のみ 1 段階下げる。判定は降格後の (severity, confidence) を報告マトリクスに当てて行う |
-| `severity-inflated`（影響過大の根拠あり） | **MAJOR / MINOR** | **既存「severity 調整ルール（軽微）」の一項目として** severity を 1 段階下げる。**退行 invariant 検算・pre-existing / intended 申告（#114）で既に下げている場合は二重適用しない**（理由欄の記載で判別。同じ軸を 2 回引くと過小評価になる）。**降格の結果 severity が報告マトリクス / `review_severity_threshold` を割って脱落する場合は、`refuted` の MAJOR/MINOR と同じく取り下げ理由を付録（🔁）に記録する**（verdict 種別・軸名・反証 file:line を含める。降格で消える指摘だけ silent に落ちて `refuted` との透明性が食い違うのを防ぐ / GitHub issue #109） |
-
-### 不変条件（機械保証）
-
-- **高 severity（BLOCKER / CRITICAL）の指摘は反証レイヤーで報告から消えない。** `refuted` は confidence/severity を据え置き、`severity-inflated` は報告マトリクスを割る降格を行わない。いずれも本文に反証メモを付すのみで、最終判断は人間に残す（false-negative の構造的防止）
-  - **この不変条件は反証レイヤーの effort 引き下げの前提になっている**（orchestration-guide.md `## 5`）。緩める変更をするときは反証 effort を `max` に戻すかを同時に判断する。→ 経緯: `design-notes/scoring-rationale.md`
-  - **高 severity は仮に降格で消えても「🔁 報告閾値を割った指摘」には出さない**（**反証由来の脱落に限った話**。あの節の① = `refuted` の −40 と `severity-inflated` の降格 / issue #109）。高 severity は係争注記付きで本文に残すのが唯一の正しい扱い。**② の加減算由来には高 severity の保護が無いので、そちらは severity を問わず記録する**（`## 報告閾値を割った指摘の記録` / issue #128）
-- **security specialist 由来（specialist-injection / -secret-handling / -destructive-op / -input-validation / -guardrail-bypass）の指摘は反証対象外**（design-notes/triage-dynamic-gates.md `## 9` のゲートで除外）。万一 verdict が付いても confidence / severity は据え置き、反証メモも付さない（誤反証の代償が非対称に大きい）
-- 係争メモは `[...]` タグ語彙を増やさず本文の `⚠️ 反証メモ:` で表す（reviewer 自己申告タグ `[scope:out]` 等はオーケストレーターでなく reviewer が付与する系統。producer を記法で区別する）
-- verdict が付いていない指摘（反証レイヤー未起動・対象外・反証失敗）は本ステップを no-op として素通りする（後方互換）。**no-op なのは confidence 計算だけで、「検証済み」を意味しない** — 層が動いた回で対象帯の外だった指摘には指摘単位のマーカーが付く（`design-notes/orchestration-dynamic-rounds.md ## 10` 手順 4 / GitHub issue #196）
-
-> **バッチはパネルではない**: 現行は常に **1 指摘 1 verdict**（反証エージェント 1 体が最大 5 件を担当するバッチ運用）。同じ指摘に複数 verdict が付くことは無いので、**バッチ内の verdict 同士を合算・相殺してはならない**（design-notes/triage-dynamic-gates.md `## 9`）。パネル運用（1 指摘を複数体で反証）は将来拡張で、集計規則は `design-notes/scoring-rationale.md`。
 
 ---
 
@@ -262,23 +219,21 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 **reviewer が列挙した指摘と、review の Step 5 で写した組み込みの指摘が報告マトリクスを通過しなかったら、経路に関わらず 🔁 付録に記録する。** 本リポジトリが各層に置いている「**削ったら痕跡を必ず残す**」の系列（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「打ち切ったら痕跡を必ず残す（選択式ではない）」／ skeptic の silent skip 防止・issue #85 ／ 反証の予算超過を必ず出す・design-notes/triage-dynamic-gates.md `## 9`）を、スコアリング段にも適用する。
 
-脱落の経路は 4 系統あり（④ は GitHub issue #712 で追加）、**従来は ① しか記録されていなかった**。**番号は本ファイルの「適用順序」に揃える**:
+脱落の経路は ②〜④ の 3 系統（番号は据え置き。① は旧版の反証 verdict による脱落で、欠番）:
 
 | # | 経路 | 発火する箇所 | 記録 |
 |---|---|---|---|
-| ① | **反証 verdict** — `refuted` の confidence −40 / `severity-inflated` の降格 | 手順 2 ＋「severity 調整ルール（軽微）」（適用順序に番号を持たない） | issue #109 で規定済み |
-| ② | **スコアリングの加減算** — 上記「confidence スコア加減算ルール」の減算、および手順 4（未検証 75）／手順 5（好み・拡張提案 40）の上限クランプ | 手順 3〜5 | **本節で追加** |
-| ③ | **最初から閾値未満** — 反証も加減算も受けず、reviewer の付けた (severity, confidence) のままマトリクスを通らない（例: spec-compliance が 70〜80 で出した MAJOR） | 手順 1（reviewer の自己較正） | **本節で追加**。reviewer は severity の閾値でしか列挙を絞らないので、MAJOR の 60〜94 はこの経路で落ちる |
-| ④ | **組み込みの nit** — 写し替えた MINOR / 80 が実効閾値（review の既定の `MAJOR`）で落ちた（review のみ）か、Issue の決定で下げた（self-review と review）。もともと MINOR の規約整合・`[読み戻し]` の指摘を、同じ判定で下げたものも含む（GitHub issue #774・#709） | review の Step 6 の手順 6.5 / self-review の Step 4 | GitHub issue #712 で追加。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
+| ② | **スコアリングの加減算** — 上記「confidence スコア加減算ルール」の減算、および手順 4（未検証 75）／手順 5（好み・拡張提案 40）の上限クランプ | 手順 3〜5 | 記録する |
+| ③ | **最初から閾値未満** — 加減算を受けず、reviewer の付けた (severity, confidence) のままマトリクスを通らない（例: spec-compliance が 70〜80 で出した MAJOR） | 手順 1（reviewer の自己較正） | 記録する。reviewer は severity の閾値でしか列挙を絞らないので、MAJOR の 60〜94 はこの経路で落ちる |
+| ④ | **組み込みの nit** — 写し替えた MINOR / 80 が実効閾値（review の既定の `MAJOR`）で落ちた（review のみ）か、Issue の決定で下げた（self-review と review）。もともと MINOR の規約整合・`[読み戻し]` の指摘を、同じ判定で下げたものも含む（GitHub issue #774・#709） | review の Step 6 の手順 6.5 / self-review の Step 4 | 記録する（GitHub issue #712）。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
 
-- **② は反証が効かない回にしか起きないわけではないが、効かない回では脱落の全量になる**。反証レイヤーの対象は **高 band（BLOCKER 60-94 / CRITICAL 80-94）と high-risk surface の緩和帯に限る**（design-notes/triage-dynamic-gates.md `## 9`）。したがって **MAJOR しか出ない回（surface の緩和帯を除く）では ① が一度も発火せず、記録経路が丸ごと存在しなかった**
-- **severity は問わない**。①は「高 severity を反証で消さない」不変条件があるので 🔁 に出ないが（本文に係争注記で残す）、②にその保護は無く、`[unverified]` の 75 クランプで CRITICAL が、好みクランプの 40 で任意の severity が落ちうる
+- **severity は問わない**。`[unverified]` の 75 クランプで CRITICAL が、好みクランプの 40 で任意の severity が落ちうる
 - **記録するのは「reviewer が列挙した指摘」と、review の組み込みの指摘（PR の会話のタグの加減算・降格で落ちたものは ② として）、④ の組み込みの nit だけ**。`## below-threshold` に件数だけ返った閾値未満は指摘として存在しないので対象外（`pre_adjust_counts` 側で数える。報告 0 件の回に限り件数だけ通知する → 「閾値未満の件数通知」）
 - **件数行の後や独自の節に本文が書かれていても、閾値未満の指摘は対象外**（**契約 (a)** / v2.130.9 / GitHub issue #248）。reviewer 規約（`${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`）で本文を書かせない側に倒し、書かれていても below に数えるだけで付録に載せない。「本文を認めて `with_body` で数える」案 (b) は採らなかった — 付録の行が契約外の本文に支えられると、真の空振り率（#210 の回復サイン）がこの混入の増減だけで動く（opus-4-8 で 33% から最大 60%）。付録と報告件数が本文を書いた数を超えた回は publish が `payload:appendix.exceeds-body` / `payload:report_counts.exceeds-body` を立てる（上限の式は `scripts/lib/body_bound.py`）
 - **付録の出典は reviewer の `#### 指摘事項` に列挙された指摘と、組み込みが返した指摘だけ**（GitHub issue #248 の続き。組み込みの分は #712）。`#### 総括`・`## related-observations`・`## unmet_information` の記述から付録の行を起こさない。契約 (a) を入れた後も、reviewer が閾値未満の指摘を総括や related-observations に要旨として書き、それがここに載る回が残った（v2.130.9 以降の 13 回中 4 回）。related-observations は担当外の観点に渡す気づきなので、付録にも使わない
 - 実測（2026-08-13 / self-review・effort=high）: 「テストコードでの指摘 −10」で MAJOR 2 件（confidence 100→90 / 95→85）が閾値 95 を割った。どちらも内容は正しく実際に修正されたが、**規則どおりに機械適用するとレポートのどこにも出なかった**
 
-記録形式はレポートテンプレート（review は `skills/review/references/step-7.md`、self-review は `skills/self-review/references/step-6.md`。`### 🔁 報告閾値を割った指摘`）に従う。**脱落理由には経路が①〜④のどれか分かる情報を必ず入れる**（①は verdict 名と反証根拠 file:line、②は適用した規則名と confidence の遷移、③は「調整なし」と reviewer の付けた値、④は「実効閾値 <値> 未満（組み込みの nit）」か「スコープ」と Issue の file:line）。③が続く観点は、その観点のプロンプトの較正がマトリクスと噛み合っていない兆候として読む（spec-compliance の較正を直した実例がある）。
+記録形式はレポートテンプレート（review は `skills/review/references/step-7.md`、self-review は `skills/self-review/references/step-6.md`。`### 🔁 報告閾値を割った指摘`）に従う。**脱落理由には経路が②〜④のどれか分かる情報を必ず入れる**（②は適用した規則名と confidence の遷移、③は「調整なし」と reviewer の付けた値、④は「実効閾値 <値> 未満（組み込みの nit）」か「スコープ」と Issue の file:line）。③が続く観点は、その観点のプロンプトの較正がマトリクスと噛み合っていない兆候として読む（spec-compliance の較正を直した実例がある）。
 
 ### 推奨マーカー（`※ 推奨:`）— 「報告 0 件」と「価値 0」を分ける（GitHub issue #168）
 
