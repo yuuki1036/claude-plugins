@@ -4,7 +4,6 @@ description: >
   開発中に発生した follow-up タスクの記録・一覧・Issue昇格を管理する。
   トリガー: 「follow-up」「後でやる」「別タスク」「切り出し」「todo メモ」
   「フォローアップ記録」「/follow-up」「/follow-up list」「/follow-up promote」
-effort: medium
 allowed-tools:
   - mcp__linear__save_issue
   - mcp__linear__get_issue

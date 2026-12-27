@@ -6,7 +6,6 @@ description: >
   第 2 引数以降の「今回の意図」が新規着手で既存の作業が無ければ進め方を Issue から決め（決めきれなければ確認を出す）。
   トリガー: 「作業開始」「セッション開始」「今日の作業」「/start」
   引数: [Issue ID] [今回の意図]（省略可）
-effort: high
 allowed-tools:
   - Agent
   - Skill

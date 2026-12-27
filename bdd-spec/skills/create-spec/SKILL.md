@@ -6,7 +6,6 @@ description: >
   プロジェクトに all_spec.md / common_spec.md が無ければそれらも初期化する。
   トリガー: 「BDD spec 作る」「user story scaffold」「Feature ファイル作る」「spec.md 作る」
   「BDD で書きたい」「Scenario テンプレ」「同値分割表 テンプレ」「/bdd-spec-create」
-effort: medium
 allowed-tools:
   - Read
   - Write

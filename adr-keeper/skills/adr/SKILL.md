@@ -6,7 +6,6 @@ description: >
   supersede 時は新規作成 + 旧 ADR の 4 フィールド更新（status / phase / superseded-by / last-validated）を機械的に踏ませて整合漏れを防ぐ。
   トリガー: 「ADR作成」「設計判断記録」「アーキテクチャ決定記録」「ADR supersede」「ADR一覧」
   「決定の理由を残す」「/adr」「architecture decision record」
-effort: medium
 allowed-tools:
   - Read
   - Write

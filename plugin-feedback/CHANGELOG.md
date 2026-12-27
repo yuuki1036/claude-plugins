@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.4.1] - 2026-12-25
+
+### Fixed
+
+- `feedback-issue` を skill の名前で呼んだ後、呼び出し元の手順まで effort が `low` に変わる問題を修正した。frontmatter の `effort: low` は、呼んだ skill の手順が終わってもターンの終わりまで残る。外したので、呼んでも effort は変わらず、呼んだ時点の値のまま動く（GitHub issue #631）
+
 ## [1.4.0] - 2026-10-27
 
 ### Changed

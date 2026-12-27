@@ -1,6 +1,6 @@
 {
   "name": "living-spec-workflow",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "【deprecated → project-hub】living spec は project-hub に統合した（/update-all が自動で移行する）。Issue 化前の設計収束ドキュメント (living spec) を作成・運用する。",
   "_requirements": [
     {
