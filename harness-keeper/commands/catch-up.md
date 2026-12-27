@@ -10,6 +10,7 @@ allowed-tools:
   - AskUserQuestion
   - Agent
   - ToolSearch
+effort: high
 argument-hint: "[version-range | --unattended]"
 ---
 
