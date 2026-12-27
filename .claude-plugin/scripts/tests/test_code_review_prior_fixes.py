@@ -1446,5 +1446,23 @@ class PushTargetTest(unittest.TestCase):
                     self.assertEqual(r.returncode, 0, r.stderr)
                     self.assertEqual(r.stdout.strip(), "push\t" + here)
 
+
+class PushTargetHeredocWordTest(unittest.TestCase):
+    """`<<` の後ろの語の読み取りで、同じコマンドの push を見落とさない."""
+
+    SCRIPT, PUSH, target = PushTargetTest.SCRIPT, PushTargetTest.PUSH, PushTargetTest.target
+
+    def test_a_heredoc_word_at_the_very_end_does_not_hide_the_push(self):
+        # 本文の無い heredoc を bash は警告だけで実行するので、前の push は走る
+        for cmd in (f"{self.PUSH}; cat <<EOF", f"{self.PUSH} && cat <<-EOF"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.target(cmd), "/w")
+
+    def test_a_shift_by_a_number_does_not_swallow_the_next_line(self):
+        for first in ("echo $[1<<2]", "a[1<<2]=x"):
+            with self.subTest(first=first):
+                self.assertEqual(self.target(f"{first}\n{self.PUSH}"), "/w")
+
+
 if __name__ == "__main__":
     unittest.main()

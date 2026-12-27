@@ -362,6 +362,7 @@ class PinNoticeTest(BumpVersionSandbox):
         self.assertNotIn("前からずれている", r.stdout)
         self.assertNotIn("版ラベル以外", r.stdout)
         self.assertNotIn("書き込んだ後に", r.stdout)
+        self.assertNotIn("[dry-run]", r.stdout)
         self.assertNotIn("references/fresh.md", r.stdout)
 
     def test_a_change_outside_the_pinned_section_stays_silent(self):
@@ -410,6 +411,7 @@ class PinNoticeTest(BumpVersionSandbox):
         r = self._bump("patch", "--dry-run")
         self.assertIn("references/copy.md:1", r.stdout)
         self.assertIn("版上げを書き込んだ後に", r.stdout)
+        self.assertRegex(r.stdout, r"(?m)^SSoT pin の打ち直しが要る.*\[dry-run\]$")
         self.assertIn("vNEXT", canon.read_text())
 
     def test_a_pin_to_a_missing_or_non_markdown_file_does_not_hide_the_others(self):
@@ -424,6 +426,16 @@ class PinNoticeTest(BumpVersionSandbox):
         self.assertNotIn("調べられなかった", out)
         self.assertNotIn("references/gone.md", out)
         self.assertNotIn("references/shell.md", out)
+
+    def test_a_pin_to_a_missing_section_does_not_hide_the_others(self):
+        self._write("references/canon.md", "# 正本\n\n## 動く節\n\nvNEXT で入った\n")
+        self._pin("references/copy.md", "references/canon.md", "動く節", "## 動く節\n\nvNEXT で入った")
+        self._pin("references/typo.md", "references/canon.md", "無い節", "消えた節")
+        self._commit_all()
+        out = self._bump("patch").stdout
+        self.assertIn("references/copy.md:1", out)
+        self.assertNotIn("調べられなかった", out)
+        self.assertNotIn("references/typo.md", out)
 
     def test_looking_up_pins_leaves_no_bytecode_beside_the_validator(self):
         """`__pycache__` を無視しない repo でも、版上げのコミットに余計なファイルが混ざらない."""
