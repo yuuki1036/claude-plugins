@@ -76,6 +76,28 @@ continue・routine が多い所は、人が止まった工程を押し進めて�
   （git の履歴で消えたプラグインを含め、複数のプラグインが同じ command を持てば引かない。浅い clone では履歴を
   読めず今のツリーだけで引くので、stderr に WARN を出す）
   (c) どちらでもなければ (unattributed)。帰属不明は推測で割り振らず、件数を出す
+- hook_failures — hook の失敗を種類 × plugin × hookEvent で数える（#798）。失敗しても作業は止まらず、ほかのどこにも
+  件数が残らない。種類は attachment の型を先に見て、1 行を 1 種類にだけ数える:
+  hook_non_blocking_error は not_found（stderr に `run /plugin to reinstall`。プラグインの置き場所が無く起動できない）→
+  python_error（stderr に `Traceback`）→ other（どちらでもない）の順 /
+  hook_cancelled は timedOut が true なら cancelled_timeout、false なら cancelled（多くは人の中断で、interrupt:turn にも
+  数えられている）、欄が無ければ cancelled_unknown /
+  hook_success は、stderr に予期しない失敗の行（safe-hook.sh の `[<plugin>:<hook>:Unexpected]` か、hook が自分で出す
+  `[<plugin>:<hook>] Unexpected:`）があれば unexpected
+  （ERR trap で途中で落ちた回と、検出器の失敗などを hook が自分で報告した回の両方。行の本文では分けない）。
+  command から分かる持ち主（プラグイン名。リポジトリの設定の hook ならスクリプト名）とその行の名前が違えば、hook が
+  検出として出した文字列と見て数えない。command が通し番号の記録では照らせないので、検出の文字列が混ざりうる。
+  `Traceback` だけの hook_success は数えない（m1 の実測で 26 件すべてが、auto-quality-check.sh が検出として出した
+  テストの出力だった）/
+  型の名前が `hook_` で始まり error を含むほかの記録（hook_blocking_error は hook が意図して止めたものなので除く）は other。
+  帰属は (a) stderr の中の plugin 名（起動できない hook の `(<plugin>@<marketplace>`、予期しない失敗の行。
+  ほかのマーケットプレイスのプラグインは `<plugin>@<marketplace>` のまま扱い、同名のプラグインに足さない。
+  --plugin-dir で読んだプラグインの `@inline` は、置き場所がこのマーケットプレイスかこの repo のときだけ自分のものとする）
+  (b) command の持ち主（hook_injections の (b) と同じ引き方）
+  (c) command が `$CLAUDE_PROJECT_DIR`（`${CLAUDE_PROJECT_DIR}` などの書き方も）を含めば (project)（リポジトリの設定の hook。利用者の設定の
+  hook も同じ書き方なら入る。`CLAUDE_PLUGIN_ROOT` を含むものは入れない）
+  (d) どれでもなければ (unattributed)。command が `command hook 14` のような通し番号の記録があり、(b) と (c) では引けない。
+  stderr の本文と command は出力に載せない。subagent の会話の失敗は、ほかの欄と同じく数えない
 - hook-block の帰属は、本文の `This hook comes from the <plugin>@<marketplace> plugin.` を先に見る
 - procedures — claude-plugins の CLAUDE.md の手順の達成率（met / total）。slug が PROCEDURE_PROJECT に当たる
   この repo の checkout と worktree のセッションだけを見る（ほかのリポジトリには同じ手順が無い）。2026-12-20 決定で m1 の使い捨ての
@@ -101,8 +123,8 @@ continue・routine が多い所は、人が止まった工程を押し進めて�
   ファイルはメインのファイルの写しから始まるので、前に読んだファイルにあった行は数えない（同じファイルの中の同じ
   行は数える）。--merge とは
   併用できない（exit 2）。--project はイベントを絞らないので、併用すると警告する
---names なしでは、マーケットプレイス外の skill 名を (other-skill) に伏せる。プラグイン名（hook の注入・hook-block）
-は、マーケットプレイスのプラグイン・この repo の消えたプラグイン・(unattributed) 以外を (other) に伏せる。イベント名は、
+--names なしでは、マーケットプレイス外の skill 名を (other-skill) に伏せる。プラグイン名（hook の注入・hook の失敗・hook-block）
+は、マーケットプレイスのプラグイン・この repo の消えたプラグイン・(unattributed)・(project) 以外を (other) に伏せる。イベント名は、
 行ごとに、その行の plugin がマーケットプレイスのプラグインでもこの repo の消えたプラグインでもなければ (other) にまとめる。
 
 exit: 0 = 集計した / 2 = transcript の dir が無い・1 件も無い・期間に入るセッションが無い・--out が git の
@@ -177,6 +199,29 @@ HOOK_TEXT_LABEL = re.compile(
     r"\A\s*(?:\[([a-z0-9-]+)(?::[^\]]*)?\]|##\s+([a-z0-9-]+):|##[^\n]*?[（(]([a-z0-9-]+)[）)]|([a-z0-9-]+)[\s:])"
 )
 UNATTRIBUTED = "(unattributed)"
+# リポジトリの設定（.claude/settings.json）の hook。プラグインの hook で帰属を引けないものと混ぜない
+PROJECT_HOOK = "(project)"
+HOOK_FAILURES = {
+    "not_found": "プラグインの置き場所が無く起動できない",
+    "python_error": "Python の例外",
+    "unexpected": "予期しない失敗を記録して終了コード 0",
+    "cancelled_timeout": "取り消し（時間切れ）",
+    "cancelled": "取り消し（時間切れ以外。人の中断など）",
+    "cancelled_unknown": "取り消し（時間切れかの記録が無い）",
+    "other": "その他",
+}
+PLUGIN_NOT_FOUND = "run /plugin to reinstall"
+PLUGIN_NOT_FOUND_NAME = re.compile(r"\(([A-Za-z0-9_.-]+)@([A-Za-z0-9_.-]+)[^()]*" + PLUGIN_NOT_FOUND)
+OWN_MARKET = "yuuki1036-claude-plugins"
+# --plugin-dir で読んだプラグインに付く名前。ほかの作者のものにも付くので、置き場所で見分ける
+INLINE_MARKET = "inline"
+OWN_PLUGIN_PATH = re.compile(r"/(?:yuuki1036-)?claude-plugins/")
+# 名前は `<plugin>:<hook>`。1 語だけのものは、プラグインでない hook（auto-quality-check）か、プラグイン名
+# （guardrail-protect の public-leak-guard.sh が自分で出す行）
+HOOK_UNEXPECTED = re.compile(r"^\[([A-Za-z0-9_.-]+)(:[A-Za-z0-9_.-]+)?(?::Unexpected\]|\] Unexpected:)", re.M)
+# safe-hook.sh の、名前を付けていない hook の名前
+UNNAMED_HOOK = "unknown"
+PROJECT_COMMAND = re.compile(r"\$\{?CLAUDE_PROJECT_DIR\b")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # 手順の達成率。claude-plugins の CLAUDE.md の手順のうち、tool の呼び出しと結果だけで守ったかが決まる 3 本。
 # 数えるのは、結果の行（tool_result）が成功（is_error でない）の呼び出しだけ（途中で止めて結果の行が無い回も除く）:
@@ -419,7 +464,7 @@ def shallow_warning(root: Path) -> str | None:
     if res.stdout.strip() != "true":
         return None
     return ("WARN: 浅い clone のため、消えたプラグインの hooks.json を git の履歴から読めません。"
-            "hook の注入の持ち主は今のツリーだけで決まります（`git fetch --unshallow` の後に数え直す）")
+            "hook の注入と失敗の持ち主は今のツリーだけで決まります（`git fetch --unshallow` の後に数え直す）")
 
 
 def load_hook_commands(root: Path | None = None, removed: list[tuple[str, str]] | None = None) -> dict[str, str]:
@@ -469,6 +514,71 @@ def injection_plugin(att: dict, text: str, commands: dict[str, str], market: fro
     if isinstance(cmd, str) and normalize_command(cmd) in commands:
         return commands[normalize_command(cmd)]
     return UNATTRIBUTED
+
+
+def command_owner(att: dict, commands: dict[str, str]) -> str:
+    cmd = att.get("command")
+    if not isinstance(cmd, str):
+        return UNATTRIBUTED
+    # ほかのプラグインの command も、引数などで CLAUDE_PROJECT_DIR を含みうる
+    project = PROJECT_COMMAND.search(cmd) and "CLAUDE_PLUGIN_ROOT" not in cmd
+    return commands.get(normalize_command(cmd)) or (PROJECT_HOOK if project else UNATTRIBUTED)
+
+
+def unexpected_plugin(att: dict, commands: dict[str, str], market: frozenset[str]) -> str | None:
+    """予期しない失敗の行を出した hook の持ち主。その行が無いか、command の hook に合う行が無ければ None.
+
+    プラグインの hook はプラグイン名で、リポジトリの設定の hook と名前にプラグイン名の無い行は hook の名前
+    （command のスクリプト名）で照らす。command から持ち主を引けなければ照らせないので、最初の行の名前を採る。
+    """
+    owner = command_owner(att, commands)
+    scripts = {Path(w).stem for w in normalize_command(str(att.get("command"))).split()} | {UNNAMED_HOOK}
+    for m in HOOK_UNEXPECTED.finditer(attachment_text(att.get("stderr"))):
+        first, hook = m.group(1), (m.group(2) or "").lstrip(":")
+        plugin = first if hook or first in market else None
+        if owner == UNATTRIBUTED:
+            return plugin or UNATTRIBUTED
+        if plugin == owner or ((owner == PROJECT_HOOK or not hook) and (hook or first) in scripts):
+            return owner
+    return None
+
+
+def not_found_plugin(stderr: str) -> str | None:
+    """起動できなかった hook の stderr にあるプラグイン名。ほかのマーケットプレイスのものは `<plugin>@<marketplace>`."""
+    m = PLUGIN_NOT_FOUND_NAME.search(stderr)
+    if not m:
+        return None
+    ours = m.group(2) == OWN_MARKET or (m.group(2) == INLINE_MARKET and OWN_PLUGIN_PATH.search(stderr))
+    return m.group(1) if ours else f"{m.group(1)}@{m.group(2)}"
+
+
+def hook_failure(att: dict, commands: dict[str, str], market: frozenset[str]) -> tuple[str, str] | None:
+    """hook の記録 1 行の失敗の（種類（HOOK_FAILURES のキー）, 持ち主）。失敗でなければ None."""
+    if att.get("type") == "hook_success":
+        plugin = unexpected_plugin(att, commands, market)
+        return ("unexpected", plugin) if plugin else None
+    kind = failure_kind(att)
+    if not kind:
+        return None
+    named = (not_found_plugin(attachment_text(att.get("stderr"))) if kind == "not_found"
+             else unexpected_plugin(att, commands, market))
+    return kind, named or command_owner(att, commands)
+
+
+def failure_kind(att: dict) -> str | None:
+    """hook_success 以外の記録の失敗の種類."""
+    atype = str(att.get("type"))
+    stderr = attachment_text(att.get("stderr"))
+    if atype == "hook_cancelled":
+        timed_out = att.get("timedOut")
+        if not isinstance(timed_out, bool):
+            return "cancelled_unknown"
+        return "cancelled_timeout" if timed_out else "cancelled"
+    if atype == "hook_non_blocking_error":
+        if PLUGIN_NOT_FOUND in stderr:
+            return "not_found"
+        return "python_error" if "Traceback" in stderr else "other"
+    return "other" if atype.startswith("hook_") and "error" in atype and atype != "hook_blocking_error" else None
 
 
 def mentions_skill(texts: list[str], skill: str) -> bool:
@@ -583,6 +693,8 @@ class Scanner:
         self.skill_routes: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
         self.phase_reads: collections.Counter = collections.Counter()
         self.hook_injections: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+        # (種類, plugin, hookEvent) → 件数
+        self.hook_failures: collections.Counter = collections.Counter()
         self.event_counts: collections.Counter | None = None
         self.unreadable_event_lines = 0
         self.seen_event_lines: set[str] = set()
@@ -778,6 +890,9 @@ class Scanner:
                         atype = att.get("type")
                         body = attachment_text(att.get("content"))
                         event = att.get("hookEvent") or "(unknown)"
+                        failure = hook_failure(att, self.hook_commands, self.market) if win else None
+                        if failure:
+                            self.hook_failures[(*failure, event)] += 1
                         if body.strip() and (atype == "hook_additional_context"
                                              or (atype == "hook_success" and event in CONTEXT_STDOUT_EVENTS)):
                             # SessionStart の注入はいつも多くの skill 名を含むので、経路の判定に使わない。
@@ -939,11 +1054,11 @@ def public_skill(name: str, market: frozenset[str], names: bool) -> str:
 
 
 def public_plugin(name: str, market: frozenset[str], names: bool, removed: frozenset[str] = frozenset()) -> str:
-    """(unattributed) は伏せない（帰属できなかった件数を見えるようにする）。(non-plugin) は市場外として伏せる.
+    """(unattributed)（帰属できなかった件数を見えるようにする）と (project)（リポジトリの設定の hook）は伏せない。(non-plugin) は市場外として伏せる.
 
     git の履歴で消えたこの repo のプラグインは公開の名前なので伏せない（市場外の (other) と混ぜない）。
     """
-    return name if names or name in market or name in removed or name == UNATTRIBUTED else "(other)"
+    return name if names or name in market or name in removed or name in (UNATTRIBUTED, PROJECT_HOOK) else "(other)"
 
 
 def public_tool(name: str, names: bool) -> str:
@@ -987,6 +1102,10 @@ def summarize(sc: Scanner, market: frozenset[str], names: bool, args: argparse.N
     injections: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for k, c in sc.hook_injections.items():
         injections[public_plugin(k, market, names, sc.removed_plugins)].update(c)
+    # 0 件の種類も空で残す（数えていない古い summary.json にはキーごと無い）
+    failures: dict[str, dict[str, collections.Counter]] = {k: {} for k in HOOK_FAILURES}
+    for (k, p, event), n in sc.hook_failures.items():
+        failures[k].setdefault(public_plugin(p, market, names, sc.removed_plugins), collections.Counter())[event] += n
     phases = {p: sc.phase_reads.get(p, 0) for p in FEATURE_DEV_PHASES}
     phases.update({p: n for p, n in sc.phase_reads.items() if p not in phases})
     with_human = sum(1 for s in sc.sessions.values() if s["human"])
@@ -1010,6 +1129,7 @@ def summarize(sc: Scanner, market: frozenset[str], names: bool, args: argparse.N
         "phase_reads": phases,
         "hook_injections": {p: dict(c.most_common())
                             for p, c in sorted(injections.items(), key=lambda x: -sum(x[1].values()))},
+        "hook_failures": {k: by_total(c) for k, c in failures.items()},
         "procedures": {**{k: {"met": sc.procedures[k]["met"], "total": sc.procedures[k]["total"]} for k in PROCEDURES},
                        "pr_auto_merge": {"met": sum(on for _, on in sc.pr_merge.values()), "total": len(sc.pr_merge)}},
         "procedures_version": PROCEDURES_VERSION,
@@ -1145,6 +1265,20 @@ def render_usage(s: dict) -> list[str]:
                   f'帰属不明: {sum(inj.get(UNATTRIBUTED, {}).values())} 件', ""]
         lines += table([[p] + [c.get(e, 0) for e in events] + [sum(c.values())] for p, c in inj.items()],
                        ["プラグイン", *events, "合計"])
+    if "hook_failures" in s:
+        fails = s["hook_failures"]
+        # --merge で新しい版の集計から来た、この版が知らない種類も出す
+        labels = {**HOOK_FAILURES, **{k: k for k in fails if k not in HOOK_FAILURES}}
+        events = sorted({e for ps in fails.values() for c in ps.values() for e in c})
+        lines += ["", "## hook の失敗（種類 × プラグイン × hookEvent）", "",
+                  "作業を止めなかった失敗。(project) はリポジトリの設定の hook、(unattributed) は持ち主を引けなかったもの。"
+                  "subagent の会話は数えない。", ""]
+        lines += table([[label, sum(sum(c.values()) for c in fails.get(k, {}).values())]
+                        for k, label in labels.items()], ["種類", "件数"])
+        rows = [[label, p] + [c.get(e, 0) for e in events] + [sum(c.values())]
+                for k, label in labels.items() for p, c in fails.get(k, {}).items()]
+        if rows:
+            lines += ["", *table(rows, ["種類", "プラグイン", *events, "合計"])]
     if "events" in s:
         acts = s.get("skill_activations", {})
         lines += ["", "## Event Bus のイベントと完了率", "",
@@ -1167,9 +1301,10 @@ def render_usage(s: dict) -> list[str]:
 
 
 COUNTER_KEYS = ("by_kind", "skill_activations", "by_skill", "prompt_forms", "skill_prompt_forms", "question_headers",
-                "labels", "labels_by_skill", "label_targets", "skill_routes", "phase_reads", "hook_injections", "events", "procedures")
+                "labels", "labels_by_skill", "label_targets", "skill_routes", "phase_reads", "hook_injections", "hook_failures",
+                "events", "procedures")
 OPTIONAL_KEYS = ("question_headers", "labels", "labels_by_skill", "label_targets",
-                 "skill_routes", "phase_reads", "hook_injections", "events", "procedures")
+                 "skill_routes", "phase_reads", "hook_injections", "hook_failures", "events", "procedures")
 # 版の古い summary.json には無いキー（merge で一部のマシンの値だけになる）
 USAGE_KEYS = ("skill_routes", "phase_reads", "hook_injections", "procedures")
 SCALAR_KEYS = ("human_prompts", "tool_calls", "unreadable_lines", "unmatched_labels", "duplicate_labels",
@@ -1207,6 +1342,11 @@ def merge_warnings(parts: list[dict]) -> list[str]:
     if old and len(old) < len(parts):
         warn.append(f"{', '.join(old)} 番目の summary に {' / '.join(USAGE_KEYS)} が無い"
                     "（古い版の集計。これらの合算は一部のマシンだけの値）")
+    # ほかの実利用の欄より後に足したので、これだけが無い summary がある
+    no_failures = [str(i) for i, p in enumerate(parts, 1) if "hook_failures" not in p]
+    if no_failures and len(no_failures) < len(parts):
+        warn.append(f"{', '.join(no_failures)} 番目の summary に hook_failures が無い（hook の失敗を数えていない古い版の集計。"
+                    "0 件ではない。合算した失敗の件数は一部のマシンだけの値）")
     versions = {procedures_version(p) for p in parts if "procedures" in p}
     if len(versions) > 1 or None in versions:
         warn.append(f"手順の達成率の数え方の版が揃っていない: {sorted(map(str, versions))}（合算した達成率は使えない。"
