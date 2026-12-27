@@ -89,7 +89,8 @@ def blank_comments(line, inside):
         if code and (
                 code.start() < pos):  # mutation-ok: `<=` にしても、pos から取り直すと同じ行内コードに当たる
             code = CODE_RE.search(line, pos)
-        in_code = code is not None and code.start() < start
+        in_code = (code is not None and
+                   code.start() < start)  # mutation-ok: 行内コードは「`」、コメントは「<」で始まるので、同じ位置にならない
         stop = code.end() if in_code else (start if start >= 0 else len(line))
         out.append(line[pos:stop])
         pos, inside = stop, start >= 0 and not in_code
