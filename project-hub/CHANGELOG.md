@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.26.1] - 2026-12-27
+
+### Added
+
+- **status で、作業セッションが出した PR の CI の失敗が分かるようにした**（GitHub issue #797）。auto-merge を有効にした PR は CI が失敗すると open のまま止まるが、これまでは CI の完了を待っている PR と見分けられなかった
+  - 失敗したジョブの名前と URL を、止まっている箇所に毎回出す。取り消されたチェックと、失敗の後に別の実行が走ったジョブは、分けて出す
+  - PR を出した作業セッションにも、ジョブの名前と URL を知らせる（`auto` の PJ では承認なし）。同じ commit の同じ失敗は 1 回だけで、push し直した後の失敗と、回し直してまた落ちたジョブはもう一度知らせる
+  - `hub.py waiting` に `--checks` を、`hub.py record` に `ci_failure` を足した
+
 ## [0.25.3] - 2026-12-25
 
 ### Changed

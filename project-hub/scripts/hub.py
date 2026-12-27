@@ -114,6 +114,20 @@ PR_RE = re.compile(r"#?\d+")
 PR_URL_RE = re.compile(r"/pull/(\d+)(?![0-9])")
 # report の waiting_prs（待っている PR）。別の repo の PR は `owner/name#123`
 WAITING_PR_RE = re.compile(r"(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+")
+# gh の statusCheckRollup の型 → (名前, URL, 結果) の欄と、失敗に数える結果。CANCELLED は
+# 実行機の不足などでも付いて PR が止まるので、失敗とは分けて返す
+CI_CHECK_FIELDS = {
+    "CheckRun": ("name", "detailsUrl", "conclusion", ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED")),
+    "StatusContext": ("context", "targetUrl", "state", ("FAILURE", "ERROR")),
+}
+HEAD_RE = re.compile(r"[0-9a-f]{40}")
+CI_URL_RE = re.compile(r"https?://[!-~]+")
+CI_RUN_RE = re.compile(r"/actions/runs/(\d+)(?:/|$)")
+CI_URL_MAX = 500
+# 始まっていないチェックの startedAt は空か 0001 年
+CI_STARTED_RE = re.compile(r"(?!0001)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+# ジョブが最後まで走らなかった結果。前の失敗を打ち消さない
+CI_NOT_RUN = ("CANCELLED", "SKIPPED", "STALE")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 TODO_ID_RE = re.compile(r"T(\d+)")
 # issue-workflow の local backend の Issue ファイル名（`{DATA_DIR}/<slug>/issues/ABC-12.md`）
@@ -1618,7 +1632,7 @@ def cmd_facts(args) -> int:
 def cmd_record(args) -> int:
     """brief / relay / start の送った全文・宛先・送信の結果を journal に残す.
 
-    stdin の JSON: {subject, text, to?, error?, session?, sources?, started?, waiting_pr?}。
+    stdin の JSON: {subject, text, to?, error?, session?, sources?, started?, waiting_pr?, ci_failure?}。
     `--basis` は承認なしに送った連絡の根拠（ADR-20261025152955）。`--basis source` は sources が無ければ書かない。
     `--text-file` は text を JSON に入れずにファイルで渡す（長い brief を JSON の文字列に書き直さない）。
     `--from-resolve --resolve-id <id>` は、id の合う直前の resolve が決めた宛先（to・session）を引き継ぎ、使った後に消す
@@ -1672,7 +1686,7 @@ def cmd_record(args) -> int:
         body["to"], body["session"] = last.get("to"), last.get("session")
     subject, text, to, error = body.get("subject"), body.get("text"), body.get("to"), body.get("error")
     session, sources, started = body.get("session"), body.get("sources"), body.get("started")
-    waiting_pr = body.get("waiting_pr")
+    waiting_pr, ci_failure = body.get("waiting_pr"), body.get("ci_failure")
     if not isinstance(subject, str) or not subject.strip():
         raise HubError(2, "subject（Issue ID か宛先）が無い")
     if not isinstance(text, str) or not text.strip():
@@ -1694,6 +1708,10 @@ def cmd_record(args) -> int:
     if waiting_pr is not None and not (args.kind == "relay" and isinstance(waiting_pr, str)
                                        and WAITING_PR_RE.fullmatch(waiting_pr) and session):
         raise HubError(2, "waiting_pr は relay の、待っていた PR（#123 か owner/name#123）。session（宛先の登録）も要る")
+    if ci_failure is not None and not (args.kind == "relay" and session and waiting_pr is None
+                                       and valid_ci_failure(ci_failure)):
+        raise HubError(2, "ci_failure は relay の、waiting --checks の出力の ci.record の値。session（宛先の登録）も要り、"
+                          "waiting_pr とは一緒に渡さない")
     if args.kind == "tracker":
         if tracker_kind(config) == "local":
             raise HubError(3, "tracker local の PJ では hub はトラッカーに書かない（ADR-20261027014506 の決定 5）")
@@ -1722,7 +1740,7 @@ def cmd_record(args) -> int:
                           "渡した effort。渡さなかったら effort を省く）か null")
     row = {"text": text, "to": to, "result": args.result, "error": error}
     for key, value in (("basis", args.basis), ("session", session), ("sources", sources),
-                       ("started", started), ("waiting_pr", waiting_pr)):
+                       ("started", started), ("waiting_pr", waiting_pr), ("ci_failure", ci_failure)):
         if value is not None:
             row[key] = value
     journal_append(pdir, args.kind, subject, row)
@@ -1998,15 +2016,143 @@ def waiting_prs(rows: list[dict]) -> list[tuple[str, dict, str, bool]]:
     return out
 
 
+def valid_ci_failure(value) -> bool:
+    """record の ci_failure（知らせた CI の失敗）の形が正しいか."""
+    return (isinstance(value, dict) and set(value) == {"pr", "head", "failed"}
+            and isinstance(value["pr"], str) and value["pr"] == report_pr(value["pr"])
+            and isinstance(value["head"], str) and HEAD_RE.fullmatch(value["head"]) is not None
+            and isinstance(value["failed"], list) and bool(value["failed"])
+            and all(isinstance(f, dict) and set(f) == {"name", "workflow", "url", "started_at"}
+                    and isinstance(f["name"], str) and f["name"]
+                    and all(f[k] is None or isinstance(f[k], str) for k in ("workflow", "url", "started_at"))
+                    for f in value["failed"]))
+
+
+def ci_started_at(row: dict) -> str | None:
+    at = row.get("startedAt")
+    return at if isinstance(at, str) and CI_STARTED_RE.fullmatch(at) else None
+
+
+def one_line(value) -> str:
+    """外部の文字列を、改行などの無い 1 行に."""
+    text = "".join(c if c.isprintable() else " " for c in value) if isinstance(value, str) else ""
+    return " ".join(text.split())[:NAME_MAX].strip()
+
+
+def has_newer_run(item: dict, rollup: list) -> bool:
+    """同じ commit で、同じ workflow の同じ名前のジョブが、別の実行（run）で後から走ったか.
+
+    gh は、同じ commit で別に起動された実行の行も返す。起動したイベント（push / pull_request）の欄は無く、後の実行が前の
+    失敗を置き換えるものかは分からない。同じ実行の回し直し（Re-run）は、gh が最後の行だけを返すので当たらない
+    """
+    def run_id(row: dict) -> str | None:
+        found = CI_RUN_RE.search(str(row.get("detailsUrl") or ""))
+        return found and found.group(1)
+
+    def started(row: dict) -> str:
+        # 開始前の実行は最も新しいとみなす。終わったのに時刻が無い行は比べない
+        return ci_started_at(row) or ("" if row.get("status") == "COMPLETED" else "9999")
+
+    def same_job(row: dict) -> bool:
+        return all(row.get(k) == item.get(k) for k in ("__typename", "workflowName", "name"))
+
+    return bool(run_id(item) and started(item)) and any(
+        isinstance(row, dict) and same_job(row) and run_id(row) not in (None, run_id(item))
+        and row.get("conclusion") not in CI_NOT_RUN and started(row) > started(item) for row in rollup)
+
+
+def stopped_checks(rollup) -> dict[str, list[dict]]:
+    """gh の statusCheckRollup のうち、止まったチェックの名前・workflow・URL・開始時刻.
+
+    failed は失敗、replaced は失敗したが別の実行が後から走ったもの、cancelled は取り消し（別の実行が後から走ったものは除く）。
+    読めない行は「失敗なし」にせず exit 2
+    """
+    out: dict[str, list[dict]] = {"failed": [], "replaced": [], "cancelled": []}
+    if rollup is None:
+        return out
+    if not isinstance(rollup, list):
+        raise HubError(2, "statusCheckRollup が配列ではない")
+    for item in rollup:
+        fields = CI_CHECK_FIELDS.get(str(item.get("__typename"))) if isinstance(item, dict) else None
+        if fields is None:
+            raise HubError(2, "statusCheckRollup に知らない種類のチェックがある")
+        name_key, url_key, result_key, failures = fields
+        raw, url, result = item.get(name_key), item.get(url_key), item.get(result_key)
+        # 名前と URL は sub の会話に入る外部の文字列なので、改行で別の段を作れない形にする
+        name = one_line(raw)
+        if not name or not isinstance(result, str):
+            raise HubError(2, f"statusCheckRollup の {item['__typename']} の {name_key} か {result_key} が読めない")
+        check = {"name": name, "workflow": one_line(item.get("workflowName")) or None,
+                 "url": url if isinstance(url, str) and len(url) <= CI_URL_MAX and CI_URL_RE.fullmatch(url) else None,
+                 # 外部の CI は、同じ失敗の commit status を付け直して開始時刻だけを変えることがある
+                 "started_at": ci_started_at(item) if item["__typename"] == "CheckRun" else None}
+        newer = has_newer_run(item, rollup)
+        if result in failures:
+            found = out["replaced" if newer else "failed"]
+        elif result == "CANCELLED" and not newer:
+            found = out["cancelled"]
+        else:
+            continue
+        if check not in found:
+            found.append(check)
+    return out
+
+
+def ci_status(rows: list[dict], sid: str, pr: str, view) -> dict:
+    """sub 自身の PR の止まったチェック（stopped_checks の 3 つ）と、まだ sub に知らせていない失敗（record。無ければ None）.
+
+    知らせ済みは、同じ sub・PR・commit で届けた失敗の名前・workflow・開始時刻の組で見る（時刻が無ければ URL）。URL で見ないのは、
+    1 つだけ回し直しても、ほかのジョブの URL まで変わるため。notified_at は、今も残る失敗を含む最後の
+    連絡の時刻（GitHub issue #797）
+    """
+    if not isinstance(view, dict) or pr_number(view.get("number")) != pr_number(pr):
+        raise HubError(2, f"stdin が PR {pr} の gh pr view の出力ではない")
+    state = view.get("state")
+    if state not in ("OPEN", "MERGED", "CLOSED"):
+        raise HubError(2, "gh pr view の出力の state が読めない")
+    if state != "OPEN":
+        # チェックの形が読めなくても、マージは確かめられるようにする
+        return {"state": state, "head": None, **stopped_checks(None), "notified_at": None, "record": None}
+    head = view.get("headRefOid")
+    if not isinstance(head, str) or not HEAD_RE.fullmatch(head) or "statusCheckRollup" not in view:
+        raise HubError(2, "gh pr view の出力の headRefOid か statusCheckRollup が読めない")
+    checks = stopped_checks(view["statusCheckRollup"])
+
+    def key(check: dict) -> tuple:
+        return check["name"], check["workflow"], check["started_at"] or check["url"]
+
+    current, sent, notified_at = {key(f) for f in checks["failed"]}, set(), None
+    for row in rows:
+        body = row.get("body") if isinstance(row.get("body"), dict) else {}
+        told = body.get("ci_failure")
+        if (row.get("kind") == "relay" and body.get("result") == "accepted" and body.get("session") == sid
+                and valid_ci_failure(told) and (told["pr"], told["head"]) == (pr, head)):
+            keys = {key(f) for f in told["failed"]}
+            sent |= keys
+            if keys & current:
+                notified_at = row.get("ts")
+    unsent = [f for f in checks["failed"] if key(f) not in sent]
+    return {"state": state, "head": head, **checks, "notified_at": notified_at,
+            "record": {"pr": pr, "head": head, "failed": unsent} if unsent else None}
+
+
 def cmd_waiting(args) -> int:
     """sub が待っている PR（waiting_prs と sub 自身の PR）と、マージを知らせ済みか・いつ知らせたか
-    （GitHub issue #329 / #443 / #461）."""
+    （GitHub issue #329 / #443 / #461）。`--checks` は指定した sub 自身の PR の 1 行だけを出し、stdin の
+    `gh pr view --json number,state,headRefOid,statusCheckRollup` から判定した ci を足す."""
     pdir = project_dir(args.project)
     rows = read_jsonl(pdir / "journal.jsonl")
     done = notified_waits(rows)
-    emit([{"session_id": sid, "name": body.get("name"), "issue": body.get("issue"),
-           "pr": pr, "own": own, "notified": (sid, pr) in done, "notified_at": done.get((sid, pr))}
-          for sid, body, pr, own in waiting_prs(rows)])
+    out = [{"session_id": sid, "name": body.get("name"), "issue": body.get("issue"),
+            "pr": pr, "own": own, "notified": (sid, pr) in done, "notified_at": done.get((sid, pr))}
+           for sid, body, pr, own in waiting_prs(rows)]
+    if args.checks is not None:
+        out = [w for w in out if w["own"] and w["session_id"] == args.checks]
+        if not out:
+            raise HubError(2, "--checks の session に、待っている自身の PR が無い"
+                              "（waiting の own: true の行の session_id を渡す）")
+        out[0]["ci"] = ci_status(rows, args.checks, out[0]["pr"], load_json_input(None, "gh pr view の出力"))
+    emit(out)
     return 0
 
 
@@ -3821,8 +3967,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("record", cmd_record,
             "brief / relay / start の全文・宛先・送信の結果と、トラッカーへの書き込みを journal に残す"
-            "（{\"subject\", \"text\", \"to\", \"error\", \"session\", \"sources\", \"started\", \"waiting_pr\"}"
-            " を stdin の JSON で）")
+            "（{\"subject\", \"text\", \"to\", \"error\", \"session\", \"sources\", \"started\", \"waiting_pr\","
+            " \"ci_failure\"} を stdin の JSON で）")
     p.add_argument("--kind", choices=("brief", "relay", "start", "tracker"), required=True,
                    help="tracker はトラッカーへの書き込み（tracker_write が with_approval の PJ だけ）")
     p.add_argument("--result", choices=SEND_RESULTS, required=True)
@@ -3848,7 +3994,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--session", help="session_id で絞る")
 
     add("decisions", cmd_decisions, "sub が report で知らせた PJ の決定の一覧", session=False)  # mutation-ok: facts の注記と同じ
-    add("waiting", cmd_waiting, "sub が待っている PR と、マージを知らせ済みか", session=False)  # mutation-ok: facts の注記と同じ
+    p = add("waiting", cmd_waiting, "sub が待っている PR と、マージを知らせ済みか",
+            session=False)  # mutation-ok: facts の注記と同じ
+    p.add_argument("--checks", metavar="SESSION_ID",
+                   help="この sub 自身の PR の CI の失敗も判定する（stdin に gh pr view の JSON）")
 
     p = add("todo", cmd_todo, "hub 自身の残作業（--add は stdin の {\"text\", \"source\"}・--done <id>・既定は未完了の一覧）")
     action = p.add_mutually_exclusive_group()
