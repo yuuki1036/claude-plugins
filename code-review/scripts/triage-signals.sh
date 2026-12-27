@@ -63,7 +63,7 @@ QP="-c core.quotePath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false 
 # （成功時のみ mv するガードは空ファイル対策であって stale 対策ではない）。
 # publish に渡す size ファイルと delta の patch も、どの経路で終わるかに関わらずここで消す。途中で exit した
 # 回に前の回の `scope_mode=delta` が残ると、diff 全体を見た回が delta として記録される（GitHub issue #313）。
-# reviewer の構成の plan も消す。前の回の plan が残ると、plan を呼ばずに check だけ呼んだ回が古い plan で通る（#351）。
+# plan も消す。前の回の plan が残ると、plan を呼ばなかった回に publish が `plan` の欠測を立てられない（#387）。
 # ファイルごとの種類の表と指摘ごとの申告も消す。前の回の表や申告が残ると、別の diff の指摘に掛かる（#677）
 SIZE_FILE=$(review_path size)
 KINDS_FILE=$(review_path kinds)
@@ -104,7 +104,7 @@ fi
 
 # ---- レビューした内容の tree（PR を持たない回だけ / GitHub issue #429）---------------------
 # publish が payload に載せるのは self-review の回だけ（review-guide の `--base` の回にも作るが載らない）。
-# commit の後の hook（hooks/scripts/receipt-log.sh）が、commit した内容とこの tree をファイルごとに比べる。
+# 作業中の帯（hooks/review-state.tsx）が、レビューの後に作業ツリーが変わったかをこの tree で見る。
 # diff と同じ範囲で作る: `--staged` は index、それ以外は追跡しているファイルの作業ツリー（diff の 3 本に未追跡は入らない）。
 # 作れなかった回は size ファイルに書かない（欠測）。PR のレビューは commit の前のレビューではないので作らない
 REVIEWED_TREE=""
@@ -756,7 +756,7 @@ echo "$h focus-signals"
   sig security         'password|secret|token|api_key|eval\(|innerHTML|dangerouslySetInnerHTML|query\('
   sig performance      'SELECT |INSERT |UPDATE |DELETE |\.find\(|\.findMany\(|Promise\.all'
   # 表の「DB 関連ファイル、キャッシュ、キュー、ワーカー」。表の「ループ内の await」は 1 行の正規表現で
-  # 拾えないので、オーケストレーターの起動前検算に残す（review の skills/review/references/step-2.md `### 2`）
+  # 拾えない
   sig performance      '(^|/)(db|database|caches?|queues?|workers?|jobs?)/|\.sql$' core-paths
   sig api-design       'router\.(get|post|put|delete)|@(Get|Post|Put|Delete)\(|app\.(get|post|put|delete)\('
   # 表の「API/ルート/コントローラ/GraphQL/proto」

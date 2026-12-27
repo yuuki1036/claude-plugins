@@ -4,7 +4,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#4 @7cd86cf0 -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
 <!-- SSOT: code-review/references/triage-guide.md#2.6 @cda7d57d -->
-<!-- SSOT: code-review/references/triage-guide.md#6.2 @23a2afbd -->
+<!-- SSOT: code-review/references/triage-guide.md#6.2 @8e680ab4 -->
 ### 2. diff の保存とシグナルダイジェストの取得
 
 **diff 全文をメインコンテキストに載せない。** `triage-signals.sh` が diff をファイルへ保存し、構成の判定（Step 3）に必要な**事実だけ**を compact に出力する。diff は仕様整合・コメント整合・規約整合の reviewer へ**パスで渡す**（組み込みを包む agent には渡さない。組み込みは自分で PR の差分を読む）（本文を転記しない。orchestration-guide.md `## 3.5`）。
@@ -33,7 +33,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 | セクション | 内容 | 使う場所 |
 |---|---|---|
 | `## meta` | `diff_file=` / **`agent_ctx_file=`** / **`ledger_file=`**（`finding_ledger` の入力ファイル。publish の直前に書く / #677。agent へは渡さない）の**パス**、base ref、`models=`（**実行世代** / #210。引けなければ行ごと出ない） | 仕様整合・コメント整合・規約整合の reviewer へ渡す。**ただし `models=` と `ledger_file=` は渡さない** — `models=` は世代を伝えるとレビュー挙動が変わりうる（#210 のスコープ外）。人が回す前に見るための表示。`ledger_file=` はオーケストレーターが締めで書く先 |
-| `## size` | `core_files` / `core_lines` / `size_tier` / `md_ratio` / `generated_ratio` / `migration_files` | レポート冒頭と payload の `size_tier`。plan の `--size-tier` |
+| `## size` | `core_files` / `core_lines` / `size_tier` / `md_ratio` / `generated_ratio` / `migration_files` | レポート冒頭と payload の `size_tier` |
 | `## threshold` | `severity_threshold=`（実効報告閾値）/ `severity_threshold_source=`（出どころ）。python3 が無い回は節ごと出ない | Step 4 の共通ブロックの `{{SEVERITY_THRESHOLD}}`・Step 6 手順 6 の実効値・報告閾値の行の注記（orchestration-guide.md `## 2`） |
 | `## files` | 変更ファイルの `class`(core/test/doc/gen) × review の種類（`implementation` / `instruction` / `document`。gen は `-` / triage-guide.md `## 2.6`）× 増減行数 | 仕様整合・コメント整合・規約整合の担当ファイル（種類の列は記録用で、構成の判定には使わない） |
 | `## focus-signals` | 観点判定表（triage-guide.md `## 3`）のヒット数と根拠ファイル | Step 3 のコメント整合の起動判定（`comment-accuracy`・`behavior-change`・`format-write`・`format-write-omitted` の行だけを見る） |

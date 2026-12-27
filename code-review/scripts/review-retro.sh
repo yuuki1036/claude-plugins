@@ -2439,7 +2439,8 @@ def gap_hint(g):
     if g == "plan":
         # **打点ではなく手順の飛ばし**（#387）。既定に落ちると誤った是正先を指す
         return ("仕様ソースを `plan-reviewers.sh plan` に探させずに進めた（self-review Step 2.1 / "
-                "review Step 3 の 3.2 の default）。plan を飛ばした回は、仕様照合の起動が契約から外れうる")
+                "review Step 3 の 3.2 の default）か、plan がファイルを残さずに失敗した（exit 1・2）。"
+                "plan を飛ばした回は、仕様照合の起動が契約から外れうる")
     if g == "builtin-not-invoked":
         # 打点ではなく中核の飛ばし（#691）。既定に落ちると誤った是正先を指す
         return ("組み込みの `/code-review` を起動せずに進めた（包む agent が Skill を呼んでいない）。"
