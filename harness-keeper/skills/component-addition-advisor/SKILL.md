@@ -6,7 +6,6 @@ description: >
   ブロッカー理由とフォールバック手順を CHANGELOG / ADR に記録する規約をガイドする。
   トリガー: 「新しいskill追加」「新しいagent追加」「新しいhook追加」「skill追加判断」
   「退路確保」「component addition」「追加前チェック」「最小構成」「skill 分割すべき？」
-effort: medium
 allowed-tools:
   - Read
   - Bash

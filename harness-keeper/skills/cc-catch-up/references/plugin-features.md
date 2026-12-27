@@ -125,7 +125,7 @@ CC Catch-Up スキルが Gap 分析で使用する、プラグイン開発に関
 |-----------|-------|------|------------|
 | `name` | v2.1.94 | スキル呼び出し名（ディレクトリ名の代わりに安定した名前を指定） | プラグインスキルの安定命名 |
 | `description` | 初期 | 説明（トリガーフレーズ含む） | 必須 |
-| `effort` | v2.1.80 | エフォートレベル（`low`/`medium`/`high`/`xhigh`/`max`）。`xhigh` は v2.1.111 追加（Opus 4.7 以降で使用可） | タスク複雑度設定 |
+| `effort` | v2.1.80 | エフォートレベル（`low`/`medium`/`high`/`xhigh`/`max`）。`xhigh` は v2.1.111 追加（Opus 4.7 以降で使用可） | 単独で使い、深さを固定したいスキル。セッションの effort をターンの終わりまで上書きするので、途中で呼ばれるスキルには書かない。同名の command があれば command の側だけに、別名の command なら両方に書く（command から呼ぶと SKILL.md の側は効かない） |
 | `allowed-tools` | 初期 | 使用可能ツール | 最小権限 |
 | `paths` | v2.1.84 | glob パターンで自動アクティベーション | ファイルタイプ依存スキル |
 | `context` | v2.1.80+ | `fork` でサブエージェント分離実行 | メインコンテキスト保護 |
@@ -149,7 +149,7 @@ CC Catch-Up スキルが Gap 分析で使用する、プラグイン開発に関
 | `${CLAUDE_PLUGIN_DATA}` | v2.1.78 | プラグイン永続データディレクトリ | 状態保存・キャッシュ |
 | `${CLAUDE_SESSION_ID}` | v2.1.69+ | 現在のセッション ID | セッション追跡 |
 | `$ARGUMENTS` / `$N` | v2.1.69+ | コマンド引数 | 引数付きコマンド |
-| `${CLAUDE_EFFORT}` | v2.1.120 | SKILL.md / コマンド本文で実行時 effort（low/medium/high/xhigh/max）に展開。frontmatter の `effort:` は既定値の宣言、本文の `${CLAUDE_EFFORT}` は実行時値 | effort 別に処理を分岐させる適応スキル（例: low/medium → 速度優先、xhigh/max → 多重 agent） |
+| `${CLAUDE_EFFORT}` | v2.1.120 | SKILL.md / コマンド本文で実行時 effort（low/medium/high/xhigh/max）に展開。frontmatter の `effort:` があれば、上書き後の値になる。Read で読んだ SKILL.md では展開されないので、Bash の `printenv CLAUDE_EFFORT` で取る。effort に対応しないモデルでは空になるので、空のときの既定を決めておく | effort 別に処理を分岐させる適応スキル（例: low/medium → 速度優先、xhigh/max → 多重 agent） |
 
 ---
 

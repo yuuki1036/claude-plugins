@@ -52,7 +52,10 @@ CC Catch-Up の Phase 4（Gap 分析）で使用するデシジョンツリー�
 ```
 プラグインに skills/ がある？
 └─ Yes → 各スキルについて:
-    ├─ effort 未設定？ → [適用推奨] 複雑度に応じた effort 設定
+    ├─ effort 設定済み？（未設定は正常なので追加を勧めない）
+    │   ├─ 別の手順の途中から呼ばれる？ → [検討] 外す（呼び出し元の後の手順まで effort が変わる。command の側へも移さない）
+    │   ├─ 単独で使い、同名の command がある？ → [検討] command の側へ移すか外す（SKILL.md の側は効かない）
+    │   └─ 単独で使い、別名の command がある？ → [検討] 両方に書くか、両方から外す（command から呼ぶと SKILL.md の側は効かない）
     ├─ paths 未設定？
     │   └─ 特定ファイルタイプに関連？ → [検討] paths で自動アクティベーション
     ├─ references/ で ${CLAUDE_PLUGIN_ROOT} 使用？
@@ -289,7 +292,6 @@ paths:
 ---
 name: session-start
 description: セッション開始スキル
-effort: high
 allowed-tools: Agent, Read, Glob, Grep, ...
 ---
 ```
@@ -299,7 +301,6 @@ allowed-tools: Agent, Read, Glob, Grep, ...
 ---
 name: session-start
 description: セッション開始スキル
-effort: high
 context: fork
 allowed-tools: Agent, Read, Glob, Grep, ...
 ---
@@ -337,8 +338,8 @@ Opus 4.7 で `xhigh` が新設され、以降の世代（Opus 4.8 / Opus 5 / Son
 **Before** (Opus 4.6 までの設定):
 ```yaml
 ---
-name: review
-description: コードレビュースキル
+name: code-reviewer
+description: コードレビューエージェント
 effort: max
 ---
 ```
@@ -346,8 +347,8 @@ effort: max
 **After** (Opus 4.7 以降向け):
 ```yaml
 ---
-name: review
-description: コードレビュースキル
+name: code-reviewer
+description: コードレビューエージェント
 effort: xhigh
 ---
 ```
