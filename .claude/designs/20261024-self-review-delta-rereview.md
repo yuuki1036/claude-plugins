@@ -239,7 +239,7 @@ self-review（--since の回）
 
 採用案の 2.（残りの観点と explorer に `delta_size_tier` の規模キャップを掛ける）と 4.（skeptic は delta が surface に当たり effort が xhigh / max の回だけ）、設計判断ログの同じ 2 行は、次のとおり変えた。上の節は当時の決定として残す。
 
-- `--since`（delta）と `--rereview` の回は、reviewer・explorer・specialist のどれにも規模キャップを掛けない（`reviewer_plan.py` の `compute_plan`）。指摘に応じた直後は差分が小さく、帯で絞ると見落としが残りやすい回ほど体数が減る
+- `--since`（delta）と `--rereview` の回は、reviewer・explorer・specialist のどれにも規模キャップを掛けない（`reviewer_plan.py` の `compute_plan`。reviewer の構成を決める処理ごと GitHub issue #718 で削除した）。指摘に応じた直後は差分が小さく、帯で絞ると見落としが残りやすい回ほど体数が減る
 - 同じ回の冷や読み skeptic は effort と surface を問わず起動する。止めるのは `enable_recall_skeptic: false`・`--focus` / `--exclude`（scope）・`--emergency` だけ（triage-dynamic-gates.md `## 8.5`）
 
 ## 未解決事項 (open)

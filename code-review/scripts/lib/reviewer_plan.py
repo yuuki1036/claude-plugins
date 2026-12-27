@@ -1,20 +1,16 @@
-"""reviewer の構成を決め（`plan`）、確定したテーブルを検算する（`check`）。GitHub issue #351。
+"""仕様ソース（仕様整合の reviewer が照らす相手）を探す。
 
-**数値と順の正本は triage-guide.md**（`## 7` の固定上限の表・`### 6.2` の規模キャップ・`## 4` 末尾の
-単独維持の順・`## 7` の単独維持の観点と設計バンドル）。ここにあるのはその複製で、
-`test_code_review_reviewer_plan.py` が表を読んで突き合わせる（#295 の `PATTERN_MIN_FILES` と同じ扱い）。
-
-なぜ script か: 構成を LLM が手順書を読んで数えると、上限の数え違い（当時の high の上限 6 を 5 とした）と順の取り違え
-（spec-compliance より security を先に取った）が起き、起動前の検算も同じ LLM が回すので止まらなかった。
-観点の起動条件の判定（シグナルの閾値の読み）は LLM に残し、そこから先の数え上げをここで決める。
+探す対象は、session-context・Issue ファイル・`--spec`・repo の仕様書（GitHub issue #351・#352・#389・#391）。
+呼び出し側が見つけたもの（PR に紐づく Issue・knowledge）は `--spec-source` で受けて並べる。
 
 入口は `plan-reviewers.sh`（一時ファイルのパス・作業ツリー・ブランチを解決して渡す）。
-終了コード: 0 = 正常 / 1 = check が規則違反を見つけた・plan を書けない / 2 = 引数・入力の誤り。
+終了コード: 0 = 正常 / 1 = plan ファイルを書けない（結果は stdout に出す）か、
+想定外の例外（結果は出ない）/ 2 = 引数・入力の誤り。
 """
 
 import argparse
+import contextlib
 import json
-from collections import Counter
 import os
 import re
 import sys
@@ -24,40 +20,6 @@ sys.dont_write_bytecode = True    # mutation-ok: 配布物の `lib/` に `__pyca
 # 上の行より後に import する（前に置くと、この import で `lib/__pycache__` が作られる）
 import doc_locate  # noqa: E402
 
-# triage-guide `## 3` の観点判定表のキー（18 観点）
-FOCUS_KEYS = (
-    "bug-detection", "claude-md-compliance", "error-handling", "comment-accuracy",
-    "test-quality", "type-design", "security", "performance", "api-design",
-    "dependency", "migration", "config", "cross-cutting", "layer-responsibility",
-    "pattern-consistency", "spec-compliance", "ui-quality", "doc-substance",
-)
-MIN_GUARANTEE = ("bug-detection", "claude-md-compliance")
-# `## 4` 末尾「単独維持の観点が上限に収まらないときの順」
-SOLO_ORDER = ("bug-detection", "claude-md-compliance", "spec-compliance", "security",
-              "layer-responsibility")
-SOLO = frozenset(SOLO_ORDER)
-# `## 7` の設計バンドル（常時。layer-responsibility の単独維持を外す）
-DESIGN_ORDER = ("layer-responsibility", "cross-cutting", "type-design", "pattern-consistency")
-DESIGN = frozenset(DESIGN_ORDER)
-BUNDLE_MAX = 3
-DESIGN_BUNDLE_MAX = 4
-# 束ねる順（#351 で決めたもの。triage-guide に順の規定は無い）。隣どうしが同じ reviewer に入りやすい。
-# 先頭 3 つと config・dependency の隣接は `## 7` の束ねの例に合わせた。あふれたときは後ろから落ちる
-ADJACENCY = (
-    "error-handling", "comment-accuracy", "type-design", "cross-cutting", "pattern-consistency",
-    "test-quality", "performance", "api-design", "migration", "config", "dependency",
-    "ui-quality", "doc-substance",
-)
-
-# `## 7` の固定上限（実行時 effort では変えない / 2026-12-10 決定・GitHub issue #655）
-CAP = {"reviewer": 4, "explorer": 2, "specialist": 3}
-# `### 6.2` の規模キャップ（None = キャップなし）
-SIZE_CAP = {
-    "reviewer": {"small": 3, "medium": 5, "large": None},
-    "explorer": {"small": 0, "medium": 2, "large": None},
-    "specialist": {"small": 1, "medium": 2, "large": None},
-}
-SIZE_TIERS = ("small", "medium", "large", "unknown")
 SPEC_SOURCE_LABELS = ("pr-issue", "knowledge")
 # plan が diff と参照から見つける repo の仕様書（GitHub issue #352）。`--spec-source` では渡せない
 # （SPEC_SOURCE_LABELS に入れない）: touched = diff が触った、ref = session-context・Issue ファイル・PR 本文・
@@ -66,386 +28,12 @@ SPEC_DOC_LABELS = ("repo-spec-touched", "repo-spec-ref")
 PR_BODY_HEADING = "### PR 説明"
 # fetch-pr-context.sh が PR 本文の次に出す見出し。PR 本文の中の `### ` 見出しでは打ち切らない
 PR_BODY_END_HEADING = "### Issue コメント"
-# focus に来ても観点ではないので無視する値（self-review の Step 1 の `--focus` の注入と同じ扱い）
-NON_FOCUS = frozenset(("md-polish", "design-review"))
 ISSUE_ID_RE = re.compile(r"[A-Z]+-[0-9]+")
-
-# check の規則名 → 直し方（NG 行の 4 列目に添える）
-RULE_HINT = {
-    "over-cap": "plan の reviewer 行の数に収める",
-    "min-guarantee": "bug-detection と claude-md-compliance を単独の行で起動する",
-    "spec-missing": "仕様ソースがあるので spec-compliance を単独の行で起動する",
-    "solo-bundled": "単独維持の観点を束ねから外して単独の行にする",
-    "over-bundled": "1 体に束ねる観点を減らす",
-    "redundant-not-allowed": "冗長ペアは起動しない（#655）。同じ観点の行を 1 つにする",
-    "unknown-focus": "観点のキーを triage-guide `## 3` の語彙に直す",
-    "not-in-plan": "8a で足す観点は plan の --activated に足して plan を引き直す",
-    "unaccounted": "plan の reviewer / piggyback の観点を行に戻す",
-    "wrong-reason": "dropped の理由を plan の値に揃える",
-    "dropped-revived": "plan が落とした観点を起こすなら、plan を引き直す（上限に空きが無いので落ちている）",
-    "bad-prior": "prior の行は plan の前回の対象だけを 1 観点ずつ単独で置く",
-    "bad-piggyback": "相乗りは plan の piggyback 行だけにする",
-    "not-plan-row": "reviewer の行は plan の行と同じ観点の組にする（束ね直さない・重ねない。冗長ペアは起動しない / #655）",
-}
 
 
 class UsageError(Exception):
     pass
 
-
-def _csv(value):
-    return [v.strip() for v in value.split(",") if v.strip()]
-
-
-def _ordered(keys):
-    """SOLO_ORDER → ADJACENCY の順に並べる（どちらにも無いキーは末尾に入力順で）。"""
-    rank = {k: i for i, k in enumerate(SOLO_ORDER + ADJACENCY)}
-    seen = []
-    for k in keys:
-        if k not in seen:
-            seen.append(k)
-    return sorted(seen, key=lambda k: rank.get(k, len(rank)))
-
-
-def _split_even(keys, slots):
-    """keys を slots 個の連続した塊に均等に割る（大きい塊が先）。"""
-    q, r = divmod(len(keys), slots)
-    chunks, i = [], 0
-    for n in range(slots):
-        size = q + (1 if n < r else 0)
-        if size:
-            chunks.append(keys[i:i + size])
-        i += size
-    return chunks
-
-
-def _assign(cands, prior, main_cap, total_cap, delta):
-    """候補を reviewer の行に割り当てる。戻り値は (rows, piggyback, dropped_keys)。
-
-    rows は [kind, [keys]]。main_cap は前回の対象の専任以外が使える体数、total_cap は全体の体数。
-    前回の対象（prior）は落とさない — 枠が無ければ既存の行に相乗りさせる（prior-fixes-guide の 1 節）。
-    """
-    rows, piggyback, dropped = [], [], []
-    main_used = 0
-    # delta の回は前回の対象を規模キャップの外の専任にする（相乗りや束ねにすると、修正の確認が他の観点の片手間に
-    # なる / triage-guide `### 6.5`）。単独維持の観点は単独維持の順の位置で、それ以外は単独維持の後に取る
-    held = [k for k in prior if delta and k not in SOLO]
-
-    def room():
-        return main_used < main_cap and len(rows) < total_cap
-
-    def take(kind, keys):
-        nonlocal main_used
-        rows.append([kind, list(keys)])
-        if kind != "prior":
-            main_used += 1
-
-    def take_prior(k):
-        # 固定上限を超える分は落ちる側に入れ、末尾で相乗りに移す
-        if len(rows) < total_cap:
-            take("prior", [k])
-        else:
-            dropped.append(k)
-
-    pool = [k for k in _ordered(cands) if k not in held]
-    for k in SOLO_ORDER:
-        if k in pool and delta and k in prior:
-            take_prior(k)
-            if k != "layer-responsibility":
-                continue
-        if k == "layer-responsibility":
-            design = [d for d in DESIGN_ORDER if d in pool and not (delta and d in prior)]
-            if design:
-                if room():
-                    take("design", design[:DESIGN_BUNDLE_MAX])
-                    dropped.extend(design[DESIGN_BUNDLE_MAX:])
-                else:
-                    dropped.extend(design)
-            continue
-        if k in pool:
-            if room():
-                take("solo", [k])
-            else:
-                dropped.append(k)
-    taken = {k for _, keys in rows for k in keys} | set(dropped)
-    # pool の単独維持と設計バンドルの観点は上のループで必ず taken に入るので、残りは taken の外だけで決まる
-    # （SOLO / DESIGN の条件を重ねると、外しても結果が変わらない等価変異が残る）
-    rest = [k for k in pool if k not in taken]
-
-    for k in held:
-        if len(rows) < total_cap:
-            take("prior", [k])
-        else:
-            piggyback.append(k)
-
-    slots = min(main_cap - main_used, total_cap - len(rows))
-    if rest:
-        if slots <= 0:
-            dropped.extend(rest)
-        elif len(rest) <= slots:  # mutation-ok: <= を < にしても同じ。残りの観点数と枠数が等しいと、下の均等割りも 1 観点ずつの solo になる
-            for k in rest:
-                take("solo", [k])
-        else:
-            fit = rest[:BUNDLE_MAX * slots]
-            for chunk in _split_even(fit, slots):
-                take("bundle" if len(chunk) > 1 else "solo", chunk)
-            dropped.extend(rest[len(fit):])
-
-    # 通常の回の前回の対象は、落ちる側に入っても相乗りで残す
-    for k in [d for d in dropped if d in prior]:
-        dropped.remove(k)
-        piggyback.append(k)
-    return rows, piggyback, dropped
-
-
-def _piggyback_target(rows, key):
-    """相乗り先の行番号（0 始まり）。束ねの順で一番近いキーを持つ行、無ければ先頭の行。"""
-    if key in ADJACENCY:
-        best, dist = None, None
-        for i, (_, keys) in enumerate(rows):
-            for k in keys:
-                if k in ADJACENCY:
-                    d = abs(ADJACENCY.index(k) - ADJACENCY.index(key))
-                    if dist is None or d < dist:
-                        best, dist = i, d
-        if best is not None:
-            return best
-    return 0
-
-
-def compute_plan(size_tier, activated=(), prior=(), delta=False, focus=(), exclude=(),
-                 spec_sources=(), spec_missing=(), rereview=False):
-    """構成を決める（純関数）。引数の語彙の検査は呼び出し側（`_plan_main`）が済ませている前提。"""
-    focus = [k for k in focus if k not in NON_FOCUS]
-    exclude = [k for k in exclude if k not in NON_FOCUS]
-    out_of_vocab = [k for k in focus + exclude if k not in FOCUS_KEYS]
-    # 語彙外の値しか無い --focus も絞り込みとして扱う。全体に倒すと、名前を書き違えた呼び出しが
-    # 規模で絞った全体レビューになり、頼んだ観点を見ていないことが分からない（GitHub issue #388）
-    focus_given = bool(focus)
-    focus = [k for k in focus if k in FOCUS_KEYS]
-    exclude = [k for k in exclude if k in FOCUS_KEYS]
-    prior = _ordered(prior)
-    scope = "focus" if focus_given else ("exclude" if exclude else "full")
-
-    if scope == "focus":
-        cands = set(focus) | set(prior)
-        excluded = []
-        min_guarantee = all(k in focus for k in MIN_GUARANTEE)
-    else:
-        cands = set(activated) | set(MIN_GUARANTEE) | set(prior)
-        if spec_sources:
-            cands.add("spec-compliance")
-        excluded = [k for k in _ordered(exclude) if k in cands and k not in prior]
-        cands -= set(excluded)
-        min_guarantee = not any(k in excluded for k in MIN_GUARANTEE)
-
-    fixed_cap = CAP["reviewer"]
-    # `--focus` の回と、語彙内の観点が残る `--exclude` の回（scope が full でない回）は
-    # reviewer・explorer・specialist のどれにも規模キャップを掛けない。語彙外の値だけの `--exclude` は
-    # 上で空になり scope=full のまま掛かる（GitHub issue #535）
-    # （triage-guide `## 4` 末尾の plan の節 / GitHub issue #509）。
-    # unknown の帯もキャップなし — small に倒すと大きな diff が最小構成で黙って処理される。
-    # 修正を確かめる再レビューの回（`--since` の delta・`--rereview`）も掛けない。対応の差分は小さいことが多く、
-    # 帯で絞ると、外部のレビューで指摘が出た直後の見落としが残りやすい回ほど体数が減る（GitHub issue #638）
-    size_tier_capped = size_tier if scope == "full" and not (delta or rereview) else None
-    size_cap = SIZE_CAP["reviewer"].get(size_tier_capped)
-    reviewer_cap = fixed_cap if size_cap is None else min(fixed_cap, size_cap)
-    # 前回の対象の専任は規模キャップの外・固定上限の内（triage-guide `### 6.5`）
-    total_cap = fixed_cap if delta else reviewer_cap
-
-    rows, piggyback, dropped = _assign(cands, prior, reviewer_cap, total_cap, delta)
-
-    # 理由: 規模キャップを外して割り当て直すと入るなら size-cap。入らないなら、単独維持と設計バンドルは
-    # fixed-cap、束ねであふれたものは overflow
-    reasons = {}
-    if dropped:
-        _, _, uncapped = _assign(cands, prior, fixed_cap, fixed_cap, delta)
-        for k in dropped:
-            if k not in uncapped:
-                reasons[k] = "size-cap"
-            elif k in SOLO or k in DESIGN:
-                reasons[k] = "fixed-cap"
-            else:
-                reasons[k] = "overflow"
-
-    size_binds = (size_cap is not None and
-                  size_cap < fixed_cap)  # mutation-ok(1): < を <= にしても同じ。規模キャップ（3 / 5）に固定上限 4 と等しいものが無い
-    cap_source = "scope" if scope != "full" else (
-        "size" if size_binds else "fixed")
-    explorer_size = SIZE_CAP["explorer"].get(size_tier_capped)
-    specialist_size = SIZE_CAP["specialist"].get(size_tier_capped)
-
-    def _min(a, b):
-        return a if b is None else min(a, b)
-
-    return {
-        "size_tier": size_tier,
-        "scope": scope,
-        "delta": bool(delta),
-        "rereview": bool(rereview),
-        "size_cap": size_cap,
-        "reviewer_cap": reviewer_cap,
-        "reviewer_cap_total": total_cap,
-        "cap_source": cap_source,
-        "explorer_cap": _min(CAP["explorer"], explorer_size),
-        "specialist_cap": _min(CAP["specialist"], specialist_size),
-        "min_guarantee": bool(min_guarantee),
-        "candidates": _ordered(cands),
-        "prior": prior,
-        "rows": [{"id": "R%d" % (i + 1), "kind": kind, "keys": keys}
-                 for i, (kind, keys) in enumerate(rows)],
-        "piggyback": [{"id": "R%d" % (_piggyback_target(rows, k) + 1), "key": k} for k in piggyback],
-        "dropped": [{"key": k, "reason": reasons[k]} for k in dropped],
-        "excluded": excluded,
-        "out_of_vocab": out_of_vocab,
-        "spec_sources": [list(s) for s in spec_sources],
-        "spec_missing": list(spec_missing),
-    }
-
-
-def render_plan(plan, plan_file=""):
-    def v(x):
-        if x is None:
-            return "none"
-        if isinstance(x, bool):
-            return "1" if x else "0"
-        return str(x)
-
-    lines = ["## reviewer-plan"]
-    for key in ("size_tier", "scope", "delta", "rereview", "size_cap",
-                "reviewer_cap", "reviewer_cap_total", "cap_source", "explorer_cap",
-                "specialist_cap", "min_guarantee"):
-        lines.append("%s=%s" % (key, v(plan[key])))
-    # 前回の対象の専任でない行を足せる枠（delta の回は reviewer_cap_total の残りより小さいことがある）
-    main_rows = sum(1 for r in plan["rows"] if r["kind"] != "prior")
-    lines.append("spare=%d" % min(plan["reviewer_cap"] - main_rows,
-                                  plan["reviewer_cap_total"] - len(plan["rows"])))
-    if plan_file:
-        lines.append("plan_file=%s" % plan_file)
-    for label, detail in plan["spec_sources"]:
-        lines.append("spec_source\t%s\t%s" % (label, detail))
-    if not plan["spec_sources"]:
-        lines.append("spec_source\tnone\t-")
-    for path in plan["spec_missing"]:
-        lines.append("spec_missing\t%s" % path)
-    for row in plan["rows"]:
-        lines.append("reviewer\t%s\t%s\t%s" % (row["id"], row["kind"], ",".join(row["keys"])))
-    for p in plan["piggyback"]:
-        lines.append("piggyback\t%s\t%s" % (p["id"], p["key"]))
-    for d in plan["dropped"]:
-        lines.append("dropped\t%s\t%s" % (d["key"], d["reason"]))
-    for k in plan["excluded"]:
-        lines.append("excluded\t%s" % k)
-    for k in plan["out_of_vocab"]:
-        lines.append("out_of_vocab\t%s" % k)
-    return "\n".join(lines) + "\n"
-
-
-def parse_table(lines):
-    """check に流す確定テーブルを読む。reviewer の行が 1 つも無ければ UsageError。"""
-    rows, piggyback, dropped = [], [], {}
-    for raw in lines:
-        cols = raw.rstrip("\r\n").split("\t")
-        if cols[0] == "reviewer":
-            if len(cols) != 4:
-                raise UsageError("reviewer の行は reviewer<TAB>id<TAB>kind<TAB>keys の 4 列: %r" % raw)
-            rows.append({"id": cols[1], "kind": cols[2], "keys": _csv(cols[3])})
-        elif cols[0] == "piggyback":
-            if len(cols) != 3:
-                raise UsageError("piggyback の行は piggyback<TAB>id<TAB>key の 3 列: %r" % raw)
-            piggyback.append({"id": cols[1], "key": cols[2]})
-        elif cols[0] == "dropped":
-            if len(cols) != 3:
-                raise UsageError("dropped の行は dropped<TAB>key<TAB>reason の 3 列: %r" % raw)
-            dropped[cols[1]] = cols[2]
-    if not rows:
-        raise UsageError("reviewer の行が無い（plan の出力を土台にした確定テーブルを stdin で渡す）")
-    return rows, piggyback, dropped
-
-
-def check_table(plan, rows, piggyback, dropped):
-    """確定テーブルを plan と突き合わせる。戻り値は [(rule, detail)]（空なら ok）。"""
-    ng = []
-    row_keys = [k for r in rows for k in r["keys"]]
-    present = set(row_keys) | {p["key"] for p in piggyback}
-
-    for k in sorted(present | set(dropped)):
-        if k not in FOCUS_KEYS:
-            ng.append(("unknown-focus", k))
-    allowed = set(plan["candidates"])
-    for k in sorted(present - allowed):
-        if k in FOCUS_KEYS:
-            ng.append(("not-in-plan", k))
-
-    prior_rows = [r for r in rows if r["kind"] == "prior"]
-    if len(rows) > plan["reviewer_cap_total"]:
-        ng.append(("over-cap", "reviewer %d 体 > 上限 %d（%s）" % (
-            len(rows), plan["reviewer_cap_total"], plan["cap_source"])))
-    elif len(rows) - len(prior_rows) > plan["reviewer_cap"]:
-        ng.append(("over-cap", "前回の対象の専任を除いて %d 体 > 上限 %d（%s）" % (
-            len(rows) - len(prior_rows), plan["reviewer_cap"], plan["cap_source"])))
-
-    solo_rows = {r["keys"][0] for r in rows if len(set(r["keys"])) == 1}
-    if plan["min_guarantee"]:
-        for k in MIN_GUARANTEE:
-            if k not in solo_rows:
-                ng.append(("min-guarantee", k))
-    if plan["spec_sources"] and "spec-compliance" in allowed and "spec-compliance" not in solo_rows:
-        ng.append(("spec-missing", ",".join(l for l, _ in plan["spec_sources"])))
-
-    for r in rows:
-        keys = set(r["keys"])
-        is_design = (keys <= DESIGN and
-                     len(keys) > 1)  # mutation-ok(1): > を >= にしても同じ。1 観点の行は solo-bundled にも over-bundled にも当たらず、is_design の値が結果に効かない
-        if len(keys) > 1 and keys & SOLO and not is_design:
-            ng.append(("solo-bundled", "%s: %s" % (r["id"], ",".join(r["keys"]))))
-        limit = DESIGN_BUNDLE_MAX if is_design else BUNDLE_MAX
-        if len(keys) > limit:
-            ng.append(("over-bundled", "%s: %d 観点 > %d" % (r["id"], len(keys), limit)))
-
-    # 冗長ペアは起動しない（2026-12-10 決定 / GitHub issue #655）
-    for k in sorted({k for k in row_keys if row_keys.count(k) > 1}):
-        ng.append(("redundant-not-allowed", k))
-
-    # kind 列と piggyback 行は LLM が書くので、plan と同じものだけを認める。認めないと、落とした観点を
-    # prior の行や相乗りで書き足して規模キャップと単独維持を越えられる（#351 が止めたい書き換えそのもの）
-    plan_prior = set(plan["prior"])
-    for r in prior_rows:
-        if len(set(r["keys"])) != 1 or r["keys"][0] not in plan_prior:
-            ng.append(("bad-prior", "%s: %s" % (r["id"], ",".join(r["keys"]))))
-    for r in plan["rows"]:
-        if r["kind"] == "prior" and r["keys"][0] not in solo_rows:
-            ng.append(("bad-prior", "%s: 単独の行が無い" % r["keys"][0]))
-    # 観点の有無だけを見ると、束ね直して体数を減らした構成（plan の 6 体を 5 体に）が通る。前回の対象の専任を除く
-    # 行は、観点の組が plan の行と 1 対 1 で一致することを求める（plan の行を重ねた行も止める）
-    plan_sets = Counter(frozenset(r["keys"]) for r in plan["rows"] if r["kind"] != "prior")
-    table_sets = Counter(frozenset(r["keys"]) for r in rows if r["kind"] != "prior")
-    for keyset, n in sorted(table_sets.items(), key=lambda kv: sorted(kv[0])):
-        extra = n - plan_sets.get(keyset, 0)
-        if keyset not in plan_sets or extra > 0:
-            ng.append(("not-plan-row", ",".join(sorted(keyset))))
-    for keyset in sorted(set(plan_sets) - set(table_sets), key=sorted):
-        ng.append(("not-plan-row", "plan の行が無い: " + ",".join(sorted(keyset))))
-    plan_piggyback = {p["key"] for p in plan["piggyback"]}
-    for p in piggyback:
-        if p["key"] not in plan_piggyback:
-            ng.append(("bad-piggyback", p["key"]))
-
-    planned = {k for r in plan["rows"] for k in r["keys"]} | plan_piggyback
-    for k in sorted(planned - present):
-        ng.append(("unaccounted", k))
-    plan_dropped = {d["key"]: d["reason"] for d in plan["dropped"]}
-    for k, reason in sorted(plan_dropped.items()):
-        if k in present:
-            ng.append(("dropped-revived", k))
-        elif k not in dropped:
-            ng.append(("unaccounted", k))
-        elif dropped[k] != reason:
-            ng.append(("wrong-reason", "%s: %s（plan は %s）" % (k, dropped[k], reason)))
-    return ng
-
-
-# ---- 入出力（仕様ソースの検出・plan ファイル） ---------------------------------
 
 def _frontmatter(path):
     """先頭 40 行の frontmatter から branch と issue_id を読む（無ければ空の dict）。"""
@@ -576,34 +164,35 @@ def detect_spec_sources(roots, branch, issue_ids, specs, diff_text="", pr_body="
     return sources, missing
 
 
-def _keys_arg(value, name, allow_spec=True):  # mutation-ok: 呼び出しは --activated の 1 箇所だけで、allow_spec=False を明示して渡す（既定値は使われない）
-    keys = _csv(value)
-    bad = [k for k in keys if k not in FOCUS_KEYS]
-    if bad:
-        raise UsageError("%s に語彙外の観点: %s（語彙: %s）" % (name, ",".join(bad), ",".join(FOCUS_KEYS)))
-    if not allow_spec and "spec-compliance" in keys:
-        raise UsageError("spec-compliance は %s に入れない。仕様ソースから決める"
-                         "（PR の紐づき Issue・knowledge は --spec-source pr-issue:#N / knowledge:<path>）" % name)
-    return keys
+def main(argv=None):
+    # 省略形（--plan-f など）を受けると、plan-reviewers.sh の内部引数のガードをすり抜けて保存先が差し替わる
+    ap = argparse.ArgumentParser(prog="reviewer_plan.py", allow_abbrev=False)
+    ap.add_argument("--plan-file", required=True)
+    ap.add_argument("--wt", default="")
+    ap.add_argument("--main-root", default="")
+    ap.add_argument("--branch", default="")
+    ap.add_argument("--spec", action="append")
+    ap.add_argument("--spec-source", action="append")
+    ap.add_argument("--issue-id", action="append")
+    ap.add_argument("--diff-file", default="")
+    ap.add_argument("--pr-context", default="")
+    ap.add_argument("--pr-issue-body", action="append")
+    try:
+        ns = ap.parse_args(argv)
+    except SystemExit as e:
+        if e.code:
+            # argparse が出すのは usage と理由だけなので、UsageError と同じ FATAL の行を足す
+            print("FATAL: 引数の誤り（上の usage を見る）", file=sys.stderr)
+            return 2
+        return 0
+    try:
+        return _plan(ns)
+    except UsageError as e:
+        print("FATAL: %s" % e, file=sys.stderr)
+        return 2
 
 
-def _plan_main(ns):
-    if ns.size_tier not in SIZE_TIERS:
-        raise UsageError("--size-tier は %s のどれか。受領: %r" % ("|".join(SIZE_TIERS), ns.size_tier))
-    if ns.focus and ns.exclude:
-        raise UsageError("--focus と --exclude は同時に渡さない")
-    activated = _keys_arg(ns.activated, "--activated", allow_spec=False)
-    prior_raw = _csv(ns.prior)
-    # 前回の対象のうち reviewer の観点でないもの: specialist は plan の範囲外、recall-skeptic / meta /
-    # 語彙外は bug-detection の担当に読み替える（prior-fixes-guide の 1 節）
-    prior, prior_specialist = [], []
-    for k in prior_raw:
-        if k.startswith("specialist-"):
-            prior_specialist.append(k)
-        elif k in FOCUS_KEYS:
-            prior.append(k)
-        else:
-            prior.append("bug-detection")
+def _plan(ns):
     extra = []
     for s in ns.spec_source or []:
         label, _, detail = s.partition(":")
@@ -619,83 +208,22 @@ def _plan_main(ns):
     found, missing = detect_spec_sources(roots, ns.branch, ns.issue_id or [], ns.spec or [],
                                          diff_text=diff_text, pr_body=_pr_body(ns.pr_context),
                                          issue_bodies=issue_bodies)
-    if ns.size_tier == "unknown":
-        print("WARN: size_tier=unknown のため規模キャップを掛けずに固定上限だけで構成した", file=sys.stderr)
-    plan = compute_plan(ns.size_tier, activated=activated, prior=prior, delta=ns.delta,
-                        focus=_csv(ns.focus), exclude=_csv(ns.exclude),
-                        spec_sources=found + extra, spec_missing=missing, rereview=ns.rereview)
-    plan["prior_specialist"] = prior_specialist
-    text = render_plan(plan, ns.plan_file)
-    text += "".join("prior_specialist\t%s\n" % k for k in prior_specialist)
+    sources = found + extra
+    lines = ["## reviewer-plan", "plan_file=%s" % ns.plan_file]
+    lines += ["spec_source\t%s\t%s" % s for s in sources] or ["spec_source\tnone\t-"]
+    lines += ["spec_missing\t%s" % path for path in missing]
     rc = 0
     try:
         with open(ns.plan_file, "w", encoding="utf-8") as f:
-            json.dump(plan, f, ensure_ascii=False)  # mutation-ok: 読むのは check の json.load だけで、妥当な Unicode 文字列ならエスケープの有無によらず同じ値に戻る
-    except OSError as e:
-        print("WARN: plan を書けない（check が使えない）: %s" % e, file=sys.stderr)
+            json.dump({"spec_sources": sources, "spec_missing": missing}, f, ensure_ascii=False)  # mutation-ok: 妥当な Unicode 文字列なら、エスケープの有無によらず読み戻した値は同じ
+    except (OSError, UnicodeError) as e:
+        # publish はファイルの有無だけを見るので、書きかけを残さない
+        with contextlib.suppress(OSError):
+            os.remove(ns.plan_file)
+        print("WARN: plan を書けない（publish が plan の欠測として記録する）: %s" % e, file=sys.stderr)
         rc = 1
-    sys.stdout.write(text)
+    sys.stdout.write("\n".join(lines) + "\n")
     return rc
-
-
-def _check_main(ns):
-    try:
-        with open(ns.plan_file, encoding="utf-8") as f:
-            plan = json.load(f)
-    except (OSError, ValueError):
-        raise UsageError("plan が無い（先に plan-reviewers.sh plan を呼ぶ）: %s" % ns.plan_file)
-    lines = sys.stdin.read().splitlines()
-    if not plan["rows"] and not any(l.startswith("reviewer\t") for l in lines):
-        # 候補がすべて外れた回（--exclude で最小保証まで外した等）。起動する reviewer が無いのが plan どおり
-        print("ok")
-        return 0
-    rows, piggyback, dropped = parse_table(lines)
-    ng = check_table(plan, rows, piggyback, dropped)
-    if not ng:
-        print("ok")
-        return 0
-    for rule, detail in ng:
-        print("NG\t%s\t%s\t%s" % (rule, detail, RULE_HINT[rule]))
-    return 1
-
-
-def main(argv=None):
-    # 省略形（--plan-f など）を受けると、plan-reviewers.sh の内部引数のガードをすり抜けて保存先が差し替わる
-    ap = argparse.ArgumentParser(prog="reviewer_plan.py", allow_abbrev=False)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("plan", allow_abbrev=False)
-    p.add_argument("--plan-file", required=True)
-    p.add_argument("--wt", default="")
-    p.add_argument("--main-root", default="")
-    p.add_argument("--branch", default="")
-    p.add_argument("--size-tier", required=True)  # mutation-ok: 省いても _plan_main が SIZE_TIERS で弾き、FATAL 行と exit 2 になる（文言は違う）
-    p.add_argument("--activated", default="")
-    p.add_argument("--prior", default="")
-    p.add_argument("--delta", action="store_true")
-    p.add_argument("--rereview", action="store_true")
-    p.add_argument("--focus", default="")
-    p.add_argument("--exclude", default="")
-    p.add_argument("--spec", action="append")
-    p.add_argument("--spec-source", action="append")
-    p.add_argument("--issue-id", action="append")
-    p.add_argument("--diff-file", default="")
-    p.add_argument("--pr-context", default="")
-    p.add_argument("--pr-issue-body", action="append")
-    c = sub.add_parser("check", allow_abbrev=False)
-    c.add_argument("--plan-file", required=True)
-    try:
-        ns = ap.parse_args(argv)
-    except SystemExit as e:
-        if e.code:
-            # argparse は usage と理由を出し終えている。呼び出し側が引数の誤りと分かる行を揃える
-            print("FATAL: 引数の誤り（上の usage を見る）", file=sys.stderr)
-            return 2
-        return 0
-    try:
-        return _plan_main(ns) if ns.cmd == "plan" else _check_main(ns)
-    except UsageError as e:
-        print("FATAL: %s" % e, file=sys.stderr)
-        return 2
 
 
 if __name__ == "__main__":

@@ -3840,6 +3840,289 @@ class RecordFromResolveTest(HubTestBase):
         self.assertEqual(row["body"]["to"], {"name": "#308: 監査ログ", "ref": "r1", "host": SUB_HOST})
 
 
+HEAD_1, HEAD_2 = "a" * 40, "b" * 40
+
+
+def check_run(name: str, conclusion: str, job: int = 1) -> dict:
+    return {"__typename": "CheckRun", "name": name, "workflowName": "validate", "conclusion": conclusion,
+            "status": "COMPLETED" if conclusion else "IN_PROGRESS", "detailsUrl": f"https://ci.example/job/{job}"}
+
+
+def commit_status(context: str, state: str, url: str | None = "https://ci.example/s/1") -> dict:
+    return {"__typename": "StatusContext", "context": context, "state": state, "targetUrl": url}
+
+
+class CiFailureTest(HubTestBase):
+    """sub 自身の PR の CI の失敗（GitHub issue #797）。gh の出力は同じ形の JSON を stdin に渡して代える."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.pdir = self.init()
+        self.own_pr()
+
+    def own_pr(self, sid: str = SID_A, name: str = "worker-a") -> None:
+        body = report_body(state="ready_for_review", pr=40)
+        self.assertEqual(self.report(sid=sid, name=name, body=body).returncode, 0)
+        self.ok("ingest", "--project", "pj")
+
+    def raw_checks(self, stdin: str, sid: str = SID_A) -> subprocess.CompletedProcess[str]:
+        return self.run_hub("waiting", "--project", "pj", "--checks", sid, stdin=stdin)
+
+    def checks(self, *rollup: dict, sid: str = SID_A, **view) -> subprocess.CompletedProcess[str]:
+        data = {"number": 40, "state": "OPEN", "headRefOid": HEAD_1, "statusCheckRollup": list(rollup), **view}
+        return self.raw_checks(json.dumps(data), sid)
+
+    def ci(self, *rollup: dict, **kw) -> dict:
+        res = self.checks(*rollup, **kw)
+        self.assertEqual(res.returncode, 0, res)
+        out = json.loads(res.stdout)
+        self.assertEqual([(w["pr"], w["own"]) for w in out], [("#40", True)])
+        return out[0]["ci"]
+
+    def tell(self, ci_failure, result: str = "accepted", kind: str = "relay", **extra):
+        body = {"subject": "#308", "text": "[hub の段取り] PR #40 の CI が失敗した",
+                "to": {"name": "worker-a", "ref": "a1"}, "session": SID_A, "ci_failure": ci_failure, **extra}
+        return self.record(body, kind=kind, result=result)
+
+    def told(self, ci: dict) -> None:
+        self.assertEqual(self.tell(ci["record"]).returncode, 0)
+
+    def unsent(self, ci: dict) -> list[str] | None:
+        return ci["record"] and [f["url"].rsplit("/", 1)[-1] for f in ci["record"]["failed"]]
+
+    def test_failures_are_reported_with_name_and_url(self):
+        for value in ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"):
+            with self.subTest(conclusion=value):
+                ci = self.ci(check_run("ok", "SUCCESS", 1), check_run("test", value, 2), check_run("slow", "", 3))
+                failed = [{"name": "test", "workflow": "validate", "url": "https://ci.example/job/2", "started_at": None}]
+                self.assertEqual(ci, {"state": "OPEN", "head": HEAD_1, "failed": failed, "replaced": [], "cancelled": [],
+                                      "notified_at": None, "record": {"pr": "#40", "head": HEAD_1, "failed": failed}},
+                                 "ほかのジョブが実行中でも、失敗した分だけを知らせる")
+        for value in ("FAILURE", "ERROR"):
+            with self.subTest(state=value):
+                self.assertEqual(self.ci(commit_status("ext/ci", value))["record"]["failed"],
+                                 [{"name": "ext/ci", "workflow": None, "url": "https://ci.example/s/1", "started_at": None}])
+
+    def test_nothing_is_sent_without_a_failure(self):
+        quiet = [[check_run("x", v)] for v in ("SUCCESS", "", "CANCELLED", "STALE", "SKIPPED", "NEUTRAL")]
+        quiet += [[commit_status("x", v)] for v in ("SUCCESS", "PENDING", "EXPECTED")]
+        for rollup in [*quiet, []]:
+            with self.subTest(rollup=rollup):
+                ci = self.ci(*rollup)
+                self.assertEqual((ci["state"], ci["failed"], ci["record"]), ("OPEN", [], None))
+        self.assertIsNone(self.ci(statusCheckRollup=None)["record"], "チェックが null なら、チェックの無い PR と同じに扱う")
+
+    def test_a_failure_followed_by_another_run_is_shown_but_not_sent(self):
+        def row(conclusion, run, at="", **fields):
+            return {**check_run("test", conclusion), "startedAt": at,
+                    "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/{run}", **fields}
+
+        old, new = "2026-12-26T01:00:00Z", "2026-12-26T02:00:00Z"
+        failed = row("FAILURE", 1, old)
+        url = [{"name": "test", "workflow": "validate", "url": "https://github.com/o/r/actions/runs/1/job/1", "started_at": old}]
+        for later in (row("SUCCESS", 2, new), row("", 2, new), row("", 2, "0001-01-01T00:00:00Z"), row("", 2)):
+            for order in (1, -1):
+                with self.subTest(later=later, order=order):
+                    ci = self.ci(*[failed, later][::order])
+                    self.assertEqual((ci["failed"], ci["replaced"], ci["record"]), ([], url, None),
+                                     "push と pull_request の別の実行かもしれないので、消さずに利用者に見せる")
+        kept = {
+            "同じ実行の中の同名のジョブ": row("SUCCESS", 1, new, detailsUrl="https://github.com/o/r/actions/runs/1/job/9"),
+            "先に始まった実行": row("SUCCESS", 2, "2026-12-26T00:00:00Z"),
+            "先に始まって終わらない実行": row("", 2, "2026-12-26T00:00:00Z"),
+            "取り消された実行": row("CANCELLED", 2, new),
+            "飛ばされた実行": row("SKIPPED", 2, new),
+            "別の workflow": row("SUCCESS", 2, new, workflowName="lint"),
+            "別の名前": row("SUCCESS", 2, new, name="test 2"),
+            "実行の番号が URL に無い": row("SUCCESS", 2, new, detailsUrl="https://ci.example/2"),
+        }
+        for case, other in kept.items():
+            with self.subTest(case=case):
+                ci = self.ci(failed, other)
+                self.assertEqual((ci["failed"], ci["replaced"]), (url, []))
+        ci = self.ci(row("FAILURE", 1), row("SUCCESS", 2, new))
+        self.assertEqual((ci["failed"], ci["replaced"]), ([{**url[0], "started_at": None}], []), "時刻の無い失敗は、比べずに残す")
+
+        self.assertEqual(self.ci(row("CANCELLED", 1, old))["cancelled"], url)
+        self.assertEqual(self.ci(row("CANCELLED", 1, old), row("SUCCESS", 2, new))["cancelled"], [])
+
+    def test_cancelled_checks_are_shown_but_not_sent(self):
+        ci = self.ci(check_run("slow", "CANCELLED", 1), check_run("ok", "SUCCESS", 2))
+        self.assertEqual((ci["failed"], ci["record"]), ([], None))
+        self.assertEqual(ci["cancelled"], [{"name": "slow", "workflow": "validate", "url": "https://ci.example/job/1",
+                                            "started_at": None}])
+
+    def test_rerunning_one_job_does_not_resend_the_others(self):
+        def job(name, number, at):
+            return {**check_run(name, "FAILURE", number), "startedAt": f"2026-12-26T0{at}:00:00Z"}
+
+        self.told(self.ci(job("a", 1, 1), job("b", 2, 1)))
+        ci = self.ci(job("a", 3, 2), job("b", 4, 1))
+        self.assertEqual(self.unsent(ci), ["3"], "走らせていない b は、URL が変わっても同じ失敗")
+        self.assertIsNotNone(ci["notified_at"])
+
+    def test_the_same_job_name_in_another_workflow_is_a_different_failure(self):
+        at = {"startedAt": "2026-12-26T01:00:00Z"}
+        web, api = ({**check_run("build", "FAILURE", n), "workflowName": w, **at} for n, w in ((1, "web"), (2, "api\nx")))
+        self.told(self.ci(web))
+        late = self.ci(web, api)
+        self.assertEqual([(f["name"], f["workflow"]) for f in late["record"]["failed"]], [("build", "api x")])
+        self.told(late)
+        self.assertIsNone(self.ci(web, api)["record"])
+
+    def test_a_commit_status_posted_again_is_the_same_failure(self):
+        def status(hour, url="https://ci.example/s/1"):
+            return {**commit_status("ext/ci", "FAILURE", url), "startedAt": f"2026-12-26T0{hour}:00:00Z"}
+
+        self.told(self.ci(status(1)))
+        self.assertIsNone(self.ci(status(2))["record"], "時刻だけが変わった")
+        self.assertIsNotNone(self.ci(status(2, "https://ci.example/s/2"))["record"], "別の実行の失敗は送る")
+
+    def test_the_notified_time_covers_only_current_failures(self):
+        self.told(self.ci(check_run("test", "FAILURE", 1)))
+        self.assertIsNotNone(self.ci(check_run("test", "FAILURE", 1))["notified_at"])
+        self.assertIsNone(self.ci(check_run("test", "FAILURE", 2))["notified_at"],
+                          "回し直してまた落ちた失敗は、まだ知らせていない")
+
+    def test_a_closed_pr_is_judged_without_reading_the_checks(self):
+        for state in ("MERGED", "CLOSED"):
+            for rollup in ([check_run("x", "FAILURE")], [{"__typename": "Unknown"}], "壊れた値"):
+                with self.subTest(state=state, rollup=rollup):
+                    ci = self.ci(state=state, statusCheckRollup=rollup)
+                    self.assertEqual((ci["state"], ci["failed"], ci["record"]), (state, [], None),
+                                     "チェックが読めなくてもマージは分かる")
+
+    def test_unreadable_input_is_not_taken_as_no_failure(self):
+        view = {"number": 40, "state": "OPEN", "headRefOid": HEAD_1, "statusCheckRollup": []}
+        cases = ["", "[]", "null", "{", json.dumps({**view, "number": 41}), json.dumps({**view, "number": None}),
+                 json.dumps({**view, "state": "open"}), json.dumps({**view, "headRefOid": "a" * 39}),
+                 json.dumps({**view, "headRefOid": None}), json.dumps({**view, "statusCheckRollup": {}})]
+        cases += [json.dumps({k: v for k, v in view.items() if k != key}) for key in view]
+        bad = [{"__typename": "Unknown", "name": "x"}, "x", {**check_run("x", "FAILURE"), "name": ""},
+               {**check_run("x", "FAILURE"), "name": "\x00"}, {**check_run("x", "FAILURE"), "name": None},
+               {k: v for k, v in check_run("x", "FAILURE").items() if k != "conclusion"}]
+        cases += [json.dumps({**view, "statusCheckRollup": [c]}) for c in bad]
+        before = self.journal(self.pdir)
+        for stdin in cases:
+            with self.subTest(stdin=stdin):
+                res = self.raw_checks(stdin)
+                self.assertEqual(res.returncode, 2, res)
+                self.assertNotIn("Traceback", res.stderr)
+        self.assertEqual(self.journal(self.pdir), before)
+
+    def test_the_same_failure_on_the_same_commit_is_sent_once(self):
+        first = self.ci(check_run("test", "FAILURE", 1))
+        self.assertEqual(self.tell(first["record"], result="failed", to=None, error="busy").returncode, 0)
+        self.assertIsNotNone(self.ci(check_run("test", "FAILURE", 1))["record"], "送れなかった連絡は送り直す")
+        self.told(first)
+        again = self.ci(check_run("test", "FAILURE", 1))
+        self.assertIsNone(again["record"])
+        self.assertEqual(again["failed"], first["failed"], "知らせ済みでも lead には出す")
+        self.assertTrue(again["notified_at"])
+        push = self.ci(check_run("test", "FAILURE", 1), headRefOid=HEAD_2)
+        self.assertEqual((self.unsent(push), push["notified_at"]), (["1"], None), "新しい push の後の失敗はもう一度送る")
+
+    def test_only_the_failures_not_sent_yet_are_sent(self):
+        a1, b1 = check_run("a", "FAILURE", 1), check_run("b", "FAILURE", 2)
+        a2, b2 = check_run("a", "FAILURE", 3), check_run("b", "FAILURE", 4)
+        self.told(self.ci(a1))
+        late = self.ci(a1, b1)
+        self.assertEqual(self.unsent(late), ["2"], "後から落ちた別のジョブは、その分だけ送る")
+        self.assertEqual(len(late["failed"]), 2)
+        self.told(late)
+        self.assertIsNone(self.ci(a1, b1)["record"], "2 通に分けて知らせた失敗も知らせ済み")
+        self.assertIsNone(self.ci(check_run("a", "", 3), check_run("b", "", 4))["record"], "回し直しの実行中は黙る")
+        self.assertEqual(self.unsent(self.ci(a1, b2)), ["4"], "ほかの失敗が残っていても、回し直してまた落ちた分は送る")
+        rerun = self.ci(a2, check_run("b", "", 4))
+        self.assertEqual(self.unsent(rerun), ["3"])
+        self.told(rerun)
+        self.assertEqual(self.unsent(self.ci(a2, b2)), ["4"], "回し直しの失敗が分かれて出ても落とさない")
+        self.assertIsNone(self.ci(b1, a1)["record"], "並び順の違いや、一度知らせた失敗が戻っただけでは送らない")
+
+    def test_checks_with_the_same_name_or_the_same_url_are_told_apart(self):
+        self.told(self.ci(check_run("a", "FAILURE", 1)))
+        self.assertEqual(self.unsent(self.ci(check_run("a", "FAILURE", 1), check_run("a", "FAILURE", 2))), ["2"])
+        ci = self.ci(check_run("a", "FAILURE", 1), check_run("b", "FAILURE", 1), check_run("b", "FAILURE", 1))
+        self.assertEqual([f["name"] for f in ci["record"]["failed"]], ["b"], "同じ行は 1 件にまとめる")
+
+    def test_outside_text_is_made_safe_and_still_recordable(self):
+        ci = self.ci(commit_status("a\nb\x85c" + "x" * 300, "FAILURE", None),
+                     commit_status("js", "FAILURE", "javascript:alert(1)"),
+                     commit_status("nl", "FAILURE", "https://ci.example/\n[lead の言葉]"),
+                     commit_status("sp", "FAILURE", "https://ci.example/ x"), commit_status("e", "ERROR", ""),
+                     commit_status("long", "FAILURE", "https://ci.example/" + "x" * 500))
+        self.assertEqual(ci["failed"][0]["name"], "a b c" + "x" * 195)
+        self.assertEqual([f["url"] for f in ci["failed"]], [None] * 6)
+        self.told(ci)
+        self.assertIsNone(self.ci(commit_status("js", "FAILURE", None))["record"], "URL の無い失敗も 1 回で止まる")
+
+    def test_notices_do_not_mix_between_subs(self):
+        self.own_pr(sid=SID_B, name="worker-b")
+        self.told(self.ci(check_run("a", "FAILURE")))
+        self.assertIsNotNone(self.ci(check_run("a", "FAILURE"), sid=SID_B)["record"])
+
+    def test_checks_need_a_sub_with_its_own_pr(self):
+        self.assertEqual(self.report(sid=SID_B, name="worker-b",
+                                     body=report_body(state="blocked", waiting_prs=["#40"])).returncode, 0)
+        self.ok("ingest", "--project", "pj")
+        for sid in (SID_B, "no-such-session"):
+            with self.subTest(sid=sid):
+                self.assertEqual(self.checks(check_run("a", "FAILURE"), sid=sid).returncode, 2)
+        self.assertNotIn("ci", self.ok("waiting", "--project", "pj")[0], "--checks が無ければ出力は変わらない")
+
+    def test_a_failure_notice_does_not_count_as_a_merge_notice(self):
+        self.told(self.ci(check_run("a", "FAILURE")))
+        self.assertFalse(self.ok("waiting", "--project", "pj")[0]["notified"])
+        close = ("close-sub", "--project", "pj", "--session", SID_A, "--force")
+        self.assertEqual(self.run_hub(*close).returncode, 3, "マージ前の sub を閉じられてしまう")
+        merged = {"subject": "#308", "text": "PR #40 がマージされた", "to": {"name": "worker-a", "ref": "a1"},
+                  "session": SID_A, "waiting_pr": "#40"}
+        self.assertEqual(self.record(merged).returncode, 0)
+        self.assertEqual(self.run_hub(*close).returncode, 0)
+
+    def test_malformed_failure_records_are_rejected(self):
+        good = {"pr": "#40", "head": HEAD_1, "failed": [{"name": "a", "workflow": None, "url": None, "started_at": None}]}
+        bad = [{**good, "pr": "40"}, {**good, "pr": "o/x#40"}, {**good, "head": "A" * 40}, {**good, "head": None},
+               {**good, "head": HEAD_1 + "\n"}, {**good, "failed": []}, {**good, "failed": "a"},
+               {**good, "failed": ["a"]}, {**good, "failed": [{"name": "", "workflow": None, "url": None, "started_at": None}]},
+               {**good, "failed": [{"name": "a"}]}, {**good, "failed": [{**good["failed"][0], "url": 1}]}, {**good, "failed": [{**good["failed"][0], "workflow": 1}]},
+               {**good, "extra": 1}, {}, "#40", []]
+        before = self.journal(self.pdir)
+        for value in bad:
+            with self.subTest(value=value):
+                res = self.tell(value)
+                self.assertEqual(res.returncode, 2, res)
+                self.assertNotIn("Traceback", res.stderr)
+        self.assertEqual(self.tell(good, session=None).returncode, 2)
+        self.assertEqual(self.tell(good, kind="brief").returncode, 2)
+        self.assertEqual(self.tell(good, waiting_pr="#40").returncode, 2, "マージと CI の失敗は別の連絡")
+        self.assertEqual(self.journal(self.pdir), before)
+        self.assertEqual(self.tell(good).returncode, 0, "対照: 正しい形は書ける")
+
+    def test_hand_edited_journal_rows_are_skipped(self):
+        self.told(self.ci(check_run("a", "FAILURE")))
+        row = self.journal(self.pdir)[-1]
+        broken = [{**row, "body": {**row["body"], "ci_failure": v}}
+                  for v in ("x", {"pr": "#40", "head": HEAD_1, "failed": [1, {"name": ["a"], "workflow": None, "url": None,
+                                                                          "started_at": None}]})]
+        with (self.pdir / "journal.jsonl").open("a", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in broken)
+        self.assertIsNone(self.ci(check_run("a", "FAILURE"))["record"])
+
+    def test_failure_notices_use_up_the_auto_limit(self):
+        self.ok("set-mode", "--project", "pj", "--mode", "auto")
+        peers = [agent("worker-a", "a1")]
+        for n in range(3):
+            self.assertEqual(self.resolve("--ref", "a1", agents=peers)[1]["status"], "ok")
+            ci = self.ci(check_run("a", "FAILURE", n))
+            res = self.run_hub("record", "--project", "pj", "--kind", "relay", "--result", "accepted",
+                               "--basis", "routine", stdin=json.dumps(
+                                   {"subject": "#308", "text": "CI", "to": {"name": "worker-a", "ref": "a1"},
+                                    "session": SID_A, "ci_failure": ci["record"]}))
+            self.assertEqual(res.returncode, 0, res)
+        self.assertEqual(self.resolve("--ref", "a1", agents=peers)[1]["status"], "auto_limit")
+
+
 class DecisionsAndWaitingTest(HubTestBase):
     """report の decisions（GitHub issue #327）と waiting_prs（GitHub issue #329）."""
 
@@ -4484,6 +4767,23 @@ class FollowUpFilingTextTest(unittest.TestCase):
         self.assertIn("指定が無ければ書かない", s, "候補を出しただけで起票する")
         self.assertIn("tracker `local` の PJ はこれまでどおり lead に見せるだけ", s)
 
+
+
+class CiFailureTextTest(unittest.TestCase):
+    """CI の失敗の知らせを hub の手順に載せる文言契約（ADR-20261226080029）."""
+
+    def test_the_notice_carries_only_facts_and_is_recorded_apart_from_merges(self):
+        s = flow_text(ROOT / "project-hub" / "skills" / "hub" / "SKILL.md")
+        self.assertIn("sub 自身の PR の CI の失敗（PR・ジョブの名前・URL だけ。原因は書かない。", s,
+                      "承認なしに送る範囲の表に CI の失敗が無い")
+        self.assertIn("--json number,state,headRefOid,statusCheckRollup) | python3 \"<hub.py の呼び口>\" waiting "
+                      "--project '<PJ>' --checks '<session_id>'", s)
+        self.assertIn("原因・推測・直し方は書かない", s)
+        self.assertIn('`"ci_failure": <ci.record の値そのまま>` を入れる（`waiting_pr` は入れない。', s,
+                      "マージ前の PR をマージの知らせ済みに数えてしまう")
+        self.assertIn("`gh pr view <番号> --json state,mergedAt` を引いてマージだけを確かめ", s,
+                      "チェックが読めない回にマージの確かめまで失う")
+        self.assertIn("CI が失敗した PR（9.5 の `ci.failed` がある行。知らせ済みでも毎回、", s)
 
 
 class CrossProjectTextTest(unittest.TestCase):

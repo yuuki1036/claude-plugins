@@ -2,13 +2,31 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.195.7] - 2026-12-27
+## [2.195.9] - 2026-12-27
 
 ### Fixed
 
 - 見直していない修正の push を止める hook（`unreviewed-fix-guard.sh`）が、レビューの後に取り込んだ main の変更まで数えていたのを直した（GitHub issue #804）。衝突を直した行は数える。main の分を見分けられない回は、今までどおり全部を数えて判定する
 - 同じ hook が、1 回止めた修正を、main を衝突なしで取り込んだだけの次の push でまた止めていたのを直した（GitHub issue #804）
 - 同じ hook が、同じ作業ツリーの別のブランチに残した記録と比べて止めていたのを直した。修正を持ち越した回（修正を持ったままブランチを切った・cherry-pick した など）は止める（GitHub issue #804）
+
+## [2.195.8] - 2026-12-27
+
+### Changed
+
+- `plan-reviewers.sh` は仕様ソースを探すだけになった（GitHub issue #718）。見つける仕様ソースは変わらない。reviewer の構成は GitHub issue #691 と #712 で使わなくなっていた
+- `reviewed_tree` の説明を、今の用途（作業中の帯が、レビューの後の変更を見る）に直した（GitHub issue #718）
+
+### Fixed
+
+- plan ファイルの書き込みが途中で失敗すると（UTF-8 にできないパスを含む）、書きかけのファイルが残り、publish が `plan` の欠測を記録しなかったのを直した（GitHub issue #718）
+- plan が exit 1 で終わったときの扱い（仕様ソースの行が出ていればそのまま使い、出ていなければ検出の失敗として扱い、仕様整合を起動せず欠損観点に書く）を、review と self-review の手順に書いた。retro が挙げる `plan` の欠測の理由には、plan の失敗も足した（GitHub issue #718）
+
+### Removed
+
+- `plan-reviewers.sh` の `check` と、構成を決めるための引数（`--size-tier` / `--activated` / `--prior` / `--delta` / `--rereview` / `--focus` / `--exclude`）（GitHub issue #718）。渡すと exit 2 で止まる
+- commit した内容を直近の self-review と照合して `commit:receipt_checked` に記録する実験と、その集計の `receipt-report.sh`（GitHub issue #429・#718）。commit の後の hook が 1 つ減る。記録済みの行は events.jsonl に残る
+- 起動しなくなった reviewer の構成を検算する手順（`orchestration-guide.md` の `## 8`）と、`triage-guide.md` の plan の出力の読み方（GitHub issue #718）
 
 ## [2.195.6] - 2026-12-26
 
