@@ -24,6 +24,7 @@ tags: [code-review, doc-review, perspective, triage, scoring, grounding]
 > - **起動条件が広がった**: 高価値 doc に決定系 doc（#334）が加わり、条件に既存の節の書き換え（`doc-rewritten-lines` が 3 以上 / #269）が加わった。effort 別の起動制御（B-3）は変わっていない
 > - **置き場所が変わった**: プロンプトは `reviewer-prompts.md` の `## 3` ではなく `code-review/references/prompts/focus/doc-substance.md`、反証の doc 向け読み替えは `references/prompts/adversarial-verify.md` にある。design-doc が有効かは settings の grep ではなく `scripts/plugin-enabled.sh` で判定する
 > - **正本**: 起動条件・effort 制御・grounding・委譲の入口は `code-review/references/triage-guide.md` の `### doc-substance の起動（重要度ゲート）`、委譲の詳細は `references/design-review-guide.md`、クランプと CRITICAL 昇格は `references/scoring-guide.md`
+> - **観点の reviewer をやめた**（GitHub #712 / 2026-12-27 に説明を移動）: 上の起動条件・effort 制御・クランプ・昇格は旧版の挙動で、今は `code-review/references/design-notes/triage-rationale.md` と `design-notes/scoring-rationale.md` に根拠だけが残る。今も動くのは決定系 doc の委譲（`references/design-review-guide.md`）
 
 ## TL;DR
 

@@ -6,9 +6,9 @@
 
 | # | 原則 | 一言 | 正本 / 参考実装 |
 |---|------|------|----------------|
-| 1 | ファネル | 安価な絞り込み（diff/scope/grep/AST/トリアージ）を先頭に置き、高コスト検証は通過分にだけ適用 | `code-review/references/triage-guide.md` |
+| 1 | ファネル | 安価な絞り込み（diff/scope/grep/AST/トリアージ）を先頭に置き、高コスト検証は通過分にだけ適用 | #712 より前の code-review の review 系（根拠は `code-review/references/design-notes/triage-rationale.md`） |
 | 2 | 2 軸スコア化 | 結論には confidence(0-100) と severity を独立フィールドで付与し、報告閾値をマトリクスで決める | `code-review/references/scoring-guide.md` |
-| 3 | 段階予算 | `${CLAUDE_EFFORT}` → (agent 数 / 反復回数 / 起票数) をマッピング。low は速度優先・high 以上で多重化。effort ではなく入力の性質（規模帯・surface・指摘の重さ）で段を足す設計も可（code-review の review 系 / 2026-12-10 決定・#655） | `feature-dev/references/triage-guide.md` |
+| 3 | 段階予算 | `${CLAUDE_EFFORT}` → (agent 数 / 反復回数 / 起票数) をマッピング。low は速度優先・high 以上で多重化。effort ではなく入力の性質（規模帯・surface・指摘の重さ）で段を足す設計も可（#712 より前の code-review の review 系 / 2026-12-10 決定・#655。根拠は `code-review/references/design-notes/triage-rationale.md`） | `feature-dev/references/triage-guide.md` |
 | 4 | モデルルーティング | 探索=弱モデル / 判断・検証・独立検証=強モデル / 統合・メタレビュー=別系統モデル（下表） | 本節の下表 |
 | 5 | 暴走ガード | 予算上限・最大反復・同一 fingerprint 再試行抑制の三点セットを PoC 段階から装備。**起動した agent に再委譲させない**（Skill / Agent tool を持たせないか、プロンプトで呼ばないと明示する。入れ子の起動は体数上限を素通りする。実測: この repo の agent 8 本はどれも Agent tool を持たず、入れ子の起動は 0） | `issue-workflow/skills/discover` |
 | 6 | 証拠ラダー | 単発の指摘は蓄積し、閾値超で下流の高コスト処理や規約/hook に昇格させる | `failure-journal` |
