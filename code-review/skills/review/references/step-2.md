@@ -1,10 +1,10 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @e8305e26 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#3.5 @9ec85aa6 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#4 @7cd86cf0 -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
-<!-- SSOT: code-review/references/triage-guide.md#2.6 @cda7d57d -->
-<!-- SSOT: code-review/references/triage-guide.md#6.2 @8e680ab4 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#4 @f2c5add8 -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @499b6809 -->
+<!-- SSOT: code-review/references/triage-guide.md#2.6 @c3c7fa1f -->
+<!-- SSOT: code-review/references/triage-guide.md#6.2 @61604c4b -->
 ### 2. diff の保存とシグナルダイジェストの取得
 
 **diff 全文をメインコンテキストに載せない。** `triage-signals.sh` が diff をファイルへ保存し、構成の判定（Step 3）に必要な**事実だけ**を compact に出力する。diff は仕様整合・コメント整合・規約整合の reviewer へ**パスで渡す**（組み込みを包む agent には渡さない。組み込みは自分で PR の差分を読む）（本文を転記しない。orchestration-guide.md `## 3.5`）。

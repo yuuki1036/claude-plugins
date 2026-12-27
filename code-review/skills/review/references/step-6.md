@@ -1,8 +1,8 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @d14da2be -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f9db4e7a -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @e0880feb -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @817bb94b -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @583c2628 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
 ### 6. スコアリングとフィルタリング（2軸: confidence × severity）
 
 仕様整合・コメント整合・規約整合の reviewer の出力と、Step 5 で写した組み込みの指摘を統合し、`${CLAUDE_PLUGIN_ROOT}/references/scoring-guide.md` を Read で読み込んでスコアリングする。**組み込みの指摘は、Step 5 の 5.4 で付けたタグの加減算と降格（手順 3〜4）、脱落の記録（手順 4.5）、手順 5 のマトリクス、手順 6 の userConfig だけを通す**（写し替えで値を決めてあり、組み込みは reviewer の申告の形を持たない。複数エージェント検出（Step 5 の 5.1 でコメント整合との重複から組み込みの方を残した指摘を含む）とセッションコンテキストの加減算は掛けない）。タグで閾値を割った組み込みの指摘も、手順 4.5 で 🔁 付録に残す。仕様整合・コメント整合・規約整合の指摘は全手順を通す。
@@ -13,7 +13,7 @@
    - **この時点の severity 別件数を控える**（= `pre_adjust_counts`。組み込みの指摘は写した後の値（CRITICAL と MINOR）で数え、`pre_existing` と Step 5 で外した指摘は入れない。統合・dedup 後、手順 2 以降の verdict 反映・加減算・降格・フィルタを**一切かける前**の生の分布）。締めフロー 4 の publish で使う。**手順 5 通過後の件数との差が「調整で消えた分」**であり、これが無いと「reviewer が検出しなかった」と「検出したが調整で消えた」を事後に区別できない（orchestration-measurement.md `## 16`）
    - **指摘ごとの申告も控える**（`finding_ledger` の入力。締めフロー 4 の publish の直前に書く）: 指摘ごとに、出した reviewer の観点名・dedup でまとめた reviewer の数・この時点の severity / confidence・reviewer の出力の「根拠の種類」「根拠の行」「発現の条件」。組み込みの指摘は観点名 `builtin-review`、根拠の種類と発現の条件は `undeclared`、根拠の行は `[]` にする（組み込みは申告しない）。Step 5 で外した指摘も `report: "withdrawn"` で入れる。最終の severity / confidence は、決まったところで足す（書き方は orchestration-measurement.md `## 16` の「`finding_ledger` の入力ファイル」/ GitHub issue #677）
    - **base 検算は `pre_adjust_counts` を控えた後に行う**（降格が「調整で消えた分」として会計されるため）。`退行` / 「変更前は X だった」を根拠にする仕様整合・コメント整合・規約整合の指摘は `git show <base>:<path>` で base 側を検算する（orchestration-guide.md `## 5`「origin 主張の base 検算」/ #124 (d)）
-2. **反証 verdict の反映**: review は反証の層を持たない（何もしない / GitHub issue #712）
+2. **欠番**（旧版の反証 verdict の反映）
 3. **confidence への加算・減算ルールを適用**
    - PR コンテキストタグ（`[re-flag: ...]` / `[resolved: ...]` / `[intent-conflict]` / `[scope:out]`）の加減算
    - 複数エージェント検出（Step 5 の 5.1 で `agreement` を 2 以上にし、reviewer の方を残した指摘）/ セッションコンテキスト等の加減算（仕様整合・コメント整合・規約整合の指摘だけ）

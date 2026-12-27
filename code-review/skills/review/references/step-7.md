@@ -1,7 +1,7 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f9db4e7a -->
-<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @d14da2be -->
+<!-- SSOT: code-review/references/triage-guide.md#3 @499b6809 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @817bb94b -->
+<!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @e0880feb -->
 ### 7. レポート出力
 
 **決定系 doc の design-review の行を点検する（レポートを出す前 / 必須 / GitHub issue #607）**: ダイジェストの `## decision-docs` に doc の行（`<数>\t<path>`）があるのに、Step 3 の構成表に `design-review` の行が無ければ、レポートを出さずにここで止まる。`design-review-guide.md` の 1 節で起動するかを決め、構成表を出し直してからレポートへ進む。行は起動しない回にも要る（起動しない理由を書く）。行が無いと、design-review を呼ぶ予定があるかをレポートから読めない。

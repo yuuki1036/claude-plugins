@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.9] - 2026-12-27
+
+### Changed
+
+- 旧レビュー構成（explorer・観点別 reviewer・specialist・meta-reviewer・冷や読み skeptic・反証）の説明を、triage-guide・orchestration-guide・scoring-guide から外した（GitHub issue #718）。判断の根拠と失敗の履歴は design-notes に移した。起動する係の条件と採点の結果は変わらない
+- orchestration-guide の「`HEAD 検証:` の行が無い reviewer は 1 回だけ起動し直してよい」を外し、review の Step 4（起動し直さずに記録する）に合わせた（GitHub issue #718）
+- self-review の Step 3 に、起動する agent が 0 体の回の締め方（打点・直し残しの確認・payload の値）を書いた（GitHub issue #718）
+- `review:completed` のうち、旧版の回でだけ値が変わるキーの説明を、orchestration-measurement の「#712 より前の版だけに出るキー」にまとめた（GitHub issue #718）。キーと語彙は変わらない
+
 ## [2.195.8] - 2026-12-27
 
 ### Changed

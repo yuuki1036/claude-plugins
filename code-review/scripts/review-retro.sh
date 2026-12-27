@@ -978,7 +978,7 @@ for key in sorted(buckets, key=lambda k: -len(buckets[k]["fleet"])):
     tier_rows.append((key, len(b["fleet"]), median(b["fleet"]), median(b["agents"])))
 
 # ---- 3. 体数 vs 壁時計の相関（size_tier 内で計算する）----------------------
-# `size_tier` は体数（triage-guide.md `## 7` の体数表）と fleet 時間の**両方**を決めるので、
+# 旧版の `size_tier` は体数の上限（triage-guide.md `## 7`）と fleet 時間の**両方**を決めていたので、
 # 層別しない相関は tier の効果を体数の効果として計上する。実測 n=48 で層別なし r=0.592 に
 # 対し、最大サンプルの medium（n=30）は r=0.315 まで落ちた（GitHub issue #151）。
 # **発火条件は層別後の r だけで判定する** — 層別なしの r は交絡を含む参考値として出すだけ。
