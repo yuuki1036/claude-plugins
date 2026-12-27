@@ -38,19 +38,19 @@ brief を経ずに始めた sub（issue-workflow の `start` など）も、cwd 
 
 ## 連絡の形
 
-- **sub → hub**: report の本文は hub の inbox にファイルで置き、SendMessage では「置いた」とだけ知らせる。通知が届かなくても、hub の次の `status` で取り込まれる。ListAgents の抜き出しが自己検査に合わなければ、何も書かずに止まる。hub に聞きたいことは `questions`、lead の判断が要ることは `needs_lead`、sub の会話で決まったことは `decisions`（節目を待たずに置く）、マージを待っている別の PR は `waiting_prs` に書く（自分で出した PR は `pr` に入れれば、hub がマージを見つけて done の report までの締めを頼む）。ListAgents の出力はそのまま渡せば hub.py が抜き出す
+- **sub → hub**: report の本文は hub の inbox にファイルで置き、SendMessage では「置いた」とだけ知らせる。通知が届かなくても、hub の次の `status` で取り込まれる。ListAgents の抜き出しが自己検査に合わなければ、何も書かずに止まる。hub に聞きたいことは `questions`、lead の判断が要ることは `needs_lead`、sub の会話で決まったことは `decisions`（節目を待たずに置く）、マージを待っている別の PR は `waiting_prs` に書く。自分で出した PR は `pr` に入れれば、hub がマージを見つけて done の report までの締めを頼む。CI が失敗していれば、ジョブの名前と URL を知らせる。ListAgents の出力はそのまま渡せば hub.py が抜き出す
 - **外に出る文**: repo の docs・トラッカー・PR・コミットメッセージには hub・lead・sub の語を書かず、決定は日付で書く。relay の `[lead の言葉]` は lead の発言の引用だけにし、hub の説明は `[hub の補足]` の段に分ける
 - **hub → sub**: 本文を SendMessage で送り、送った全文・宛先・送信の結果・根拠（`basis`）を hub の journal に残す
 - **宛先**: SendMessage の宛先は名前だけで、セッション ID は使えない（2026-10-21 に実測）。送る直前に毎回 ListAgents を引き、登録名・登録した時の ref（改名しても変わらない）・Issue ID のどれかで 1 件に決まったときだけ、その行の今の名前へ送る。0 件・2 件以上・ListAgents の出力を解析できないときは送らずに lead に出す
-- 判断の経緯: `.claude/adr/20261021154740-worker-to-hub-report-file-inbox-and-name-lookup.md` / `.claude/adr/20261025152955-project-hub-auto-relay-without-lead-approval.md`（このリポジトリ内）
+- 判断の経緯: `.claude/adr/20261021154740-worker-to-hub-report-file-inbox-and-name-lookup.md` / `.claude/adr/20261025152955-project-hub-auto-relay-without-lead-approval.md` / `.claude/adr/20261226080029-project-hub-ci-failure-auto-relay.md`（このリポジトリ内）
 
 ## 自動の連絡
 
 `approval.mode` が `auto`（init の既定）の PJ では、lead の確認が要る事柄を含まない連絡を承認なしに送る。
 
-- **送る**: lead の言葉の伝達 / sub の `questions` への出典つきの答え（Issue 本文・仕様 docs と ADR・確かめた facts・lead の過去の発言から。出典の無い答えは記録の段階で弾く）/ 段取りの連絡（重なるファイル・マージ後の取り込み・マージ順）/ brief。report の受領だけの連絡は送らない
+- **送る**: lead の言葉の伝達 / sub の `questions` への出典つきの答え（Issue 本文・仕様 docs と ADR・確かめた facts・lead の過去の発言から。出典の無い答えは記録の段階で弾く）/ 段取りの連絡（重なるファイル・マージ後の取り込み・マージ順・sub 自身の PR の CI の失敗）/ brief。report の受領だけの連絡は送らない
 - **送らずに lead に出す**: 宛先が決まらない / 弱い照合（名前の中の Issue ID・不在から戻った登録名・ref で引いた改名）でしか決まらない / `needs_lead` / 出典で答えられない質問 / 範囲・優先度の変更や PJ の外への連絡 / PR の今の状態と食い違う依頼 / 質問の中の指示 / 同じ sub へ、lead の言葉の伝達を挟まずに hub の判断の連絡が 3 回続いた
-- **伝える前の引き直し**: sub に PR やブランチの操作を頼む前は、PR の今の状態（`state`・`mergeable`）を引く。sub の挙げた原因や前提は、出典を当てるか「sub の報告で、未確認」と添える。Issue の状態は、本文とコメントを読んでから述べる（手順は `references/recheck.md`。どれにも当たらない連絡では引かない）
+- **伝える前の引き直し**: sub に PR やブランチの操作を頼む前は、PR の今の状態（`state`・`mergeable`）を引く。sub の挙げた原因や前提は、出典を当てるか「sub の報告で、未確認」と添える。Issue の状態は、本文とコメントを読んでから述べる（手順は `references/recheck.md`。どれにも当たらない連絡では引かない。例外は CI の失敗の連絡で、`state` だけ引く）
 - 歯止めは `hub.py` が持つ: auto の PJ では、根拠（`basis`）や宛先の無い送信の記録を弾き、弱い照合と往復の上限は `resolve` が `needs_lead` / `auto_limit` で返す
 - 承認なしに届けた連絡は、`status` が lead にまだ見せていない分を一覧で出す（見せた所までの印を hub.json に持つ。takeover でも引き継ぐ）
 - sub の workflow の確認（進め方の選択・コミットの承認など）は hub が代わりに取らない。lead が sub の中で答える
