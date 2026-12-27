@@ -339,7 +339,9 @@ def _looks_quoted(line: str, start: int) -> bool:
 # これを境界変異させると `2>=/dev/null` のような**構文的に別物**が生まれ、テストが落ちないので
 # 「生存 = 未検証」の一覧に混ざる。生存リストは行動を促す信号なので、偽の生存を出さない。
 # 比較として書けるのは `[[ a > b ]]` / `(( a > b ))` の中だけなので、そこだけ許可する。
-SHELL_COMPARE_CONTEXT = re.compile(r"\[\[|\(\(")
+SHELL_COMPARE_OPEN = re.compile(r"\[\[|\(\(")
+# `[[:digit:]]` の角括弧は式の開き・閉じではないので、数える前に除く
+SHELL_CHAR_CLASS = re.compile(r"\[:\w+:\]")
 
 # `-lt` / `-gt` / `-le` / `-ge` / `-eq` / `-ne` は**コマンドのフラグとしても同じ綴りで現れる**
 # （`ls -lt` / `sort -n` 系）。フラグを変異させると `ls -le` のような**構文的には有効な別コマンド**が
@@ -352,9 +354,25 @@ SHELL_NUMERIC_OPS = frozenset({"-lt", "-le", "-gt", "-ge", "-eq", "-ne"})
 
 
 def _is_shell_redirect(path: Path, line: str, start: int) -> bool:
+    """シェルの `>` / `<` がリダイレクトか（`[[ ]]` / `(( ))` の外にあるか。近似）.
+
+    手前に `[[` / `((` があるだけでは比較とみなさない。`echo "$((n + 1))" >&2` のように、閉じた後ろに
+    リダイレクトが続く行があり、それを変異させると偽の生存になる（GitHub issue #803）。
+    `>&` は比較の中には書けないので、`[[ -n "$(cmd 2>&1)" ]]` のように中にあってもリダイレクトとみなす。
+    """
     if path.suffix != ".sh":
         return False
-    return not SHELL_COMPARE_CONTEXT.search(line[:start])
+    if line[start + 1:start + 2] == "&":
+        return True
+    head = SHELL_CHAR_CLASS.sub("", line[:start])
+    for m in SHELL_COMPARE_OPEN.finditer(head):
+        inner = head[m.end():]
+        if m[0] == "[[":
+            if "]]" not in inner:
+                return False
+        elif inner.count(")") - inner.count("(") < 1:
+            return False
+    return True
 
 
 def _is_numeric_op_outside_a_test(line: str, start: int) -> bool:
