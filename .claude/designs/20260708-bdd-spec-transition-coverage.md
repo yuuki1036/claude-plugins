@@ -82,7 +82,7 @@ bdd-spec を拡張し、状態遷移カバレッジを create（scaffold）+ eva
 - 5.5 glossary に `遷移可能先` があり、かつこの spec が該当 entity を触る場合、spec ローカル表の遷移が glossary と矛盾しないかを整合チェック（オラクルが在るときだけ発火）。
 
 **カバレッジ基準は辺（既定）**
-- 全パスは要求しない。臨界パス（正常完了 + 主要な差し戻し1本）だけ path 観点を `${CLAUDE_EFFORT}` high 以上で追加。
+- 全パスは要求しない。臨界パス（正常完了 + 主要な差し戻し1本）だけ path 観点を `${CLAUDE_EFFORT}` high 以上で追加。（2026-12-25 に廃止 / #631。`evaluate-spec` は effort によらず全 5 観点を評価し、path 観点は見ない）
 
 ### (C) dormant 発火ゲート（noise 抑制）
 
@@ -129,7 +129,7 @@ bdd-spec は既に4観点あり重い。stateless CRUD/query に第5観点を出
 
 1. 実装着手の単位（Issue 分解案）:
    - (1) create-spec: `spec-template.md` に状態遷移表（遷移元/action/遷移先/カバー Scenario）を dormant scaffold として追記 + Scenario への構造化注記「カバーする辺」の必須化を scaffold ガイドに明記。
-   - (2) evaluate-spec: `evaluation-rubric.md` に観点5「遷移カバレッジ」を追記（5.1-5.5）+ `SKILL.md` の Phase 構成と `${CLAUDE_EFFORT}` 分岐に組み込み。dormant 発火ゲート（表非空判定）を実装。
+   - (2) evaluate-spec: `evaluation-rubric.md` に観点5「遷移カバレッジ」を追記（5.1-5.5）+ `SKILL.md` の Phase 構成と `${CLAUDE_EFFORT}` 分岐に組み込み（分岐は 2026-12-25 に廃止 / #631）。dormant 発火ゲート（表非空判定）を実装。
    - (3) **「4観点→5観点」の SSoT 文言更新**（design-review MAJOR F4）: 観点数を明記している箇所を一括で 4→5 に更新する。対象 = `evaluate-spec/SKILL.md` description（「4 観点」）/ `create-spec/SKILL.md`（description + Phase 5 の scaffold 列挙に状態遷移表・「カバーする辺」注記を追加）/ `bdd-spec/.claude-plugin/plugin.json` description / `.claude-plugin/marketplace.json` の bdd-spec 行 / `.claude-plugin/INDEX.md` / ルート `CLAUDE.md` のプラグイン一覧表 bdd-spec 行。SSoT 同期は pre-commit の `validate-ssot.sh` が拾う。
    - (4) feature-dev Phase 1.4 のドキュメント整合を確認（open の有力案どおり無変更なら確認のみ）。
    - (5) bdd-spec の version バンプ（MINOR: 機能追加）+ CHANGELOG.md 更新 + `.claude-plugin/marketplace.json` 同期。

@@ -2,6 +2,18 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.2.3] - 2026-12-25
+
+### Changed
+
+- `/catch-up` の effort を `high` に固定した。command の frontmatter に `effort: high` を書いたので、`/catch-up` で呼んだ回にも効く。既定モードと提案の範囲を実行時の effort で分けるのをやめ、差分キャッチアップと Medium 優先度までの提案にそろえた。モデルの世代が変わった回と、前回の剪定から 90 日以上たった回は、剪定も含むモードを既定にする（GitHub issue #631）
+- `claude-md-improver` から、監査の深さを effort で変える分岐を削除した。effort は frontmatter の `high` に固定されていて、ほかの段の分岐には入らなかった（GitHub issue #631）
+
+### Fixed
+
+- `component-addition-advisor` と `eval-runner` を呼んだ後、呼び出し元の手順まで effort が `medium` に変わる問題を修正した。frontmatter の `effort` を外した（GitHub issue #631）
+- `cc-catch-up` が、`effort` を書いていない skill すべてに追加を勧めていた。未設定を正常とし、別の手順の途中から呼ばれる skill に `effort` があれば外すことを検討する判定に直した。`effort` と `${CLAUDE_EFFORT}` の説明も実際の動きに合わせた（GitHub issue #631）
+
 ## [2.2.2] - 2026-12-24
 
 ### Changed

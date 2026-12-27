@@ -190,6 +190,7 @@ doc-sync は文書とコメントの側を承認を取らずに直してから�
 
 - `DOC_SYNC_FIXED=` が 1 以上 → Step 2（検証）だけをもう一度通す（挙動を変えないので self-review と Step 3 は通らない）。
   報告に「Step 5.5 の文書修正は self-review を通していない」と 1 行残す。直した文書は Step 6 のコミットに含める
+- `DOC_SYNC_UNCHECKED=` が 1 以上なら、どの結果でも「挙動 X 件は未確認」を報告と Step 8 の更新履歴の行に添える
 - `skipped`（文書を持たない repo・差分なし）/ `clean` → `DOC_SYNC_REASON=` か「指摘なし」（直した件数があれば添える）を報告に残して Step 6 へ
 - `findings` → 残っているのは「実装を直す」指摘と doc-checks の検出。実装を直す指摘は Step 1 へ戻って直す（Step 2 から順に
   通し直す。読み合わせと Step 5.5 は繰り返さない）。doc-checks の検出は出力に沿って直し、Step 2 を通す
@@ -214,7 +215,7 @@ push しない運用（ローカルのみ・PR 前に溜める等）が明らか
 ### Step 8: Issue 更新
 
 進捗・完了を Issue ファイルへ反映する（`/issue-maintain` 委譲でも直接編集でもよい）。**最初に**更新履歴へ Step 5.5 の結果を
-`doc-sync: <結果>` と 1 行書く（`/issue-maintain` に委譲するときは委譲の前に。issue-maintain の文書整合ガードはこの行で
+`doc-sync: <結果>`（未確認の挙動があれば `（挙動 X 件は未確認）` を続ける）と 1 行書く（`/issue-maintain` に委譲するときは委譲の前に。issue-maintain の文書整合ガードはこの行で
 二重に回すのを省く）。Step 7 で CI が赤くなって修正を入れた回は、Step 5.5 の後に入った変更も doc-sync に通す。Step 7 の修正の後の
 Step 6 で `DOC_SYNC_RESULT=` の行が出ていれば（git-commit-helper がコミットの前に回した / GitHub issue #450）、その値を同じ形で残し、
 ここでは回し直さない。ただし、その応答の `DOC_SYNC_BASE=` が Step 4 の `base_branch=` の値と違えば（`origin/` の有無だけの違いは同じとみなす。見た範囲が違う / GitHub issue #463）、その結果は使わず、下の出ていない回と同じく回し直す（Step 4 に `base_branch=` が無い回は比べず、`DOC_SYNC_BASE=` の値を報告に残す）。出ていなければ（`DW=0`・git-commit-helper が回さなかった・古い版）、completed に移す前に `issue-workflow:doc-sync` を
