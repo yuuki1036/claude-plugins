@@ -16,6 +16,7 @@ Claude Code はプラグインの利用状況を作者に返さない（https://
 | `skill_routes` | 起動の経路。slash / prompt（人の発話を受けた Skill tool）/ skill（前の起動から人の発話を挟まない Skill tool）/ hook（そのターンの hook の注入が `plugin:skill` か `/skill` を含む。SessionStart の注入は見ない。前のターンから持ち越すのは UserPromptSubmit の注入だけ）/ none（人の発話も resume もまだ無いセッション。eval・別セッションからの起動） |
 | `phase_reads` | feature-dev の `references/phase-<番号>.md` の Read。フォークの後に足した phase に印を付ける |
 | `hook_injections` | hook の注入（Claude の文脈に入る stdout と additionalContext）を、プラグイン × hookEvent で数える。additionalContext が list なら要素ごとに 1 件。帰属は本文の先頭のプラグイン名を先に見て、無ければ hook の command の持ち主で引く（git の履歴で消えたプラグインと共有する command は引かない）。帰属できないものは `(unattributed)` として件数を出す |
+| `hook_failures` | hook の失敗を、種類 × プラグイン × hookEvent で数える（#798）。種類は、置き場所が無く起動できない / Python の例外 / 予期しない失敗を記録して終了コード 0（途中で落ちた回と、hook が自分で報告した回）/ 取り消し（時間切れ・それ以外（多くは人の中断）・時間切れかの記録が無い）/ その他。リポジトリの設定の hook は `(project)`、持ち主を引けないものは `(unattributed)` に出す |
 | `by_kind` の `hook-block:<plugin>` | PreToolUse hook が止めた回数 |
 | `events`（`--events` のとき） | Event Bus のログのイベント名ごとの件数。前に読んだファイルにあった行は数えない。マーケットプレイス外のプラグインのイベント名は `(other)` に伏せる。完了の印のイベントは、対応する skill の起動に対する割合も出す |
 | `procedures` | claude-plugins の CLAUDE.md の手順 3 本の達成数と対象数（下の「CLAUDE.md の手順の達成率」）。プロジェクトの dir の名前に claude-plugins を含むセッションだけを数える |
@@ -24,7 +25,7 @@ Claude Code はプラグインの利用状況を作者に返さない（https://
 累計で、subagent の中の起動も数える。`skill_activations` は期間で絞った main transcript だけを数える。
 `/skill-doctor` が使えない機では省く（m2 では使えなかった。2026-12-20）。
 
-数えていないもの: subagent の中の起動 / `cleanupPeriodDays` で消えた transcript / 自分以外の利用者の利用。
+数えていないもの: subagent の中（skill の起動も hook の失敗も）/ `cleanupPeriodDays` で消えた transcript / 自分以外の利用者の利用。
 `phase_reads` には、この repo で feature-dev を直すときに読んだ phase も入る。
 
 ## 手順
@@ -53,7 +54,7 @@ claude -p "/skill-doctor" > "$OUT/skill-doctor.txt"
 python3 .claude-plugin/scripts/measure-interventions.py --merge m1/summary.json m2/summary.json --out <出力 dir>
 ```
 
-期間の指定が揃っていない・伏せ字なしの summary を含む・片方が古い版の集計（`skill_routes` などが無い）・
+期間の指定が揃っていない・伏せ字なしの summary を含む・片方が古い版の集計（`skill_routes` や `hook_failures` などが無い）・
 片方にだけ `events` がある・手順の達成率の数え方の版（`procedures_version`）が違う、のどれかなら WARN が出る。
 版が違うときは、両方のマシンを同じ版のスクリプトで数え直してから足す。`--merge` と `--events` は一緒に使えない。
 浅い clone で数えると、消えたプラグインの hooks.json を履歴から読めず、stderr に WARN が出る。そのときは
@@ -71,8 +72,8 @@ m2 から持ち出すのは `summary.json` と、`skill-doctor.txt` のうちこ
    含まないかを見る:
    - スキル名のキー（`skill_activations`・`skill_routes`・`by_skill` など。このマーケットプレイスのスキル名だけ
      が出る。他は `(other-skill)`）
-   - プラグイン名（`hook_injections` のキーと `hook-block:<plugin>`。このマーケットプレイスのものだけが出る。
-     他は `(other)`、帰属できないものは `(unattributed)`）
+   - プラグイン名（`hook_injections` のキー・`hook_failures` の種類の下のキー・`hook-block:<plugin>`。このマーケットプレイスのものと、
+     この repo の消えたプラグインだけが出る。他は `(other)`、帰属できないものは `(unattributed)`、リポジトリの設定の hook は `(project)`）
    - `events` のキー（イベント名）と `procedures` のキー（手順の名前）
    - `reject:<tool>`（社内 MCP の tool 名に業務の語が入りうる）と `window` の日時
 

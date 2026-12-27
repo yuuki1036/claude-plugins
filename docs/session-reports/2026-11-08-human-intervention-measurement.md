@@ -17,6 +17,8 @@ AI-DLC v2（[awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows
   continue（「次」「y」）・routine（「commit push」「merged」）は、人が止まった工程を押しているだけの発話
 - AskUserQuestion は 1 問ごとに、推奨を選んだか・別の選択肢か・自由記述か
 - 中断・tool の拒否（人の介入）と、PreToolUse hook の停止（機械の介入。比較用）
+- hook の失敗（起動できない・例外・取り消し・予期しない失敗を記録して終了コード 0）。作業は止まらないので介入ではないが、
+  ほかに件数の残る所が無い。時間切れ以外の取り消しは多くが人の中断で、上の中断の件数と重なる。種類とプラグインごとの件数を `hook_failures` に出す
 - fork・続きのセッションで別のファイルに複製された同じ行（同じ uuid）は 1 回だけ数える
 
 数えていないもの: tool の許可（拒否だけ数える）/ transcript の外での判断（GitHub 上のレビューとマージ・
@@ -102,7 +104,7 @@ python3 .claude-plugin/scripts/measure-interventions.py --merge m1/summary.json 
 
 - 合算もスクリプトでする（LLM に足させない）。プロジェクトは `M1-P1` のようにマシンごとに分けて残る
 - 入力は `--names` を付けずに作った summary にする（合算は伏せ字をかけ直さない）。期間の指定が揃っていない・
-  伏せ字なしの summary が混ざるときは WARN が出る
+  伏せ字なしの summary が混ざる・片方が古い版の集計（`hook_failures` などが無い）のどれかなら WARN が出る
 
 ## m2 での手順（m2 のセッションでこの節を上から実行する）
 
@@ -126,11 +128,13 @@ m2 から持ち出すのは `summary.json` 1 つだけ。`~/.claude` はマシ�
    ```
 
    `unmatched_labels` と `duplicate_labels` が 0 であることを確かめる（0 でなければ手順 2 の箇条で原因を見る）
-5. `$OUT/summary.json` を目で確かめる。伏せ字を通らずに名前がそのまま出る欄は次の 4 つで、どれも業務の語を
+5. `$OUT/summary.json` を目で確かめる。伏せ字を通らずに名前がそのまま出る欄は次のとおりで、どれも業務の語を
    含まないかを見る:
-   - `by_skill` / `skill_activations` / `skill_prompt_forms` / `labels_by_skill` のキーのスキル名（このマーケット
+   - `by_skill` / `skill_activations` / `skill_routes` / `skill_prompt_forms` / `labels_by_skill` のキーのスキル名（このマーケット
      プレイスのスキル名だけが出る。他は `(other-skill)`）
-   - `hook-block:<plugin>`（このマーケットプレイスのプラグイン名だけが出る。他は `(other)`）
+   - `hook-block:<plugin>`・`hook_injections` のキー・`hook_failures` の種類の下のキー（このマーケットプレイスのプラグインと、
+     この repo の消えたプラグインの名前だけが出る。他は `(other)`、持ち主を引けないものは `(unattributed)`、
+     リポジトリの設定の hook は `(project)`）
    - `reject:<tool>`（組み込みの tool 名と、`mcp__(server)__<tool>` の tool 名。社内 MCP の tool 名に業務の語が
      入りうる）
    - `window` の日時（稼働の最初と最後の時刻が分単位で出る）
