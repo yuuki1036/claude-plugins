@@ -2,17 +2,24 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [1.54.5] - 2026-12-26
+## [1.54.7] - 2026-12-26
 
 ### Changed
 
 - `git-commit-helper` は、文書整合（`doc-sync`）が見なかった挙動の件数を報告に添える。`doc-sync` が照合する挙動を 10 件までに固定したので、全件を確かめた結果と読まれないようにした（GitHub issue #631）
 
-## [1.54.4] - 2026-12-25
+## [1.54.6] - 2026-12-26
 
 ### Fixed
 
 - `git-commit-helper`・`pr-creator`・`worktree-setup`・`worktree-teardown` を skill の名前で呼んだ後、呼び出し元の手順まで effort が `medium` に変わる問題を修正した。frontmatter の `effort: medium` は、呼んだ skill の手順が終わってもターンの終わりまで残る。外したので、呼んでも effort は変わらず、呼んだ時点の値のまま動く（GitHub issue #631）
+
+## [1.54.5] - 2026-12-26
+
+### Fixed
+
+- `git -C <dir> commit`・`git -c <設定> commit`・`/usr/bin/git commit` で、commit に付けた 3 つの hook（`on-commit.sh`・`ui-verify-gate.sh`・`commit-route-check.sh`）が起動しなかったのを直した。`push-reminder.sh` と、フルパスの `gh` での `pr-create-check.sh` も同じく直した（GitHub issue #791）。`hooks.json` の `if` を `Bash(*git*commit*)`・`Bash(*git*push*)`・`Bash(*gh*pr*)` に変えた。`git log --grep=commit` のような無関係なコマンドでも起動するが、スクリプトが判定して何も出さずに終わる
+- `git -C <dir> commit` では、`on-commit.sh` が `<dir>` の作業ツリーの commit を発行するようにした。`ui-verify-gate.sh` は、`git -C` で別の repo に commit する回（hook が動いたディレクトリの配下にある repo を除く）と、`git -C "$DIR" commit` のように commit 先を決められない回には何も知らせない（GitHub issue #791）
 
 ## [1.54.3] - 2026-12-25
 

@@ -5,9 +5,10 @@
 # 注意: PreToolUse の plain stdout は Claude への到達保証が弱いため、
 # additionalContext（safe_hook_emit_context）で確実に注入する（block しない）。
 #
-# hooks.json の `if: "Bash(git push *)"` は best-effort のフィルタで、`$()`・
-# バッククォート・`$VAR` を含むコマンドと分解できないコマンドでは push でなくても
-# 合う（CC の仕様。2026-07 に push 以外の複合コマンドで発火する暴発を実測）。
+# hooks.json の `if: "Bash(*git*push*)"` は best-effort のフィルタで、`git log --grep=push` のように
+# 語が並ぶだけのコマンドにも合う。`$()`・バッククォート・`$VAR` を含むコマンドと分解できないコマンドでは、
+# 語が無くても合う（CC の仕様。2026-07 に push 以外の複合コマンドで発火する暴発を実測）。
+# 先頭からの `Bash(git push *)` にしないのは、`git -C <dir> push` と `/usr/bin/git push` で起動しないため（GitHub issue #791）。
 # if:/matcher に単独依存せず、スクリプト内で command を自己判定する（二重ゲート）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"

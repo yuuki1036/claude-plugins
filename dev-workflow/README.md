@@ -134,7 +134,7 @@ ui-verify が使う chrome-devtools MCP は `.mcp.json` で同梱配布される
 
 ## Event Bus 連携
 
-git commit が成功すると、PostToolUse hook（`git commit *` matcher）が `commit:created` イベントを Event Bus（`.claude/events.jsonl`）に publish する。payload は `{"sha":"<short>","type":"<conventional commit type>","files":<count>}`。`--amend` / `--dry-run` 系は除外する。commit は hook の入力の `cwd`（Claude が commit した作業ツリー。worktree のセッションでは worktree）で確かめ、`CLAUDE_PROJECT_DIR` と別の repo の commit は発行しない。
+git commit が成功すると、PostToolUse hook（`on-commit.sh`）が `commit:created` イベントを Event Bus（`.claude/events.jsonl`）に publish する。payload は `{"sha":"<short>","type":"<conventional commit type>","files":<count>}`。`--amend` / `--dry-run` 系は除外する。commit は hook の入力の `cwd`（Claude が commit した作業ツリー。worktree のセッションでは worktree）で確かめ、`CLAUDE_PROJECT_DIR` と別の repo の commit は発行しない。`git -C <dir> commit` では、`<dir>` の作業ツリーを見る（変数などで `<dir>` を読み取れない回と、相対の `<dir>` を渡したコマンドに `cd` もある回は `cwd` を見る）。commit が複数あれば、新しい commit ができている最初の作業ツリーのものを 1 件だけ発行する。
 
 ## コミットの経路の確認
 
@@ -155,7 +155,17 @@ PreToolUse hook（`pr-create-check.sh`）が `gh pr create` と `gh pr ready` �
 
 `pr_draft_default` を書いてあるのに読めない回（JSON の誤り・真偽値でない値・読み取り権限が無い）は、設定なしとみなさない。pr-creator は種別を利用者に聞き、hook は 1 回止める。
 
-hook の判定には `jq` が要る（無ければ止めない）。`cd` で別のリポジトリへ移ってから作る形や `-R` で別のリポジトリを指す形でも、Claude の作業ディレクトリのリポジトリの設定で判断する。GitHub MCP で作る PR は見ない。`/usr/bin/gh` のように `gh` で始まらない形で hook が起動するかは確かめていない。
+hook の判定には `jq` が要る（無ければ止めない）。`cd` で別のリポジトリへ移ってから作る形や `-R` で別のリポジトリを指す形でも、Claude の作業ディレクトリのリポジトリの設定で判断する。GitHub MCP で作る PR は見ない。
+
+## commit・push・PR 作成の hook が起動する書き方
+
+`git commit` のほか、`git -C <dir> commit`・`git -c <設定> commit`・`/usr/bin/git commit` でも起動する。push も同じで、`gh pr create` / `gh pr ready` は `/opt/homebrew/bin/gh` のようなフルパスでも起動する（Claude Code 2.1.355 で確認）。
+
+既知の限界（GitHub issue #791）:
+
+- `bash -c "git commit"`・`eval "git push"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した形では知らせない。一覧に無いコマンドを前に置いた形（`op run -- git commit`）と、変数や alias に入れた git（`$G commit`）でも知らせない
+- `git -C "/a b" commit` のように、空白や括弧を含むパスは読み取れない。`on-commit.sh` は `cwd` の作業ツリーを見るので、`<dir>` の commit は発行しない
+- 動作確認を促す hook（`ui-verify-gate.sh`）は、commit する作業ツリーによらず、hook が動いたディレクトリの印を見る（印もここに付く）。`git -C` で別の repo に commit する回（hook が動いたディレクトリの配下にある repo を除く）と、`git -C "$DIR" commit` や `--git-dir` 付きのように commit 先を決められない回は、別の repo の印をもとに知らせないよう、何も出さない。`cd <別の repo> && git commit` は `cd` を追わないので、元の repo の印で知らせることがある
 
 ## 使い方
 
