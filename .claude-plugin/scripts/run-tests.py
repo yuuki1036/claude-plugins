@@ -427,10 +427,15 @@ class FailFast:
 
 
 def _run_unit(unit: str, tests_dir: Path, cwd: Path = ROOT,
-              failfast: FailFast | None = None) -> tuple[str, int | None, bytes]:
-    """単位を 1 つ回す。rc が None なら `failfast` で始めなかった・止めた単位."""
+              failfast: FailFast | None = None,
+              seconds: dict[str, float] | None = None) -> tuple[str, int | None, bytes]:
+    """単位を 1 つ回す。rc が None なら `failfast` で始めなかった・止めた単位.
+
+    `seconds` を渡せば、最後まで走った単位の所要（秒）を単位名で書く。
+    """
     if failfast is not None and failfast.stopped.is_set():
         return unit, None, b""  # mutation-ok: 外しても started() が止めるので結果は同じ（止める単位の起動を省くだけ）
+    started = time.monotonic()
     with tempfile.TemporaryFile("w+b") as log:
         proc = subprocess.Popen([sys.executable, "-c", _UNIT_CODE, str(tests_dir), unit,
                                  *(["-f"] if failfast is not None else [])],
@@ -440,12 +445,14 @@ def _run_unit(unit: str, tests_dir: Path, cwd: Path = ROOT,
         rc = proc.wait()
         if failfast is not None:
             rc = failfast.finished(proc, rc)
+        if seconds is not None and rc is not None:
+            seconds[unit] = time.monotonic() - started
         log.seek(0)
         return unit, rc, log.read()
 
 
 def coordinate(jobs: int, tests_dir: Path | None, cwd: Path, failfast: bool,
-               shard: tuple[int, int] = (1, 1)) -> int:
+               shard: tuple[int, int] = (1, 1), durations: Path | None = None) -> int:
     """単位を `jobs` 並列で回し、落ちた単位の出力と、全体の集計行を stdout に出す.
 
     集計行は unittest と同じ形（`Ran N tests in Xs`）にする。呼び出し側の `_ran_count` がそれを読む。
@@ -453,14 +460,19 @@ def coordinate(jobs: int, tests_dir: Path | None, cwd: Path, failfast: bool,
     `failfast` は最初に落ちた単位で残りを止める（`FailFast`）。`Ran` の件数は最後まで走った単位の分だけになる。
     分担する回は、import に失敗したモジュールが 1 つでもあれば、どの組も失敗にする。件数が変わって並びがずれ、
     ほかの実行機の組と合わせても全件にならないことがあるため。
+    `durations` を渡せば、単位ごとの所要を JSON（単位名 → 秒）で書く（`mutation-test.py` が関連テストの所要の
+    見積もりに使う / GitHub issue #803）。
     """
     tests_dir = tests_dir or ROOT / TESTS_DIR
     started = time.monotonic()
     broken: list[str] = []
     units = shard_units(plan_units(tests_dir, broken=broken), shard)
     gate = FailFast() if failfast else None
+    seconds: dict[str, float] = {}
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        results = list(pool.map(lambda u: _run_unit(u[0], tests_dir, cwd, gate), units))
+        results = list(pool.map(lambda u: _run_unit(u[0], tests_dir, cwd, gate, seconds), units))
+    if durations is not None:
+        durations.write_text(json.dumps(seconds), encoding="utf-8")
     out = sys.stdout.buffer
     failed = [unit for unit, rc, _ in results if rc not in (0, None)]
     if shard[1] > 1:
@@ -494,13 +506,15 @@ def coordinator_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--tests-dir", type=Path, default=None)
     ap.add_argument("--cwd", type=Path, default=ROOT)
     ap.add_argument("--shard", type=parse_shard, default=(1, 1))
+    ap.add_argument("--durations", type=Path, default=None)
     return ap.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == [COORDINATOR_ARG]:
         a = coordinator_args(argv[1:])
-        return coordinate(a.jobs if a.jobs > 0 else jobs_from_env(), a.tests_dir, a.cwd, a.failfast, a.shard)
+        return coordinate(a.jobs if a.jobs > 0 else jobs_from_env(), a.tests_dir, a.cwd, a.failfast, a.shard,
+                          a.durations)
     busy = mutation_in_progress()
     if busy:
         print("[run-tests] **変異テストの実行中**（%s）。\n"

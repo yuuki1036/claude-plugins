@@ -26,6 +26,7 @@ import textwrap
 import time
 import tokenize
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "mutation-test.py"
@@ -312,6 +313,25 @@ class ShellRedirectTest(unittest.TestCase):
             p = Path(d) / "x.sh"
             p.write_text("jq -r .a f 2>/dev/null || true\necho hi > out.log\ncat <in.txt\n")
             self.assertEqual([r for r in self._rules(p) if ">" in r or "<" in r], [])
+
+    def test_a_redirect_after_a_closed_expression_is_not_mutated(self):
+        """`(( ))` / `[[ ]]` が閉じた後ろの `>` は比較ではない（GitHub issue #803）."""
+        for src in ('echo "$((n + 1))" >&2\n', 'echo $(( (a + b) * 2 )) > out.log\n',
+                    '[[ -n "$x" ]] && echo "$x" > out.log\n', '[[ -n "$(cmd 2>&1)" ]] && echo x\n',
+                    'tr -d [[:space:]] <in.txt > out.log\n'):
+            with self.subTest(src=src.strip()), tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "x.sh"
+                p.write_text(src)
+                self.assertEqual([r for r in self._rules(p) if "> を" in r], [])
+
+    def test_a_comparison_after_an_inner_parenthesis_is_mutated(self):
+        for src in ("if (( (a + b) > c )); then echo x; fi\n", "if (( $(count) > c )); then echo x; fi\n",
+                    'if [[ -n "$z" ]] && [[ "$a" > "$b" ]]; then echo x; fi\n',
+                    'if [[ $x =~ [[:digit:]]+ && $a > $b ]]; then echo x; fi\n'):
+            with self.subTest(src=src.strip()), tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "x.sh"
+                p.write_text(src)
+                self.assertTrue(any("> を >= に" in r for r in self._rules(p)))
 
     def test_command_flags_are_not_mutated_as_comparisons(self):
         """`ls -lt` の `-lt` は**フラグ**。変異させると `ls -le` という有効な別コマンドになり、
@@ -1336,6 +1356,45 @@ class SkipKeysTest(unittest.TestCase):
         self.assertEqual(s["keys_all"], sorted(keys))
         self.assertIn("未実行の変異は無い", out.getvalue())
 
+    def test_the_shards_cover_every_mutant_exactly_once(self):
+        """どの台も範囲内の全キーを書き、回した分は重ならず、合わせて全部になる（GitHub issue #803）."""
+        keys = self._keys()
+        got = [self._summary("--shard", f"{i}/2")[1] for i in (1, 2)]
+        self.assertEqual([s["keys_all"] for s in got], [sorted(keys)] * 2)
+        self.assertEqual([s["generated"] for s in got], [1, 1])
+        self.assertEqual([s["keys_executed"] for s in got], [[keys[0]], [keys[1]]])
+
+    def test_a_shard_divides_what_is_left_after_the_done_keys(self):
+        """済みを除く前に配ると、済みの変異が多い台だけ早く終わる."""
+        keys = self._keys()
+        (self.root / "done.txt").write_text(keys[0] + "\n", encoding="utf-8")
+        _, s = self._summary("--skip-keys", str(self.root / "done.txt"), "--shard", "1/2")
+        self.assertEqual((s["keys_executed"], s["skipped_done"]), ([keys[1]], 1))
+
+    def test_an_empty_shard_still_records_the_range(self):
+        """どの台も範囲全体を書く、という merge の前提を、割り当てが無い台でも守る."""
+        path = self.root / "s.json"
+        rc, out = self._main("--shard", "3/3", "--summary-json", str(path))
+        s = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((rc, s["generated"], s["keys_executed"]), (0, 0, []))
+        self.assertEqual(s["keys_all"], sorted(self._keys()))
+        self.assertIn("割り当てる変異が無い", out)
+
+    def test_only_the_first_shard_lists_the_marked_lines(self):
+        """印の一覧は範囲全体の分なので、どの台も出すと起票の本文に同じ一覧が台数ぶん並ぶ."""
+        (self.root / "t.py").write_text(
+            "x = 1 > 2\ny = 3 < 4\nz = 5 >= 6  # mutation-ok: 等価\n", encoding="utf-8")
+        for shard, want in (("1/3", True), ("2/3", False), ("3/3", False)):
+            with self.subTest(shard=shard):
+                _, out = self._main("--shard", shard)
+                self.assertEqual("で外した: 1 個" in out, want)
+
+    def test_a_malformed_shard_is_rejected(self):
+        for raw in ("0/3", "4/3", "1", "a/b"):
+            with self.subTest(raw=raw), self.assertRaises(SystemExit) as e:
+                self._main("--shard", raw)
+            self.assertEqual(e.exception.code, 2)
+
     def test_an_unreadable_skip_file_stops(self):
         rc, _ = self._main("--skip-keys", str(self.root / "missing.txt"))
         self.assertEqual(rc, 2)
@@ -1509,12 +1568,12 @@ class RelatedFirstMainTest(unittest.TestCase):
                                              "    def test_o(self):\n        time.sleep(3)\n", encoding="utf-8")
 
     def stage(self, name: str, cmd: str = "python3 -m unittest discover -s tests -f", full_sec: float = 1000.0,
-              timeout: int = 0, deadline: float | None = None):
+              timeout: int = 0, deadline: float | None = None, unit_sec: dict | None = None):
         import contextlib
         import io
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            got = mt.Related(cmd.split(), full_sec, timeout, deadline).stage(self.root / name)
+            got = mt.Related(cmd.split(), full_sec, timeout, deadline, unit_sec).stage(self.root / name)
         return got, out.getvalue()
 
     def run_main(self, *extra: str) -> tuple[int, str, dict]:
@@ -1582,6 +1641,52 @@ class RelatedFirstMainTest(unittest.TestCase):
         stage, out = self.stage("t.py", full_sec=0.0001)
         self.assertIsNone(stage)
         self.assertIn("フルスイートの半分を超える", out)
+
+    def test_a_set_that_clearly_exceeds_the_full_suite_is_dropped_without_running(self):
+        """測っては捨てる組に、毎晩予算の 2〜3 割を使っていた（GitHub issue #803）."""
+        self.write_tests(check_y=True)
+        with mock.patch.object(mt, "run_group", side_effect=AssertionError("測っている")):
+            stage, out = self.stage("t.py", full_sec=10.0, unit_sec={"test_t.A": 6.0, "test_t.B": 5.0})
+        self.assertIsNone(stage)
+        self.assertIn("見積もり 11.0s がフルスイートを超える", out)
+
+    def test_a_set_estimated_at_exactly_the_full_suite_is_measured(self):
+        self.write_tests(check_y=True)
+        _, out = self.stage("t.py", full_sec=10.0, unit_sec={"test_t.A": 6.0, "test_t.B": 4.0})
+        self.assertNotIn("見積もり", out)
+        self.assertIn("関連テスト test_t: baseline", out)
+
+    def test_a_set_that_may_fit_is_still_measured(self):
+        """並列で測った秒数は長めに出るので、超えるか微妙な組は測って決める。関係の無い単位は数えない."""
+        self.write_tests(check_y=True)
+        stage, out = self.stage("t.py", unit_sec={"test_t": 900.0, "test_other": 5000.0, "test_t2.A": 5000.0})
+        self.assertIsNotNone(stage)
+        self.assertIn("関連テスト test_t: baseline", out)
+
+    def test_main_estimates_from_the_units_of_the_baseline(self):
+        self.write_tests(check_y=True)
+        with mock.patch.object(mt, "read_unit_seconds", return_value={"test_t.T": 99999.0}) as read:
+            _, out, s = self.run_main("--related-first")
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual((s["killed"], s["related_decided"], s["full_runs"]), (2, 0, 2))
+        self.assertIn("見積もり 99999.0s", out)
+
+    def test_unit_seconds_come_from_the_coordinator(self):
+        self.write_tests(check_y=True)
+        seen: list[dict] = []
+        orig = mt.read_unit_seconds
+        with mock.patch.object(mt, "read_unit_seconds", side_effect=lambda p: seen.append(orig(p)) or seen[-1]):
+            self.run_main("--related-first", "--jobs", "2")
+            self.run_main("--related-first", "--jobs", "1")
+        self.assertEqual(sorted(seen[0]), ["test_other", "test_t"])
+        self.assertGreater(seen[0]["test_other"], 3)
+        self.assertEqual(seen[1], {}, "1 プロセスで回した回は単位ごとの所要が無い")
+
+    def test_broken_unit_seconds_are_read_as_empty(self):
+        path = self.root / "u.json"
+        for body in ("{", "[1]"):
+            path.write_text(body, encoding="utf-8")
+            self.assertEqual(mt.read_unit_seconds(path), {})
 
     def test_the_stage_is_built_once_on_first_use(self):
         """予算で手が届かないファイルの分まで、関連テストの baseline を先払いしない。同じ組は 1 回だけ回す."""
@@ -1689,6 +1794,7 @@ class FullSuiteCmdTest(unittest.TestCase):
         spec.loader.exec_module(rt)
         cmd = mt.full_suite_cmd("python3 -m unittest discover -s tests -f".split(), 3)
         self.assertEqual(cmd[2], rt.COORDINATOR_ARG)
+        self.assertEqual(rt.coordinator_args([*cmd[3:], "--durations", "/tmp/u.json"]).durations, Path("/tmp/u.json"))
         a = rt.coordinator_args(cmd[3:])
         self.assertEqual((a.jobs, a.failfast, a.tests_dir, a.cwd), (3, True, Path("/repo/tests"), Path("/repo")))
 
@@ -1794,7 +1900,6 @@ class RunReportTest(unittest.TestCase):
     def setUp(self) -> None:
         import signal
         import subprocess
-        from unittest import mock
         from git_env import scrub
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)

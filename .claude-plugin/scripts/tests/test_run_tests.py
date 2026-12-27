@@ -502,6 +502,24 @@ class CoordinatorTest(RunTestsBase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(Path((other / "cwd.txt").read_text()).resolve(), other.resolve())
 
+    def test_durations_lists_the_seconds_of_every_finished_unit(self):
+        """`mutation-test.py` が関連テストの所要を見積もる材料（GitHub issue #803）."""
+        self.write_test(PASSING, "test_a.py")
+        self.write_test(PASSING, "test_b.py")
+        path = self.root / "units.json"
+        res = self.coordinate("2", "--durations", str(path))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        got = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(got), ["test_a", "test_b"])
+        self.assertTrue(all(0 < sec < 60 for sec in got.values()), got)
+
+    def test_durations_leave_out_the_units_that_were_stopped(self):
+        self.write_test(FAILING, "test_a.py")
+        self.write_test(SLOW, "test_b.py")
+        path = self.root / "units.json"
+        self.coordinate("1", "--failfast", "--durations", str(path))
+        self.assertEqual(list(json.loads(path.read_text(encoding="utf-8"))), ["test_a"])
+
     def test_zero_jobs_uses_the_default(self):
         self.write_test(PASSING)
         res = self.run_wrapper(env={**os.environ, "RUN_TESTS_JOBS": "3"}, args=("--_coordinator", "0"))

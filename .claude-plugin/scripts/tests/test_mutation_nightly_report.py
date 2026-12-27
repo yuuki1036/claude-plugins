@@ -105,7 +105,7 @@ class MutationNightlyReportTest(unittest.TestCase):
     def test_a_failure_without_survivors_is_not_reported_as_survivors(self):
         """中断（外部編集）は集計を書いて exit 1 になる。生存 0 なら生存の見出しにしない."""
         title, _ = self.run_report("failure", dict(FULL, aborted=True))
-        self.assertEqual(title, "[mutation-nightly] 変異テストを回せなかった")
+        self.assertEqual(title, "[mutation-nightly] 変異テストが途中で中断した")
         title, _ = self.run_report("failure", dict(FULL, survived=1, killed=15))
         self.assertEqual(title, "[mutation-nightly] 生存した変異がある")
 
@@ -289,6 +289,90 @@ class MutationNightlyReportTest(unittest.TestCase):
         self.assertIn("(ログを取得できなかった)", body)
 
 
+class ShardedNightTest(unittest.TestCase):
+    """変異を分担して回した晩（GitHub issue #803）."""
+
+    setUp = MutationNightlyReportTest.setUp
+    write_log = MutationNightlyReportTest.write_log
+    survivors_log = staticmethod(MutationNightlyReportTest.survivors_log)
+
+    def report(self, summary: dict, logs: list[str], *extra: str) -> str:
+        """タイトル + 本文."""
+        (self.d / "s.json").write_text(json.dumps(summary), encoding="utf-8")
+        out = self.d / "body.md"
+        res = subprocess.run(
+            [sys.executable, str(SCRIPT), "--outcome", "failure", "--summary", str(self.d / "s.json"),
+             "--log", *logs, "--base", "abc1234", "--head", "def5678", "--run-url", "u", "--out", str(out),
+             *extra], capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout + out.read_text(encoding="utf-8")
+
+    def shard_logs(self, n: int, pad: int = 0) -> list[str]:
+        paths = []
+        for i in range(1, 4):
+            self.write_log([line.replace("a.py", "s%d.py" % i) for line in self.survivors_log(n, pad=pad)])
+            paths.append(str((self.d / "mutation.log").rename(self.d / ("%d.log" % i))))
+        return paths
+
+    def test_the_survivors_of_every_shard_reach_the_body(self):
+        body = self.report(dict(FULL, survived=72), self.shard_logs(24))
+        for i in (1, 2, 3):
+            self.assertIn("==== %d/3 台目\n" % i, body)
+            self.assertIn("  s%d.py:1  or を and に\n" % i, body)
+            self.assertIn("  s%d.py:24  or を and に\n" % i, body)
+
+    def test_oversized_logs_share_the_limit(self):
+        body = self.report(dict(FULL, survived=6000), self.shard_logs(2000, pad=40))
+        self.assertLessEqual(len(body), 65536)
+        for i in (1, 2, 3):
+            self.assertIn("  s%d.py:1  or を and に\n" % i, body)
+
+    def test_a_missing_shard_is_named(self):
+        logs = self.shard_logs(1)[:2] + [str(self.d / "none.log")]
+        body = self.report(dict(FULL, survived=2, aborted=True, shards=3, missing_shards=1), logs)
+        self.assertIn("3 台のうち 1 台の結果が無い", body)
+        self.assertIn("==== 3/3 台目\n(ログを取得できなかった)", body)
+        self.assertIn("生存した変異がある", body)
+
+    def test_a_missing_shard_without_survivors_is_not_a_night_that_did_not_run(self):
+        """残りの台の分で状態は進んでいるので、「回せなかった」「前の晩のまま」と書かない."""
+        body = self.report(dict(FULL, survived=0, aborted=True, shards=3, missing_shards=1), self.shard_logs(1))
+        self.assertTrue(body.startswith("[mutation-nightly] 一部の台の結果が無い\n"), body[:200])
+        self.assertNotIn("回せなかった", body)
+        self.assertNotIn("前の晩のまま残る", body)
+
+    def test_an_aborted_shard_without_survivors_is_not_a_night_that_did_not_run(self):
+        body = self.report(dict(FULL, survived=0, aborted=True, shards=3, missing_shards=0), self.shard_logs(1))
+        self.assertTrue(body.startswith("[mutation-nightly] 変異テストが途中で中断した\n"), body[:200])
+        self.assertNotIn("回せなかった", body)
+
+    def test_room_left_by_short_logs_goes_to_the_long_one(self):
+        """生存が 1 台に偏った晩に、全体の上限に余裕があるのに一覧が切れないように."""
+        logs = self.shard_logs(1)
+        lines = ["殺した 0 / 生存 700"] + ["生存-%04d %s" % (i, "x" * 60) for i in range(700)]
+        Path(logs[1]).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        body = self.report(dict(FULL, survived=700, shards=3, missing_shards=0), logs)
+        self.assertIn("生存-0699", body)
+        self.assertNotIn("ここで切った", body)
+
+    def test_the_fate_of_the_unrun_mutants_follows_the_state(self):
+        """手動起動の晩は持ち越さない。そこで「翌晩に持ち越す」と書くと、誰も回し直さないまま消える."""
+        (self.d / "st.json").write_text(json.dumps(
+            {"schema": 1, "base": "B", "done": [], "since": "2099-01-01T00:00:00Z", "remaining": 3}), encoding="utf-8")
+        logs = self.shard_logs(1)
+        fates = ("翌晩に持ち越す", "そこから再開する", "翌晩以降に回る保証は無い")
+        missing = dict(FULL, survived=0, aborted=True, shards=3, missing_shards=1)
+        aborted = dict(missing, missing_shards=0)
+        cut = dict(FULL, survived=1, unexecuted_budget=5)
+        for summary, extra, want in ((missing, ("--state", str(self.d / "st.json")), 0),
+                                     (missing, ("--state-held",), 1), (missing, (), 2),
+                                     (aborted, ("--state", str(self.d / "st.json")), 0), (aborted, (), 2),
+                                     (cut, ("--state-held",), 1), (cut, (), 2)):
+            with self.subTest(extra=extra, want=want):
+                body = self.report(summary, logs, *extra)
+                self.assertEqual([f in body for f in fates], [i == want for i in range(3)])
+
+
 class WorkflowWiringTest(unittest.TestCase):
     """ワークフローが集計を書かせ、report が成功の回にも走ること（配線の確認）."""
 
@@ -306,7 +390,9 @@ class WorkflowWiringTest(unittest.TestCase):
         cond = next(l for l in report.splitlines() if l.strip().startswith("if:"))
         self.assertNotIn("failure()", cond)
         self.assertIn("!cancelled()", cond)
-        self.assertIn("steps.mut.outcome", report)
+        self.assertIn('--outcome "${MUT_OUTCOME:-failure}"', report)
+        self.assertIn('--log "${logs[@]}"', report)
+        self.assertIn('logs+=("mutation-shards/mutation-shard-$i/mutation.log")', report)
 
 
 if __name__ == "__main__":
