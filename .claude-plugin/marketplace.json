@@ -9,7 +9,7 @@
     {
       "name": "code-review",
       "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合・コメント整合・規約整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
-      "version": "2.195.8",
+      "version": "2.195.11",
       "author": {
         "name": "yuki"
       },
@@ -18,7 +18,7 @@
     {
       "name": "dev-workflow",
       "description": "Git 操作・PR 作成・UI 動作確認・バグ診断・worktree 並列環境セットアップの開発ワークフロー。原子性重視のコミット、承認ゲート付き PR 作成、chrome-devtools MCP による UI 自動化、feedback loop 駆動の 6 Phase バグ診断、worktree 単位の DB / port 分離を提供する。",
-      "version": "1.54.7",
+      "version": "1.54.8",
       "author": {
         "name": "yuki"
       },
@@ -117,7 +117,7 @@
     {
       "name": "failure-journal",
       "description": "再発する失敗を JSON Lines に append し、30日×3回閾値超えのパターンを retro で抽出して AGENTS.md/hook/skill へ還流。retro は transcript を走査して未起票の失敗もサルベージする。SessionStart で journal 初期化、SubagentStart で事実主張の規約を subagent に注入、failure:logged を event bus に publish",
-      "version": "0.14.2",
+      "version": "0.14.3",
       "author": {
         "name": "yuki"
       },
@@ -143,8 +143,8 @@
     },
     {
       "name": "spec-advisor",
-      "description": "開発タスクの内容から適切な設計・計画系成果物（WHAT=bdd-spec / HOW=design-doc / WHY=adr-keeper / Issue粒度=issue-design / 実装一気通貫=feature-dev）を判断し、実装着手前に提案する。判定の SSoT を routing-rubric に一元化し、SessionStart hook で ambient ルールを注入（対象プラグインが1つも未導入なら inert）＋ spec-advise skill / command で明示起動の2経路。over-suggestion guard で bugfix/typo/設定変更には黙り、dormant 判定で未導入プラグインは提案肢から除外する。全連携先 optional でプラグイン独立",
-      "version": "0.1.10",
+      "description": "開発タスクの内容から適切な設計・計画系成果物（WHAT=bdd-spec / HOW=design-doc / WHY=adr-keeper / Issue粒度=issue-design / 実装一気通貫=feature-dev）を判断し、実装着手前に提案する。判定の SSoT は routing-rubric。spec-advise skill / command で起動する。over-suggestion guard で bugfix/typo/設定変更には黙り、dormant 判定で未導入プラグインは提案肢から除外する。全連携先 optional でプラグイン独立",
+      "version": "0.2.0",
       "author": {
         "name": "yuki"
       },

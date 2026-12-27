@@ -621,7 +621,7 @@ def main() -> int:
         print(estimate_text(cases, model_labels))
         return 0
     if not args.dry_run:
-        print(estimate_text(cases, model_labels), file=sys.stderr, flush=True)
+        print(estimate_text(cases, model_labels), file=sys.stderr, flush=True)  # mutation-ok: stderr は Python 3.9 から常に行バッファで、CI（3.12）では flush の有無が出力に表れない
 
     results: list[CaseResult] = []
     for model in models:
