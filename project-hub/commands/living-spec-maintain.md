@@ -24,7 +24,7 @@ allowed-tools:
 
 `living-spec-maintain` スキルの処理フローに従ってください:
 
-1. Phase 0: 対象特定 + doc-freshness の縮退判定 + `${CLAUDE_EFFORT}` 分岐
+1. Phase 0: 対象特定 + doc-freshness の縮退判定 + effort 分岐
 2. Phase 1: 前処理（HTML コメント区間の除去。`scripts/ls_check.py` が行い、取れなければ段 1 Critical で fail-closed）
 3. Phase 2: 機械判定 段 1-8（段 1-3・5-8 は `scripts/ls_check.py`、段 4 は curl。段 1-3 に Critical が出たら段 9 に進まない）
 4. Phase 3: 段 9 の LLM 判断（`high` 以上 かつ Critical 0 件のときのみ）

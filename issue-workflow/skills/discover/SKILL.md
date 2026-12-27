@@ -3,7 +3,6 @@ name: discover
 description: >
   プロジェクトを AI が多観点でスキャンし、取り組むべき課題（バグ・未実装機能・技術的負債）を発見して issue として自動起票する。優先度上位を起票し、残りは backlog に蓄積する。
   トリガー: 「課題を見つけて」「issue を自動で作って」「やることを洗い出して」「バグを探して起票」「タスク発掘」「何かやることない？」「課題発見」「/discover」
-effort: high
 allowed-tools:
   - Read
   - Write
@@ -49,7 +48,7 @@ allowed-tools:
 
 暴走を防ぐ**三点セット**を必ず守る:
 
-1. **起票上限 N**（既定 5・`${CLAUDE_EFFORT}` で可変）— 一度に大量の issue を作らない
+1. **起票上限 N**（実行時の effort で 3 / 5 / 8）— 一度に大量の issue を作らない
 2. **`status: backlog` で起票** — 自動生成は未着手扱い。放置検知（in-progress × 7日）の誤爆を防ぎ、着手判断を人に残す
 3. **重複除外** — 既存 `issues/*.md` と `backlog.md` を照合し、同じ課題を再起票しない
 
@@ -72,7 +71,9 @@ backend 検出（冒頭の Phase 0）で確定した `{DATA_DIR}` の slug 一�
 - プロジェクトが 1 つなら自動選択
 - main ブランチで複数あり未指定なら、**直近アクティブな 1 プロジェクト**（issue の `last_active` 最新）を既定対象にし、レポートで「他プロジェクトも対象にするなら slug 指定」と案内する（全プロジェクト一括スキャンはコスト過大なので既定にしない）
 
-### Phase 2: スキャン強度の決定（`${CLAUDE_EFFORT}` 適応）
+### Phase 2: スキャン強度の決定（effort 適応）
+
+実行時の effort は、Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない）。空なら `medium` として扱う。Phase 4.5 と起票前の推敲も同じ値で決める。
 
 | effort | 起票上限 N | スキャン方式 |
 |--------|-----------|-------------|
@@ -216,7 +217,7 @@ fi
    echo "WRITING_POLISH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" writing-polish)"
    ```
 2. `WRITING_POLISH=1` なら `Skill` tool で `writing-polish:writing-polish` を `--embed --tone issue` で起動し、各 issue の散文部分を推敲。`POLISH_RESULT_START`〜`POLISH_RESULT_END` 間のみ抽出し、**frontmatter・見出し構造・evidence リンク・プレースホルダは変更しない**（構造を壊す結果は破棄）
-3. `${CLAUDE_EFFORT}` が low / medium かつ起票数が多い場合は、推敲を起票上位のみに絞ってよい（コスト配慮。high 以上は全件）
+3. Phase 2 で取った effort が low / medium かつ起票数が多い場合は、推敲を起票上位のみに絞ってよい（コスト配慮。high 以上は全件）
 4. fallback: 失敗時は warning を出し、推敲前の本文で確定（フローは止めない）
 
 ### Phase 6: backlog 蓄積（残り候補）

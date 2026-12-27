@@ -43,7 +43,7 @@
 
 事前判定が `no` で `--require` か `--targets` がある回は、ケース表を列挙元「呼び出し元」のケースだけにし、準正常 / 異常が 0 件の理由は「UI 変更なし（runtime smoke のみ）」と書く。
 
-**`${CLAUDE_EFFORT}` 分岐**: `low` / `medium` は spec + Issue + 固定 5 項目。`high` 以上で diff 推定も加える。「呼び出し元」の行は effort に関わらず入れる。
+**effort 分岐**: 実行時の effort は Bash の `printenv CLAUDE_EFFORT` で取る（このファイルは Read で読むので、本文に変数を書いても展開されない。空なら `medium` として扱う）。`low` / `medium` は spec + Issue + 固定 5 項目。`high` 以上で diff 推定も加える。「呼び出し元」の行は effort に関わらず入れる。
 
 列挙したケース表はユーザーに提示して確認を取ってから実行する（削る・足す）。確認は利用者が自分で返した回答だけ。無操作の自動続行（askUserQuestionTimeout）の回答は確認とみなさず実行しない（全ケースを `blocked: ケース表の確認なし` で残す。`--caller` の回も省かない）。この回は pending flag を `verified-snap` で上書きしない（UI を変えた後なら `unverified` のまま残る。(e) の最後の行）。
 

@@ -9,7 +9,7 @@
     {
       "name": "code-review",
       "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合・コメント整合・規約整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
-      "version": "2.195.12",
+      "version": "2.195.13",
       "author": {
         "name": "yuki"
       },
@@ -18,7 +18,7 @@
     {
       "name": "dev-workflow",
       "description": "Git 操作・PR 作成・UI 動作確認・バグ診断・worktree 並列環境セットアップの開発ワークフロー。原子性重視のコミット、承認ゲート付き PR 作成、chrome-devtools MCP による UI 自動化、feedback loop 駆動の 6 Phase バグ診断、worktree 単位の DB / port 分離を提供する。",
-      "version": "1.54.8",
+      "version": "1.54.9",
       "author": {
         "name": "yuki"
       },
@@ -36,7 +36,7 @@
     {
       "name": "issue-workflow",
       "description": "Issue 管理ワークフロー（旧 linear-workflow / indie-workflow の統合後継）。backend（local / linear）をデータディレクトリから自動判定し、Issue 作成・セッション開始・棚卸し・knowledge 蓄積・課題自動発見（discover）・振り返りまで一貫サポート。issue 作業の全散文成果物に writing-polish 推敲を必須連携。却下記録（kind: rejected）で見送り提案の再提案を discover が概念類似照合で抑止。",
-      "version": "1.23.5",
+      "version": "1.23.6",
       "author": {
         "name": "yuki"
       },
@@ -63,7 +63,7 @@
     {
       "name": "feature-dev",
       "description": "コードベース理解・アーキテクチャ設計・runtime smoke test・品質レビューを 8 phase で進める機能開発ワークフロー。code-explorer / code-architect の 2 agent を内包し、型・テスト・lint の決定的オラクルゲートを高コストレビューの前に置く。Phase 6 は code-review:self-review へ --embed 委譲する。",
-      "version": "2.33.28",
+      "version": "2.33.29",
       "author": {
         "name": "yuki"
       },
@@ -117,7 +117,7 @@
     {
       "name": "failure-journal",
       "description": "再発する失敗を JSON Lines に append し、30日×3回閾値超えのパターンを retro で抽出して AGENTS.md/hook/skill へ還流。retro は transcript を走査して未起票の失敗もサルベージする。SessionStart で journal 初期化、SubagentStart で事実主張の規約を subagent に注入、failure:logged を event bus に publish",
-      "version": "0.14.3",
+      "version": "0.14.4",
       "author": {
         "name": "yuki"
       },
@@ -126,7 +126,7 @@
     {
       "name": "writing-polish",
       "description": "文章を語句レベルで推敲・添削する。最小差分の diff 提示 → 採否フローで、冗長削り・曖昧語の具体化・トーン統一・AI っぽさ除去を行う。過剰修正の抑制を中核原則に置き、textlint があれば日本語の決定的チェックを併用する（日英対応）。散文とコードコメントを自動判別し、--embed で他プラグインから委譲できる。経営層向けの計画書・報告書の組み立てを前例と突き合わせて見直す structure-review（読み手役 agent の独立レビュー付き）を同梱する。",
-      "version": "0.13.1",
+      "version": "0.13.2",
       "author": {
         "name": "yuki"
       },
@@ -135,7 +135,7 @@
     {
       "name": "design-doc",
       "description": "技術設計書 (design doc) を実装に入らず作成・永続化する。grill で前提確定→代替案比較→.claude/designs/ に保存。実装ブリッジ必須化と supersede 機械化で死に文書化を防ぐ。4視点 agent の設計レビュー (design-review) を同梱（confidence フィルタ + high 以上で敵対的反証 phase）",
-      "version": "0.7.6",
+      "version": "0.7.7",
       "author": {
         "name": "yuki"
       },
@@ -144,7 +144,7 @@
     {
       "name": "spec-advisor",
       "description": "開発タスクの内容から適切な設計・計画系成果物（WHAT=bdd-spec / HOW=design-doc / WHY=adr-keeper / Issue粒度=issue-design / 実装一気通貫=feature-dev）を判断し、実装着手前に提案する。判定の SSoT は routing-rubric。spec-advise skill / command で起動する。over-suggestion guard で bugfix/typo/設定変更には黙り、dormant 判定で未導入プラグインは提案肢から除外する。全連携先 optional でプラグイン独立",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": {
         "name": "yuki"
       },
@@ -153,7 +153,7 @@
     {
       "name": "living-spec-workflow",
       "description": "【deprecated → project-hub】living spec は project-hub に統合した（/update-all が自動で移行する）。Issue 化前の設計収束ドキュメント (living spec) を作成・運用する。",
-      "version": "0.7.4",
+      "version": "0.7.5",
       "author": {
         "name": "yuki"
       },
@@ -163,7 +163,7 @@
     {
       "name": "project-hub",
       "description": "1 つの PJ の決定と段取りを 1 つのプラグインで持つ。決定は living spec（repo の .claude/living-specs/。OQ 台帳と Decision log を append-only で持ち、確度ラベル・phase・先送りで収束を追い、maintain が 9 段で検証する）、段取りは hub（1 つのセッションを hub にして、複数の sub で進める PJ の状態をコンテキストの外のファイルで持つ。sub を起動でき、lead の確認が要らない連絡は承認なしに送り、宛先は送る直前に引き直す）。hub のセッションには SessionStart（compaction の後も）で状態の表を、UserPromptSubmit で未取り込みの知らせを注入する。living spec だけ・hub だけでも使える",
-      "version": "0.26.1",
+      "version": "0.26.2",
       "author": {
         "name": "yuki"
       },

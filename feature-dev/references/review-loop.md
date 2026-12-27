@@ -35,7 +35,7 @@ self-review の出力（severity × confidence）を以下マッピングで aut
 
 ### Step 3.1: Initialize loop state
 
-Determine `max_iterations` based on `${CLAUDE_EFFORT}`:
+Determine `max_iterations` based on the runtime effort recorded at startup (SKILL.md「実行時の effort を控える」):
 
 | effort | max_iterations |
 |---|---|

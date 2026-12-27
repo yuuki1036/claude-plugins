@@ -6,7 +6,6 @@ description: |
   認証あり画面は開いたブラウザで利用者にログインしてもらう（パスワード入力はしない）。
   トリガー: 「動作確認」「UIチェック」「E2E」「スクリーンショット」「スタイル調整」「見た目確認」「レスポンシブ確認」「/ui-verify」「visual check」「screenshot」「UI verification」「responsive check」
   引数: [verify|tune|snap] [target-url-or-path] [--screenshot=need|none] [--caller=<feature-dev|lightweight-flow>]
-effort: medium
 allowed-tools:
   - Bash
   - Read

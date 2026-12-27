@@ -4,7 +4,6 @@ description: >
   文章を語句レベルで推敲・添削する汎用スキル。冗長削り・曖昧語の具体化・トーン統一・AI っぽさ除去を、最小差分の diff 提示 → 採否フローで返す。PR 本文 / Issue / コミットメッセージ / RFC / コードコメントに対応、日英両対応。新規文章の生成・要約・翻訳は対象外（既存テキストの推敲のみ）。
   トリガー: 「文章添削」「文章校正」「推敲」「この文章を直して」「文章をよくして」「PR 本文を推敲」「コミットメッセージ添削」「コードコメントを推敲」「コメント整理」「/writing-polish」
   引数: [text | ファイルパス | 省略時は直近の自分の生成テキスト] [--embed] [--tone <種別>] [--aggressive]
-effort: medium
 allowed-tools:
   - Read
   - Edit
@@ -158,7 +157,7 @@ printf '%s' "$TARGET_TEXT" | textlint --stdin --stdin-filename target.md \
 
 ## effort による深さの調整
 
-`${CLAUDE_EFFORT}` に応じて精査の深さを変える。
+実行時の effort は、Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない）。空なら `medium` として扱う。この値に応じて精査の深さを変える。
 
 - **low / medium**: 確信度の高い指摘（カテゴリ 1〜4。ただし構文 tell＝negative parallelism・三点強迫・総括宣言は除く）に絞り、まとめて提示する。速度優先。linter チェック（ステップ 2.5）は決定的で軽いため low/medium でも実行してよい（導入済みの場合）。
 - **high / xhigh / max**: カテゴリ 5〜7 と構文 tell、係り受け・代替言い換えまで精査する。カテゴリ 7（平易性・過剰抽象）はこの層でのみ発火させ、over-correction リスクを浅い effort で暴発させない。重要箇所は複数の言い換え案を出し、tone-guide の「複数観点で一貫して支持される修正」を優先採用する。

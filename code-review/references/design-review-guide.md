@@ -33,7 +33,7 @@ diff に含まれる決定系 doc（RFC / ADR / design doc）の**決定の質**
 
 - self-review: Step 6.4 の publish と `review-retro.sh` の後、Step 7 の前
 - review: Step 7 の締めフロー 0（head と会話の取り直し）の後、1 の前（PR の worktree の中で呼ぶ）。呼ぶ前に `review-timing.sh mark ext --pr <PR番号>` を 1 回打つ（2 件目の doc の前には要らない。打ち直しても最初の値が残る）
-- doc ごとに `Skill` tool で `design-doc:design-review` を呼ぶ。引数は `--path <repo ルート相対のパス> --embed --effort <実行時 effort>`。2 件のときは 1 件ずつ順に呼ぶ（design-review が自分で agent を並列起動するので、こちらで並列にしない）
+- doc ごとに `Skill` tool で `design-doc:design-review` を呼ぶ。引数は `--path <repo ルート相対のパス> --embed --effort <実行時の effort>`。値は Bash の `printenv CLAUDE_EFFORT` で取り、空なら `--effort medium` を渡す（Skill tool の引数に変数を書いても展開されない）。2 件のときは 1 件ずつ順に呼ぶ（design-review が自分で agent を並列起動するので、こちらで並列にしない）
   - **`--embed` を落とさない**。落とすと doc への反映の AskUserQuestion で止まり、doc を Edit しうる
   - 戻りの最後の行に `[embed-mode: design-review, no-edit]` が無い・Skill がエラーで終わったときは、その doc を「失敗」として節に 1 行書く。**決定の質のレビューを自分で代わりにやらない**。retry しない
 - design-review が返したらターンを終えず、続きの手順（self-review は Step 7 / review は「直っている可能性」を確かめてから締めフロー 1。closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」）へ進む

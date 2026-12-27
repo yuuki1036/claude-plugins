@@ -5,7 +5,6 @@ description: |
   scan（副作用なし・機械可読出力）→ 承認 → reap（承認済み行のみ削除）の 2 段で、表に出したものだけが消える。
   `--all` で PC 横断、review 残骸（detached）は HEAD の PR 状態で、PR 無しブランチは Linear Issue の状態で判定を補う。
   トリガー: 「worktree 棚卸し」「worktree 一括削除」「worktree GC」「残骸 worktree を掃除」「worktree gc」「/worktree-gc」
-effort: medium
 allowed-tools:
   - Bash
   - Read

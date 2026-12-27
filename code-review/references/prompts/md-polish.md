@@ -21,7 +21,7 @@ diff で追加・変更した Markdown の散文を writing-polish に通し、b
    - **本文を Skill の引数に直接書かない**。引数の中の `${...}` は Claude Code が展開するので、原文が別物になり file:line に戻せなくなる
 3. `Skill` tool で `writing-polish:writing-polish` を呼ぶ。引数は `<一時ファイルのパス> --embed`。元のパスが `.claude/adr/` か `.claude/designs/` の配下なら `--tone rfc` を足す（それ以外は付けず、writing-polish の判定に任せる）
    - **`--embed` を落とさない**。落とすと採否確認で止まる
-   - writing-polish の手順にある effort の分岐は **high として扱う**（この agent の中では実行時の effort が展開されない）。`--aggressive` は付けない
+   - writing-polish の手順にある effort の分岐は **high に固定する**（SKILL.md にある `printenv CLAUDE_EFFORT` で値を取る手順は行わない）。`--aggressive` は付けない
    - writing-polish にファイルを Edit させない（embed は結果を返すだけ。適用はオーケストレーターが Step 7 で行う）
    - 呼べない・失敗した・`[embed-mode: polish-only, no-prompt]` の行が戻りに無いときは、そのファイルを推敲せずに「推敲できなかったファイル」に数える。**推敲を自分で代わりにやらない**。1 ファイルも推敲できなかったときは、要約行の次の行に `該当なし` ではなく `推敲不能` と書く（オーケストレーターが失敗として扱う）
 4. 戻りの `変更点:` の各行（`[確実|任意](…)[カテゴリ] 原文 → 修正案（理由）`。先頭の `- ` は有っても無くてもよい）を取り出す。`POLISH_RESULT` の全文は使わない

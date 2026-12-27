@@ -4,7 +4,6 @@ description: >
   新機能をコードベース理解 → 設計 → 実装 → 検証まで 8 phase で一気通貫に進める。explorer/architect agent・BDD spec ゲート・静的オラクル・self-review 委譲を内蔵する。
   トリガー: 「機能開発」「新機能を実装」「この機能を作りたい」「実装計画を立てて」「設計から実装まで」「一気通貫で実装」「/feature-dev」
   引数: [機能の説明・Issue ID（省略可）]
-effort: high
 allowed-tools:
   - Bash
   - Read
@@ -37,6 +36,10 @@ You are helping a developer implement a new feature. Follow a systematic approac
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/session-context.sh"
 ```
 
+## 実行時の effort を控える（起動したら最初に 1 回）
+
+同じく足切りの判定より前に、Bash の `printenv CLAUDE_EFFORT` で実行時の effort を取り、値を控える。この SKILL.md と phase・references のファイルは Read で読むので、本文に effort の変数を書いても展開されない。以降の「実行時の effort」はどれもこの値を指し、取り直さない（途中で呼ぶ skill が effort を変えると、同じターンの残りは変わった後の値になる）。会話の要約などで控えた値が分からなくなったときだけ、取り直して控える（推測で決めない）。空のときは `medium` として扱う。ただし下の「止まらない条件」だけは、空を `medium` とみなさず、判定の直前にも値を取って比べる。
+
 ## 適用範囲（起動したらまずここで足切りする）
 
 このワークフローは **新機能を設計から作る**ためのもの。次に当てはまるなら設計までの phase（Phase 1〜4.8）を回さず、
@@ -59,7 +62,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/session-context.sh"
 
   > 🔀 **モデル切り替えポイント**: 実装を別のモデルで行う場合は、**この返信の前に**アプリのモデル選択で切り替えてください。切り替え先には上の方針だけが引き継がれるので、足りない判断があれば返信に書き足してください。このまま進める場合もそのまま返信で構いません。
 
-**止まらない条件**（この停止点と Phase 5 の承認で共通。2026-11-28 決定、2026-11-29 に現行世代の Opus に絞り Phase 5 を含めた / GitHub issue #588）: 実行中のメインモデルが**現行世代の Opus（またはそれより上位）**で、かつ effort が `medium` なら止まらない。effort は Bash の `printenv CLAUDE_EFFORT` で確かめる（この SKILL.md と phase ファイルは Read で読むので、本文に effort の変数を書いても展開されない）。前の世代の Opus・Opus 以外のモデル・effort が `medium` 以外か空のときは止まる。モデルの世代の見方は Phase 6 の停止点（phase-6.md）と同じ。当たる回は、上の「足切りしたこと」と「変更方針」を出し、モデル切り替えの案内は添えずに、ターンを終えずにそのまま下の実装の準備へ進む（利用者がずれに気づく手がかりは残す）。
+**止まらない条件**（この停止点と Phase 5 の承認で共通。2026-11-28 決定、2026-11-29 に現行世代の Opus に絞り Phase 5 を含めた / GitHub issue #588）: 実行中のメインモデルが**現行世代の Opus（またはそれより上位）**で、かつ effort が `medium` なら止まらない。effort は、起動したときに控えた値と、判定の直前に `printenv CLAUDE_EFFORT` で取った値の両方で見る（起動の後に利用者が effort を切り替えることがある。取った値で控えた値を上書きしない）。前の世代の Opus・Opus 以外のモデル・2 つの値のどちらかが `medium` 以外か空のときは止まる。モデルの世代の見方は Phase 6 の停止点（phase-6.md）と同じ。当たる回は、上の「足切りしたこと」と「変更方針」を出し、モデル切り替えの案内は添えずに、ターンを終えずにそのまま下の実装の準備へ進む（利用者がずれに気づく手がかりは残す）。
 
 返信で 8 phase を求められたら Phase 1 から回す（止まらずに進んだ回は、実装の途中か後に求められたら、実装済みの差分は残したまま Phase 1 から回す）。そうでなければ、実装に入る前に `${CLAUDE_PLUGIN_ROOT}/skills/feature-dev/references/phase-5.md` を Read し（Normal Mode の 2. の作業ファイルの clear と 4.、Phase 6 から戻る Fix Mode の制約はそこにある）、TodoWrite へ「実装（phase-5.md）/ Phase 5.3 / 5.5 / 6 / 6.7 / 6.9 / 7」を積む（足切りの回は phase の見出しを順に追わないので、こうして残りの検証を落とさない）。実装中に承認した方針を変えるときは、Phase 5 Normal Mode の 4. に従って止まる。
 
@@ -73,20 +76,20 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/session-context.sh"
 
 ## Effort Adaptation
 
-Current effort: `${CLAUDE_EFFORT}`. The exact agent count for each phase is determined at **Phase 1.7 (Triage)** based on feature characteristics × effort. See `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 5 for the upper-bound table.
+Use the runtime effort recorded at startup (「実行時の effort を控える」). The exact agent count for each phase is determined at **Phase 1.7 (Triage)** based on feature characteristics × effort. See `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 5 for the upper-bound table.
 
 Summary:
 - `low`: 4-phase compressed flow (Discovery → Design → Implementation → Smoke test). Explorer skipped, single architect.
 - `medium`: Light explorer (≤2), single architect.
-- `high` (default): Standard 8-phase flow with triage-driven counts (explorer ≤3, architect ≤2).
+- `high`: Standard 8-phase flow with triage-driven counts (explorer ≤3, architect ≤2).
 - `xhigh`: Multi-explorer (≤5), multi-architect (≤3).
 - `max`: Full upper bounds — explorer ≤6, architect ≤3.
 
-Phase 6 review composition is not decided here: self-review runs a fixed set (the wrapped built-in `/code-review`, plus the spec-compliance, comment-accuracy, and claude-md-compliance reviewers and the polish agents when their conditions hold) that does not follow `${CLAUDE_EFFORT}` (#655 / #691).
+Phase 6 review composition is not decided here: self-review runs a fixed set (the wrapped built-in `/code-review`, plus the spec-compliance, comment-accuracy, and claude-md-compliance reviewers and the polish agents when their conditions hold) that does not follow the runtime effort (#655 / #691).
 
 ## Cost×Precision Pipeline Principles (adopted / dropped)
 
-Of the 10 cost×precision principles, this workflow **adopts: 1 (funnel = Phase 1.7 triage gates expensive explorer/architect counts) / 3 (staged budget = `${CLAUDE_EFFORT}` → agent counts above) / 4 (model routing = explorer:sonnet / architect:opus / review delegated to code-review's routing) / 8 (external oracle + fail-closed = Phase 5.3 type/lint/test gate before LLM review, and Phase 6 fail-fast when code-review is not installed)**. **Dropped**: 2/10 (scoring lives in code-review:self-review, which Phase 6 delegates to), 5 (no unbounded iteration — the G-V fix loop has a fixed retry cap), 6 (evidence accumulation is failure-journal's role), 7 (adversarial verification is left to code-review — inside the built-in `/code-review` that self-review wraps — not duplicated here).
+Of the 10 cost×precision principles, this workflow **adopts: 1 (funnel = Phase 1.7 triage gates expensive explorer/architect counts) / 3 (staged budget = runtime effort → agent counts above) / 4 (model routing = explorer:sonnet / architect:opus / review delegated to code-review's routing) / 8 (external oracle + fail-closed = Phase 5.3 type/lint/test gate before LLM review, and Phase 6 fail-fast when code-review is not installed)**. **Dropped**: 2/10 (scoring lives in code-review:self-review, which Phase 6 delegates to), 5 (no unbounded iteration — the G-V fix loop has a fixed retry cap), 6 (evidence accumulation is failure-journal's role), 7 (adversarial verification is left to code-review — inside the built-in `/code-review` that self-review wraps — not duplicated here).
 
 ---
 

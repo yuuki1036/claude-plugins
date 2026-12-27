@@ -5,7 +5,6 @@ description: >
   （更新のみ）。Issue を新規に 1 件起こす操作は扱わない（issue-create の担当）。
   トリガー: 「/linear-maintain」「Linear同期」「Linearステータス同期」「プロジェクトdoc最新化」「プロジェクト整理」
   引数: [プロジェクトスラッグ（省略時は .claude/linear/ 配下の全スラッグ対象）]
-effort: medium
 allowed-tools:
   - mcp__linear__list_issues
   - mcp__linear__list_projects
@@ -37,9 +36,11 @@ Linear MCP と連携し、`.claude/linear/` 内のプロジェクト管理ファ
 
 ## 実行ポリシー（起動＝実行確定）
 
-このスキルは**起動した時点で実行確定**とみなす。実行可否やスキャンモードを起動時に問い直さない（AskUserQuestion で止まらない／ストレスフリー設計）。スキャン範囲は常に全対象（処理 1〜6。slug 指定時はそのチームのみ）とし、**走査深度のみ**実行時 effort = `${CLAUDE_EFFORT}` で調整する（下表）。結果は最終レポートにまとめて報告する。
+このスキルは**起動した時点で実行確定**とみなす。実行可否やスキャンモードを起動時に問い直さない（AskUserQuestion で止まらない／ストレスフリー設計）。スキャン範囲は常に全対象（処理 1〜6。slug 指定時はそのチームのみ）とし、**走査深度のみ**実行時の effort で調整する（下表）。結果は最終レポートにまとめて報告する。
 
 ### effort 適応（走査深度）
+
+実行時の effort は、Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない）。空なら `medium` として扱う。
 
 | effort | 走査深度 |
 |--------|---------|

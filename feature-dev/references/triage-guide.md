@@ -28,7 +28,7 @@ Phase 1.7 実行前に以下の情報を収集する:
 | `feature_dev_plan:` frontmatter | Issue ファイルから抽出（あれば） | 任意 |
 | CLAUDE.md | プロジェクトルートから読み込み | 存在する場合 |
 | プロジェクト特性シグナル | `package.json` 主要依存、ディレクトリ構造 | 存在する場合 |
-| 実行時 effort | `${CLAUDE_EFFORT}` | Yes |
+| 実行時の effort | 起動したときに控えた値（SKILL.md「実行時の effort を控える」） | Yes |
 
 ## 3. Stage 1: タイプ判定
 
@@ -108,13 +108,13 @@ Phase 4 で architect を起動する前に、メインコンテキストが con
 
 ## 5. Effort 適応
 
-実行時 effort = `${CLAUDE_EFFORT}` に応じて上限を調整する:
+実行時の effort に応じて上限を調整する:
 
 | effort | explorer 上限 | architect 上限 | 備考 |
 |---|---|---|---|
 | `low` | **0**（Phase 2 skip） | 1 | 速度優先。clarifying questions も最小化 |
 | `medium` | 2 | 1 | 軽量だが explorer は許可 |
-| `high`（既定） | 3 | 2 | 標準構成 |
+| `high` | 3 | 2 | 標準構成 |
 | `xhigh` | 5 | 3 | 多角的検証 |
 | `max` | 6 | 3 | 上限まで使い、深掘り優先 |
 
@@ -194,7 +194,7 @@ Phase 5 (Implementation) に自動差し戻して修正を試行する点は変�
 |---|---|---|
 | `low` | **0** | 自動 fix を行わない。BLOCKER と `CRITICAL && confidence ≥ 90` はユーザに即提示し判断を仰ぎ、それ以外は Phase 6 Step 4 の 6. でまとめて直す（速度・透明性優先） |
 | `medium` | 1 | 最大 1 回まで自動 fix 試行 |
-| `high`（既定） | 2 | 最大 2 回まで自動 fix |
+| `high` | 2 | 最大 2 回まで自動 fix |
 | `xhigh` | 3 | 最大 3 回まで自動 fix |
 | `max` | 3 | 最大 3 回（深掘り優先） |
 

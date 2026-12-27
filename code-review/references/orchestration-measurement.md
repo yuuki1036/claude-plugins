@@ -1,4 +1,4 @@
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @c18992bf -->
 <!-- SSOT: code-review/references/triage-guide.md#2.6 @c3c7fa1f -->
 <!-- SSOT: code-review/references/triage-guide.md#7 @76676fe3 -->
 # 計測と Event Bus publish（orchestration-guide 分冊）

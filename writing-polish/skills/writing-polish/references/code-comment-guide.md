@@ -76,9 +76,9 @@
 
 ## effort 連動
 
-`${CLAUDE_EFFORT}` に応じて深さを変える（`SKILL.md` の effort 分岐と一致させる）。
+`SKILL.md`「effort による深さの調整」で取った値に応じて深さを変える（分岐を一致させる）。
 
-- **low / medium**: 観点 A（発火条件を満たす明白な what 逐語訳の削除）＋明白な冗長のみ。確実分だけ。削除提案は `[任意][要確認]` を付すが、**presentation-guide の low/medium 抑制の例外として出す**（コメント削除が主目的で、抑制すると既定 effort で機能が空振りするため。`presentation-guide.md`「effort 連動」参照）。
+- **low / medium**: 観点 A（発火条件を満たす明白な what 逐語訳の削除）＋明白な冗長のみ。確実分だけ。削除提案は `[任意][要確認]` を付すが、**presentation-guide の low/medium 抑制の例外として出す**（コメント削除が主目的で、抑制すると low / medium の回に機能が空振りするため。`presentation-guide.md`「effort 連動」参照）。
 - **high / xhigh / max**: 観点 B の why 言い換え・凝縮、ブロックコメントの再構成まで。
 
 ## やってはいけない（コメント固有のアンチパターン）

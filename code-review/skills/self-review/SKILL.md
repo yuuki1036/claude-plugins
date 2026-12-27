@@ -5,7 +5,6 @@ description: >
   組み込みの指摘を severity×confidence マトリクスに写し、Issue・spec との食い違いは spec-compliance の reviewer が、CLAUDE.md が指す規約の文書との食い違いは claude-md-compliance の reviewer が見る。
   トリガー: 「セルフレビュー」「/self-review」「自分の変更を確認」「コミット前にチェック」
   引数: [base branch] [--staged] [--focus <観点>] [--exclude <観点1,観点2>] [--embed] (省略時は自動検出)
-effort: high
 allowed-tools:
   - Bash
   - Read
@@ -17,7 +16,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。「前提」の節の effort の説明（実行時の `${CLAUDE_EFFORT}` が体数と起動に効かず、agent の effort は high に固定すること）は orchestration-guide.md `## 5` の effort 設計意図を要約したもの。正本が変わったら「前提」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @c18992bf -->
 
 # Self Review
 
@@ -56,8 +55,7 @@ self-review は `dev-workflow:git-commit-helper`（Generator: 変更を生成・
 
 ## 前提
 
-- **実行時 `${CLAUDE_EFFORT}` は体数にも起動にも効かない**（2026-12-10 決定 / #655）。オーケストレーター本人の思考量にだけ効き、payload の `effort` に記録するだけ:
-  - **skill frontmatter の `effort`** — オーケストレーター（メインループ）の既定値。agent には効かない
+- **実行時の effort は体数にも起動にも効かない**（2026-12-10 決定 / #655）。オーケストレーター本人の思考量にだけ効き、payload の `effort` に記録するだけ:
   - 包む agent・仕様整合・コメント整合・規約整合の reviewer・推敲の agent の effort は spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない。正本: orchestration-guide.md `## 5`）。組み込みの effort は args の先頭の `high` で渡す
 
 ## 実行手順

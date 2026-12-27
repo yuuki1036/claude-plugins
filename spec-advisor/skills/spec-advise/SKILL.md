@@ -9,7 +9,6 @@ allowed-tools:
   - Bash
   - Read
   - Grep
-effort: medium
 ---
 
 # spec-advise — 設計・計画の spec ルーティング
@@ -28,7 +27,7 @@ effort: medium
 1. `references/routing-rubric.md` を Read する。
 2. **guard を先に適用**（ファネル第 1 段）: bugfix / typo / 設定変更 / 軽微 refactor / 影響が数行に閉じる / 既存 spec に沿うだけ → **提案せず終了**。
 3. **dormant 判定**（Bash・enabled-only）: グローバル + プロジェクトローカルの settings（`$HOME/.claude/settings.json`・`$CLAUDE_PROJECT_DIR/.claude/settings.json`・同 `settings.local.json`）を `grep -Eq '"<plugin>@[^"]*"[[:space:]]*:[[:space:]]*true'` で走査し、`bdd-spec` / `design-doc` / `adr-keeper` / `feature-dev` / `issue-workflow` の**有効**を確認する（`": false"` の無効化-but-インストール済みは除外＝#74 の誤検知回避。project-scoped 有効化も取りこぼさない）。有効な軸だけを提案候補にする。
-4. **effort 分岐**（`${CLAUDE_EFFORT}`）:
+4. **effort 分岐**: 実行時の effort は、Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない）。空なら `medium` として扱う。
    - `low` / `medium`: タスク説明のみで軸を判定。
    - `high` / `xhigh` / `max`: 関連 Issue / コードを Read・Grep で軽く確認し、影響範囲・複数コンポーネント波及・既存 spec の有無を裏取りしてから判定（over-suggestion 抑制の精度を上げる）。
 5. rubric の signal 表で軸を判定する（複数該当は組み合わせる）。
@@ -46,7 +45,7 @@ effort: medium
 
 ## 設計メモ（コスト×精度・モデルルーティング）
 
-- 採用原則: **#1 ファネル**（over-suggestion guard を先頭で安価に落とす）、**#10 確信度フィールド化**（迷い時のみ AskUserQuestion、断定で提案を押し付けない）、**#3 段階予算の縮小版**（`${CLAUDE_EFFORT}` で裏取りの深さを変える）。
+- 採用原則: **#1 ファネル**（over-suggestion guard を先頭で安価に落とす）、**#10 確信度フィールド化**（迷い時のみ AskUserQuestion、断定で提案を押し付けない）、**#3 段階予算の縮小版**（実行時の effort で裏取りの深さを変える）。
 - あえて捨てた原則: **#5 暴走ガード / #7 敵対的独立検証 / #8 外部オラクル fail-closed** — 単一の分類判断に多段検証は過剰。
 - モデルルーティング: 本 skill はエージェント fan-out を持たない単一分類判断のため適用外（メインループのモデルで実行する）。
 

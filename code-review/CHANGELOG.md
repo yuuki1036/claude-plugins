@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.13] - 2026-12-27
+
+### Changed
+
+- `review` と `self-review` の frontmatter から、同名の command があるため効いていなかった `effort: high` を外し、「既定値」とする説明も消した。レビューの動作は変わらない（GitHub issue #631）
+
+### Fixed
+
+- 決定系の文書を design-review に見させるとき、`--effort` に展開されない変数を渡していたのを直した。Bash の `printenv CLAUDE_EFFORT` で取った値を渡し、空なら `medium` を渡す。Markdown 推敲の agent には、writing-polish の `printenv` の手順を行わず `high` のまま進めるよう書いた（GitHub issue #631）
+
 ## [2.195.12] - 2026-12-27
 
 ### Changed

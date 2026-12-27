@@ -5,6 +5,16 @@
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に準拠し、
 [Semantic Versioning](https://semver.org/lang/ja/) に従う。
 
+## [0.13.2] - 2026-12-27
+
+### Changed
+
+- `structure-review` の frontmatter から、効いていなかった `effort: medium` を外した。動作は変わらない（GitHub issue #631）
+
+### Fixed
+
+- `writing-polish` の深さを決める実行時の effort を、Bash の `printenv CLAUDE_EFFORT` で取るようにした。これまでの本文の変数は、SKILL.md を Read で読む回には展開されず、値が渡っていなかった。空のときは `medium` として扱う。frontmatter の `effort` は、同名の command が先に使われて効いていなかったので外した（GitHub issue #631）
+
 ## [0.13.1] - 2026-12-20
 
 ### Fixed

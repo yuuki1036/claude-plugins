@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.54.9] - 2026-12-27
+
+### Changed
+
+- `worktree-gc` の frontmatter から `effort: medium` を外した。low / medium の回の動作は変わらない。high 以上の回は、low / medium 向けの省略（`--no-lsof`）の対象から外れ、xhigh / max の回は走査の深さも広がる（これまではどの回も `medium` に上書きされていた）（GitHub issue #631）
+
+### Fixed
+
+- `diagnose` と、`ui-verify` の verify モードの深さを決める実行時の effort を、Bash の `printenv CLAUDE_EFFORT` で取るようにした。これまでの本文の変数は、SKILL.md を Read で読む回には展開されず、値が渡っていなかった。空のときは `medium` として扱う。frontmatter の `effort` は、同名の command が先に使われて効いていなかったので外した（GitHub issue #631）
+
 ## [1.54.8] - 2026-12-27
 
 ### Changed

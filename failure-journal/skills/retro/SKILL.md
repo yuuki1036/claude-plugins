@@ -8,7 +8,6 @@ description: >
   閾値超え tag ごとに「AGENTS.md/CLAUDE.md・hook・skill のどれに反映すべきか」と「既存ガードレールでカバーできていない理由」を出力する。
   トリガー: 「retro」「振り返り集計」「再発パターン抽出」「failure 集計」
   「同じ失敗を何回踏んだ」「規約還流」「未起票の失敗を拾って」「/retro」
-effort: medium
 allowed-tools:
   - Read
   - Bash
@@ -81,14 +80,14 @@ log-failure は手動起票のため、**Claude が自己訂正した失敗は�
 > **自動 append は禁止。** precision 35% で誤起票すると journal が汚れ、閾値集計の信頼性を直接損なう。
 > append する `timestamp` はサルベージ実行時刻ではなく、**失敗が発生した transcript 上の時刻**を使う（窓集計の正確性のため）。
 
-### effort 適応（`${CLAUDE_EFFORT}`）
+### effort 適応
 
-走査と分類は effort で深さを変える。現在の effort は `${CLAUDE_EFFORT}`。
+走査と分類は effort で深さを変える。実行時の effort は、Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない）。空なら `medium` として扱う。
 
 | effort | 走査窓 | 分類 |
 |---|---|---|
 | low / medium | 集計窓を上限 7 日に縮める | 逐次分類のみ（Agent 並列化しない）。候補 30 件超なら上位のみ提示し、打ち切った件数を明示する |
-| high（既定） | 集計窓どおり（既定 30 日） | 候補 30 件超で Agent 並列分類 + tag 正規化 |
+| high | 集計窓どおり（既定 30 日） | 候補 30 件超で Agent 並列分類 + tag 正規化 |
 | xhigh / max | 集計窓どおり | 全件を Agent 並列分類。バッチを細かく割り、tag 正規化を独立コンテキストで実行する |
 
 > 分類の agent と、独立コンテキストで回す tag 正規化の agent は、どちらも model に `opus` を指定し、spawn ごとに effort も渡して起動する（親からの継承に任せない。分類は実行時の effort が `high` なら `high`・`xhigh` / `max` なら `xhigh`、tag 正規化は実行時の effort をそのまま）。理由と値の決め方は `references/transcript-salvage.md` の 3 と 3.5。

@@ -169,7 +169,7 @@ claude plugin install /path/to/claude-plugins/living-spec-workflow    # ロー�
 | コマンド | `/living-spec` | init / oq / oq list / decision / spec（`--freeze` / `--unfreeze`）/ status |
 | コマンド | `/living-spec-maintain` | 整合・鮮度の 8 段検証（`--spec` / `--all`） |
 | スキル | `living-spec` | living spec の作成・運用（CRUD 系） |
-| スキル | `living-spec-maintain` | 整合・鮮度の検証（深掘り系・`${CLAUDE_EFFORT}` 分岐あり） |
+| スキル | `living-spec-maintain` | 整合・鮮度の検証（深掘り系・effort 分岐あり） |
 | references | `living-spec/format-spec.md` | 対象ファイル特定・表スキーマ・確度ラベル・採番規約・パース正規表現の**正本** |
 | references | `living-spec/template.md` | scaffold テンプレ |
 | references | `living-spec-maintain/check-rules.md` | 段 1-8 の判定内容・severity・修正方針の**正本** |

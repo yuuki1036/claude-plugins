@@ -4,7 +4,6 @@ description: >
   living spec の整合と鮮度を 8 段のファネルで検証するスキル。表スキーマ・採番・OQ ⇔ Decision の双方向参照を機械判定し、死リンク・確度ラベルの塩漬けを検出する。通過したら last-validated を更新する。**収束率や open OQ を見るだけなら living-spec の status**（こちらは壊れていないかの検証）。
   トリガー: 「living spec の整合チェック」「living spec を点検」「OQ と Decision の参照が合ってるか」
   「確度ラベルの塩漬けを検出」「living spec の鮮度チェック」「living spec lint」「/living-spec-maintain」
-effort: medium
 allowed-tools:
   - AskUserQuestion
   - Bash
@@ -39,7 +38,7 @@ allowed-tools:
 
 **採用**
 - **1（ファネル）**: 段 1-7 の機械判定を先頭に置き、段 8 の LLM 判断は通過分にだけ当てる。段 1-3 が 1 件でも出たらファイルが壊れているので段 8 に進まない（壊れた表の意味を論じさせても無駄）
-- **3（段階予算）**: `${CLAUDE_EFFORT}` → 段 8 の実行有無と対象ファイル数
+- **3（段階予算）**: 実行時の effort → 段 8 の実行有無と対象ファイル数
 - **8（外部オラクル + fail-closed）**: 表パースが唯一のオラクル。パース不能なら Critical に倒す（「判定できなかった」を「問題なし」と報告しない）。ただし**段 4 のネットワーク不達には適用しない**（不達は死リンクの証拠にならない。オフラインで全リンクが Warning になる）
 
 **不採用**
@@ -56,7 +55,7 @@ allowed-tools:
    - 無くて Glob の結果が 1 件なら自動選択
    - **複数件**なら AskUserQuestion で選択（自動で推測しない）
    - **0 件**なら「living spec がありません。`/living-spec init <slug>` で作成してください」と報告して終了
-   - `--all` が指定された場合は Glob の結果**全件**を対象にする（`${CLAUDE_EFFORT}` 分岐は下記）
+   - `--all` が指定された場合は Glob の結果**全件**を対象にする（effort 分岐は下記）
 2. **doc-freshness の縮退判定**（未導入時に silent に不成立にしないため）。**enabled-only 判定**で、グローバル + プロジェクトローカルの settings を走査する:
    ```bash
    DOC_FRESHNESS=0
@@ -81,9 +80,11 @@ allowed-tools:
 
    失われるのはファイル単位の stale 検出だけで、living spec の中核価値は本スキル単体で成立する。**縮退していることは必ず明示する**（silent に不成立にしない）
 
-### `${CLAUDE_EFFORT}` 分岐
+### effort 分岐
 
-| 実行時 effort = `${CLAUDE_EFFORT}` | 構成 |
+実行時の effort は、Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない）。空なら `medium` として扱う。
+
+| effort | 構成 |
 |---|---|
 | `low` / `medium` | 段 1-7 の機械判定のみ。段 8 は skip |
 | `high` 以上 | 段 1-7 + **段 8（LLM 判断）** |
@@ -127,7 +128,7 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 
 ## Phase 3: LLM 判断（段 8）
 
-**実行条件**: `${CLAUDE_EFFORT}` が `high` 以上 **かつ** 段 1-3 の Critical が 0 件。
+**実行条件**: effort が `high` 以上 **かつ** 段 1-3 の Critical が 0 件。
 
 「## 現在地サマリ」の記述が、仕様表の確度・open OQ・Decision log の実態と食い違っていないかを読んで判断する（詳細は `check-rules.md` の段 8）。
 
@@ -173,7 +174,7 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
   1. label: 「更新する」 / description: 「`last-validated` を `<TODAY>` に更新する。doc-freshness の stale 判定がリセットされる<段 8 を skip した場合は「。段 8（現在地サマリのズレ）は未検証」を追記>」
   2. label: 「更新しない」 / description: 「点検結果だけ受け取る。`last-validated` は据え置く」
 
-> **`(Recommended)` を付けない**。`last-validated` は「人が内容を確認し問題ないと判断した日」で、判断するのは人。既定 effort（`medium`）では段 8（内容のズレを見る唯一の段）が skip されるので、機械が通したのは構造だけ。推奨を付けると「機械が OK と言った」に見える。
+> **`(Recommended)` を付けない**。`last-validated` は「人が内容を確認し問題ないと判断した日」で、判断するのは人。effort が `low` / `medium` の回は段 8（内容のズレを見る唯一の段）が skip されるので、機械が通したのは構造だけ。推奨を付けると「機械が OK と言った」に見える。
 
 承認されたら `date +%Y-%m-%d` で取得した日付を frontmatter の `last-validated` に Edit する。
 
@@ -186,7 +187,7 @@ frontmatter・セクション見出しの抽出に失敗したら、**その時�
 ## 処理フロー
 
 ```
-1. Phase 0: 対象特定（--spec / 自動 / --all）+ doc-freshness 縮退判定 + ${CLAUDE_EFFORT} 分岐
+1. Phase 0: 対象特定（--spec / 自動 / --all）+ doc-freshness 縮退判定 + effort 分岐
 2. Phase 1: 前処理（HTML コメント除去。失敗したら段 1 Critical で fail-closed）
 3. Phase 2: 機械判定 段 1-7（段 1-3 に Critical が出たら段 8 に進まない）
 4. Phase 3: 段 8 LLM 判断（high 以上 かつ Critical 0 件のときのみ）
