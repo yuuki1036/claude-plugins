@@ -7,7 +7,6 @@ description: |
   PR本文はユーザー承認を得てから作成する（人間確認必須）。
   Linear Issue連携: ブランチ名からIssue IDを抽出し、タイトル・説明とコメントを取得する。
   トリガー: ユーザーが「PR作って」「/pr-creator」「プルリクエスト作成」と言った時。
-effort: medium
 allowed-tools:
   - Bash
   - Read

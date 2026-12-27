@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.23.4] - 2026-12-25
+
+### Changed
+
+- `follow-up`・`issue-create`・`issue-maintain`・`knowledge`・`start` の frontmatter から `effort` を外した。同名の command が先に使われるので、この値は効いていなかった。動作は変わらない（GitHub issue #631）
+
 ## [1.23.3] - 2026-12-24
 
 ### Fixed
