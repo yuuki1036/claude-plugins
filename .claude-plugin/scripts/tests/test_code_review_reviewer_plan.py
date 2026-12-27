@@ -360,7 +360,6 @@ class PlanCliTest(ScriptTestBase):
             self.assertIn("FATAL", r.stderr, args)
 
     def test_unwritable_plan_file_still_prints_the_sources(self):
-        """plan ファイルを書けない回も検出の結果は出し、exit 1 で欠けたことを知らせる."""
         r = self.lib("--plan-file", str(self.root / "no-dir" / "p.json"), "--spec-source", "pr-issue:#1")
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("WARN", r.stderr)
@@ -379,6 +378,14 @@ class PlanCliTest(ScriptTestBase):
         self.assertFalse(path.exists())
         self.assertIn("WARN", r.stderr)
         self.assertIn("spec_source\tpr-issue\t#1\n", r.stdout)
+
+    def test_unencodable_path_leaves_no_plan_file(self):
+        path = self.root / "p.json"
+        script = PLUGIN / "scripts" / "lib" / "reviewer_plan.py"
+        r = subprocess.run([sys.executable, "-B", str(script), "--plan-file", str(path), "--spec", b"docs/\xff.md"],
+                           cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, env=self._env(), timeout=60)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertFalse(path.exists())
 
 
 class FrontmatterTest(unittest.TestCase):
