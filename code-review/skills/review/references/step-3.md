@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
-<!-- SSOT: code-review/references/orchestration-measurement.md#16 @80074d24 -->
+<!-- SSOT: code-review/references/orchestration-measurement.md#16 @f9db4e7a -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @1b6e6e1b -->
 ### 3. 構成の判定（モード・仕様ソース・コメント整合・規約整合・design-review・組み込みの args / メインコンテキスト）
 
@@ -22,7 +22,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --pr <PR番号> \
 
 - `--issue-id` は `## issue-ids` の ID ごとに 1 つ（PR の head / base のブランチ名から取った ID。plan は worktree の今のブランチ名からも取る）。`--pr` を渡せば plan が Step 1 の PR コンテキストから PR 本文を読み、本文が言及した仕様書を探す
 - 読むのは `spec_source` の行。plan を呼ぶと plan ファイルが残り、publish の `plan` の gap は立たない
-- exit 1 で `spec_source` の行が出ている回は、plan ファイルを書けなかっただけなので、出た行をそのまま使う（publish は `plan` の gap を立てる）。行が 1 つも出ていない回は検出の失敗で、「仕様ソースなし」と読まない。仕様整合を確かめられなかったと、stderr の理由を添えてレポートの「⚠️ 欠損観点」に書く
+- exit 1 で `spec_source` の行が出ている回は、plan ファイルを書けなかっただけなので、出た行をそのまま使う（publish は `plan` の gap を立てる）。行が 1 つも出ていない回は検出の失敗で、「仕様ソースなし」と読まない。仕様整合は起動せず、`missing_coverage` に `spec-compliance` を入れ、レポートの「⚠️ 欠損観点」に stderr の理由を書く
 - exit 2 は引数の誤り（理由は stderr）。直して呼び直す
 
 #### 3.3 起動の判定
@@ -30,7 +30,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-reviewers.sh" plan --pr <PR番号> \
 | agent | 起動する条件 | しない回に記録するもの |
 |---|---|---|
 | 組み込みを包む agent | 常に（`emergency` の回も） | — |
-| 仕様整合（spec-compliance） | `default` の回で、3.2 の `spec_source` が `none` でない | Step 7 の **仕様整合** の行 |
+| 仕様整合（spec-compliance） | `default` の回で、3.2 の `spec_source` の行があり、`none` でない | Step 7 の **仕様整合** の行 |
 | コメント整合（comment-accuracy） | `default` の回で、`## focus-signals` に `comment-accuracy` か `behavior-change` の行が 1 件以上あるか、`format-write` の行だけがあって、`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` の `### format-write だけの回の判定` で起動すると決めた。条件は観点判定表（`${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` `## 3` の comment-accuracy の行）と同じで、self-review の Step 2 の 2.2 とも同じ | `comment_accuracy.fired=false` と `skip_reason`（`no-signal` = シグナルが無いか、`format-write` の候補がどれも当たらない / `emergency` = `--emergency` の回。Step 2 のスクリプトが失敗した回は空のまま / Step 2）、Step 7 の **コメント整合** の行 |
 | 規約整合（claude-md-compliance） | `default` の回で、`## rule-docs` に `rule` か `unknown` の行があるとき、`${CLAUDE_PLUGIN_ROOT}/references/rule-docs-guide.md` を Read して 2・3 節で決める（`rule_docs=ok` でどちらの行も無い回は読まずに `no-rule-docs`）。`rule_docs=failed` の回は同 guide の 5 節 | `claude_md_compliance.fired=false` と `skip_reason`（`emergency` / `no-rule-docs` / `not-rules`。意味と順番は同 guide の 3 節）、Step 7 の **規約整合** の行 |
 

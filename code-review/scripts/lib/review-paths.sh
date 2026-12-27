@@ -264,8 +264,8 @@ review_path() {
     corelist) printf '%s/review-corelist-%s%s.txt' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
     # pastrev: 同じファイルを触った過去の merged PR のレビューコメント（`fetch-past-reviews.sh --save`）
     pastrev) printf '%s/review-pastrev-%s%s.md' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
-    # plan: `plan-reviewers.sh plan` が見つけた仕様ソース。publish がファイルの有無で plan を呼んだかを見る。
-    # triage-signals.sh が配る前に消し、publish が掃除する（前の回の plan が残ると、呼ばなかった回が呼んだ回に見える / GitHub issue #387）
+    # plan: `plan-reviewers.sh plan` が見つけた仕様ソース。publish がファイルの有無で plan を呼んだかを見るので、
+    # triage-signals.sh が配る前に消し、publish が掃除する（GitHub issue #387）
     plan)   printf '%s/review-plan-%s%s.json' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
     # priorfix: 前回の self-review の Step 7 で直した指摘（`prior-fixes.sh`）。**次のセッションの self-review が
     # 読む**ので、セッション id ではなく作業ツリーで鍵を作る（上の種別はどれもセッション内で使い切る / GitHub issue #298）

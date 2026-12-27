@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.195.6] - 2026-12-26
+## [2.195.7] - 2026-12-27
 
 ### Changed
 
@@ -11,8 +11,8 @@
 
 ### Fixed
 
-- plan ファイルの書き込みが途中で失敗すると、書きかけのファイルが残り、publish が `plan` の欠測を記録しなかったのを直した（GitHub issue #718）
-- plan が exit 1 で終わったときの扱い（仕様ソースの行が出ていればそのまま使い、出ていなければ検出の失敗として扱う）を、review と self-review の手順に書いた。retro が挙げる `plan` の欠測の理由には、plan の失敗も足した（GitHub issue #718）
+- plan ファイルの書き込みが途中で失敗すると（UTF-8 にできないパスを含む）、書きかけのファイルが残り、publish が `plan` の欠測を記録しなかったのを直した（GitHub issue #718）
+- plan が exit 1 で終わったときの扱い（仕様ソースの行が出ていればそのまま使い、出ていなければ検出の失敗として扱い、仕様整合を起動せず欠損観点に書く）を、review と self-review の手順に書いた。retro が挙げる `plan` の欠測の理由には、plan の失敗も足した（GitHub issue #718）
 
 ### Removed
 

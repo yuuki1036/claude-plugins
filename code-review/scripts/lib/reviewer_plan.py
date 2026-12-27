@@ -216,7 +216,7 @@ def _plan(ns):
     try:
         with open(ns.plan_file, "w", encoding="utf-8") as f:
             json.dump({"spec_sources": sources, "spec_missing": missing}, f, ensure_ascii=False)  # mutation-ok: 妥当な Unicode 文字列なら、エスケープの有無によらず読み戻した値は同じ
-    except OSError as e:
+    except (OSError, UnicodeError) as e:
         # publish はファイルの有無だけを見るので、書きかけを残さない
         with contextlib.suppress(OSError):
             os.remove(ns.plan_file)
