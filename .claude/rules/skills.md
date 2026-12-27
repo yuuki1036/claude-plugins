@@ -18,7 +18,7 @@ paths:
   - 効くのは、同名の command が無い skill を skill の名前で呼んだときだけ。同名か別名の command から呼ぶと command の frontmatter が使われ、SKILL.md の側は効かない
   - `${CLAUDE_EFFORT}` と Bash の環境変数 `CLAUDE_EFFORT` は上書き後の値になる。そのため、同名の command が無い skill の frontmatter に effort を書くと、skill の名前で呼んだ回の分岐はいつもその値の側に入る
   - 上書きは、呼んだ skill の手順が終わっても残る。後から呼ぶ skill が自分の effort を持たなければ、同じターンの `CLAUDE_EFFORT` は先に呼んだ skill の値のまま
-  - Read で読む SKILL.md と `references/` の `${CLAUDE_EFFORT}` は展開されない。実行時の値は、手順の最初に Bash の `printenv CLAUDE_EFFORT` で取るか、command の本文に `${CLAUDE_EFFORT}` を書いて渡す。前者は effort に対応しないモデルでは空になる（公式 docs）
+  - Read で読む SKILL.md と `references/` の `${CLAUDE_EFFORT}` は展開されない。実行時の値は、手順の最初に Bash の `printenv CLAUDE_EFFORT` で取るか、command の本文に `${CLAUDE_EFFORT}` を書いて渡す。前者は effort に対応しないモデルでは空になる（公式 docs）ので、空なら `medium` として扱う。承認を待たずに進むかの判定だけは、空を `medium` とみなさず止まる（#631）
 - 別の手順の途中から呼ばれうる skill（コミット・記録・検査など）の frontmatter には effort を書かない。呼び出し元の後の手順まで effort が変わる。書いてよいのは、単独で使い、終わればターンも終わる skill で、深さを固定したいときだけ。同名の command があれば command の側だけに書き（SKILL.md の側は効かない）、SKILL.md を Read させる別名の command なら両方に書く（2026-12-25 決定 / #631）
 - メイン会話から起動した Agent は常に background で走り、結果は完了通知で届く（CC 2.1.302+。`run_in_background: false` でも変わらない）。fanout して待つスキルでは、その wave の全 agent の結果が届くまで次のフェーズへ進まず、全 Agent call を同じメッセージでまとめて出す。`run_in_background` は書かない（効かないうえ、引数に持たない環境がある）。根拠は `code-review/references/orchestration-guide.md` `## 0`（#95 / #347）
 - 別のスキルの手順の途中から `Skill` で呼ばれうる skill には、報告で終わる箇所と早期終了・中止の箇所に「報告の後も同じターンのまま呼び出し元の次の手順へ進む」と書く。呼び出し元と同じ会話で動くので、報告だけ書いて止まると呼び出し元の残りの手順が実行されない。後続の手順の前提が崩れる回（コミットできなかった回の push など）は、進まないと書く。機械検査は無い（埋め込み用の引数の有無では、抜けていた箇所を捕まえられなかった）ので、呼び出し元の手順を読んで確かめる（GitHub issue #715）
