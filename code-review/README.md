@@ -227,7 +227,9 @@ self-review の Step 7 で直した修正を回し直さないまま push する
 
 - Step 7 の `prior-fixes.sh after-fix` が、回し直すべきか（`next=`）を記録に残す。次の self-review の Step 1 が見直しの開始を記録する
 - `git push` の前の PreToolUse hook（`hooks/scripts/unreviewed-fix-guard.sh`）が `prior-fixes.sh push-check` を呼び、回し直すべきなのに見直しが始まっていなければ push を止めて、`--since=<tree>` を付けた回し直しを案内する
-- 同じ作業ツリーのまま push をもう一度実行すれば通す。回し直しの上限に達した回（`next=stop`）・記録が無い回・判定できない回・`--dry-run`・ブランチを消すだけの push は止めない
+- 案内に出るファイル数と行数には、レビューの後に取り込んだ main の変更を入れない（衝突を直した行は入る）。main の分を見分けられない回は、main の変更も数えて判定する（GitHub issue #804）
+- 同じ作業ツリーのまま push をもう一度実行すれば通す。止めた後に main を衝突なしで取り込んだだけのときも通す。回し直しの上限に達した回（`next=stop`）・記録が無い回・別のブランチに残した記録しか無い回（下の項）・作業ツリーを読めないか記録を書けない回・`--dry-run`・ブランチを消すだけの push は止めない
+- 別のブランチに残した記録は、修正を持ち越していれば使う。修正を持ったままブランチを切った回・改名した回・cherry-pick した回は止める。持ち越したかを決められない回も止める。既知の限界は `references/prior-fixes-guide.md` の 5 節（GitHub issue #804）
 - `timeout 120 git push`・`cd <dir> && git push`・`env X=1 git push`・`/usr/bin/git push` のように、前に何か付いた push も止める
 - 既知の限界: `bash -c "git push"`・`eval "git push"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した push は止めない。`out="$(git push)"` のように、二重引用符の中やバッククォートで実行する push と、`cd "$DIR" && git push`・`git -C "$DIR" push` のように push 先が変数やコマンド置換で決まる push も止めない（GitHub issue #647）
 
