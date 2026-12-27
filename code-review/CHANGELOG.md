@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.7] - 2026-12-27
+
+### Fixed
+
+- 見直していない修正の push を止める hook（`unreviewed-fix-guard.sh`）が、レビューの後に取り込んだ main の変更まで数えていたのを直した（GitHub issue #804）。衝突を直した行は数える。main の分を見分けられない回は、今までどおり全部を数えて判定する
+- 同じ hook が、1 回止めた修正を、main を衝突なしで取り込んだだけの次の push でまた止めていたのを直した（GitHub issue #804）
+- 同じ hook が、同じ作業ツリーの別のブランチに残した記録と比べて止めていたのを直した。修正を持ち越した回（修正を持ったままブランチを切った・cherry-pick した など）は止める（GitHub issue #804）
+
 ## [2.195.6] - 2026-12-26
 
 ### Changed
