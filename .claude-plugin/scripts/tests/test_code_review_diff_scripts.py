@@ -400,7 +400,7 @@ class TriageStaleFileTest(DiffScriptTestBase):
 
 
 class TriageReviewedTreeTest(DiffScriptTestBase):
-    """self-review が size ファイルに書く `reviewed_tree`（commit の後の照合に使う / GitHub issue #429）.
+    """self-review が size ファイルに書く `reviewed_tree`（作業中の帯がレビューの後の変更を見るのに使う / GitHub issue #429）.
 
     diff と同じ範囲の tree であること: 通常は追跡しているファイルの作業ツリー（未追跡を含まない）、
     `--staged` は index。期待値は実装（一時 index の `add -u`）と別の手順（`read-tree` とパスを名指しの `add`）で作る。

@@ -12,7 +12,7 @@ review / self-review SKILL.md の各フェーズから参照される実行詳�
 
 | ファイル | 内容 | 読むタイミング |
 |---|---|---|
-| **orchestration-guide.md**（本ファイル） | `## 0` skill 差分 / `## 1` HEAD SHA 注入 / `## 3.5` ファイル経由渡し / `## 4` AGENTS.md / `## 5` reviewer 起動 / `## 8` 観点カバレッジ検算 | **常時**（実行手順の冒頭で 1 回） |
+| **orchestration-guide.md**（本ファイル） | `## 0` skill 差分 / `## 1` HEAD SHA 注入 / `## 3.5` ファイル経由渡し / `## 4` AGENTS.md / `## 5` reviewer 起動 | **常時**（実行手順の冒頭で 1 回） |
 | `design-notes/orchestration-dynamic-rounds.md` | `## 6` Round 2（起動しない）/ `## 7` meta-reviewer / `## 9` 冷や読み skeptic / `## 10` 反証レイヤー | **実行時には読まない**（旧版の手順。review-retro.sh・publish-review-event.sh が旧版の記録を判定する根拠） |
 | `orchestration-measurement.md` | `## 13` publish 先固定 / `## 13.1` `TS_FILE` パス / `## 14` 区間分割計測 / `## 16` payload 契約 / `## 17` トークン計測 / `## 18` 振り返り集計 / `## 19` 重複検出 | **publish 手前**（review 締めフロー 4 / self-review Step 6.4）。`## 17` は publish と独立で任意、`## 19` だけは重複検出（Step 2.4 / 1.4）の背景を引くときに読む |
 | `orchestration-optional-flows.md` | `## 2` Issue 必読 / `## 11` Vault 照合 / `## 12` 訂正の伝播前ガード / `## 15` embed mode JSON | 各フローの適用条件を満たしたときだけ |
@@ -247,33 +247,3 @@ git show "origin/<base>:<path>" || git show "<base>:<path>"
 **なぜオーケストレーター側にも要るか**: reviewer は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md`「severity を付ける前に: base 状態の確認」で縛られているが、**冷や読み skeptic はこの規約を継承していない**（旧版の skeptic のプロンプトが `reviewer-common.md` を参照したのは worktree セットアップと出力フォーマットの 2 点だけ。skeptic は GitHub issue #712 で外した）。実測（issue #124）では skeptic が「0 行取込でグリッドが全消えするのは本 diff 由来の退行」と主張し、オーケストレーターがそれを支持してユーザーに伝えたあと、反証レイヤーが `refuted`(axis: pre-existing) で覆した — **`git show <base>:<file>` 1 コマンドで決まる事実**だった。
 
 **影響の非対称**: 反証レイヤーは BLOCKER / CRITICAL（と high-risk surface の緩和帯）の指摘がある回にしか走らないので、**MAJOR だけの回では誰も検算せず誤帰属がそのまま報告される**。本検算は指摘の重さに依存しない決定的な手順なので、その穴を塞ぐ位置にある。
-
-## 8. 観点カバレッジ検算（起動前検算 + 事後突合）
-
-### 8a. 起動前検算（review Step 3.3・self-review Step 2.3 / 構成テーブル確定前）
-
-reviewer を起動する **前** に、Stage 1 の判定結果を機械的に検算する。
-
-**対象**:
-
-- review: Stage 0 で `default-mode` に確定した回は、下の手順 1〜4 をすべて行う。それ以外のモードの回は手順 1・2 だけを行い、下の「非 default-mode の回」に従う
-- self-review: 毎回（モードを持たない）。ただし delta が空で構成を plan で決めない回（self-review Step 2.2）は検算しない。`--focus` / `--exclude` を指定した回は、指定した範囲の観点だけを検算する
-
-**手順**:
-
-1. `triage-guide.md` の「reviewer の観点判定」表の各条件を、実際の diff シグナル（変更ファイルパス・diff 内文字列）に対して **メインコンテキストで再評価** する
-2. **「条件を満たすのに構成に入っていない focus」** を検出する（例: `migrations/` 変更があるのに migration 不在、`.tsx` 変更があるのに ui-quality 不在、`package.json` 変更があるのに dependency 不在）
-3. 検出した focus を **plan の `--activated` に足して `plan-reviewers.sh plan` を引き直す**。足し方の規則:
-   - spec-compliance は `--activated` に足さない（plan が仕様ソースから決める）。仕様ソースは、knowledge と PR に紐づく Issue を `--spec-source`、仕様ファイルを `--spec` で plan に渡す
-   - テーブルに直接書き足さない。上限に収まるか・どの体に束ねるか・落とすならその理由は plan が決める
-   - plan が落とした観点は `missing_coverage` に識別子 `<focus>` を記録し、**根拠の diff シグナルと plan の理由はレポート本文へ**書く
-4. 確定したテーブルを **`plan-reviewers.sh check` に流してから起動する**（GitHub issue #351）。check は保存した plan と突き合わせ、上限超過・最小保証の欠落・仕様ソースがあるのに spec-compliance の単独の行が無い・単独維持の観点の束ね・落とした理由の食い違いなどを exit 1 で止める。**上限を超えたか・spec-compliance が欠けたかを自分で判定しない** — 同じ LLM が数えて同じ LLM が検算すると、数え違いがそのまま通る（#351 では high の上限 6 を 5 と数え、spec-compliance を落とした構成を本節が止めなかった）
-
-**非 default-mode の回（review のみ）**: Stage 0 で `default-mode` 以外（`--emergency` / `doc-review-mode` / `dba-mode` / `supply-chain-mode` / `skip-mode`）に確定した回は、モードの推奨構成が観点判定表より優先する。**構成を決めるためには plan も check も呼ばず、構成も足さない**（spec-compliance を起動するモードが仕様ソースを得るために plan を呼ぶのは別。構成の行は読まない。review の Step 3.2・orchestration-optional-flows.md `## 2` / GitHub issue #389・#535）。手順 1・2 だけを検算し、検出した focus は `missing_coverage` に識別子 `<focus>` だけを記録する（**mode による意図的な縮退である旨はレポート本文へ**）
-
-### 8b. 事後突合（review Phase 5.7・self-review Phase 4.7 / logging のみ・agent 追加起動なし）
-
-スコアリング直前に、8a で確定した構成テーブルと **実際に起動・完走した focus** をメインコンテキストで突合し、差分（未起動・失敗・非レビュー出力で欠損した focus）を `missing_coverage` に追記する（self-review で Markdown 推敲 agent を起動して結果が欠けた回は `md-polish`。`md-polish-guide.md` の 3 節）。**本フェーズで agent は追加起動しない**（観点漏れの検出は 8a へ前倒し済み。目的はレポートの「欠損観点」セクションを確定させること）。`## 5` の部分失敗耐性による記録と重複してよい（dedup してレポートに出す）
-
-> **失敗 reviewer の補完起動は v2.39.0 で廃止した**（直列 wave 削減とのトレードオフ）。失敗 focus は `missing_coverage` として欠損観点セクションに必ず明示され、必要ならユーザーが再実行を指示する。auto-retry（`## 5` の出力形式検証）は形式不正のみが対象でハード失敗は救わない — **この差は仕様であり見落としではない**。→ 経緯: `design-notes/orchestration-rationale.md`
-

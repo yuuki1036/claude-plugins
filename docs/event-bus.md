@@ -13,7 +13,6 @@ Claude Code の hook を Pub/Sub の Message Bus として使うための規約�
 | `commit:created` | git commit 成功（PostToolUse Bash matcher で検知） | **dev-workflow**（実装済） | **issue-workflow:issue-maintain**（実装済） |
 | `review:completed` | code-review Step 7（レポート出力後） | **code-review**（実装済） | **issue-workflow:issue-maintain**（実装済） |
 | `failure:logged` | 再発しうる失敗を journal に記録 | **failure-journal**（実装済） | **issue-workflow:retrospective**（実装済） |
-| `commit:receipt_checked` | git commit の後に、commit した内容を直近の self-review でレビューした内容と照合（記録だけ） | **code-review**（実装済） | -（`code-review/scripts/receipt-report.sh` で集計） |
 
 ### 責務の要点（詳細は下の「Publisher の責務」「Subscriber の責務」）
 
@@ -45,7 +44,7 @@ event_bus_clear
 ## Publisher の責務
 
 - 自プラグインから `event_bus_publish` を呼ぶ。**呼び出し元は hook とは限らない**（GitHub issue #185）:
-  現在の 6 publisher のうち hook は 3 つで、残りは skill（`failure-journal:log-failure`）・
+  現在の 5 publisher のうち hook は 2 つで、残りは skill（`failure-journal:log-failure`）・
   command（`feature-dev`）・同梱スクリプト（`code-review/scripts/publish-review-event.sh`）
 - payload は最小限の JSON（issue_id / file path / 識別子のみ。本文は含めない）
 - 副作用がある場合は payload に冪等性キーを含める
