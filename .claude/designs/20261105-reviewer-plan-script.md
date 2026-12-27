@@ -14,6 +14,8 @@ tags: [code-review, self-review, review, triage, reviewer-plan, spec-compliance]
 
 # reviewer 構成を script で決めて起動前に検算する（#351）
 
+> **2026-12-25 追記**: 構成の決定と `check` は GitHub issue #718 で削除した。残っているのは仕様ソースの検出だけ。今の挙動は `code-review/scripts/lib/reviewer_plan.py` の冒頭を読む。
+
 ## TL;DR
 
 reviewer の構成（実効上限・単独で起動する観点・束ね・落とした観点とその理由）を、オーケストレーターが triage-guide を読んで数えるのをやめ、`code-review/scripts/plan-reviewers.sh plan` に決めさせる。起動前検算（orchestration-guide `### 8a`）では、確定したテーブルを `plan-reviewers.sh check` に流し、規則に反すれば exit 1 で止める。仕様ソースの有無は script が自分で検出し、spec-compliance を LLM の自己申告で決めない。
