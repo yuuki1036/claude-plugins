@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.195.11] - 2026-12-27
+
+### Changed
+
+- `rule_links.py` と `rules_for_paths.py` の、境界の値になりえない比較の 2 行に、変異テストの対象から外す印と理由を足した。動作は変わらない（GitHub issue #803）
+
 ## [2.195.10] - 2026-12-27
 
 ### Fixed

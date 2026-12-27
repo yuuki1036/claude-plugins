@@ -86,6 +86,13 @@ class TestRunRecordTest(unittest.TestCase):
         (self.root / ".claude" / "settings.json").write_text("{}\n")
         self.assertNotEqual(self.tree(), before, "設定やルールなど、状態でないファイルは数える")
 
+    def test_tree_counts_an_untracked_file_of_exactly_the_limit(self):
+        """数えないのは 10 MB を超えたファイルだけで、ちょうど 10 MB なら数える."""
+        before = self.tree()
+        with (self.root / "data.bin").open("wb") as f:
+            f.truncate(10_000_000)
+        self.assertNotEqual(self.tree(), before)
+
     def test_tree_removes_what_a_killed_run_left(self):
         old, new = (self.out.parent / f"claude-test-run.{s}" for s in ("aaaaaa", "bbbbbb"))
         for d in (old, new):
@@ -140,7 +147,9 @@ class TestRunRecordTest(unittest.TestCase):
         for args in ((), ("x",), ("tree", "x"), ("record", "b", "t", "ok", "vitest", ""), ("record", "b", "t", "pass"),
                      ("record", "b", "t", "pass", "vitest")):
             with self.subTest(args=args):
-                self.assertEqual(self.run_script(*args).returncode, 2)
+                r = self.run_script(*args)
+                self.assertEqual((r.returncode, r.stdout), (2, ""))
+                self.assertRegex(r.stderr, r"\AFATAL: .+\n\Z", "何が足りないかを stderr で伝える")
         self.git("checkout", "-q", "--detach")
         self.assertEqual(self.run_script("tree").returncode, 1)
         self.assertFalse(self.out.exists())

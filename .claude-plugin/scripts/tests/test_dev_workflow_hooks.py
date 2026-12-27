@@ -311,6 +311,37 @@ class OnCommitTest(HookTestCase):
             self.assertIn("already published", res.stderr)
             self.assertEqual(len(self._events(main)), 1)
 
+    def test_only_the_first_new_commit_is_published(self):
+        """2 つの作業ツリーに続けて commit した回は、先の commit を出す。後ろの commit が失敗していても変わらない."""
+        with TempGitRepo() as main:
+            repo = TempGitRepo.at(main)
+            repo.commit("init", committed_at="2020-01-01T00:00:00")
+            wt, stale = (main.parent / (main.name + s) for s in ("-wt", "-stale"))
+            for path in (wt, stale):
+                self.addCleanup(shutil.rmtree, path, True)
+            repo.git("worktree", "add", "-q", "-b", "stale", str(stale))
+            sha = repo.commit("feat: 先", filename="a.txt")
+            repo.git("worktree", "add", "-q", "-b", "wt", str(wt))
+            TempGitRepo.at(wt).commit("fix: 後", filename="b.txt")
+            for name, second in (("どちらも新しい", wt), ("後ろは作られていない", stale)):
+                with self.subTest(name):
+                    shutil.rmtree(main / ".claude", True)
+                    cmd = f"git -C {main} commit -m a; git -C {second} commit -m b"
+                    res = self.run_hook(self.bash_payload(cmd, cwd=str(main)), cwd=main)
+                    self.assertEqual([(e["payload"]["sha"], e["payload"]["type"]) for e in self._events(main)],
+                                     [(sha, "feat")], res.stderr)
+
+    def test_without_a_project_dir_the_event_is_written_where_the_commit_was_made(self):
+        """CLAUDE_PROJECT_DIR が無い環境では、hook が動いた dir でなく commit した repo に、その commit の中身で書く."""
+        with TempGitRepo() as here, TempGitRepo() as other:
+            TempGitRepo.at(here).commit("init", committed_at="2020-01-01T00:00:00")
+            sha = TempGitRepo.at(other).commit("feat: a")
+            res = self.run_hook(self.bash_payload(f"git -C {other} commit -m x", cwd=str(here)), cwd=here,
+                                env_extra={"CLAUDE_PROJECT_DIR": ""})
+            self.assertEqual([e["payload"] for e in self._events(other)],
+                             [{"sha": sha, "type": "feat", "files": 1}], res.stderr)
+            self.assertEqual(self._events(here), [])
+
     def test_undecidable_directory_falls_back_to_the_input_cwd(self):
         """読み取れない dir が混じる回と、後ろの cd で cwd が動いた回は、入力の cwd を見る（GitHub issue #791）."""
         with TempGitRepo() as main, TempGitRepo() as other:
@@ -596,6 +627,22 @@ class UiVerifyGateTest(HookTestCase):
             for cmd in ("git push", "ls", 'echo "git commit"'):
                 with self.subTest(cmd=cmd):
                     self.assertSilent(self.run_hook(self.bash_payload(cmd), cwd=root))
+
+    def test_silent_outside_a_repository(self):
+        """repo でない dir での commit は失敗するので、そこに未確認の印が残っていても促さない."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mark = root / ".claude"
+            mark.mkdir()
+            (mark / ".ui-verify-enabled").touch()
+            (mark / ".ui-verify-pending").write_text("unverified\n2026-08-17T00:00:00Z\n")
+            (root / "a.tsx").touch()
+            res = self.run_hook(self.bash_payload("git commit -m x", cwd=tmp), cwd=root)
+            self.assertSilent(res)
+            self.assertIn("not in this repository", res.stderr)
+            # 同じ印でも、repo になれば促す
+            TempGitRepo.at(root).git("init", "-q")
+            self.assertFired(self.run_hook(self.bash_payload("git commit -m x", cwd=tmp), cwd=root), "ui-verify")
 
     def test_dash_c_reads_the_mark_where_the_hook_runs(self):
         """印は書く側と同じく hook の作業ディレクトリのものを見る。別の repo への commit では黙る（GitHub issue #791）."""
@@ -1078,6 +1125,25 @@ class SkillRouteDetectorTest(unittest.TestCase):
                                          input=json.dumps({"transcript_path": str(transcript)}),
                                          capture_output=True, text=True, timeout=60, env={**os.environ, "PATH": path})
                     self.assertEqual((res.returncode, res.stdout, res.stderr), (0, expected, ""))
+
+    def test_a_creation_beside_a_dry_run_is_a_created_pr(self):
+        """同じコマンドの --dry-run は PR を作らないが、並んだ本番の作成まで無かったことにしない."""
+        human, skill = CommitRouteCheckTest.human, CommitRouteCheckTest.skill
+        for command, expected in (("gh pr create --dry-run && gh pr create", "bypassed\n"),
+                                  ("gh pr create --dry-run", "")):
+            entries = [human("PR 作って"), skill("dev-workflow:pr-creator"),
+                       {"message": {"content": [
+                           {"type": "tool_use", "id": "c", "name": "Bash", "input": {"command": command}}]}},
+                       {"message": {"content": [
+                           {"type": "tool_result", "tool_use_id": "c", "content": "https://github.com/o/r/pull/3"}]}},
+                       human("短くして"), human("OK")]
+            with self.subTest(command), tempfile.TemporaryDirectory() as tmp:
+                transcript = Path(tmp) / "t.jsonl"
+                transcript.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in entries))
+                res = subprocess.run([sys.executable, str(self.SCRIPT), "pr"],
+                                     input=json.dumps({"transcript_path": str(transcript)}),
+                                     capture_output=True, text=True, timeout=60)
+                self.assertEqual((res.returncode, res.stdout, res.stderr), (0, expected, ""))
 
 
 class PrCreateCheckTest(HookTestCase):
