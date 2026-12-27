@@ -94,6 +94,7 @@ issue-workflow の軽量フローと feature-dev は、コミットの前に sel
 - `DOC_SYNC_FIXED=` が 1 以上 → 直した文書とコメントを今回のコミットに含める（ドキュメントのコミットとして分ける。2. の分割判定に従う）。報告に「doc-sync の文書修正は self-review を通していない」と 1 行添える
 - `DOC_SYNC_RESULT=findings` → 残った指摘（「実装を直す」・doc-checks の検出）を示し、このままコミットするかを通常のメッセージで聞いてターンを終える
 - `clean` / `skipped` → 結果を 1 行添えて先へ進む
+- `DOC_SYNC_UNCHECKED=` が 1 以上 → どの結果でも「doc-sync: 挙動 X 件は未確認」と 1 行添える（`clean` は見た範囲に指摘が無いという意味。行が無い古い版なら何もしない）
 - doc-sync の起動に失敗したら、理由を 1 行伝えて先へ進む
 
 先へ進むときは、1. の `git status` / `git diff` / `git diff --cached` を取り直してから 2. へ進む（doc-sync の修正で差分が変わっている）。

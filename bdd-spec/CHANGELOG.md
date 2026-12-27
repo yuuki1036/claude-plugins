@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.4.4] - 2026-12-25
+
+### Changed
+
+- `evaluate-spec` は、effort によらず全 5 観点を評価する。以前は `medium` の回に粒度など、意味の判断が要る項目を飛ばしていた。`xhigh` 以上だけの追加の評価は廃止した（GitHub issue #631）
+
+### Fixed
+
+- `evaluate-spec` を skill の名前で呼んだ後、呼び出し元の手順まで effort が `medium` に変わる問題を修正した。frontmatter の `effort` を外した（GitHub issue #631）
+
 ## [0.4.3] - 2026-12-25
 
 ### Fixed

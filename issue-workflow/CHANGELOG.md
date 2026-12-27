@@ -2,6 +2,13 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.23.5] - 2026-12-25
+
+### Changed
+
+- `doc-sync` の範囲を effort によらず固定した。diff から挙げる挙動は 10 件まで、探す先は変更か Issue が触れた文書と、検索に当たった文書とする（以前の `medium` と同じ）。10 件は、既定値や条件など文書に書かれやすい変更から選ぶ。セッションと Issue で決めたことは、件数によらず全件を見る。見なかった件数は `DOC_SYNC_UNCHECKED=` に出し、軽量フローと `issue-maintain` が報告と更新履歴に添える。`xhigh` 以上での探索 agent の起動は廃止した（GitHub issue #631）
+- `init` と `dashboard` の SKILL.md から、効いていなかった `effort: low` を外した。動作は変わらない（GitHub issue #631）
+
 ## [1.23.4] - 2026-12-25
 
 ### Changed
