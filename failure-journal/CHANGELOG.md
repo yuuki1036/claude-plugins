@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.14.3] - 2026-12-27
+
+### Changed
+
+- `session-start-init.sh` のコメントから、注入をやめた spec-advisor への言及を外した（GitHub issue #801）。挙動は変わらない
+
 ## [0.14.2] - 2026-12-25
 
 ### Changed

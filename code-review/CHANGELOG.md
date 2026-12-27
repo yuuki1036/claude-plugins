@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.195.9] - 2026-12-27
+## [2.195.12] - 2026-12-27
 
 ### Changed
 
@@ -10,6 +10,20 @@
 - orchestration-guide の「`HEAD 検証:` の行が無い reviewer は 1 回だけ起動し直してよい」を外し、review の Step 4（起動し直さずに記録する）に合わせた（GitHub issue #718）
 - self-review の Step 3 に、起動する agent が 0 体の回の締め方（打点・直し残しの確認・payload の値）を書いた（GitHub issue #718）
 - `review:completed` のうち、旧版の回でだけ値が変わるキーの説明を、orchestration-measurement の「#712 より前の版だけに出るキー」にまとめた（GitHub issue #718）。キーと語彙は変わらない
+
+## [2.195.11] - 2026-12-27
+
+### Changed
+
+- `rule_links.py` と `rules_for_paths.py` の、境界の値になりえない比較の 2 行に、変異テストの対象から外す印と理由を足した。動作は変わらない（GitHub issue #803）
+
+## [2.195.10] - 2026-12-27
+
+### Fixed
+
+- 見直していない修正の push を止める hook（`unreviewed-fix-guard.sh`）が、レビューの後に取り込んだ main の変更まで数えていたのを直した（GitHub issue #804）。衝突を直した行は数える。main の分を見分けられない回は、今までどおり全部を数えて判定する
+- 同じ hook が、1 回止めた修正を、main を衝突なしで取り込んだだけの次の push でまた止めていたのを直した（GitHub issue #804）
+- 同じ hook が、同じ作業ツリーの別のブランチに残した記録と比べて止めていたのを直した。修正を持ち越した回（修正を持ったままブランチを切った・cherry-pick した など）は止める（GitHub issue #804）
 
 ## [2.195.8] - 2026-12-27
 

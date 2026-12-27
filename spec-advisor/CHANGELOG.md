@@ -2,6 +2,14 @@
 
 spec-advisor の変更履歴。[Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) 形式、[SemVer](https://semver.org/lang/ja/) に従う。
 
+## [0.2.0] - 2026-12-26
+
+### Removed
+
+- セッションの始めの注入（SessionStart hook の `inject-advisor-rule.sh` と `rules/advisor-rule.md`）をやめた（GitHub issue #801）。
+  毎回 481 字（969 バイト）を入れていたが、開発機 1 台に残る、注入のある 579 会話のうち、それに沿って設計文書を勧めた発言は 3 件だった。
+  語の一致で探して目で確かめた数なので、漏れはありうる。`/spec-advise` と自然文での起動は今までどおり使える
+
 ## [0.1.10] - 2026-12-05
 
 ### Fixed
