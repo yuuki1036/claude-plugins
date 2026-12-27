@@ -1051,6 +1051,223 @@ class UsageMerge(Base):
         self.assertIn("| 6 |  | 2 |", (self.out / "summary.md").read_text(encoding="utf-8"))
 
 
+def hook_row(atype, event="PreToolUse", ts="2026-11-01T00:00:00Z", row=None, **att):
+    """失敗の記録の 1 行。種類ごとに違う欄は、会話の記録にあった形を各テストが渡す."""
+    return {"type": "attachment", "timestamp": ts, "attachment": {"type": atype, "hookEvent": event, **att}, **(row or {})}
+
+
+class HookFailures(Base):
+    NOT_FOUND = ("Failed to run: Plugin directory does not exist: /Users/someone/.claude/plugins/cache/yuuki1036-claude-plugins/{0}/1.0.0 "
+                 "({0}@{1} — run /plugin to reinstall)")
+    PLUGIN_COMMAND = "bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/"
+    PROJECT_COMMAND = "bash ${CLAUDE_PROJECT_DIR}/.claude-plugin/scripts/auto-quality-check.sh"
+    KINDS = ("not_found", "python_error", "unexpected", "cancelled_timeout", "cancelled", "cancelled_unknown", "other")
+
+    def failures(self, rows, *args):
+        self.write([*rows, human("作業して")])
+        return self.summary(*args)["hook_failures"]
+
+    def expect(self, **kinds):
+        """どの種類のキーも必ずある（0 件と、数えていない古い集計を見分けるため）."""
+        return {k: kinds.get(k, {}) for k in self.KINDS}
+
+    def test_each_kind_is_told_apart(self):
+        got = self.failures([
+            hook_row("hook_non_blocking_error", stderr=self.NOT_FOUND.format("dev-workflow", "inline"), exitCode=1),
+            hook_row("hook_non_blocking_error", event="Stop", exitCode=1, command="command hook 2",
+                     stderr="Failed with non-blocking status code: Traceback"),
+            hook_row("hook_success", exitCode=0, command="command hook 14",
+                     stderr="[guardrail-protect:gh-ref-guard:Unexpected] exit 1 at line 47\n"),
+            hook_row("hook_cancelled", event="Stop", command="command hook 1", timedOut=True),
+            hook_row("hook_cancelled", event="Stop", command="command hook 1", timedOut=False),
+            hook_row("hook_cancelled", event="PostToolUse"),
+            hook_row("hook_non_blocking_error", stderr="command not found", exitCode=127),
+            hook_row("hook_error_of_a_future_version", event="Stop"),
+        ])
+        self.assertEqual(got, self.expect(
+            not_found={"dev-workflow": {"PreToolUse": 1}}, python_error={"(unattributed)": {"Stop": 1}},
+            unexpected={"guardrail-protect": {"PreToolUse": 1}}, cancelled_timeout={"(unattributed)": {"Stop": 1}},
+            cancelled={"(unattributed)": {"Stop": 1}}, cancelled_unknown={"(unattributed)": {"PostToolUse": 1}},
+            other={"(unattributed)": {"PreToolUse": 1, "Stop": 1}}))
+
+    def test_a_row_matching_two_kinds_is_counted_once(self):
+        got = self.failures([
+            hook_row("hook_success", exitCode=0, stderr="Traceback\n[guardrail-protect:zsh-trap-guard:Unexpected] exit 1\n"),
+            hook_row("hook_non_blocking_error", stderr="Traceback\n" + self.NOT_FOUND.format("code-review", "yuuki1036-claude-plugins")),
+        ])
+        self.assertEqual(got, self.expect(unexpected={"guardrail-protect": {"PreToolUse": 1}},
+                                          not_found={"code-review": {"PreToolUse": 1}}))
+
+    def test_hooks_that_did_not_fail_are_not_counted(self):
+        got = self.failures([
+            hook_row("hook_success", stderr="", exitCode=0),
+            hook_row("hook_success", stderr="[dev-workflow:push-reminder:Validation] not a push\n", exitCode=0),
+            # 検出したテストの失敗を stderr に出した回（hook 自身は落ちていない）
+            hook_row("hook_success", event="Stop", exitCode=0, command=self.PROJECT_COMMAND,
+                     stderr="[unit-tests] Traceback (most recent call last):\n  '[a:b:Unexpected] exit 1' not found\n"),
+            hook_row("hook_blocking_error", stderr="だめ"),
+            hook_row("hook_system_message", content="Traceback [a:b:Unexpected]"),
+            hook_row("hook_additional_context", content=["run /plugin to reinstall"]),
+            {"type": "attachment", "timestamp": "2026-11-01T00:00:00Z", "attachment": {"type": "read_error"}},
+            assistant(say("Traceback\n[a:b:Unexpected] run /plugin to reinstall")),
+        ])
+        self.assertEqual(got, self.expect())
+        md = (self.out / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| Python の例外 | 0 |", md)
+
+    def test_project_hooks_and_unattributable_rows_stay_apart(self):
+        got = self.failures([
+            hook_row("hook_cancelled", event="Stop", timedOut=True, command=self.PROJECT_COMMAND),
+            hook_row("hook_success", event="Stop", exitCode=0, command=self.PROJECT_COMMAND,
+                     stderr="[auto-quality-check:Unexpected] exit 1 at line 9\n"),
+            hook_row("hook_cancelled", timedOut=True, command=self.PLUGIN_COMMAND + "public-leak-guard.sh"),
+            # 複数のプラグインが同じ command を持つので、持ち主を決められない
+            hook_row("hook_cancelled", event="SessionStart", timedOut=True, command=self.PLUGIN_COMMAND + "check-deps.sh"),
+            hook_row("hook_cancelled", event="Stop", timedOut=True, command="command hook 1"),
+        ])
+        self.assertEqual(got, self.expect(
+            cancelled_timeout={"(project)": {"Stop": 1}, "guardrail-protect": {"PreToolUse": 1},
+                               "(unattributed)": {"SessionStart": 1, "Stop": 1}},
+            unexpected={"(project)": {"Stop": 1}}))
+
+    def test_project_dir_is_recognized_in_every_spelling(self):
+        got = self.failures([
+            hook_row("hook_cancelled", timedOut=True, command=f'"{var}"/.claude/hooks/x.sh')
+            for var in ("$CLAUDE_PROJECT_DIR", "${CLAUDE_PROJECT_DIR}", "${CLAUDE_PROJECT_DIR:-.}")
+        ] + [hook_row("hook_cancelled", timedOut=True, command="$CLAUDE_PROJECT_DIRECTORY/x.sh")])
+        self.assertEqual(got["cancelled_timeout"], {"(project)": {"PreToolUse": 3}, "(unattributed)": {"PreToolUse": 1}})
+
+    def test_same_plugin_name_in_another_marketplace_is_not_ours(self):
+        inline = self.NOT_FOUND.format("code-review", "inline")
+        got = self.failures([
+            hook_row("hook_non_blocking_error", stderr=self.NOT_FOUND.format("code-review", "other-market")),
+            hook_row("hook_non_blocking_error", stderr=inline.replace("yuuki1036-claude-plugins", "someone")),
+            hook_row("hook_non_blocking_error", stderr=inline),
+        ])
+        self.assertEqual(got["not_found"], {"(other)": {"PreToolUse": 2}, "code-review": {"PreToolUse": 1}})
+
+    def test_unexpected_line_names(self):
+        """1 語の名前はプラグイン名のことがある。command の hook に合わない名前の行は数えない."""
+        plugin = self.PLUGIN_COMMAND + "public-leak-guard.sh"
+        got = self.failures([
+            hook_row("hook_success", command="command hook 3", stderr="[guardrail-protect:Unexpected] public-leak-guard: x\n"),
+            hook_row("hook_success", command="command hook 3", stderr="[some-hook:Unexpected] exit 1\n"),
+            hook_row("hook_success", command=plugin, stderr="[a:b:Unexpected] x\n[guardrail-protect:Unexpected] y\n"),
+            hook_row("hook_success", command=plugin, stderr="[dev-workflow:commit-route-check:Unexpected] x\n"),
+            hook_row("hook_success", command=self.PROJECT_COMMAND, stderr="[dev-workflow:commit-route-check:Unexpected] x\n"),
+            hook_row("hook_success", command=self.PROJECT_COMMAND, stderr="[some-hook:Unexpected] x\n"),
+            hook_row("hook_success", command="$CLAUDE_PROJECT_DIR/.claude/hooks/lint.sh", stderr="[some-repo:lint:Unexpected] x\n"),
+            # スクリプト名の一部だけの名前
+            hook_row("hook_success", command=self.PROJECT_COMMAND, stderr="[check:Unexpected] x\n[a:sh:Unexpected] y\n"),
+        ])
+        self.assertEqual(got, self.expect(unexpected={
+            "guardrail-protect": {"PreToolUse": 2}, "(unattributed)": {"PreToolUse": 1}, "(project)": {"PreToolUse": 1}}))
+
+    def test_other_shapes_of_the_unexpected_line(self):
+        plugin = self.PLUGIN_COMMAND + "public-leak-guard.sh"
+        got = self.failures([
+            hook_row("hook_success", command="command hook 3", stderr="[dev-workflow:pr-create-check] Unexpected: x\n"),
+            hook_row("hook_success", command=plugin, stderr="[public-leak-guard:Unexpected] x\n"),
+            hook_row("hook_success", command=plugin, stderr="[unknown:Unexpected] x\n"),
+            hook_row("hook_success", command=plugin, stderr="[other-hook:Unexpected] x\n"),
+            hook_row("hook_non_blocking_error", command="command hook 3", stderr="Traceback\n[code-review:x:Unexpected] y\n"),
+        ])
+        self.assertEqual(got, self.expect(
+            unexpected={"dev-workflow": {"PreToolUse": 1}, "guardrail-protect": {"PreToolUse": 2}},
+            python_error={"code-review": {"PreToolUse": 1}}))
+
+    def test_not_found_without_a_plugin_name_falls_back_to_the_command(self):
+        got = self.failures([hook_row("hook_non_blocking_error", command=self.PLUGIN_COMMAND + "public-leak-guard.sh",
+                                      stderr="Plugin directory does not exist: run /plugin to reinstall\n")])
+        self.assertEqual(got["not_found"], {"guardrail-protect": {"PreToolUse": 1}})
+
+    def test_another_plugins_command_with_project_dir_is_not_a_project_hook(self):
+        got = self.failures([hook_row("hook_cancelled", timedOut=True,
+                                      command="${CLAUDE_PLUGIN_ROOT}/x.sh ${CLAUDE_PROJECT_DIR}")])
+        self.assertEqual(got["cancelled_timeout"], {"(unattributed)": {"PreToolUse": 1}})
+
+    def test_stderr_command_and_outside_plugin_names_are_not_written(self):
+        self.write([
+            hook_row("hook_non_blocking_error", stderr=self.NOT_FOUND.format("work-plugin", "work-market")),
+            hook_row("hook_non_blocking_error", stderr="Traceback secret-body", command="bash /work/secret-command.sh"),
+            human("作業して"),
+        ])
+        s = self.summary()
+        self.assertEqual(s["hook_failures"]["not_found"], {"(other)": {"PreToolUse": 1}})
+        written = "".join(p.read_text(encoding="utf-8") for p in self.out.iterdir())
+        for word in ("work-plugin", "work-market", "secret-body", "secret-command"):
+            self.assertNotIn(word, written)
+        named = self.summary("--names")["hook_failures"]
+        self.assertEqual(named["not_found"], {"work-plugin@work-market": {"PreToolUse": 1}})
+
+    def test_copied_rows_rows_out_of_the_window_and_sidechains_are_not_counted(self):
+        row = hook_row("hook_cancelled", timedOut=True, row={"uuid": "u1"})
+        self.write([row, human("作業して")], session="a")
+        self.write([row, hook_row("hook_cancelled", timedOut=True, ts="2026-10-01T00:00:00Z"),
+                    hook_row("hook_cancelled", timedOut=True, row={"isSidechain": True}), human("作業して")], session="b")
+        self.assertEqual(self.summary("--since", "2026-10-15")["hook_failures"],
+                         self.expect(cancelled_timeout={"(unattributed)": {"PreToolUse": 1}}))
+
+    def test_table_shows_totals_and_plugins(self):
+        self.failures([
+            hook_row("hook_cancelled", event="Stop", timedOut=True, command=self.PROJECT_COMMAND),
+            hook_row("hook_cancelled", event="Stop", timedOut=True, command=self.PROJECT_COMMAND),
+            hook_row("hook_cancelled", event="PreToolUse", timedOut=True, command="command hook 1"),
+        ])
+        md = (self.out / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| 取り消し（時間切れ） | 3 |", md)
+        self.assertIn("| 種類 | プラグイン | PreToolUse | Stop | 合計 |", md)
+        self.assertIn("| 取り消し（時間切れ） | (project) | 0 | 2 | 2 |", md)
+
+
+class HookFailuresMerge(Base):
+    run_machine = Merge.run_machine
+
+    def machines(self):
+        """失敗 1 件の集計と、そこから失敗の欄を除いた古い版の集計."""
+        new = self.run_machine([hook_row("hook_cancelled", timedOut=True), human("作業して")], "m1")
+        data = json.loads(new.read_text(encoding="utf-8"))
+        del data["hook_failures"]
+        old = Path(self.tmp.name) / "old.json"
+        old.write_text(json.dumps(data), encoding="utf-8")
+        return new, old
+
+    def merge(self, *paths):
+        p = self.run_script("--merge", *map(str, paths))
+        return p.stderr, json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+
+    def test_counts_add_up_by_kind_plugin_and_event(self):
+        new, _ = self.machines()
+        stderr, s = self.merge(new, new)
+        self.assertEqual(s["hook_failures"]["cancelled_timeout"], {"(unattributed)": {"PreToolUse": 2}})
+        self.assertEqual(s["hook_failures"]["unexpected"], {})
+        self.assertNotIn("hook_failures", stderr)
+
+    def test_a_kind_this_version_does_not_know_is_shown(self):
+        new, _ = self.machines()
+        data = json.loads(new.read_text(encoding="utf-8"))
+        data["hook_failures"]["future_kind"] = {"code-review": {"Stop": 4}}
+        new.write_text(json.dumps(data), encoding="utf-8")
+        self.merge(new, new)
+        md = (self.out / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| future_kind | 8 |", md)
+        self.assertIn("| future_kind | code-review | 0 | 8 | 8 |", md)
+
+    def test_a_machine_that_did_not_count_failures_is_named(self):
+        new, old = self.machines()
+        stderr, s = self.merge(new, old)
+        self.assertIn("2 番目の summary に hook_failures が無い", stderr)
+        self.assertNotIn("skill_routes", stderr)
+        self.assertEqual(s["hook_failures"]["cancelled_timeout"], {"(unattributed)": {"PreToolUse": 1}})
+
+    def test_no_machine_counted_failures_leaves_the_section_out(self):
+        _, old = self.machines()
+        stderr, s = self.merge(old, old)
+        self.assertNotIn("hook_failures", s)
+        self.assertNotIn("hook_failures", stderr)
+        self.assertNotIn("hook の失敗", (self.out / "summary.md").read_text(encoding="utf-8"))
+
+
 class Procedures(Base):
     def write(self, rows, **kw):
         """bash / auto_merge / call が返す [呼び出しの行, 結果の行] を並べ直して書く."""
@@ -1494,7 +1711,7 @@ class HookCommands(unittest.TestCase):
             git("clone", "-q", "--depth", "1", f"file://{src}", str(dst), cwd=d)
             with mock.patch.dict(os.environ, env, clear=True):
                 self.assertIsNone(mod.shallow_warning(src))
-                self.assertIn("浅い clone", mod.shallow_warning(dst) or "")
+                self.assertIn("hook の注入と失敗の持ち主", mod.shallow_warning(dst) or "")
 
 
 if __name__ == "__main__":
