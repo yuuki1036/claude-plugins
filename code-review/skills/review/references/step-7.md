@@ -99,7 +99,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark t2 --pr <PR番号>
 
 0. **head と会話の取り直し（必須）**: 締めフロー 1 の前に、closing-flow-guide `## 0` に従って `refresh-pr-head.sh` で PR の head と会話を取り直し、Step 1 の後に増えたコミット・コメントと、解消済みの可能性がある re-flag の指摘を利用者に示す（締めの応答待ちの間に著者が直しを push しても、直った指摘を re-flag と報告しないため / GitHub issue #608）。3 でドラフトを書く前にももう一度通す。Step 1 の `headRefOid` は書き換えない（子 agent の HEAD 検証と `head_verified` は Step 1 の値との突き合わせのまま）。`--emergency` でも通す
 
-   **0 の後: 決定系 doc の design-review 委譲**（Step 3 で起動すると決めた回だけ）: 先に次の打点を打ち、`Skill` tool で `design-doc:design-review` を `--path <path> --embed --effort ${CLAUDE_EFFORT}` で doc ごとに呼ぶ。戻りは「🧭 決定の品質」の節として出す（PR の worktree の中で呼ぶ）。出したら 1 の前に、0 の `## files` と doc のパスを突き合わせ、変わっていれば「直っている可能性」を添える（closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」）。Step 6 のスコアリングには入れない。呼び方・失敗の扱い・節の書式の正本は `design-review-guide.md` の 2〜4 節。締めフロー 1 より前に置くのは、利用者が決定の質の指摘を見てから精査とドラフトを決められるようにするため（GitHub issue #607）
+   **0 の後: 決定系 doc の design-review 委譲**（Step 3 で起動すると決めた回だけ）: 先に次の打点を打ち、`Skill` tool で `design-doc:design-review` を `--path <path> --embed --effort <実行時の effort>` で doc ごとに呼ぶ。戻りは「🧭 決定の品質」の節として出す（PR の worktree の中で呼ぶ）。出したら 1 の前に、0 の `## files` と doc のパスを突き合わせ、変わっていれば「直っている可能性」を添える（closing-flow-guide の「決定の品質の指摘（D 番号）の扱い」）。Step 6 のスコアリングには入れない。呼び方・失敗の扱い・節の書式の正本は `design-review-guide.md` の 2〜4 節。締めフロー 1 より前に置くのは、利用者が決定の質の指摘を見てから精査とドラフトを決められるようにするため（GitHub issue #607）
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" mark ext --pr <PR番号>

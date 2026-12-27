@@ -2,6 +2,12 @@
 
 spec-advisor の変更履歴。[Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) 形式、[SemVer](https://semver.org/lang/ja/) に従う。
 
+## [0.2.1] - 2026-12-27
+
+### Fixed
+
+- `spec-advise` の深さを決める実行時の effort を、Bash の `printenv CLAUDE_EFFORT` で取るようにした。これまでの本文の変数は、SKILL.md を Read で読む回には展開されず、値が渡っていなかった。空のときは `medium` として扱う。frontmatter の `effort` は、同名の command が先に使われて効いていなかったので外した（GitHub issue #631）
+
 ## [0.2.0] - 2026-12-26
 
 ### Removed

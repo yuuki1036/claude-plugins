@@ -7,7 +7,7 @@
 `/feature-dev` コマンド、または「機能開発」「新機能を実装」「実装計画を立てて」等の自然言語から起動する
 8 phase のワークフロー（command と skill の同名ペア。本体は `skills/feature-dev/SKILL.md` で、phase ごとの手順は `skills/feature-dev/references/phase-<番号>.md`）。いきなりコードを書き始めるのではなく、コードベース理解 → 要件の grill → アーキテクチャ設計 → 実装 → runtime 検証 → 品質レビューの順で進めることで、既存コードに馴染む設計を作る。
 
-各 phase は `${CLAUDE_EFFORT}`（実行時 effort）と feature の特性に応じて動的に構成される。Phase 1.7 のトリアージが explorer / architect の体数と focus を決め（Phase 6 のレビューの構成は code-review の self-review が持つ）、低 effort では phase を圧縮し、高 effort では多角的に検証する。
+各 phase は実行時の effort と feature の特性に応じて動的に構成される。Phase 1.7 のトリアージが explorer / architect の体数と focus を決める（Phase 6 のレビューの構成は code-review の self-review が持つ）。低 effort では phase を圧縮し、高 effort では多角的に検証する。
 
 ## Philosophy
 
@@ -89,7 +89,7 @@ MCP ツール `search_knowledge`（server `knowledge-vault`）、または外部
 
 ### Phase 1.7: Triage（動的エージェント構成決定）
 
-feature の特性（種別・スコープ・リスク因子）× `${CLAUDE_EFFORT}` を分析し、後続 phase で起動する explorer / architect の体数・focus を決める。Phase 6 のレビューの構成はここでは決めず、self-review に任せる。メインコンテキストで実行し（Agent tool は使わない）、構成テーブルを出力する。後続 phase はこのテーブルを直接参照する。
+feature の特性（種別・スコープ・リスク因子）× 実行時の effort を分析し、後続 phase で起動する explorer / architect の体数・focus を決める。Phase 6 のレビューの構成はここでは決めず、self-review に任せる。メインコンテキストで実行し（Agent tool は使わない）、構成テーブルを出力する。後続 phase はこのテーブルを直接参照する。
 
 最小保証: architect ≥ 1、explorer は 0 可（Issue context 完備時）。
 

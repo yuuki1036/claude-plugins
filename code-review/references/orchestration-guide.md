@@ -149,7 +149,7 @@ HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid 2>/dev/null)
 
 ### effort 設計意図
 
-包む agent・仕様整合・コメント整合・規約整合の reviewer・推敲の agent の effort は **`high` に固定する**（2026-12-10 決定 / #655）。実行時 `${CLAUDE_EFFORT}` には連動させない。どれも frontmatter を持たない起動なので、**spawn ごとに `high` を渡す**（main と別のモデルで動く sub は session の effort を継がない / CC 2.1.317・GitHub issue #483）。オーケストレーター（skill frontmatter）も `high`。実行時 effort はオーケストレーター本人の思考量にだけ効き、payload の `effort` には記録だけが残る。
+包む agent・仕様整合・コメント整合・規約整合の reviewer・推敲の agent の effort は **`high` に固定する**（2026-12-10 決定 / #655）。実行時の effort には連動させない。どれも frontmatter を持たない起動なので、**spawn ごとに `high` を渡す**（main と別のモデルで動く sub は session の effort を継がない / CC 2.1.317・GitHub issue #483）。オーケストレーターは effort を固定せず、セッションの effort で動く。実行時の effort が効くのはオーケストレーター本人の思考量だけで、payload の `effort` には記録だけが残る。
 
 **起動するかと体数は、effort でも規模でも変えない。** 条件は各 skill の Step ファイル（review の `skills/review/references/step-3.md`・self-review の `skills/self-review/references/step-2.md`）が持つ。
 

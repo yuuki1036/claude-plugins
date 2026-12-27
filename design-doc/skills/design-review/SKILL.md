@@ -8,7 +8,6 @@ description: >
   （このスキルは設計文書の事前レビューに専念する）。
   トリガー: 「設計レビュー」「設計書をレビュー」「design review」「design doc をレビュー」
   「設計案の穴を見つけて」「実装前にレビュー」「/design-review」
-effort: medium
 allowed-tools:
   - Read
   - Glob
@@ -40,7 +39,7 @@ allowed-tools:
 
 ## コスト×精度パイプライン設計（採用/不採用）
 
-コスト×精度の 10 原則のうち **採用: 2（2 軸スコア化 = severity × confidence、confidence < 50 は自動除外）/ 3（段階予算 = `${CLAUDE_EFFORT}` → 視点数・反証の有無）/ 4（モデルルーティング = design-reviewer:opus 明示）/ 7（敵対的独立検証 = Phase 4.5 で発見者の推論を渡さない独立 verifier が 支持/反証/保留 を判定）/ 10（確信度フィールド化 = findings に confidence 必須）**。**捨てた**: 1（ファネル）は対象が単一 doc で絞り込み不要、5（暴走ガード）は反復を持たない単発レビューのため不要、6（証拠ラダー）/ 8（外部オラクル）は静的文書レビューに機械判定オラクルが存在しないため（コード裏取りは Grep/Read の事実確認で代替）。
+コスト×精度の 10 原則のうち **採用: 2（2 軸スコア化 = severity × confidence、confidence < 50 は自動除外）/ 3（段階予算 = 実行時の effort → 視点数・反証の有無）/ 4（モデルルーティング = design-reviewer:opus 明示）/ 7（敵対的独立検証 = Phase 4.5 で発見者の推論を渡さない独立 verifier が 支持/反証/保留 を判定）/ 10（確信度フィールド化 = findings に confidence 必須）**。**捨てた**: 1（ファネル）は対象が単一 doc で絞り込み不要、5（暴走ガード）は反復を持たない単発レビューのため不要、6（証拠ラダー）/ 8（外部オラクル）は静的文書レビューに機械判定オラクルが存在しないため（コード裏取りは Grep/Read の事実確認で代替）。
 
 ---
 
@@ -71,16 +70,17 @@ allowed-tools:
 
 ## Phase 2: 視点トリアージ
 
-`references/review-perspectives.md` の effort 別構成表に従う:
+実行時の effort は、Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない）。空なら `medium` として扱う。`--embed` の回は取らず、`--effort` の値を使う（省略時は `high`）。Phase 3 と Phase 4.5 も同じ値で決める。
 
-| 実行時 effort = `${CLAUDE_EFFORT}` | 構成 |
+構成は `references/review-perspectives.md` の effort 別構成表に従う:
+
+| effort | 構成 |
 |---|---|
 | `low` / `medium` | agent なし。メインコンテキストで minimal + risk を順次適用 |
 | `high` | design-reviewer agent ×3 並列（minimal / pragmatic / risk） |
 | `xhigh` / `max` | design-reviewer agent ×4 並列（全視点） |
 
 - `--focus <視点>` 指定時は effort に関わらずその視点のみ
-- `--embed` の回は表の effort に `--effort` の値を使う（省略時は `high`）。Phase 4.5 の実行条件も同じ値で決める
 - agent 構成を 1 行でユーザーに表示してから実行する（例: 「effort=high: minimal / pragmatic / risk の 3 視点で並列レビューします」）
 
 ## Phase 3: レビュー実行
@@ -125,7 +125,7 @@ allowed-tools:
 
 **Goal**: 集約後の findings（特に BLOCKER / MAJOR）を、レビュー視点とは別の独立 agent に**反証**させ、過剰指摘（偽陽性）を落とす。設計レビューは偽陽性コストが高い（ユーザーが不要な再設計に引きずられる）ため、コスト×精度の原則 7（敵対的独立検証）を適用する。
 
-**実行条件（effort 傾斜）**: `${CLAUDE_EFFORT}` が `high` 以上のときのみ実行。`low` / `medium` は skip（コスト優先）。BLOCKER / MAJOR の finding が 1 件も無ければ skip。
+**実行条件（effort 傾斜）**: Phase 2 で決めた effort が `high` 以上のときのみ実行。`low` / `medium` は skip（コスト優先）。BLOCKER / MAJOR の finding が 1 件も無ければ skip。
 
 **手順**:
 
@@ -183,7 +183,7 @@ status 更新（draft → approved）はユーザーが判断する。BLOCKER �
 ```
 1. Phase 0: 対象 doc 特定（id / --path / 自動選択 / 0 件案内）
 2. Phase 1: doc + 関連成果物（spec / ADR / Issue）読み込み
-3. Phase 2: 視点トリアージ（${CLAUDE_EFFORT} / --focus）
+3. Phase 2: 視点トリアージ（effort / --focus）
 4. Phase 3: レビュー実行（agent 並列 or メインコンテキスト）
 5. Phase 4: findings 集約（dedup → confidence フィルタ → severity × セクション表）
 6. Phase 4.5: 反証（high 以上・BLOCKER/MAJOR を独立 agent で敵対的検証）

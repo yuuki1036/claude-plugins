@@ -4,7 +4,7 @@
 <!-- SSOT: code-review/references/orchestration-guide.md#1 @fc0a0ac8 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#4 @f2c5add8 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @c18992bf -->
 ### 4. 一括発行（組み込みを包む agent + 仕様整合 + コメント整合 + 規約整合）
 
 **プロンプトテンプレートは Read しない。パスを渡して agent 自身に読ませる**（orchestration-guide.md `## 3.5`）。**パスは `${CLAUDE_PLUGIN_ROOT}` の部分だけをプラグインの実パス（この SKILL.md を Read したパスの `skills/` より手前）に置き換え、`/references/prompts/...` 以降は下に書いたまま渡す**（agent の Read は変数を展開しない。`references/` を省いて短く書き直すと agent が最初の Read に失敗し、プロンプト探しに往復を使う — #282）。

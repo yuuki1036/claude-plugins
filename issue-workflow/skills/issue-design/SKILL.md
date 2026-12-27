@@ -3,7 +3,6 @@ name: issue-design
 description: >
   Issue documentation の書き方ガイド。9 セクションテンプレと設計判断ルール（決定 vs open の境界、方向性マーカー、確定タイミング明示）に沿って Issue 本文を設計・構造化・リライトする。
   トリガー: 「Issue 設計」「Issueの書き方」「Issueを設計し直す」「Issueリライト」「設計判断どう書く」「決定とopenの仕分け」「9セクション設計」「/issue-design」
-effort: medium
 allowed-tools:
   - Read
   - Write
@@ -118,7 +117,7 @@ Issue documentation pattern の規範を提供し、Issue 本文を 9 セクシ�
    2. **1 問ずつ確認**: 残った open を依存順（先行 open が後続の選択肢を変える順）に並べ、**AskUserQuestion で 1 問ずつ**確認する。各質問は「現時点の方向性」を推奨案として先頭に置き `(Recommended)` を付ける
    3. ユーザーが「おまかせ」なら推奨案で確定する。無操作で自動継続した回答と「分からない / 他の人が決める」は確定せず、open のまま確定タイミング（ルール4）を書く。前の回答で後続 open が解消・変形したら畳み直す
    - **過剰質問を避ける**: open が 1〜2 個かつ方向性が明確なら、grill を 1 回の提示にまとめてよい
-   - **effort 適応（grill の掘り下げ）**: 実行時 effort = `${CLAUDE_EFFORT}` に応じて grill の深さを調整する（1. の自己解決は effort によらず必ず行う）:
+   - **effort 適応（grill の掘り下げ）**: 実行時の effort に応じて grill の深さを調整する（1. の自己解決は effort によらず必ず行う）。値は Bash の `printenv CLAUDE_EFFORT` で取る（この SKILL.md は Read で読むので、本文に変数を書いても展開されない。空なら `medium` として扱う）:
 
      | effort | grill の深さ |
      |--------|-------------|

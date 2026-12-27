@@ -2,7 +2,7 @@
 
 **Goal**: Decide how many explorer / architect agents to launch in subsequent phases, with concrete focus assignments. Phase 6 review composition is left to code-review's self-review (`triage-guide.md` Section 6).
 
-**Why this phase exists**: Static "always 2-3 explorers + 3 reviewers" configuration wastes tokens on simple tasks and under-covers complex ones. Phase 1.7 inspects feature characteristics × `${CLAUDE_EFFORT}` and produces an agent configuration table that subsequent phases read.
+**Why this phase exists**: Static "always 2-3 explorers + 3 reviewers" configuration wastes tokens on simple tasks and under-covers complex ones. Phase 1.7 inspects feature characteristics × the runtime effort and produces an agent configuration table that subsequent phases read.
 
 **Run in main context (do NOT use the Agent tool here).**
 

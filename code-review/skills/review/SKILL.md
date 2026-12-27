@@ -4,7 +4,6 @@ description: >
   PRのコードレビューを実行する（組み込みの /code-review を中核に仕様整合と PR の会話との照合を足す）
   トリガー: 「レビューして」「/review」「コードレビュー」
   引数: [PR番号] [--emergency] (省略時は現在ブランチのPRを自動取得。--emergency は本番ホットフィックス向けの最小構成レビュー)
-effort: high
 allowed-tools:
   - Bash
   - Read
@@ -17,7 +16,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。「前提」の節の effort の説明（実行時の `${CLAUDE_EFFORT}` が体数と起動に効かず、agent の effort は high に固定すること）は orchestration-guide.md `## 5` の effort 設計意図を要約したもの。正本が変わったら「前提」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @c18992bf -->
 
 # Review
 
@@ -27,8 +26,7 @@ allowed-tools:
 
 - 現在のブランチに PR が存在すること（PR がなければ終了）
 - **指摘を探す中核は Claude Code 組み込みの `/code-review`**（GitHub issue #712。self-review と同じ形 / #691）。PR 固有の部分（PR の取得と前提確認・PR の会話・過去のレビューコメント・締めの流れ・`--emergency`）は、包む側の前後に置く
-- **実行時 `${CLAUDE_EFFORT}` は体数にも起動にも効かない**（2026-12-10 決定 / #655）。オーケストレーター本人の思考量にだけ効き、payload の `effort` に記録するだけ:
-  - **skill frontmatter の `effort`** — オーケストレーター（メインループ）の既定値。agent には効かない
+- **実行時の effort は体数にも起動にも効かない**（2026-12-10 決定 / #655）。オーケストレーター本人の思考量にだけ効き、payload の `effort` に記録するだけ:
   - 包む agent・仕様整合・コメント整合・規約整合の reviewer の effort は spawn ごとに `high` を渡す（main と別のモデルで動く sub は session の effort を継がない。正本: orchestration-guide.md `## 5`）。組み込みの effort は args の先頭の `high` で渡す
 
 ## 組み込みのレビューとの分担

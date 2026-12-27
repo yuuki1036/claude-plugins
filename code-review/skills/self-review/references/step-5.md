@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/references/scoring-guide.md#報告閾値を割った指摘の記録 @e0880feb -->
 <!-- SSOT: code-review/references/orchestration-measurement.md#16 @817bb94b -->
 <!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#5 @b2aaf20c -->
+<!-- SSOT: code-review/references/orchestration-guide.md#5 @c18992bf -->
 ### 5. スコアリングとフィルタリング（2軸: confidence × severity）
 
 仕様整合・コメント整合・規約整合の reviewer の出力と、Step 4 で写した組み込みの指摘を統合し、`${CLAUDE_PLUGIN_ROOT}/references/scoring-guide.md` を Read で読み込んでスコアリングする。**組み込みの指摘は手順 3〜4.5（加減算・降格・クランプ）を通さず、手順 5 のマトリクスと手順 6 の userConfig だけを通す**（写し替えで値を決めてあり、組み込みは reviewer の申告の形を持たない）。仕様整合・コメント整合・規約整合の指摘は全手順を通す。

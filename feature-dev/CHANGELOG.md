@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.29] - 2026-12-27
+
+### Fixed
+
+- 実行時の effort を、起動時に Bash の `printenv CLAUDE_EFFORT` で 1 回取って控え、agent の体数とループの上限に同じ値を使うようにした。これまでの本文の変数は展開されず、値が渡っていなかった。空のときは `medium` として扱う。承認を待たずに進むかは、控えた値と判定の直前に取った値の両方が `medium` かで決め、どちらかが空なら今までどおり止まる。効いていなかった frontmatter の `effort: high` は外した（GitHub issue #631）
+
 ## [2.33.28] - 2026-12-27
 
 ### Changed
