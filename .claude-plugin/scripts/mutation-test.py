@@ -61,6 +61,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import tokenize
 from dataclasses import dataclass
@@ -339,7 +340,9 @@ def _looks_quoted(line: str, start: int) -> bool:
 # これを境界変異させると `2>=/dev/null` のような**構文的に別物**が生まれ、テストが落ちないので
 # 「生存 = 未検証」の一覧に混ざる。生存リストは行動を促す信号なので、偽の生存を出さない。
 # 比較として書けるのは `[[ a > b ]]` / `(( a > b ))` の中だけなので、そこだけ許可する。
-SHELL_COMPARE_CONTEXT = re.compile(r"\[\[|\(\(")
+SHELL_COMPARE_OPEN = re.compile(r"\[\[|\(\(")
+# `[[:digit:]]` の角括弧は式の開き・閉じではないので、数える前に除く
+SHELL_CHAR_CLASS = re.compile(r"\[:\w+:\]")
 
 # `-lt` / `-gt` / `-le` / `-ge` / `-eq` / `-ne` は**コマンドのフラグとしても同じ綴りで現れる**
 # （`ls -lt` / `sort -n` 系）。フラグを変異させると `ls -le` のような**構文的には有効な別コマンド**が
@@ -352,9 +355,25 @@ SHELL_NUMERIC_OPS = frozenset({"-lt", "-le", "-gt", "-ge", "-eq", "-ne"})
 
 
 def _is_shell_redirect(path: Path, line: str, start: int) -> bool:
+    """シェルの `>` / `<` がリダイレクトか（`[[ ]]` / `(( ))` の外にあるか。近似）.
+
+    手前に `[[` / `((` があるだけでは比較とみなさない。`echo "$((n + 1))" >&2` のように、閉じた後ろに
+    リダイレクトが続く行があり、それを変異させると偽の生存になる（GitHub issue #803）。
+    `>&` は比較の中には書けないので、`[[ -n "$(cmd 2>&1)" ]]` のように中にあってもリダイレクトとみなす。
+    """
     if path.suffix != ".sh":
         return False
-    return not SHELL_COMPARE_CONTEXT.search(line[:start])
+    if line[start + 1:start + 2] == "&":
+        return True
+    head = SHELL_CHAR_CLASS.sub("", line[:start])
+    for m in SHELL_COMPARE_OPEN.finditer(head):
+        inner = head[m.end():]
+        if m[0] == "[[":
+            if "]]" not in inner:
+                return False
+        elif inner.count(")") - inner.count("(") < 1:
+            return False
+    return True
 
 
 def _is_numeric_op_outside_a_test(line: str, start: int) -> bool:
@@ -920,6 +939,14 @@ RUN_TESTS = Path(__file__).resolve().parent / "run-tests.py"
 RUN_TESTS_COORDINATOR_ARG = "--_coordinator"
 
 
+def parse_shard(raw: str) -> tuple[int, int]:
+    """`<i>/<n>`（1 始まり）を (i, n) にする."""
+    m = re.fullmatch(r"([0-9]+)/([0-9]+)", raw)
+    if m is None or not 1 <= int(m[1]) <= int(m[2]):
+        raise argparse.ArgumentTypeError(f"<i>/<n>（1 始まり）で渡す: {raw!r}")
+    return int(m[1]), int(m[2])
+
+
 def full_suite_cmd(test_cmd: list[str], jobs: int) -> list[str]:
     """フルスイートの判定（baseline と最後の段）に使うコマンド（GitHub issue #318）.
 
@@ -1010,12 +1037,17 @@ class Related:
 
     **関連テストの組ごとに、変異前に 1 回回して緑を確かめる**（赤い・1 件も走らない組を 1 段目に使うと、
     どの変異も「落ちた」に見える）。**フルスイートの半分を超える組は使わない**（生存する変異は 1 段目と
-    フルスイートの両方を払うので、ほぼ 2 倍かかる）。予算で手が届かないファイルの分まで先払いしないよう、
+    フルスイートの両方を払うので、ほぼ 2 倍かかる）。**見積もりがフルスイート全体の所要を超える組は測らずに外す**: 関連テストは 1 プロセスで
+    回すので 1 組 400〜1000 秒かかり、毎晩ほぼ同じ組を測っては捨てて予算の 2〜3 割を使っていた（GitHub issue #803）。
+    見積もりは、フルスイートの baseline で測った単位ごとの秒数（`unit_sec`）の合計。並列で測った秒数は 1 つずつ
+    回すときより長めに出るので、半分を超えるだけの組は測って決める。予算で手が届かないファイルの分まで先払いしないよう、
     組むのは初めてそのファイルの変異を回す直前にする。使えないファイルはフルスイートだけで判定する。
     """
 
-    def __init__(self, test_cmd: list[str], full_sec: float, timeout: int, deadline: float | None) -> None:
+    def __init__(self, test_cmd: list[str], full_sec: float, timeout: int, deadline: float | None,
+                 unit_sec: dict[str, float] | None = None) -> None:
         self.tests_rel = discover_dir(test_cmd)
+        self.unit_sec = unit_sec or {}
         self.python, self.full_sec, self.timeout, self.deadline = test_cmd[0], full_sec, timeout, deadline
         self.strings: dict[str, str] = {}
         self.raws: dict[str, str] = {}
@@ -1046,6 +1078,13 @@ class Related:
             return None
         if mods in self.by_set:
             return self.by_set[mods]
+        # 単位名は `<モジュール>` か `<モジュール>.<クラス>`
+        guess = sum(sec for unit, sec in self.unit_sec.items() if unit.split(".")[0] in mods)
+        if guess > self.full_sec:
+            print(f"  関連テスト {', '.join(mods)}: 見積もり {guess:.1f}s がフルスイートを超える。"
+                  "測らずにフルスイートだけで判定する")
+            self.by_set[mods] = None
+            return None
         cmd = [self.python, "-m", "unittest", "discover", "-s", self.tests_rel, "-f"]
         for mod in mods:
             cmd += ["-k", mod + ".*"]
@@ -1100,6 +1139,15 @@ def _install_signal_handlers() -> None:
         signal.signal(sig, _handler)
 
 
+def read_unit_seconds(path: Path) -> dict[str, float]:
+    """取りまとめ役が書いた単位ごとの所要を読む。無い・壊れていれば空（関連テストの組は測って決める）."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
 def write_summary(path: str | None, *, generated: int, executed: int = 0, killed: int = 0,
                   survived: int = 0, invalid: int = 0, timeout: int = 0, unexecuted_max: int = 0,
                   unexecuted_budget: int = 0, aborted: bool = False, keys_all: list[str] | None = None,
@@ -1109,7 +1157,7 @@ def write_summary(path: str | None, *, generated: int, executed: int = 0, killed
 
     `keys_all` は範囲内の全変異（済みで除外した分を含む）、`keys_executed` はこの回に判定まで回した変異の
     キー（`mutant_keys`）。nightly はこの 2 つで「済み」の集合を晩をまたいで持ち越す。
-    変異が 1 個も無い早期 return では両方とも空（範囲を回し切った）。
+    範囲に変異が 1 個も無い早期 return では両方とも空。済みだけ・割り当てなしで返る回は `keys_all` を書く。
 
     **未実行を件数として残す**のが目的。予算や上限で打ち切った変異は、生存が無ければ exit 0 で終わり、
     件数はログの 1 行にしか出ない。持ち越さなければ翌晩の範囲（この晩の head より後の変更行）からも外れ、誰も気づかないまま
@@ -1157,6 +1205,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-keys", default=None,
                     help="済みの変異のキー（1 行 1 つ）。範囲内でこれに当たる変異は回さない（nightly の"
                          "持ち越し / #288）")
+    ap.add_argument("--shard", type=parse_shard, default=(1, 1), metavar="<i>/<n>",
+                    help="範囲内の未実行の変異を n 台で分けたときの i 台目の分だけを回す（既定 1/1）。集計の"
+                         "範囲内の変異（keys_all）は分ける前の全部を書く（nightly が各台の集計をまとめる / #803）")
     ap.add_argument("--summary-json", default=None,
                     help="集計（生成・実行・未実行の内訳）を JSON でこのパスに書く。exit 0 で終わる回は"
                          "必ず書く（nightly が「打ち切りで検証しなかった変異」を起票する判定に使う / #288）")
@@ -1225,9 +1276,12 @@ def main(argv: list[str] | None = None) -> int:
     keys_all = sorted(set(keys.values()))
     # **ファイル横断で丸めてから切る**。先頭から切ると変更が複数ファイルにまたがる回で
     # 1 ファイルに偏る（`--max` を小さくした回ほど効く）
-    mutants = spread(left)
+    # **並べた後で 1 つずつ配る**。どの台も同じ並びを作るので、台どうしで重複も漏れも出ない
+    mutants = spread(left)[args.shard[0] - 1::args.shard[1]]
     n_lines = sum(len(v) for v in targets.values())
     n_hit = len({(m.path, m.lineno) for m in every})
+    # 印の一覧は範囲全体の分なので、1 台目だけが出す（起票の本文には全台のログが並ぶ）
+    shown = marked if args.shard[0] == 1 else {}
     # n_hit は印の行を数えないので、印で外した行を添えないと下の「印で外した」の内訳と食い違う
     n_marked = sum(1 for ms in marked.values() if ms)
     hit = f"{n_hit}" + (f"（ほかに印で外した行 {n_marked}）" if n_marked else "")
@@ -1238,9 +1292,16 @@ def main(argv: list[str] | None = None) -> int:
               f"{n_lines} 行のうち変異規則に当たった行 {hit}")
     if skipped_done:
         print(f"済みで除外: {skipped_done} 個（前の晩までに実行した変異 / --skip-keys）")
+    if args.shard[1] > 1:
+        print(f"分担: {args.shard[0]}/{args.shard[1]} 台目 — 未実行 {len(left)} 個のうち {len(mutants)} 個")
+    if not mutants and left:
+        print("この台に割り当てる変異が無い（未実行の変異が台数より少ない）")
+        report_marked(shown, declared)
+        write_summary(args.summary_json, generated=0, keys_all=keys_all, skipped_done=skipped_done)
+        return 0
     if not mutants and skipped_done:
         print("未実行の変異は無い（範囲内の変異はすべて前の晩までに実行した）")
-        report_marked(marked, declared)
+        report_marked(shown, declared)
         write_summary(args.summary_json, generated=0, keys_all=keys_all, skipped_done=skipped_done)
         return 0
     if not mutants:
@@ -1252,19 +1313,26 @@ def main(argv: list[str] | None = None) -> int:
                else "どの変異規則にも当たらなかった")
         print(f"変異 0 個: 対象の行はあるが、{why}。"
               "**生存 0 ではなく未計測** — この変更をテストが検証しているかは分からない")
-        report_marked(marked, declared)
+        report_marked(shown, declared)
         write_summary(args.summary_json, generated=0)
         return 0
 
     # **最初にテストが緑であることを確認する**。赤い状態で変異させると全部 killed に見える
     clear_pycache()
     t0 = time.monotonic()
+    unit_sec: dict[str, float] = {}
     try:
         # **予算があれば baseline の timeout も予算まで延ばす**。固定のままだと、スイートが伸びて timeout を
         # 超えた晩から毎晩 FATAL になり、変異を 1 個も回せない（BASELINE_TIMEOUT の注記）
         # **run_group で回す**: 取りまとめ役の単位は別の python なので、`run` の timeout は取りまとめ役だけを殺し、
         # 単位がスイートの残りを回し続ける（#318）
-        baseline = run_group(full_cmd, ROOT, timeout=max(BASELINE_TIMEOUT, int(args.budget_sec)))
+        with tempfile.TemporaryDirectory() as tmp:
+            durations_file = Path(tmp) / "units.json"
+            # 単位ごとの所要は取りまとめ役で回すときだけ取れる
+            extra = ["--durations", str(durations_file)] if full_cmd is not test_cmd else []
+            baseline = run_group([*full_cmd, *extra], ROOT,
+                                 timeout=max(BASELINE_TIMEOUT, int(args.budget_sec)))
+            unit_sec = read_unit_seconds(durations_file)
     except subprocess.TimeoutExpired:
         print("FATAL: 変異前のテストがタイムアウトした（この状態では生存判定に意味がない）",
               file=sys.stderr)
@@ -1303,7 +1371,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.file:
         print("  " + file_mode_breakdown(mutants, args.base))
     deadline = t_start + args.budget_sec if args.budget_sec > 0 else None
-    related = Related(test_cmd, baseline_sec, args.timeout, deadline) if args.related_first else None
+    related = Related(test_cmd, baseline_sec, args.timeout, deadline, unit_sec) if args.related_first else None
 
     survived: list[Mutant] = []
     timed_out: list[Mutant] = []
@@ -1367,7 +1435,7 @@ def main(argv: list[str] | None = None) -> int:
           + (f" / 上限で未実行 {dropped}" if dropped else "")
           + (f" / 予算で未実行 {budget_left}" if budget_left else ""))
     # 集計行の後ろに置く: nightly の起票本文は集計行から後ろをログの長さによらず載せる
-    report_marked(marked, declared)
+    report_marked(shown, declared)
     if args.related_first:
         print(f"関連テストで決着 {related_decided} 個 / フルスイートで判定 {full_runs} 個")
     if budget_left:

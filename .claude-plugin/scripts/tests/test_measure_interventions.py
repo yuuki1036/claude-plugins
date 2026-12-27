@@ -851,8 +851,8 @@ class HookInjections(Base):
 
     def test_attribution_by_command_and_by_text(self):
         self.write([
-            attachment("hook_success", "## 設計・計画の spec ルーティング",
-                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/inject-advisor-rule.sh"),
+            attachment("hook_success", "Web プロジェクトを検出",
+                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-web-project.sh"),
             # 消えた indie-workflow / linear-workflow も持っていた command なので、command では引かない
             # （この repo の git の全履歴が要る。CI は fetch-depth: 0 で取る）
             attachment("hook_success", "⚠️ プラグイン排他警告",
@@ -861,7 +861,7 @@ class HookInjections(Base):
                        command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/inject-rules.sh"),
             # 本文の名前が command の持ち主と違えば本文を採る
             attachment("hook_success", "[guardrail-protect] x",
-                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/inject-advisor-rule.sh"),
+                       command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-web-project.sh"),
             # 9 つのプラグインが同じ command を持つので、本文の表記で引く
             attachment("hook_success", "## 依存チェック (writing-polish)\n- x",
                        command="bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-deps.sh"),
@@ -871,7 +871,7 @@ class HookInjections(Base):
             human("作業して"),
         ])
         self.assertEqual(self.summary()["hook_injections"], {
-            "spec-advisor": {"SessionStart": 1}, "(unattributed)": {"SessionStart": 1},
+            "dev-workflow": {"SessionStart": 1}, "(unattributed)": {"SessionStart": 1},
             "issue-workflow": {"SessionStart": 1}, "guardrail-protect": {"SessionStart": 1},
             "writing-polish": {"SessionStart": 1},
             "failure-journal": {"SessionStart": 1}, "project-hub": {"UserPromptSubmit": 1},

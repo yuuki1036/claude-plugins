@@ -79,17 +79,19 @@ command_match_split() {
       s = $0; joined = 0
       while (s != "") {
         if (single) {
-          if (ansi ? !match(s, /[\047\\]/) : !match(s, /\047/)) { s = ""; break }
+          if (ansi ? !match(s, /[\047\\]/) : !match(s, /\047/)) { s = ""; break }  # mutation-ok: s を空にした後なので、continue でも while の条件が偽になって抜ける
           c = substr(s, RSTART, 1); s = substr(s, RSTART + 1)
           if (c == "\\") s = substr(s, 2); else { single = 0; add("?") }
           continue
         }
         quoted = (kind[d] ~ /["<]/)
-        if (!special()) { add(s); s = ""; break }
+        if (!special()) { add(s); s = ""; break }  # mutation-ok: 同上
         add(substr(s, 1, RSTART - 1))
         c = substr(s, RSTART, 1); s = substr(s, RSTART + 1); n = substr(s, 1, 1)
         if (c == "\\") {
-          if (s == "") { joined = 1; break }
+          if (s == "") {
+            joined = 1; break  # mutation-ok: 同上（s は空）
+          }
           # マルチバイト文字の残りのバイトも捨てる（残すと不正な UTF-8 になり、受け手の sed が落ちる）
           s = substr(s, 2); if (n > "\177") sub(/^[\200-\277]+/, "", s)
           add(n ~ /[A-Za-z0-9]/ ? n : "?")

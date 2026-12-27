@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # unreviewed-fix-guard.sh — PreToolUse hook (Bash: git push)
 # self-review の Step 7 で直した修正を見直さないまま push しようとしたら、初回の push を止める（GitHub issue #637）。
-# 同じ作業ツリーでもう一度 push すれば通す（見直さないと決めた回の逃げ道）。判定の本体は
+# 同じ作業ツリー（main を衝突なしで取り込んだだけのものを含む / #804）でもう一度 push すれば通す（見直さないと決めた回の逃げ道）。判定の本体は
 # scripts/prior-fixes.sh の push-check で、ここは push かどうかの判定と止め方だけを持つ。
 # 判定できない回（記録が無い・壊れている・git の外）は黙って通す。
 
@@ -60,6 +60,6 @@ FIX_BASE=$(printf '%s\n' "$OUT" | sed -n 's/^fix_base=//p' | head -1)
 FILES=$(printf '%s\n' "$OUT" | sed -n 's/^changed_files=//p' | head -1)
 LINES=$(printf '%s\n' "$OUT" | sed -n 's/^changed_lines=//p' | head -1)
 
-REASON="[code-review] self-review の Step 7 で直した修正（${FILES} ファイル・${LINES} 行）を、まだ見直していない。確かめるなら /code-review:self-review --since=${FIX_BASE} で回し直してから push する。呼び出し元のフロー（feature-dev・issue-workflow の軽量フローなど）に手順があればそれに従い、無ければ回し直すかを利用者に確かめる。見直さずに push すると決めたら、同じ push をもう一度実行する（作業ツリーが変わっていなければ止めない）。"
+REASON="[code-review] self-review の Step 7 で直した修正（${FILES} ファイル・${LINES} 行）を、まだ見直していない。確かめるなら /code-review:self-review --since=${FIX_BASE} で回し直してから push する。呼び出し元のフロー（feature-dev・issue-workflow の軽量フローなど）に手順があればそれに従い、無ければ回し直すかを利用者に確かめる。見直さずに push すると決めたら、同じ push をもう一度実行する（作業ツリーが変わっていないか、main を衝突なしで取り込んだだけなら止めない）。"
 
 printf '%s' "$REASON" | python3 -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":sys.stdin.read()}}, ensure_ascii=False))'

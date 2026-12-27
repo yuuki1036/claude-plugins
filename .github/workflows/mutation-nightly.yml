@@ -40,11 +40,66 @@ permissions:
   issues: write
   actions: read     # 前回の run と集計の artifact を引く（resolve-base）
 
+# **変異は 3 台で分担して回す**（2026-12-27 決定 / #803。ADR-20261227141421）。1 台では 1 晩に平均 91 個しか回せず、
+# 未実行の変異が 1 晩に平均 194 個増えるので、持ち越しが減らなかった。
+#   prepare  … 起点と前の状態を決める（1 回だけ。台ごとに決めると、台によって範囲が違いうる）
+#   mutation … 台ごとに、範囲内の未実行の変異を 1/3 ずつ回す
+#   finish   … 各台の集計をまとめ、持ち越しの状態を進め、起票する
+# 途中で落ちた台の変異は、回していないものとして翌晩に残る。
 jobs:
-  mutation:
+  prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      base: ${{ steps.base.outputs.MUT_BASE }}
+      skip: ${{ steps.base.outputs.SKIP }}
+      skip-keys: ${{ steps.base.outputs.MUT_SKIP_KEYS }}
+      state-prev: ${{ steps.base.outputs.STATE_PREV }}
+      state-lost: ${{ steps.base.outputs.STATE_LOST }}
+      state-hold: ${{ steps.base.outputs.STATE_HOLD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # 起点の解決に履歴が要る
+
+      # 起点は前の晩までの持ち越しの状態（artifact `mutation-state`）の base。済みの変異のキーを
+      # MUT_SKIP_KEYS に、前の状態を STATE_PREV に書く。状態が無ければ集計を残した最新の schedule run の
+      # headSha、それも無ければ最新の run の head か 24h 窓に戻して warning を出す。状態を読めなかった晩は
+      # STATE_LOST=1（起票）、API が失敗した晩は STATE_HOLD=1（前の状態を上書きしない）も書く。
+      # 判定は mutation-nightly-state.py（YAML に書くとテストできない）。
+      # `--state-dir` は**作業ディレクトリからの相対パス**で渡す: 書かれるパスを、別の実行機で動く mutation と
+      # finish がそのまま使う（どちらも同じ場所に展開する）。
+      # 入力は env 経由で渡す（`${{ }}` を run に直接埋めるとシェルに解釈される）
+      - name: resolve-base
+        id: base
+        env:
+          INPUT_BASE: ${{ inputs.base }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 .claude-plugin/scripts/mutation-nightly-state.py resolve-base \
+            --input-base "$INPUT_BASE" --run-id "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --state-dir mutation-prev --env-file "$GITHUB_OUTPUT"
+
+      # 名前を `mutation-state` にしない: 翌晩の resolve-base が、進めていない状態を最新の状態として読む
+      - name: upload-prev
+        if: steps.base.outputs.STATE_PREV != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-prev
+          path: mutation-prev
+          if-no-files-found: error
+          overwrite: true
+
+  mutation:
+    needs: prepare
+    if: needs.prepare.outputs.skip != '1'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false      # 1 台が落ちても、ほかの台の結果を捨てない
+      matrix:
+        shard: [1, 2, 3]    # 台数を変えたら、下の --shard と finish の SHARDS も合わせる（テストが突き合わせる）
     # 1 変異 = フルスイートの所要は伸び続ける（1 変異 113 秒 → 2026-09 には約 200 秒 → 10-07 は約 428 秒で
-    # 1 晩 19 個 / #288）。**ここに当たると cancelled になり、結果もログも残らず report も走らない**
+    # 1 晩 19 個 / #288）。**ここに当たると cancelled になり、その台の結果もログも残らない**
     # （2026-09-26 の実測）ので、mutation-test.py 側の `--budget-sec` をこれより手前に置いて、回せた分の
     # 結果を出して終わらせる。既定かつ上限の 6 時間（360 分）からは余裕を取る
     timeout-minutes: 330
@@ -60,26 +115,17 @@ jobs:
       - name: install-deps
         run: pip install jsonschema pyyaml # pyyaml: test_recall_judge.py が要る（GitHub issue #400）
 
-      # 起点は前の晩までの持ち越しの状態（artifact `mutation-state`）の base。済みの変異のキーを
-      # MUT_SKIP_KEYS に、前の状態を STATE_PREV に書く。状態が無ければ集計を残した最新の schedule run の
-      # headSha、それも無ければ最新の run の head か 24h 窓に戻して warning を出す。状態を読めなかった晩は
-      # STATE_LOST=1（起票）、API が失敗した晩は STATE_HOLD=1（前の状態を上書きしない）も書く。
-      # 判定は mutation-nightly-state.py（YAML に書くとテストできない）。
-      # 入力は env 経由で渡す（`${{ }}` を run に直接埋めるとシェルに解釈される）
-      - name: resolve-base
-        id: base
-        env:
-          INPUT_BASE: ${{ inputs.base }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          python3 .claude-plugin/scripts/mutation-nightly-state.py resolve-base \
-            --input-base "$INPUT_BASE" --run-id "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --state-dir "$RUNNER_TEMP/mutation-state" --env-file "$GITHUB_ENV"
+      - name: download-prev
+        if: needs.prepare.outputs.state-prev != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-prev
+          path: mutation-prev
 
       # 止めるのは予算（`--budget-sec`）で、`--max 500` は通常は予算より先に効かない大きさにしてある（`-f` で
       # 落ちる変異が速い晩は先に効きうるが、どちらで打ち切っても未実行は翌晩に持ち越す）。1 変異の
       # timeout は mutation-test.py が予算の残りで頭打ちにするので、最後の変異が hang しても予算を超えない。`--budget-sec 19000` は job の timeout（330 分 =
-      # 19800 秒）から準備・artifact・起票の分を引いた値。打ち切った回はログに「予算で未実行 N」と出る。
+      # 19800 秒）から準備と artifact の分を引いた値。打ち切った回はログに「予算で未実行 N」と出る。
       # テストコマンドは mutation-test.py の既定（`-f` 付き。落ちる変異は最初の失敗で止まる）。フルスイートの判定
       # （baseline と最後の段）は run-tests.py の取りまとめ役が単位を並列で回し、最初に落ちた単位で残りを止める
       # （並列数は `--jobs` の既定 = runner の CPU 数・上限 8 / #318）。
@@ -89,25 +135,79 @@ jobs:
       # PYTHONUNBUFFERED: パイプ越しだと出力がバッファされ、途中で殺された回のログが空になる
       # `--summary-json` は未実行の件数を report に、範囲内の変異と実行した変異のキーを advance-state に渡す。
       # `--skip-keys` は前の晩までに実行した変異（持ち越しの状態が無い晩は付けない）
-      # continue-on-error: 生存（`--strict` の exit 1）で run を赤にしない。`steps.mut.outcome` は
-      # 適用前の結果なので、report は failure を受け取る（`conclusion` は success になる）
+      # continue-on-error: 生存（`--strict` の exit 1）で run を赤にしない。赤にするかは finish が集計で決める
       - name: mutation-test
-        id: mut
-        if: env.SKIP != '1'
         continue-on-error: true
         env:
           PYTHONUNBUFFERED: "1"
+          MUT_BASE: ${{ needs.prepare.outputs.base }}
+          MUT_SKIP_KEYS: ${{ needs.prepare.outputs.skip-keys }}
         run: |
           set -o pipefail
           python3 .claude-plugin/scripts/mutation-test.py \
-            --base "$MUT_BASE" --max 500 --budget-sec 19000 --strict --related-first \
+            --base "$MUT_BASE" --max 500 --budget-sec 19000 --strict --related-first --shard ${{ matrix.shard }}/3 \
             ${MUT_SKIP_KEYS:+--skip-keys "$MUT_SKIP_KEYS"} \
             --summary-json mutation-summary.json 2>&1 | tee mutation.log
 
+      # 集計が無い台（変異前のテストが赤く exit 2）も、原因を起票の本文に出すためにログだけは上げる
+      - name: upload-shard
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-shard-${{ matrix.shard }}
+          path: |
+            mutation-summary.json
+            mutation.log
+          if-no-files-found: ignore
+          overwrite: true   # 同じ run の再実行で前の試行の artifact と衝突しない
+
+      # 結果を出せなかった台を赤にする。緑のままだと、GitHub の「Re-run failed jobs」でその台を回し直せない
+      - name: require-summary
+        if: ${{ !cancelled() }}
+        run: test -f mutation-summary.json
+
+  finish:
+    needs: [prepare, mutation]
+    # 台が落ちた晩も、残りの台の結果で状態を進めて起票する。起点を決められなかった晩は何も回していないので走らない
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SKIP: ${{ needs.prepare.outputs.skip }}
+      MUT_BASE: ${{ needs.prepare.outputs.base }}
+      STATE_PREV: ${{ needs.prepare.outputs.state-prev }}
+      STATE_LOST: ${{ needs.prepare.outputs.state-lost }}
+      STATE_HOLD: ${{ needs.prepare.outputs.state-hold }}
+      SHARDS: "3"
+    steps:
+      - uses: actions/checkout@v4
+
+      # 取れなければ advance-state が「前の状態を読めない」で止まり、新しい状態を上げない（翌晩に前の状態から再開する）
+      - name: download-prev
+        if: env.STATE_PREV != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-prev
+          path: mutation-prev
+
+      # 取れなかった台は、次の merge が「結果の無い台」に数える
+      - name: download-shards
+        if: env.SKIP != '1'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mutation-shard-*
+          path: mutation-shards
+
+      - name: merge-shards
+        if: env.SKIP != '1'
+        run: |
+          python3 .claude-plugin/scripts/mutation-nightly-state.py merge \
+            --shards "$SHARDS" --dir mutation-shards --out mutation-summary.json --env-file "$GITHUB_ENV"
+
       # **集計の有無が「この晩の範囲を回した」印**（翌晩の resolve-base が読む）。集計が無い晩
-      # （変異前のテストが赤く exit 2）は何も上げず、その範囲を翌晩に繰り越す。
-      # 生存で step が落ちた晩も集計はあるので上げる（`!cancelled()` は、mutation-test の continue-on-error を
-      # 外しても飛ばないように残す）
+      # （どの台も変異前のテストが赤く exit 2）は何も上げず、その範囲を翌晩に繰り越す
       - name: upload-summary
         if: ${{ !cancelled() && env.SKIP != '1' }}
         uses: actions/upload-artifact@v4
@@ -119,14 +219,14 @@ jobs:
 
       # **持ち越しの状態を進める**（翌晩の resolve-base が読む）。範囲を回し切れば base を head に進め、
       # 打ち切った晩は base を据え置いて実行済みの変異のキーを残す。集計が無い晩（赤い baseline・skip）は
-      # 前の状態をそのまま上げ直す。起点を決められなかった晩（resolve-base の失敗）と、前の状態を
-      # 読めなかった晩（STATE_HOLD=1）は上げない — 上げると前の状態を新しい起点で上書きして失う。
+      # 前の状態をそのまま上げ直す。前の状態を読めなかった晩（STATE_HOLD=1）は上げない — 上げると前の状態を
+      # 新しい起点で上書きして失う（起点を決められなかった晩は finish ごと走らない）。
       # 手動起動の run は持ち越しの連鎖に入らない（resolve-base は schedule の run しか読まない）ので
       # 状態を作らない。作ると report が「持ち越した」と読み、打ち切りを起票しない。
       # **番兵を 0 と比べない**: `if:` は型が違えば数値に寄せ、未設定の env（null）は 0 になる
       - name: advance-state
         id: state
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.base.outcome == 'success' && env.STATE_HOLD != '1' }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' && env.STATE_HOLD != '1' }}
         run: |
           python3 .claude-plugin/scripts/mutation-nightly-state.py advance \
             --prev "${STATE_PREV:-}" --summary mutation-summary.json \
@@ -145,23 +245,25 @@ jobs:
 
       # **失敗も打ち切りも黙って流さない**。Actions の赤は見に行かないと気づけないので issue にする。
       # 起票するかと本文は mutation-nightly-report.py が決める（YAML に書くとテストできない / #288）。
-      # 起点を解決できずに落ちた回（MUT_BASE が空）は変異を回していないので起票しない。
       # 持ち越しの状態がある晩の打ち切りは起票しない（翌晩に回る）。持ち越しが 7 日以上解消しない晩と、
       # 状態を失った晩（STATE_LOST）は起票する。状態を上げられなかった晩は持ち越していないので `--state` を
       # 渡さない（手元の mutation-state.json を読むと「持ち越した」と誤り、打ち切りを黙って捨てる）
       - name: report
         id: report
-        if: ${{ !cancelled() && env.SKIP != '1' && env.MUT_BASE != '' }}
+        if: ${{ !cancelled() && env.SKIP != '1' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          MUT_OUTCOME: ${{ steps.mut.outcome }}
           STATE_UP: ${{ steps.upstate.outcome }}
         run: |
           state_args=()
           if [ "$STATE_UP" = success ]; then state_args=(--state mutation-state.json); fi
+          # 前の状態を取れなかった・新しい状態を上げられなかった晩と手動起動の晩も、前の状態は残っている
+          if [ -n "$STATE_PREV" ] && [ "$STATE_UP" != success ]; then STATE_HOLD=1; fi
+          logs=()
+          for i in $(seq 1 "$SHARDS"); do logs+=("mutation-shards/mutation-shard-$i/mutation.log"); done
           title=$(python3 .claude-plugin/scripts/mutation-nightly-report.py \
-            --outcome "$MUT_OUTCOME" --summary mutation-summary.json --log mutation.log \
+            --outcome "${MUT_OUTCOME:-failure}" --summary mutation-summary.json --log "${logs[@]}" \
             --base "$MUT_BASE" --head "$(git rev-parse --short HEAD)" --run-url "$RUN_URL" \
             "${state_args[@]}" ${STATE_LOST:+--state-lost} ${STATE_HOLD:+--state-held} \
             --out body.md)
@@ -179,10 +281,10 @@ jobs:
             gh issue create --title "$title" --label bug --body-file body.md
           fi
 
-      # mutation-test の失敗は continue-on-error で run に伝わらないので、生存を issue に書けた晩以外を
+      # 台で見つけた生存と中断は continue-on-error で run に伝わらないので、生存を issue に書けた晩以外を
       # ここで赤に戻す
       - name: fail-unless-reported
-        if: ${{ !cancelled() && steps.mut.outcome == 'failure' }}
+        if: ${{ !cancelled() && env.MUT_OUTCOME == 'failure' }}
         env:
           REPORT_OUTCOME: ${{ steps.report.outcome }}
         run: |

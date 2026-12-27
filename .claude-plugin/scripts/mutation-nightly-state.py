@@ -7,9 +7,10 @@ base から回して done を飛ばす。起点だけを持ち越すと、変異
 範囲が 1 晩で回せる数を超えると同じ先頭を回し直すだけで進まない。
 
   mutation-nightly-state.py resolve-base [--input-base <ref>] --run-id <id> --repo <owner/repo> \\
-      --state-dir <dir> --env-file "$GITHUB_ENV"
+      --state-dir <dir> --env-file "$GITHUB_OUTPUT"
   mutation-nightly-state.py advance --prev <state.json|""> --summary mutation-summary.json \\
       --base <sha> --head <sha> --out mutation-state.json
+  mutation-nightly-state.py merge --shards <n> --dir <dir> --out mutation-summary.json --env-file "$GITHUB_ENV"
   mutation-nightly-state.py check-ran --summary mutation-summary.json
 
 resolve-base は起点を次の順に決め、`MUT_BASE=<sha>`（変更が無ければ `SKIP=1`）を `--env-file` に追記する:
@@ -33,9 +34,16 @@ head を持ち、force push の後は書き換え前の head が残る）。
 advance は、この晩の集計（keys_all / keys_executed）で状態を進める:
   done' = (前の done ∩ keys_all) ∪ keys_executed。keys_all がすべて done' に入り、中断していなければ
   base を head に進めて done を空にする。そうでなければ base を据え置き、done' を残す。
-  集計が無い晩（赤い baseline・skip）は前の状態をそのまま残す。
+  集計が無い晩（赤い baseline・skip）は前の状態をそのまま残す。`--prev` に渡されたファイルを読めなければ
+  exit 1 で何も書かない（空の状態から始めると、済みの変異を全部回し直すことになる）。
 
-check-ran は、変異テストの step が失敗した晩に、その理由が生存だけかを集計から見る。生存だけなら exit 0、
+merge は、変異を分担して回した各台の集計（`<dir>/mutation-shard-<i>/mutation-summary.json`）を 1 つにまとめる
+（GitHub issue #803）。件数は合計、キーは和集合にする。**結果の無い台は `missing_shards` に数え、中断として
+扱う**: その台の変異は keys_executed に入らないので持ち越しに残り、起点も進まない。どの台も結果が無い晩は集計を
+書かない（前の状態がそのまま残る）。`--env-file` には `MUT_OUTCOME`（生存・中断・結果の無い台のどれかがあれば
+failure）を書く。
+
+check-ran は、変異テストの結果が failure の晩に、その理由が生存だけかを集計から見る。生存だけなら exit 0、
 範囲を回せていない（集計が無い・壊れている・途中で中断した）か、生存が無いのに失敗したなら exit 1。
 """
 
@@ -51,6 +59,8 @@ from pathlib import Path
 ARTIFACT = "mutation-summary"
 STATE_ARTIFACT = "mutation-state"
 STATE_FILE = "mutation-state.json"
+#: 分担して回した各台の結果（集計とログ）の artifact。`%d` は 1 始まりの台の番号
+SHARD_ARTIFACT = "mutation-shard-%d"
 WORKFLOW = "mutation-nightly.yml"
 #: さかのぼる run の数。毎晩 1 run なので、30 晩ぶん
 RUN_LIMIT = 30
@@ -233,15 +243,46 @@ def advance(prev: dict | None, summary: dict | None, base: str, head: str, now: 
     return {"schema": 1, "base": base, "done": sorted(done), "since": since, "remaining": remaining}
 
 
+#: merge が合計する件数。`skipped_done` はどの台も同じ範囲全体の値を書くので、合計しない
+COUNTS = ("generated", "executed", "killed", "survived", "invalid", "timeout", "unexecuted_max",
+          "unexecuted_budget", "related_decided", "full_runs")
+
+
+def merge(parts: list[dict | None]) -> dict | None:
+    """各台の集計（結果が無い台は None）を 1 つにまとめる（純関数）。使える集計が 1 つも無ければ None.
+
+    キーか件数の形が違う集計は、結果が無い台として扱う（一部だけ数えると、回していない変異が済みに化ける）。
+    """
+    good = []
+    for p in parts:
+        keys = keys_of(p)
+        if keys is not None and all(type(p.get(k)) is int and p[k] >= 0 for k in COUNTS):
+            good.append((p, keys))
+    if not good:
+        return None
+    missing = len(parts) - len(good)
+    return {
+        "schema": 2, **{k: sum(p[k] for p, _ in good) for k in COUNTS},
+        "skipped_done": max(p["skipped_done"] if type(p.get("skipped_done")) is int else 0 for p, _ in good),
+        "aborted": missing > 0 or any(p.get("aborted") is not False for p, _ in good),
+        "keys_all": sorted(set().union(*(a for _, (a, _) in good))),
+        "keys_executed": sorted(set().union(*(e for _, (_, e) in good))),
+        "shards": len(parts), "missing_shards": missing,
+    }
+
+
 def why_not_ran(summary: dict | None) -> str | None:
     """失敗した晩の、生存以外の理由を返す（無ければ None）."""
     if summary is None or keys_of(summary) is None:
         return "集計が無いか壊れている（変異前のテストが赤い・途中で落ちた）"
+    if summary.get("missing_shards"):
+        return "%s 台のうち %s 台の結果が無い（変異前のテストが赤い・途中で落ちた）" % (
+            summary.get("shards"), summary["missing_shards"])
     if summary.get("aborted") is not False:
         return "途中で中断した"
     survived = summary.get("survived")
     if not isinstance(survived, int) or isinstance(survived, bool) or survived < 1:
-        return "生存が無いのに step が失敗した"
+        return "生存が無いのに失敗した"
     return None
 
 
@@ -260,30 +301,54 @@ def main(argv: list[str] | None = None) -> int:
     rb.add_argument("--input-base", default="", help="手動起動の入力（空なら自動で決める）")
     rb.add_argument("--run-id", required=True, help="この run の id（候補から外す）")
     rb.add_argument("--repo", required=True, help="owner/repo")
-    rb.add_argument("--state-dir", required=True, help="前の状態を置くディレクトリ（$RUNNER_TEMP の下）")
-    rb.add_argument("--env-file", required=True, help="KEY=VALUE を追記するファイル（$GITHUB_ENV）")
+    rb.add_argument("--state-dir", required=True, help="前の状態を置くディレクトリ（作業ディレクトリからの相対パス。"
+                                                         "書いたパスを別の実行機の job がそのまま使う）")
+    rb.add_argument("--env-file", required=True, help="KEY=VALUE を追記するファイル（$GITHUB_OUTPUT）")
     ad = sub.add_parser("advance", help="この晩の集計で状態を進める")
     ad.add_argument("--prev", required=True, help="前の状態（無ければ空文字）")
-    ad.add_argument("--summary", required=True, help="mutation-test.py --summary-json の出力")
+    ad.add_argument("--summary", required=True, help="この晩の集計（merge の出力）")
     ad.add_argument("--base", required=True, help="この晩の起点")
     ad.add_argument("--head", required=True, help="この晩の head")
     ad.add_argument("--out", required=True, help="新しい状態を書くパス")
     ad.add_argument("--now", default=None, help="現在時刻（ISO 8601。テスト用）")
+    mg = sub.add_parser("merge", help="分担して回した各台の集計を 1 つにまとめる")
+    mg.add_argument("--shards", type=int, required=True, help="分担した台数")
+    mg.add_argument("--dir", required=True, help="各台の artifact（mutation-shard-<i>/）を置いたディレクトリ")
+    mg.add_argument("--out", required=True, help="まとめた集計を書くパス（使える集計が無い晩は書かない）")
+    mg.add_argument("--env-file", required=True, help="MUT_OUTCOME を追記するファイル（$GITHUB_ENV）")
     cr = sub.add_parser("check-ran", help="失敗した晩の理由が生存だけかを見る（それ以外は exit 1）")
-    cr.add_argument("--summary", required=True, help="mutation-test.py --summary-json の出力")
+    cr.add_argument("--summary", required=True, help="この晩の集計（merge の出力）")
     args = ap.parse_args(argv)
 
     if args.cmd == "check-ran":
         why = why_not_ran(load_json(args.summary))
         if why is not None:
-            print("::error::変異テストの step が生存以外の理由で失敗した: %s" % why)
+            print("::error::変異テストが生存以外の理由で失敗した: %s" % why)
             return 1
         print("範囲を回し、生存した変異は report が issue に書いた")
+        return 0
+
+    if args.cmd == "merge":
+        parts = [load_json(str(Path(args.dir) / (SHARD_ARTIFACT % i) / "mutation-summary.json"))
+                 for i in range(1, args.shards + 1)]
+        got = merge(parts)
+        if got is None:
+            print("どの台にも使える集計が無い（%d 台）" % args.shards)
+        else:
+            Path(args.out).write_text(json.dumps(got) + "\n", encoding="utf-8")
+            print("%d 台のうち %d 台の集計をまとめた: 実行 %d・生存 %d" % (
+                args.shards, args.shards - got["missing_shards"], got["executed"], got["survived"]))
+        ok = got is not None and not got["aborted"] and got["survived"] == 0
+        with Path(args.env_file).open("a", encoding="utf-8") as f:
+            f.write("MUT_OUTCOME=%s\n" % ("success" if ok else "failure"))
         return 0
 
     if args.cmd == "advance":
         now = args.now or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         prev = load_state(Path(args.prev)) if args.prev else None
+        if args.prev and prev is None:
+            print("::error::前の状態を読めないので、新しい状態を書かない: %s" % args.prev)
+            return 1
         st = advance(prev, load_json(args.summary), args.base, args.head, now)
         Path(args.out).write_text(json.dumps(st) + "\n", encoding="utf-8")
         if st["base"] == args.head and st["remaining"] == 0:

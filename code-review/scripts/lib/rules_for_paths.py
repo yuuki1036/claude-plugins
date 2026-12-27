@@ -121,7 +121,7 @@ def flow_items(text: str) -> list[str]:
             continue
         if c in "'\"" and not buf:
             end = text.find(c, i + 1)
-            if end < 0:
+            if end < 0:  # mutation-ok: 2 文字目より後ろを探すので 0 は返らない
                 break
             buf.append(text[i:end + 1])
             i = end + 1

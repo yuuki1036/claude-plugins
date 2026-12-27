@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.54.8] - 2026-12-27
+
+### Changed
+
+- `command-match.sh` の、行を読み終えて抜ける 3 か所の `break` に、変異テストの対象から外す印と理由を足した。動作は変わらない（GitHub issue #803）
+
 ## [1.54.7] - 2026-12-26
 
 ### Changed

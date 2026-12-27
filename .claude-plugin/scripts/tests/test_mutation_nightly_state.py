@@ -549,6 +549,91 @@ class AdvanceTest(unittest.TestCase):
                 self.assertEqual(json.loads((d / "out.json").read_text(encoding="utf-8"))["base"], want_base)
 
 
+    def test_an_unreadable_prev_does_not_start_over(self):
+        """渡された前の状態を読めないまま進めると、済みの変異を失った状態が最新になる."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "s.json").write_text(json.dumps(self.summary(["a", "b"], ["a"])), encoding="utf-8")
+            (d / "broken.json").write_text("{", encoding="utf-8")
+            for prev in ("missing.json", "broken.json"):
+                res = subprocess.run([sys.executable, str(SCRIPT), "advance", "--prev", str(d / prev), "--summary",
+                                      str(d / "s.json"), "--base", "B", "--head", "H", "--out", str(d / "out.json")],
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual(res.returncode, 1, prev)
+                self.assertIn("::error::前の状態を読めない", res.stdout)
+                self.assertFalse((d / "out.json").exists())
+
+
+class MergeTest(unittest.TestCase):
+    """merge — 分担して回した各台の集計を 1 つにまとめる（GitHub issue #803）."""
+
+    def setUp(self) -> None:
+        self.mod = load_script()
+
+    @staticmethod
+    def part(executed, survived=0, budget=0, aborted=False, keys_all=("a", "b", "c", "z")) -> dict:
+        n = len(executed)
+        return {"schema": 2, "generated": n + budget, "executed": n, "killed": n - survived, "survived": survived,
+                "invalid": 0, "timeout": 0, "unexecuted_max": 0, "unexecuted_budget": budget, "aborted": aborted,
+                "keys_all": list(keys_all), "keys_executed": list(executed), "skipped_done": 1,
+                "related_decided": 0, "full_runs": n}
+
+    def test_counts_are_added_and_keys_are_joined(self):
+        got = self.mod.merge([self.part(["a"], survived=1), self.part(["b"], budget=1)])
+        self.assertEqual((got["generated"], got["executed"], got["killed"], got["survived"],
+                          got["unexecuted_budget"], got["full_runs"]), (3, 2, 1, 1, 1, 2))
+        self.assertEqual((got["keys_all"], got["keys_executed"]), (["a", "b", "c", "z"], ["a", "b"]))
+        self.assertEqual(got["skipped_done"], 1, "範囲全体の値なので台数ぶん足さない")
+        self.assertEqual((got["aborted"], got["shards"], got["missing_shards"]), (False, 2, 0))
+
+    def test_the_mutants_of_a_missing_shard_stay_undone(self):
+        """回していない変異が済みに化けないこと。起点も進まないこと."""
+        broken = self.part(["c"]) | {"keys_executed": None}
+        bad_count = self.part(["c"]) | {"executed": "1"}
+        for lost in (None, broken, bad_count):
+            with self.subTest(lost=lost):
+                got = self.mod.merge([self.part(["a"]), self.part(["b"]), lost])
+                self.assertEqual((got["missing_shards"], got["aborted"]), (1, True))
+                st = self.mod.advance({"schema": 1, "base": "B", "done": ["z"], "since": "s", "remaining": 3},
+                                      got, "B", "H", "now")
+                self.assertEqual((st["base"], st["done"], st["remaining"]), ("B", ["a", "b", "z"], 1))
+
+    def test_all_shards_together_finish_the_range(self):
+        got = self.mod.merge([self.part(["a", "z"]), self.part(["b"]), self.part(["c"])])
+        self.assertEqual(self.mod.advance(None, got, "B", "H", "now")["base"], "H")
+
+    def test_one_aborted_shard_marks_the_night(self):
+        self.assertTrue(self.mod.merge([self.part(["a"]), self.part(["b"], aborted=True)])["aborted"])
+
+    def test_nothing_usable_is_none(self):
+        self.assertIsNone(self.mod.merge([None, None]))
+
+    def run_cli(self, d: Path, parts: list) -> tuple[str, dict | None]:
+        for i, p in enumerate(parts, 1):
+            if p is not None:
+                (d / "in" / ("mutation-shard-%d" % i)).mkdir(parents=True)
+                (d / "in" / ("mutation-shard-%d" % i) / "mutation-summary.json").write_text(json.dumps(p))
+        res = subprocess.run([sys.executable, str(SCRIPT), "merge", "--shards", str(len(parts)), "--dir",
+                              str(d / "in"), "--out", str(d / "out.json"), "--env-file", str(d / "env")],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = d / "out.json"
+        return (d / "env").read_text(encoding="utf-8"), json.loads(out.read_text()) if out.exists() else None
+
+    def test_the_cli_writes_the_outcome(self):
+        ok = self.part(["a"])
+        for name, parts, outcome, missing in (
+                ("緑", [ok, self.part(["b"], budget=2)], "success", 0),
+                ("生存", [ok, self.part(["b"], survived=1)], "failure", 0),
+                ("中断", [ok, self.part(["b"], aborted=True)], "failure", 0),
+                ("結果の無い台", [ok, None], "failure", 1),
+                ("どの台も結果が無い", [None, None], "failure", None)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                env, got = self.run_cli(Path(d), parts)
+                self.assertEqual(env, "MUT_OUTCOME=%s\n" % outcome)
+                self.assertEqual(got and got["missing_shards"], missing)
+
+
 class CheckRanTest(unittest.TestCase):
     """check-ran — 失敗した晩の理由が生存だけのときに限って exit 0（それ以外は run を赤のまま残す）."""
 
@@ -575,6 +660,7 @@ class CheckRanTest(unittest.TestCase):
                 ("集計が無い", None, "集計が無いか壊れている"),
                 ("JSON でない", "{", "集計が無いか壊れている"),
                 ("キーが無い", {"survived": 1, "aborted": False}, "集計が無いか壊れている"),
+                ("結果の無い台がある", self.summary(aborted=True, shards=3, missing_shards=1), "3 台のうち 1 台の結果が無い"),
                 ("中断した", self.summary(aborted=True), "中断した"),
                 ("中断の有無が分からない", self.summary(aborted=None), "中断した"),
                 ("生存 0", self.summary(survived=0), "生存が無いのに"),
@@ -608,6 +694,29 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertIn("name: %s\n" % self.mod.ARTIFACT, step)
         self.assertIn("path: mutation-summary.json\n", step)
         self.assertIn("--summary-json mutation-summary.json", self.yml)
+        self.assertIn("--out mutation-summary.json", self.step("merge-shards"))
+
+    def test_the_number_of_shards_agrees_everywhere(self):
+        """台数が食い違うと、回らない変異が出るか、毎晩「結果の無い台がある」になる."""
+        n = int(re.search(r'(?m)^      SHARDS: "(\d+)"$', self.yml).group(1))
+        self.assertIn("shard: %s " % list(range(1, n + 1)), self.yml)
+        self.assertIn("--shard ${{ matrix.shard }}/%d " % n, self.step("mutation-test"))
+        self.assertIn("fail-fast: false", self.yml)
+
+    def test_the_shard_results_reach_the_merge(self):
+        up = self.step("upload-shard")
+        self.assertIn("name: %s\n" % (self.mod.SHARD_ARTIFACT.replace("%d", "${{ matrix.shard }}")), up)
+        self.assertIn("mutation-summary.json\n", up)
+        self.assertIn("mutation.log\n", up)
+        # 結果の無い台が緑で終わると、その台だけの回し直しができない
+        self.assertIn("run: test -f mutation-summary.json\n", self.step("require-summary"))
+        self.assertLess(self.yml.index("- name: upload-shard"), self.yml.index("- name: require-summary"))
+        down = self.step("download-shards")
+        self.assertIn("pattern: mutation-shard-*\n", down)
+        self.assertIn("path: mutation-shards\n", down)
+        merge = self.step("merge-shards")
+        for needle in ('--shards "$SHARDS"', "--dir mutation-shards", '--env-file "$GITHUB_ENV"'):
+            self.assertIn(needle, merge)
 
     def test_the_token_can_read_runs_and_artifacts(self):
         perms = self.yml.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
@@ -616,9 +725,10 @@ class WorkflowWiringTest(unittest.TestCase):
     def test_the_budget_ends_before_the_job_timeout(self):
         """予算が job の timeout に食い込むと cancelled になり、結果もログも report も残らない.
 
-        余裕（600 秒）は準備（checkout・依存・起点の解決）と、予算で切った後の後始末・artifact・起票の分.
+        余裕（600 秒）は準備（checkout・依存・前の状態の取得）と、予算で切った後の後始末・artifact の分.
         """
-        minutes = int(re.search(r"(?m)^    timeout-minutes: (\d+)$", self.yml).group(1))
+        job = self.yml.split("\n  mutation:\n", 1)[1].split("\n  finish:\n", 1)[0]
+        minutes = int(re.search(r"(?m)^    timeout-minutes: (\d+)$", job).group(1))
         # **step の中から読む**（直前のコメントにも `--budget-sec 19000` と書いてあり、yml 全体の最初の一致は
         # コメントの数字になる。引数だけ変えてコメントを直し忘れても通ってしまう）
         step = self.yml.split("- name: mutation-test", 1)[1].split("- name:", 1)[0]
@@ -632,11 +742,24 @@ class WorkflowWiringTest(unittest.TestCase):
         """状態の受け渡し（取得 → 済みを飛ばす → 進める → 上げる → 起票の判定）が 1 か所でも切れると、
         打ち切った変異が黙って消える #288 の元の形に戻る."""
         self.assertIn("id: base", self.step("resolve-base"))
-        self.assertIn('--state-dir "$RUNNER_TEMP/mutation-state"', self.step("resolve-base"))
+        # 書かれるパスを別の実行機で使うので、作業ディレクトリからの相対パスで、同じ場所に展開する
+        self.assertIn("--state-dir mutation-prev ", self.step("resolve-base"))
+        self.assertIn("name: mutation-prev\n          path: mutation-prev\n", self.step("upload-prev"))
+        self.assertEqual(self.yml.count("name: mutation-prev\n          path: mutation-prev\n"), 3)
+        for env, out in (("MUT_BASE", "base"), ("MUT_SKIP_KEYS", "skip-keys")):
+            self.assertIn("%s: ${{ needs.prepare.outputs.%s }}" % (env, out), self.step("mutation-test"))
+        finish = self.yml.split("\n  finish:\n", 1)[1]
+        for env, out, key in (("SKIP", "skip", "SKIP"), ("MUT_BASE", "base", "MUT_BASE"),
+                              ("STATE_PREV", "state-prev", "STATE_PREV"), ("STATE_LOST", "state-lost", "STATE_LOST"),
+                              ("STATE_HOLD", "state-hold", "STATE_HOLD")):
+            self.assertIn("      %s: ${{ needs.prepare.outputs.%s }}\n" % (env, out), finish)
+            self.assertIn("      %s: ${{ steps.base.outputs.%s }}\n" % (out, key), self.yml)
+        self.assertIn("      skip-keys: ${{ steps.base.outputs.MUT_SKIP_KEYS }}\n", self.yml)
+        self.assertIn("if: ${{ !cancelled() && needs.prepare.result == 'success' }}", finish)
         self.assertIn('${MUT_SKIP_KEYS:+--skip-keys "$MUT_SKIP_KEYS"}', self.step("mutation-test"))
         self.assertIn("--related-first", self.step("mutation-test"))
         adv = self.step("advance-state")
-        for needle in ("id: state", "steps.base.outcome == 'success'", "env.STATE_HOLD != '1'",
+        for needle in ("id: state", "env.STATE_HOLD != '1'",
                        "github.event_name == 'schedule'",
                        "mutation-nightly-state.py advance", '--prev "${STATE_PREV:-}"',
                        "--summary mutation-summary.json", "--out %s" % self.mod.STATE_FILE):
@@ -652,16 +775,20 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertIn('"${state_args[@]}"', rep)
         self.assertIn("${STATE_LOST:+--state-lost}", rep)
         self.assertIn("${STATE_HOLD:+--state-held}", rep)
+        # 前の状態を取れない・新しい状態を上げられない晩も、前の状態は残っている
+        self.assertIn('if [ -n "$STATE_PREV" ] && [ "$STATE_UP" != success ]; then STATE_HOLD=1; fi', rep)
 
     def test_a_failed_night_is_red_unless_the_survivors_were_reported(self):
         """continue-on-error で生存の晩を緑にする分、書けなかった晩・回せなかった晩を赤に戻す step が要る."""
         self.assertIn("continue-on-error: true", self.step("mutation-test"))
-        self.assertEqual(len(re.findall(r"(?m)^ +continue-on-error:", self.yml)), 1)
+        # ほかに付けてよいのは、失敗を後ろの step（advance の「読めない」・merge の「結果の無い台」）が拾う download だけ
+        self.assertIn("continue-on-error: true", self.step("download-shards"))
+        self.assertEqual(len(re.findall(r"(?m)^ +continue-on-error:", self.yml)), 3)
         self.assertIn("id: report\n", self.step("report"))
         last = self.step("fail-unless-reported")
         # report より前に置くと steps.report.outcome が空になり、生存の晩が毎回赤になる
         self.assertLess(self.yml.index("- name: report\n"), self.yml.index("- name: fail-unless-reported\n"))
-        for needle in ("!cancelled()", "steps.mut.outcome == 'failure'",
+        for needle in ("!cancelled()", "env.MUT_OUTCOME == 'failure'",
                        "REPORT_OUTCOME: ${{ steps.report.outcome }}", '"$REPORT_OUTCOME" != success',
                        "mutation-nightly-state.py check-ran --summary mutation-summary.json"):
             self.assertIn(needle, last)
@@ -675,7 +802,7 @@ class WorkflowWiringTest(unittest.TestCase):
     def test_resolve_base_is_wired_with_this_runs_id_and_repo(self):
         step = self.yml.split("- name: resolve-base", 1)[1].split("- name:", 1)[0]
         for needle in ("mutation-nightly-state.py resolve-base", '--run-id "$GITHUB_RUN_ID"',
-                       '--repo "$GITHUB_REPOSITORY"', '--env-file "$GITHUB_ENV"',
+                       '--repo "$GITHUB_REPOSITORY"', '--env-file "$GITHUB_OUTPUT"',
                        "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}"):
             self.assertIn(needle, step)
 
