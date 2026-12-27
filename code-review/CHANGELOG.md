@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.195.9] - 2026-12-27
+## [2.195.10] - 2026-12-27
 
 ### Fixed
 
