@@ -5,7 +5,6 @@ description: >
   帰属（this-diff / pre-existing / cross-cutting）と対応（fix now / follow-up / 返信のみ / 要確認）を決め、返信の下書きまで出す。投稿・修正はしない。
   トリガー: 「レビューコメントを精査」「レビュー対応を仕分けて」「review comment 精査」「/review-triage」
   引数: [PR番号]（省略時は現在ブランチの PR）
-effort: medium
 allowed-tools:
   - Bash
   - Read
