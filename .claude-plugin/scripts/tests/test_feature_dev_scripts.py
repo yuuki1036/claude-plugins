@@ -2320,7 +2320,9 @@ class PreImplementationStopSkipTest(unittest.TestCase):
         self.assertIn("`printenv CLAUDE_EFFORT`", cond)
         self.assertIn("「足切りしたこと」と「変更方針」を出し", cond)
         self.assertIn("モデル切り替えの案内は添えずに、ターンを終えずに", cond)
-        self.assertIn("前の世代の Opus・Opus 以外のモデル・effort が `medium` 以外か空のときは止まる", cond)
+        self.assertIn("前の世代の Opus・Opus 以外のモデル・2 つの値のどちらかが `medium` 以外か空のときは止まる", cond)
+        # 起動の後に利用者が effort を上げた回も承認で止まる（#631）
+        self.assertIn("起動したときに控えた値と、判定の直前に `printenv CLAUDE_EFFORT` で取った値の両方で見る", cond)
 
     def test_cutoff_stop_points_to_the_condition(self):
         text = flow_text(self.SKILL)
