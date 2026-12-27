@@ -7,7 +7,6 @@ description: >
   終え、ブランチ作成以降に進まない。
   トリガー: 「タスク作成」「Issue起票」「新しいタスク」「Issueファイル作成」「Linear の Issue をローカルに取り込む」「/issue-create」
   引数: [PROJECT-SLUG] [--create-only]（省略可）
-effort: medium
 allowed-tools:
   - mcp__linear__get_issue
   - mcp__linear__list_comments

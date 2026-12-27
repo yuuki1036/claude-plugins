@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [2.195.7] - 2026-12-27
+## [2.195.8] - 2026-12-27
 
 ### Changed
 
@@ -19,6 +19,12 @@
 - `plan-reviewers.sh` の `check` と、構成を決めるための引数（`--size-tier` / `--activated` / `--prior` / `--delta` / `--rereview` / `--focus` / `--exclude`）（GitHub issue #718）。渡すと exit 2 で止まる
 - commit した内容を直近の self-review と照合して `commit:receipt_checked` に記録する実験と、その集計の `receipt-report.sh`（GitHub issue #429・#718）。commit の後の hook が 1 つ減る。記録済みの行は events.jsonl に残る
 - 起動しなくなった reviewer の構成を検算する手順（`orchestration-guide.md` の `## 8`）と、`triage-guide.md` の plan の出力の読み方（GitHub issue #718）
+
+## [2.195.6] - 2026-12-26
+
+### Changed
+
+- `comment-polish`・`metrics-update`・`review-guide`・`review-triage` の frontmatter から `effort` を外した。同名の command が先に使われるので、この値は効いていなかった。動作は変わらない（GitHub issue #631）
 
 ## [2.195.5] - 2026-12-26
 
