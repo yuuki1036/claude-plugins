@@ -6,7 +6,6 @@ allowed-tools:
   - Glob
   - Bash
   - Edit
-  - Agent
 argument-hint: "[--base <ref>] [--issue <path>] [--report-only]"
 ---
 
@@ -14,7 +13,5 @@ argument-hint: "[--base <ref>] [--issue <path>] [--report-only]"
 
 doc-sync スキルを使って、diff・Issue ファイル・このセッションで決めたことと、repo の文書（仕様書・規約・ADR）・コードコメントの整合を確かめてください。
 食い違いと文書への未反映を文書の行を引いて一覧にし、文書とコメントの側は承認を取らずに直してください（`--report-only` の回は直さない）。実装を直すべき指摘は直さずに一覧に残してください。
-
-このセッションの effort: `${CLAUDE_EFFORT}`（SKILL.md の Phase 1 で、Bash の `CLAUDE_EFFORT` が空のときだけ使う。SKILL.md は Read で読むのでこの変数が展開されない）
 
 引数: $ARGUMENTS

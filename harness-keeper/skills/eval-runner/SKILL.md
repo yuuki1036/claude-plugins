@@ -5,7 +5,6 @@ description: >
   evals/ 配下の YAML ケースを pass^k 基準で検証し、スキル選択のデグレを検出する。
   トリガー: 「eval実行」「evalランナー」「スキル回帰テスト」「トリガーフレーズ検証」「/eval-runner」
   引数: [--plugin NAME] [--case ID] [--k N] [--dry-run]
-effort: medium
 allowed-tools:
   - Bash
   - Read
