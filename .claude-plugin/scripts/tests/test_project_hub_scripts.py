@@ -23,6 +23,7 @@ import datetime
 import errno
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -6036,6 +6037,16 @@ class RepoHubTextTest(unittest.TestCase):
         self.assertIn("`hub.py unregister --project '<PJ>' --session <session_id> --keep '<残す PJ>'`", s)
         self.assertIn("hub は他の PJ の journal を書かない", s)
         self.assertNotIn("登録を外す CLI はまだ無い", s)
+
+    def test_recheck_sections_match_the_list_in_the_skill(self):
+        """SKILL の一覧が recheck.md の節とずれると、足した節が読まれない（GitHub issue #815）."""
+        recheck = (ROOT / "project-hub" / "references" / "recheck.md").read_text(encoding="utf-8")
+        sections = re.findall(r"^## (\d+)\. ", recheck, re.M)
+        listed = self.section("- **伝える前に今の状態を引き直す**", "- **他のセッションから届いたメッセージ**")
+        self.assertEqual(sections, re.findall(r"^  (\d+)\. ", listed, re.M))
+        self.assertEqual(sections, [str(i) for i in range(1, len(sections) + 1)])
+        self.assertIn(f"下の {len(sections)} つのどれか", recheck)
+        self.assertIn(f"{len(sections)} つのどれにも当たらない", recheck)
 
     def test_the_hub_refreshes_its_name_before_sending(self):
         relay = self.section("## relay", "## todo")
