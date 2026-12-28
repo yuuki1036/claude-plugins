@@ -1,14 +1,15 @@
 ---
 description: "再発しうる失敗を journal (JSON Lines) に append する トリガー: 「失敗を記録」「log-failure」「再発しそうな失敗」「journal に追記」 「また同じミスした」「failure journal」「/log-failure」"
 user_invocable: true
+disable-model-invocation: true
 allowed-tools:
   - Read
   - Bash
 ---
 
-**まず `${CLAUDE_PLUGIN_ROOT}/skills/log-failure/SKILL.md` を Read し、その手順に従う**（同名の command と skill は `Skill` tool で呼んでもこの本文が返り、SKILL.md には到達しない。`${CLAUDE_PLUGIN_ROOT}` が展開されていなければ `~/.claude/plugins/installed_plugins.json` の `failure-journal@…` の `installPath` を使う — cache を `ls` して選ばない（辞書順で旧版を掴む）。記憶から手順を再現しない / GitHub issue #219）。
+**まず `${CLAUDE_PLUGIN_ROOT}/skills/log-failure/SKILL.md` を Read し、その手順に従う**（`/log-failure` で読み込まれるのはこの本文だけで、SKILL.md には到達しない。`${CLAUDE_PLUGIN_ROOT}` が展開されていなければ `~/.claude/plugins/installed_plugins.json` の `failure-journal@…` の `installPath` を使う — cache を `ls` して選ばない（辞書順で旧版を掴む）。記憶から手順を再現しない / GitHub issue #219）。
 
-log-failure スキルを使って、再発しうる失敗を journal に記録してください。
+読んだ手順で、再発しうる失敗を journal に記録してください。
 
 ## 引数
 
@@ -18,7 +19,7 @@ log-failure スキルを使って、再発しうる失敗を journal に記録�
 
 ## 実行
 
-`log-failure` スキルの処理フローに従ってください:
+SKILL.md の処理フローに従ってください:
 
 1. Phase 0: journal パス確認（`.claude/failure-journal/journal.jsonl`。worktree ではメインのチェックアウト側）
 2. Phase 1: 再発性判定（「同じ状況で再発しうるか」の単一基準）

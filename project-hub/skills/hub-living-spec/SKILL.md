@@ -5,6 +5,7 @@ description: >
   決定を書くのは lead が決めたときだけ、進捗（PR のマージ・sub の done・確かめた事実）は聞かずにタイムラインへ書く、確定を覆した決定の波及（関連 Issue を仕掛中・未着手・完了に分けて lead に出す）、
   sub の report のうち設計に関わるものを OQ の候補にする、重い OQ の調査を sub に出す、決まっていないと扱う前（OQ を閉じる案・OQ の候補・未定 / 方向性(仮) の説明・sub の質問を lead に回すとき）に既存の Decision を探す、先送りの扱い。
   トリガー: 「hub と living spec を併用」「living spec のある PJ で hub」「決定を sub に届ける」「決定の波及」「hub で living spec」
+disable-model-invocation: true
 allowed-tools:
   - Bash
   - Read

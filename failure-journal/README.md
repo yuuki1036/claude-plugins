@@ -31,7 +31,7 @@ candidates 方式を採る理由: 失敗の大半は Claude の自己訂正で�
 
 | コマンド | 説明 |
 |---|---|
-| `/log-failure [現象]` | 再発しうる失敗を journal に append。tag を規約検証し、`failure:logged` event を publish |
+| `/log-failure [現象]` | 再発しうる失敗を journal に append。tag を規約検証し、`failure:logged` event を publish。このコマンドを入力したときだけ起動する |
 | `/retro [日数] [--salvage] [--no-salvage] [--no-memory]` | candidates を承認レビューして journal に昇格し、集計・閾値超え抽出・還流提案を出力。候補 0 件なら transcript サルベージにフォールバック（`--salvage` で強制実行、`--no-salvage` で禁止）。memory の feedback も昇格候補として並べる（`--no-memory` でスキップ） |
 
 ## journal の保存と運用

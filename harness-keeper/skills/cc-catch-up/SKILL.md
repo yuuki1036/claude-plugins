@@ -6,6 +6,7 @@ description: >-
   「Claude Codeの更新についていく」「プラグインをアップデート対応」「新機能を取り込む」
   「リリースノート確認」「CC最新バージョンの機能確認」
 effort: high
+disable-model-invocation: true
 allowed-tools:
   - WebSearch
   - WebFetch
@@ -270,7 +271,7 @@ Phase 2 の新機能リストと Phase 3 のプラグインプロファイルを
 3. 各 `CHANGELOG.md` に `### Removed` セクションで記録
 4. `.claude-plugin/marketplace.json` 同期
 5. state file の `prunedConstraints` / `preservedConstraints` に追記
-6. 剪定後は `claude plugin validate <プラグインのディレクトリ>`（repo に品質チェックの command があればそれも）と eval-runner 実行を案内
+6. 剪定後は `claude plugin validate <プラグインのディレクトリ>`（repo に品質チェックの command があればそれも）を回し、利用者に `/harness-keeper:eval-runner` の実行を案内
 
 ### Phase 7: 状態更新
 

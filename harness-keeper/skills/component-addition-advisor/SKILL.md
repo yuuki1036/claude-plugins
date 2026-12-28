@@ -208,7 +208,7 @@ options:
 ## 他スキルとの連携
 
 - **`claude plugin validate <プラグインのディレクトリ>`**（repo に品質チェックの command があればそれも）: 構造検証・スキーマの検証はこちらに任せる
-- **`harness-keeper:eval-runner`**: 作成後のトリガー回帰テストはこちらに任せる。description のトリガーと本文の読み順は、作った人が書いた後に読み直して点検する
+- **`/harness-keeper:eval-runner`**: 作成後のトリガー回帰テストは、利用者にこのコマンドの実行を案内する（`disable-model-invocation` を付けてあり、Skill ツールでは呼べない）。description のトリガーと本文の読み順は、作った人が書いた後に読み直して点検する
 - **`harness-keeper:cc-catch-up`**: Phase P（剪定モード）の判定材料として、本 skill が CHANGELOG / ADR に残した blocker / fallback を参照する
 - **`harness-keeper:claude-md-improver`**: Skill Coordination セクションで新 skill を参照すべきかを判定する
 

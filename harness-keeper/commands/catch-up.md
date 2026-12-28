@@ -1,5 +1,5 @@
 ---
-description: Claude Code の最新アップデートをキャッチアップしてプラグインを改善する
+description: "Claude Code の最新アップデートをキャッチアップし、既存プラグインへの改善を提案・適用する トリガー: 「キャッチアップ」「CC更新確認」「プラグイン改善」「新機能適用」 「Claude Codeの更新についていく」「プラグインをアップデート対応」「新機能を取り込む」 「リリースノート確認」「CC最新バージョンの機能確認」「/catch-up」"
 allowed-tools:
   - WebSearch
   - WebFetch

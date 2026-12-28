@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [3.0.0] - 2026-12-28
+
+### Removed
+
+- `claude-code-setup` を削除した（破壊的変更）。使われていなかったため。代わりの skill は用意していない（GitHub issue #800）
+
+### Changed
+
+- `eval-runner` を、`/harness-keeper:eval-runner` と入力したときだけ起動するようにした。`disable-model-invocation: true` を付け、スキルの一覧から外した。`cc-catch-up` と `component-addition-advisor` は、自分で起動する代わりに利用者へこのコマンドを案内する（GitHub issue #800）
+- `cc-catch-up` をスキルの一覧から外し、トリガーを `/catch-up` の command の説明に移した。自然文での起動はこれまでどおり効く（GitHub issue #800）
+
 ## [2.2.3] - 2026-12-25
 
 ### Changed

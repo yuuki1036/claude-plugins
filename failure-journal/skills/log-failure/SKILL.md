@@ -6,6 +6,7 @@ description: >
   append-only（既存行の編集禁止）で valid JSON を保証し、append 後に failure:logged event を publish する。
   トリガー: 「失敗を記録」「log-failure」「再発しそうな失敗」「journal に追記」
   「また同じミスした」「failure journal」「/log-failure」
+disable-model-invocation: true
 allowed-tools:
   - Read
   - Bash

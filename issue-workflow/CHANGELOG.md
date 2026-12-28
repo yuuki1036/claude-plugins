@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.23.9] - 2026-12-28
+
+### Changed
+
+- `discover` と `dashboard` を、`/discover`・`/dashboard` と入力したときだけ起動するようにした。command と skill の両方に `disable-model-invocation: true` を付け、スキルの一覧から外した。「課題を見つけて」「ダッシュボード」のような自然文では起動しない。`start` は、自分で起動する代わりに利用者へ `/dashboard` の入力を案内する（GitHub issue #800）
+
 ## [1.23.8] - 2026-12-28
 
 ### Fixed
