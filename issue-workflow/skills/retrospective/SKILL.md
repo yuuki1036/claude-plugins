@@ -14,7 +14,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。Phase 2 の 9（進め方）は start の work-mode.md の「記録」の書式（キーと値・更新履歴の行）を読む。正本が変わったら 9 を確認して pin を打ち直す -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#記録 @28fd3de1 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#記録 @fb400f18 -->
 
 # 振り返り（Retrospective）
 
