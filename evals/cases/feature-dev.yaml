@@ -12,10 +12,18 @@ cases:
     k: 3
 
   # --- 誤発火防止（隣接スキルへのルーティング） ---
-  # 「課題の発見・起票」は indie-issue-discover の領分
+  # 「課題の発見・起票」は issue-workflow の discover の領分だが、discover は一覧に載らない（#800）ので、
+  # feature-dev が起動しないことだけを見る
   - id: feature-dev-nofire-discover
     prompt: やることを洗い出して issue を自動で作って
-    expected_skill: issue-workflow:discover
+    graders:
+      - type: text
+        name: answered
+        pattern: '\{\s*"skill"\s*:'
+      - type: text
+        name: not_feature_dev
+        pattern: '\{\s*"skill"\s*:\s*"feature-dev[":]'
+        mode: must_not_match
     k: 3
   # 「設計だけ詰める」は design-doc の領分（実装込みの feature-dev と弁別）
   - id: feature-dev-nofire-design-doc

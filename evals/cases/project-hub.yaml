@@ -30,8 +30,16 @@ cases:
     k: 3
 
   # --- 誤発火防止 ---
-  # 1 リポジトリのプロジェクト状況は issue-workflow の dashboard の領分（hub を含まない語では起動しない）
-  - id: status-goes-to-dashboard
+  # 1 リポジトリのプロジェクト状況は issue-workflow の dashboard の領分だが、dashboard は一覧に載らない（#800）ので、
+  # hub を含まない語で project-hub が起動しないことだけを見る
+  - id: hub-nofire-project-status
     prompt: プロジェクト状況を見せて
-    expected_skill: issue-workflow:dashboard
+    graders:
+      - type: text
+        name: answered
+        pattern: '\{\s*"skill"\s*:'
+      - type: text
+        name: not_project_hub
+        pattern: '\{\s*"skill"\s*:\s*"(project-hub:|hub"|report"|living-spec|hub-living-spec)'
+        mode: must_not_match
     k: 3
