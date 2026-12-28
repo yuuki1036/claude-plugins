@@ -2781,6 +2781,107 @@ class RouterVisibleDescriptionsTest(unittest.TestCase):
                "---\nname: folded\ndescription: >\n  first line\n  second line\n---\n\nbody\n")
         self.assertEqual(self._visible(), {"demo:folded": "first line second line"})
 
+    # `disable-model-invocation: true` を付けたときの一覧（期待値は CC 2.1.355 の実測. GitHub issue #752 の表）
+
+    def _disable(self, plugin: Path, rel: str, line: str = "disable-model-invocation: true") -> None:
+        p = plugin / rel
+        p.write_text(p.read_text(encoding="utf-8").replace("---\n", f"---\n{line}\n", 1), encoding="utf-8")
+
+    def test_a_disabled_skill_without_a_command_is_hidden(self):
+        plug = self._plugin("demo")
+        self._skill(plug, "solo", "SKILL SIDE")
+        self._disable(plug, "skills/solo/SKILL.md")
+        self.assertEqual(self._visible(), {})
+
+    def test_disabling_both_sides_of_a_same_name_pair_hides_it(self):
+        plug = self._plugin("demo")
+        self._command(plug, "thing", "COMMAND SIDE")
+        self._skill(plug, "thing", "SKILL SIDE")
+        self._disable(plug, "commands/thing.md")
+        self._disable(plug, "skills/thing/SKILL.md")
+        self.assertEqual(self._visible(), {})
+
+    def test_disabling_only_the_same_name_skill_keeps_the_command(self):
+        plug = self._plugin("demo")
+        self._command(plug, "thing", "COMMAND SIDE")
+        self._skill(plug, "thing", "SKILL SIDE")
+        self._disable(plug, "skills/thing/SKILL.md")
+        self.assertEqual(self._visible(), {"demo:thing": "COMMAND SIDE"})
+
+    def test_disabling_only_the_same_name_command_reveals_the_skill(self):
+        plug = self._plugin("demo")
+        self._command(plug, "thing", "COMMAND SIDE")
+        self._skill(plug, "thing", "SKILL SIDE")
+        self._disable(plug, "commands/thing.md")
+        self.assertEqual(self._visible(), {"demo:thing": "SKILL SIDE"})
+
+    def test_disabling_an_aliased_skill_keeps_the_command(self):
+        plug = self._plugin("demo")
+        self._command(plug, "do-thing", "COMMAND SIDE")
+        self._skill(plug, "thing-doer", "SKILL SIDE")
+        self._disable(plug, "skills/thing-doer/SKILL.md")
+        self.assertEqual(self._visible(), {"demo:do-thing": "COMMAND SIDE"})
+
+    def test_every_true_spelling_cc_accepts_hides(self):
+        plug = self._plugin("demo")
+        for i, value in enumerate(("True", "yes", "ON", "1", "true  # 理由")):
+            self._skill(plug, f"s{i}", "HIDDEN")
+            self._disable(plug, f"skills/s{i}/SKILL.md", f"disable-model-invocation: {value}")
+        self.assertEqual(self._visible(), {})
+
+    def test_false_or_a_mention_in_the_body_does_not_hide(self):
+        plug = self._plugin("demo")
+        self._skill(plug, "off", "VISIBLE")
+        self._disable(plug, "skills/off/SKILL.md", "disable-model-invocation: false")
+        _write(plug, "skills/body/SKILL.md",
+               "---\nname: body\ndescription: ALSO VISIBLE\n---\n\ndisable-model-invocation: true\n")
+        self.assertEqual(self._visible(), {"demo:off": "VISIBLE", "demo:body": "ALSO VISIBLE"})
+
+
+class DisabledPairTest(unittest.TestCase):
+    """同名ペアの片方だけに `disable-model-invocation: true` が付いた状態（GitHub issue #800）."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        self.plugin = self.root / "demo"
+        self._orig = v.ROOT
+        v.ROOT = self.root
+        self.addCleanup(lambda: setattr(v, "ROOT", self._orig))
+
+    def _run(self, *, command: bool, skill: bool, skill_dir: str = "thing") -> list[str]:
+        def md(off: bool) -> str:
+            return "---\ndescription: d\n" + ("disable-model-invocation: true\n" if off else "") + "---\n\nbody\n"
+        _write(self.plugin, "commands/thing.md", md(command))
+        _write(self.plugin, f"skills/{skill_dir}/SKILL.md", md(skill))
+        warnings: list[str] = []
+        v.check_disabled_pair(self.plugin, warnings)
+        return warnings
+
+    def test_only_the_skill_names_the_command_as_missing(self):
+        warnings = self._run(command=False, skill=True)
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("disabled-pair:demo", warnings[0])
+        self.assertIn("demo/commands/thing.md にも", warnings[0])
+
+    def test_only_the_command_names_the_skill_as_missing(self):
+        warnings = self._run(command=True, skill=False)
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("demo/skills/thing/SKILL.md にも", warnings[0])
+
+    def test_both_or_neither_is_silent(self):
+        self.assertEqual(self._run(command=True, skill=True), [])
+        self.assertEqual(self._run(command=False, skill=False), [])
+
+    def test_an_aliased_pair_is_not_checked(self):
+        """別名のペアは skill だけ外す形が正しい."""
+        self.assertEqual(self._run(command=False, skill=True, skill_dir="thing-doer"), [])
+
+    def test_a_command_without_a_skill_is_not_checked(self):
+        """対の skill が無い command は, 外しても付ける相手がいない."""
+        self.assertEqual(self._run(command=True, skill=False, skill_dir="thing-doer"), [])
+
 
 class ContextBudgetTest(unittest.TestCase):
     """常駐 description の予算（GitHub issue #206 で分母を実態に合わせた）.
@@ -3127,6 +3228,55 @@ class RouterTriggerDriftTest(unittest.TestCase):
         self._setup(cmd_now="取り込む", cmd_base="取り込む",
                     skill_now="説明 トリガー: 「A」", skill_base="説明 トリガー: 「A」「B」")
         self.assertEqual(len(self._run()), 1)
+
+    def test_a_disabled_pair_is_silent(self):
+        """command の description を直しても一覧に載らないので黙る（#800）."""
+        self._setup(cmd_now="取り込む", cmd_base="取り込む",
+                    skill_now="説明 トリガー: 「A」「B」", skill_base="説明 トリガー: 「A」")
+        _write(self.plugin, "commands/thing.md",
+               "---\ndescription: 取り込む\ndisable-model-invocation: true\n---\n\nbody\n")
+        _write(self.plugin, "skills/thing/SKILL.md",
+               "---\ndescription: 説明 トリガー: 「A」「B」\ndisable-model-invocation: true\n---\n\nbody\n")
+        self.assertEqual(self._run(), [])
+
+    def _disabled_alias(self) -> None:
+        orig = v.COMMAND_SKILL_ALIASES
+        self.addCleanup(lambda: setattr(v, "COMMAND_SKILL_ALIASES", orig))
+        v.COMMAND_SKILL_ALIASES = {("demo", "do-thing"): "thing-doer"}
+        self._setup(cmd_now="c トリガー: 「A」", cmd_base="c トリガー: 「A」",
+                    skill_now="説明 トリガー: 「A」「B」", skill_base="説明 トリガー: 「A」",
+                    name="do-thing", skill_dir="thing-doer")
+        _write(self.plugin, "skills/thing-doer/SKILL.md",
+               "---\ndescription: 説明 トリガー: 「A」「B」\ndisable-model-invocation: true\n---\n\nbody\n")
+
+    def test_a_trigger_added_to_a_disabled_alias_skill_warns(self):
+        """別名でも, skill を一覧から外したら command にも足さないと届かない（#800）."""
+        self._disabled_alias()
+        warnings = self._run()
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("commands/do-thing.md", warnings[0])
+
+    def test_a_disabled_alias_skill_requires_a_trigger_on_the_command(self):
+        """残した command に `トリガー:` が無ければ, 自然文で起動できない（#800）."""
+        self._disabled_alias()
+        errors: list[str] = []
+        v.check_trigger_phrases(self.plugin, errors)
+        self.assertEqual(errors, [])
+        _write(self.plugin, "commands/do-thing.md", self._md("c"))
+        v.check_trigger_phrases(self.plugin, errors)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("commands/do-thing.md", errors[0])
+
+    def test_a_disabled_alias_skill_is_paired_with_its_own_command(self):
+        """同じプラグインに別名のペアが複数あっても, 対の command を見る."""
+        self._disabled_alias()
+        v.COMMAND_SKILL_ALIASES = {("demo", "do-other"): "other-doer", ("demo", "do-thing"): "thing-doer"}
+        _write(self.plugin, "commands/do-other.md", self._md("c トリガー: 「C」"))
+        _write(self.plugin, "commands/do-thing.md", self._md("c"))
+        errors: list[str] = []
+        v.check_trigger_phrases(self.plugin, errors)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("commands/do-thing.md", errors[0])
 
     def test_editing_both_sides_is_silent(self):
         """対で直したなら黙る（案 A で決めた規約を満たしている）."""
