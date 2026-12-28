@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.26.5] - 2026-12-28
+
+### Changed
+
+- `hub-living-spec` をスキルの一覧から外した。hub は、living spec のある PJ で要る手順に入る前に、この SKILL.md を Read で読む（GitHub issue #800）
+
 ## [0.26.4] - 2026-12-28
 
 ### Fixed

@@ -348,11 +348,11 @@ spec ルーティング 3 軸コア（WHAT→bdd-spec / HOW→design-doc / WHY�
 
 ---
 
-## 関連: eval-runner（スキル起動の回帰テスト）
+## 関連: evals/runner.py（スキル起動の回帰テスト）
 
-品質チェックが静的検証（ファイル・frontmatter）であるのに対し、`evals/runner.py`（または `harness-keeper:eval-runner` スキル）はランタイム検証を担当する。
+品質チェックが静的検証（ファイル・frontmatter）であるのに対し、`evals/runner.py`（利用者が打つなら `/harness-keeper:eval-runner`）はランタイム検証を担当する。
 
-- スキルの description / トリガーフレーズを変更した後は eval-runner で pass^k=3 の回帰テストを推奨
+- スキルの description / トリガーフレーズを変更した後は `evals/runner.py` で pass^k=3 の回帰テストを推奨
 - `/quality-check` 自体では eval は自動実行しない（時間・API コストのため）
 - Critical/Warning が 0 件 かつ eval 全 PASS で「実効 PASS」とみなす運用を推奨
 
@@ -380,7 +380,7 @@ done
 出力があれば（= description / トリガーフレーズを含む frontmatter の変更が存在）、レポート末尾に以下を追加:
 
 ```md
-## 推奨: eval-runner 実行
+## 推奨: evals/runner.py の実行
 
 description / トリガーフレーズの変更を検出しました。回帰の有無を確認するため、
 `python3 evals/runner.py --k 1 --report evals/reports/$(date +%Y%m%d-%H%M).md`

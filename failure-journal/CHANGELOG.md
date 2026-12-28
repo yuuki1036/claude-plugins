@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.14.6] - 2026-12-28
+
+### Changed
+
+- `log-failure` を、`/log-failure` と入力したときだけ起動するようにした。command と skill の両方に `disable-model-invocation: true` を付け、スキルの一覧から外した。「失敗を記録」のような自然文では起動しない（GitHub issue #800）
+
 ## [0.14.5] - 2026-12-28
 
 ### Fixed

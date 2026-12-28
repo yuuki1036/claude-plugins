@@ -27,9 +27,9 @@ Issue 管理ワークフロープラグイン。旧 linear-workflow / indie-work
 | knowledge-lint | knowledge グラフの健全性チェック |
 | doc-sync | 仕様書・規約・ADR とコードコメント・実装・決めたことの整合を確かめ、文書への未反映を一覧にし、文書とコメントの側を承認なしで直す（軽量フロー・feature-dev・git-commit-helper のコミット前と completed 前にも回る） |
 | maintain | 全プロジェクトの棚卸し（放置 Issue・frozen・負債・クリーンアップ） |
-| discover | AI が多観点スキャンで課題を発見して issue を自動起票 |
+| discover | AI が多観点スキャンで課題を発見して issue を自動起票。`/discover` を入力したときだけ起動する |
 | retrospective | 振り返り・見積もり精度分析 |
-| dashboard | Linear プロジェクトのダッシュボード表示（linear backend 専用） |
+| dashboard | Linear プロジェクトのダッシュボード表示（linear backend 専用）。`/dashboard` を入力したときだけ起動する |
 | linear-maintain | Linear MCP と同期してローカル管理ファイルを最新化（linear backend 専用） |
 
 ## agents

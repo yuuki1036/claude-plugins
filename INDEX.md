@@ -14,20 +14,20 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 |-----------|---------|----:|------:|-------|-------|-----|------|
 | [adr-keeper](#adr-keeper) | 0.4.5 | 1 | 1 | - | PreToolUse, SessionStart | - | 設計判断 (ADR) を append-only 蓄積 |
 | [bdd-spec](#bdd-spec) | 0.4.4 | 3 | 3 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 + テストへの変換 |
-| [harness-keeper](#harness-keeper) | 2.2.3 | 2 | 5 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
+| [harness-keeper](#harness-keeper) | 3.0.0 | 2 | 4 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
 | [code-review](#code-review) | 2.195.13 | 6 | 6 | - | SessionStart, Stop, PreToolUse | - | 組み込みの /code-review を中核にしたコードレビュー |
 | [design-doc](#design-doc) | 0.7.7 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
 | [dev-workflow](#dev-workflow) | 1.54.9 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
 | [doc-freshness](#doc-freshness) | 0.5.9 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
-| [failure-journal](#failure-journal) | 0.14.5 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
+| [failure-journal](#failure-journal) | 0.14.6 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
 | [feature-dev](#feature-dev) | 2.33.29 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
 | [guardrail-protect](#guardrail-protect) | 0.11.5 | - | - | - | PreToolUse, PostToolUse, Stop | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック + gh の読み取りで本文が欠ける書き方・transcript の grep 集計・設定と違う言語の応答を知らせる |
-| [issue-workflow](#issue-workflow) | 1.23.8 | 14 | 14 | 4 | 4 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
+| [issue-workflow](#issue-workflow) | 1.23.9 | 14 | 14 | 4 | 4 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
 | [living-spec-workflow](#living-spec-workflow) | 0.7.5 | 2 | 2 | - | - | - | **deprecated → project-hub** |
-| [notebooklm-workflow](#notebooklm-workflow) | 0.2.11 | 2 | 2 | - | SessionStart | ✓ | NotebookLM 連携（ソース追加・Q&A） |
-| [plugin-feedback](#plugin-feedback) | 1.4.1 | 1 | 1 | - | SessionStart | - | プラグイン改善要望を GitHub Issue 化 |
+| [notebooklm-workflow](#notebooklm-workflow) | 0.2.12 | 2 | 2 | - | SessionStart | ✓ | NotebookLM 連携（ソース追加・Q&A） |
+| [plugin-feedback](#plugin-feedback) | 1.4.2 | 1 | 1 | - | SessionStart | - | プラグイン改善要望を GitHub Issue 化 |
 | [plugin-manager](#plugin-manager) | 1.11.12 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
-| [project-hub](#project-hub) | 0.26.4 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
+| [project-hub](#project-hub) | 0.26.5 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
 | [spec-advisor](#spec-advisor) | 0.2.1 | 1 | 1 | - | - | - | 開発タスクから設計・計画系 spec をルーティング提案 |
 | [writing-polish](#writing-polish) | 0.13.2 | 2 | 2 | 1 | SessionStart | - | 文章を語句レベルで推敲・添削 + 計画書・報告書の組み立てレビュー |
 
@@ -51,7 +51,7 @@ BDD spec 駆動の scaffold + 評価。create で user story dir + epic.md（Why
 ### harness-keeper
 Claude Code 自体の設定管理・改善ツール。CLAUDE.md 監査改善、CC アップデート追従、eval 回帰テスト、新コンポーネント追加前の退路確保判断。
 - **commands**: `catch-up`, `revise-claude-md`
-- **skills**: `cc-catch-up`, `claude-code-setup`, `claude-md-improver`, `component-addition-advisor`, `eval-runner`
+- **skills**: `cc-catch-up`, `claude-md-improver`, `component-addition-advisor`, `eval-runner`
 
 ### code-review
 組み込みの `/code-review`（effort high）を中核にしたコードレビュー。PR レビュー（GitHub issue #712）とセルフレビュー（#691）のどちらも、subagent が組み込みを 1 回呼んで指摘を JSON で返し、オーケストレーターが confidence × severity の 2 軸に写して報告マトリクスでフィルタする。Issue などの仕様に照らす spec-compliance、コードとコメントの食い違いと書いた値の読み戻しを見る comment-accuracy、CLAUDE.md が指す規約の文書に照らす claude-md-compliance の reviewer は、条件を満たした回に 1 体ずつ起動する。PR レビューは組み込みに届かない PR の会話（既指摘・同意・PR 本文の意図とスコープ）を組み込みの指摘に照らしてタグを付け、締めで精査・解説・返答のドラフトを出す（投稿は利用者）。explorer・観点別 reviewer・反証・冷や読み skeptic・meta-reviewer はどちらでも起動しない。所要時間とトークンは区間ごとに計測し、組み込みの起動と件数の受け渡しを transcript と突き合わせる。self-review は agent 起動前に**プロジェクトが宣言した機械層**（`.claude/review-oracles.sh` があるときだけ実行。`red` は続行可否を確認し、`timeout` / `error` は緑と区別して欠測扱い）を通す（原則 8 / ADR-20260817170000）。self-review は `--embed` で他プラグインから委譲可能。self-review のみコメント推敲（追加・変更コメントを「読み手に必要な情報のみか / 冗長表現が無いか」で推敲し before→after を別枠出力。diff の md の散文も writing-polish（dormant）に通す Markdown 推敲 agent を組み込みを包む agent と同じメッセージで相乗りさせ、同じく別枠に出して Step 7 で Edit 適用。severity マトリクスと好みクランプをバイパスする独立経路）。self-review の Step 7 で入れた修正を `--since` で見直さないまま push しようとすると、PreToolUse hook が 1 回だけ止める（同じ作業ツリーの再 push は通す）。

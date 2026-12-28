@@ -1,6 +1,6 @@
 ## 親 Issue 軽量サマリーモード（BACKEND=linear・子 Issue あり）
 
-最小限の情報を表示し、詳細は `/dashboard` に委譲する。
+最小限の情報を表示し、詳細は、利用者が `/dashboard` を入力して見る（Skill ツールでは呼べない）。
 
 ### Phase P1: 親 Issue の基本情報取得
 

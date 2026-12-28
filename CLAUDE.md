@@ -24,7 +24,7 @@ Claude Code プラグインのマーケットプレイス repo。プラグイン
 |-----------|---------|-------|--------|-------|------|
 | code-review | 6 | 6 | - | SessionStart, Stop, PreToolUse | 組み込みの /code-review を中核にした PR レビュー・セルフレビュー / コメント精査 / 受けたレビューコメントの仕分け / PR の読み順ガイド / 計測結果の更新 |
 | dev-workflow | 4 | 7 | - | SessionStart, PreToolUse, PostToolUse | Git コミット・PR 作成・UI 動作確認・バグ診断・worktree 並列開発 + 一括棚卸し（chrome-devtools MCP 同梱） |
-| harness-keeper | 2 | 5 | - | - | Claude Code 設定管理・CLAUDE.md 監査・CC アップデート追従・eval 回帰テスト・コンポーネント追加前判断 |
+| harness-keeper | 2 | 4 | - | - | Claude Code 設定管理・CLAUDE.md 監査・CC アップデート追従・eval 回帰テスト・コンポーネント追加前判断 |
 | issue-workflow | 14 | 14 | 4 | SessionStart, UserPromptSubmit, FileChanged, PostToolUse | Issue 管理（旧 linear/indie の統合後継。backend 自動判定） |
 | plugin-manager | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | インストール済みプラグインの一括更新 + deprecated の自動移行（_superseded_by）+ 後発追加通知 + 動いているセッションへの更新通知 |
 | plugin-feedback | 1 | 1 | - | SessionStart | プラグインへの改善要望・バグ報告を GitHub Issue 化 |

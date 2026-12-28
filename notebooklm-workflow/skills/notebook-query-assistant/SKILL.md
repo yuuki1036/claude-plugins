@@ -5,6 +5,7 @@ description: |
   Claude Code セッション中に「あのノートに何が書いてあったか」を聞きたいときや、ノート全体を要約させたいときに使う。
   トリガー: 「NotebookLM に質問」「NotebookLM のノートに質問」「NotebookLM に聞く」「ノートに質問」「ノートに対して質問」「ノートを要約」「ノートをサマリ」「ノートに対して Q&A」「ノートについて聞いて」「リサーチノートを要約」「notebooklm に問い合わせ」「NotebookLM のノートを要約」「/notebook-query」
   引数: [notebook] <question> [--summarize]
+disable-model-invocation: true
 allowed-tools:
   - Bash
   - Read
@@ -20,7 +21,7 @@ NotebookLM のノートに対して Q&A や要約を実行するスキル。
 ## 前提
 
 - `nlm login` で認証済み
-- 対象ノートに既にソースが追加されている（無ければ `notebook-source-adder` を先に実行）
+- 対象ノートに既にソースが追加されている（無ければ `/notebook-add-source` を先に実行）
 
 ## ワークフロー
 
@@ -69,7 +70,7 @@ NotebookLM への認証が失敗しました。以下を実行して再ログイ
 
 ### ソース未追加のノート
 
-`notebook_query` が「ソースがない」エラーを返したら `notebook-source-adder` の利用を案内する。
+`notebook_query` が「ソースがない」エラーを返したら `/notebook-add-source` の利用を案内する。
 
 ### MCP 未起動
 

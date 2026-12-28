@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.4.2] - 2026-12-28
+
+### Changed
+
+- `feedback-issue` をスキルの一覧から外し、トリガーを `/feedback` の command の説明に移した。自然文での起動と、会話中の要望を検知したときの提案はこれまでどおり効く（GitHub issue #800）
+
 ## [1.4.1] - 2026-12-25
 
 ### Fixed

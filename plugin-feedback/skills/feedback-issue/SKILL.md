@@ -6,6 +6,7 @@ description: >
   トリガー: 「プラグインの改善」「プラグインに要望」「フィードバック」「バグ報告」
   「プラグインがこうだったらいいのに」「プラグインが使いにくい」「プラグインに機能追加してほしい」
   「このプラグインもっとこうなってほしい」「Issue投げたい」
+disable-model-invocation: true
 allowed-tools:
   - Bash
   - Read

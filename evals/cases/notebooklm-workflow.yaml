@@ -4,31 +4,30 @@ plugin: notebooklm-workflow
 # （認証とは無関係で loggedIn: true でも再現。evals/README.md の Gotchas 参照）。
 # 旧 add-source-slash / query-slash は自然言語トリガーに置き換えた。
 #
-# expected_skill に 2 つ並ぶのは、このプラグインだけ command 名と skill 名が食い違って
-# おり（COMMAND_SKILL_ALIASES に登録）、セッションのスキル一覧に 2 機能で 4 エントリが
-# 並ぶため。実在しない id（notebooklm-add-source 等）は足さないこと。
+# 期待するのは command の名前だけ。別名のスキル（notebook-source-adder / notebook-query-assistant）は
+# 一覧に載らない（#800）。実在しない id（notebooklm-add-source 等）は足さないこと。
 cases:
   - id: add-source-ja
     prompt: NotebookLM にこのURLを追加して
-    expected_skill: [notebooklm-workflow:notebook-source-adder, notebooklm-workflow:notebook-add-source]
+    expected_skill: notebooklm-workflow:notebook-add-source
     k: 3
   - id: add-source-keyword-ja
     prompt: ノートに資料を投入したい
-    expected_skill: [notebooklm-workflow:notebook-source-adder, notebooklm-workflow:notebook-add-source]
+    expected_skill: notebooklm-workflow:notebook-add-source
     k: 3
   - id: add-source-youtube
     prompt: この YouTube 動画を NotebookLM のソースに登録して
-    expected_skill: [notebooklm-workflow:notebook-source-adder, notebooklm-workflow:notebook-add-source]
+    expected_skill: notebooklm-workflow:notebook-add-source
     k: 3
   - id: query-ja
     prompt: NotebookLM のノートに質問したい
-    expected_skill: [notebooklm-workflow:notebook-query-assistant, notebooklm-workflow:notebook-query]
+    expected_skill: notebooklm-workflow:notebook-query
     k: 3
   - id: summarize-ja
     prompt: NotebookLM のノートを要約して
-    expected_skill: [notebooklm-workflow:notebook-query-assistant, notebooklm-workflow:notebook-query]
+    expected_skill: notebooklm-workflow:notebook-query
     k: 3
   - id: query-source-content
     prompt: NotebookLM に入れた資料の内容を調べて答えて
-    expected_skill: [notebooklm-workflow:notebook-query-assistant, notebooklm-workflow:notebook-query]
+    expected_skill: notebooklm-workflow:notebook-query
     k: 3

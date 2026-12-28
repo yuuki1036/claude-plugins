@@ -1,6 +1,6 @@
 # harness-keeper
 
-Claude Code 自体の設定管理・改善を支援するプラグイン。コードベース分析によるセットアップ推奨、CLAUDE.md の品質監査・改善、CC アップデート追従、新コンポーネント追加前の判断、eval 回帰テスト、セッション学習の反映を行う。
+Claude Code 自体の設定管理・改善を支援するプラグイン。CLAUDE.md の品質監査・改善、CC アップデート追従、新コンポーネント追加前の判断、eval 回帰テスト、セッション学習の反映を行う。
 
 ## コマンド
 
@@ -20,9 +20,7 @@ Claude Code の最新アップデートからプラグイン開発に関連す�
 
 ### cc-catch-up
 
-Claude Code の最新アップデートをキャッチアップし、既存プラグインへの改善を提案・適用する。`references/plugin-features.md`（プラグイン関連機能カタログ）と `references/improvement-patterns.md`（機能 → 改善のデシジョンツリー）を参照し、`${CLAUDE_PROJECT_DIR:-$HOME}/.claude/harness-keeper/cc-catch-up-state.json` で前回キャッチアップ状態を追跡する（プラグイン本体には置かず、marketplace 更新で消えない場所に保存。置き場所の dir には中身が `*` の `.gitignore` を置き、作業 repo の追跡から外す）。`catch-up` コマンドとペア。
-
-**トリガー例**: 「キャッチアップ」「CC更新確認」「プラグイン改善」「新機能適用」「リリースノート確認」
+Claude Code の最新アップデートをキャッチアップし、既存プラグインへの改善を提案・適用する。`references/plugin-features.md`（プラグイン関連機能カタログ）と `references/improvement-patterns.md`（機能 → 改善のデシジョンツリー）を参照し、`${CLAUDE_PROJECT_DIR:-$HOME}/.claude/harness-keeper/cc-catch-up-state.json` で前回キャッチアップ状態を追跡する（プラグイン本体には置かず、marketplace 更新で消えない場所に保存。置き場所の dir には中身が `*` の `.gitignore` を置き、作業 repo の追跡から外す）。`catch-up` コマンドの手順の本体で、起動は `/catch-up` から行う（スキルの一覧には載せていない）。
 
 #### CC の版の見張り（無人モードと予定タスク）
 
@@ -46,12 +44,6 @@ Claude Code デスクトップアプリの予定タスクに置くときの設�
 
 予定タスクは持続する設定なので、置くかどうかと置くマシンは利用者が決める。CHANGELOG はどのマシンでも同じなので、1 台に置けば足りる。アプリのツールの比較だけは、置いたマシンのアプリしか見ない。ふだんのモデルを替えたら、このタスクのモデルも替える。
 
-### claude-code-setup
-
-コードベースを分析し、ユーザーレイヤー（`~/.claude/`）の既存設定を考慮した上で Claude Code オートメーション（Hooks, Skills, MCP Servers, Subagents, Plugins）を推奨する。読み取り専用で、分析と推奨のみ行う。新規スキル提案より公式同等品の利用を優先する判定フローを含む。
-
-**トリガー例**: 「セットアップ推奨」「オートメーション推奨」「どんなhookを使うべき?」「recommend automations」
-
 ### claude-md-improver
 
 リポジトリ内の CLAUDE.md ファイルを検出し、品質基準に基づいて評価・改善する。品質レポートを出力した後、ユーザーの承認を得て改善を適用する。運用パターン 6 セクション診断（ガードレール骨抜き禁止 / 三段防御 / 階層 AGENTS.md / `@AGENTS.md` 1 行参照運用 / 優先度規約 / 静的検査優先）や Diátaxis 補助観点を含む。
@@ -68,10 +60,10 @@ Claude Code デスクトップアプリの予定タスクに置くときの設�
 
 `evals/` 配下の YAML ケースを実行し、トリガーフレーズ → 期待スキル起動の回帰テストを pass^k 基準で検証する。トリガーフレーズや description を変更した後のスキル選択デグレ検出に使う。
 
-**トリガー例**: 「eval実行」「スキル回帰テスト」「トリガーフレーズ検証」（引数: `[--plugin NAME] [--case ID] [--k N] [--dry-run]`）
+スキルの一覧には載せていないので、`/harness-keeper:eval-runner` で起動する（引数: `[--plugin NAME] [--case ID] [--k N] [--dry-run]`）
 
 ## 使い方
 
 1. プラグインをインストールする
-2. スキルは会話中に自動的にトリガーされるか、スラッシュコマンドで呼び出せる
+2. スキルは会話中に自動的にトリガーされるか、スラッシュコマンドで呼び出せる（eval-runner はスラッシュコマンドだけ）
 3. `/catch-up` で CC アップデートを追従し、`/revise-claude-md` でセッションの学習内容を CLAUDE.md に反映できる

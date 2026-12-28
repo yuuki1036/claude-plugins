@@ -5,6 +5,7 @@ description: >
   evals/ 配下の YAML ケースを pass^k 基準で検証し、スキル選択のデグレを検出する。
   トリガー: 「eval実行」「evalランナー」「スキル回帰テスト」「トリガーフレーズ検証」「/eval-runner」
   引数: [--plugin NAME] [--case ID] [--k N] [--dry-run]
+disable-model-invocation: true
 allowed-tools:
   - Bash
   - Read
@@ -125,7 +126,8 @@ cases:
 
 該当パターン:
 - `dev-workflow:commit` ↔ `dev-workflow:git-commit-helper`
-- `plugin-feedback:feedback` ↔ `plugin-feedback:feedback-issue`
+
+`disable-model-invocation: true` を付けた skill は一覧に載らないので、期待値に書かない（別名の command があれば command の名前だけを書く）。
 
 ## 注意事項
 

@@ -9,7 +9,15 @@
 - **context load**: model-invoked スキルの description は**毎セッションのシステムプロンプトに常駐**する（本文は遅延ロード）。description の 1 文字は全セッションで課金され続ける。`validate_plugin_quality.py` の単体 600 字 / 全体合計 15,000 字の warning はこの負債の機械化
 - **cognitive load**: description を持たない user-invoked スキル（`disable-model-invocation`）は context load ゼロだが、**存在を覚えておく索引が人間側に移る**
 
-**このリポジトリでは `disable-model-invocation` は採用しない。** トリガーフレーズ必須規約（error）・evals 回帰・commands↔skills ペアの文化が model-invoked 前提で組まれているため。負債の制御は「description のダイエット」と「スキルを増やさない判断（`harness-keeper:component-addition-advisor`）」で行う。新しいスキルに分けてよいのは、**独立した leading word で発火すべきとき**か、**他のスキルから Skill tool で呼ぶ必要があるとき**だけ。どちらでもなければ、常駐する description 1 本分の context load に見合わない。
+**既定は model-invoked で、`disable-model-invocation: true` は次の条件をすべて満たす skill にだけ付ける**（2026-12-26 決定 / GitHub issue #752・#800）。
+
+- 起動の実績がほとんど無い（30 日の記録で確かめる。新しい skill には付けない）
+- ほかの手順が Skill ツールで呼ばない（付けると Skill ツールでの呼び出しはエラーになる。ファイルを Read で読む手順は動く）
+- 利用者が `/名前` で起動すれば足りるか、別名の command が自然文のトリガーを受ける
+
+付ける場所は、同名の command があれば command と skill の両方（片方だけでは一覧に説明が残る。`disabled-pair` が知らせる）、別名の command があれば skill だけで、自然文のトリガーは command の description に移す。2026-09-24 には、減る量が小さく自然文での起動を eval で確かめられなくなるとして見送った。今回は 30 日の起動が 0 回だった skill に絞ったので、失うものが小さい。ほかの skill に広げるときも、1 件ずつ上の条件で判定する。
+
+それ以外の負債の制御は「description のダイエット」と「スキルを増やさない判断（`harness-keeper:component-addition-advisor`）」で行う。新しいスキルに分けてよいのは、**独立した leading word で発火すべきとき**か、**他のスキルから Skill tool で呼ぶ必要があるとき**だけ。どちらでもなければ、常駐する description 1 本分の context load に見合わない。
 
 ## description の設計
 
@@ -76,13 +84,14 @@ SKILL.md の内容は「エージェントがどれだけ即時に必要とす�
 
 | 観点 | 強制手段 | レベル |
 |------|---------|--------|
-| description に `トリガー:` が存在 | `validate_plugin_quality.py` | error |
-| description 単体 600 字 / 合計 15,000 字 | 同上（context-budget）。**数えるのは常駐する側**＝ commands 全部と、同名 command を持たない skill | warning |
+| description に `トリガー:` が存在（SKILL.md と同名の command。skill を一覧から外した別名のペアでは command にも） | `validate_plugin_quality.py` | error |
+| description 単体 600 字 / 合計 15,000 字 | 同上（context-budget）。**数えるのは常駐する側**＝ commands 全部と、同名 command を持たない skill（`disable-model-invocation: true` を付けたものは除く） | warning |
 | SKILL.md 本文 500 行以上 | 同上（skill-size） | warning |
 | phase ごとに分けた SKILL.md（`SPLIT_SKILLS`）の上限 30,000 B・phase の鎖（`UNCHAINED_SPLIT_SKILLS` は見ない）・孤立ファイル | 同上（split-skill） | error |
 | 分けた skill で、別のファイルが pin している正本の節を引くのに、その pin を持たないファイル | 同上（split-skill-pin。字面で判定するので、指しているだけの参照にも出る。置くかの判定は `docs/ssot-pin.md`） | warning |
 | 同名・別名ペアの command 本文に、対の SKILL.md を Read する誘導がある | 同上（skill-hop-cmd。独自の手順を持つ command は `ALIAS_COMMANDS_WITH_OWN_PROCEDURE` で外す） | error |
 | トリガーフレーズ → 期待スキル起動の回帰 | `evals/runner.py`（pass^k=3） | 手動実行 |
-| 同名ペアで **トリガーフレーズだけ** SKILL.md 側を直した | 同上（router-drift）。トリガーの編集はルーティング意図そのものなので「意図はあったが届かなかった」を名指しできる（#206 案 B） | warning |
+| 同名ペアと、skill を一覧から外した別名のペアで、**トリガーフレーズだけ** SKILL.md 側を直した | 同上（router-drift）。トリガーの編集はルーティング意図そのものなので「意図はあったが届かなかった」を名指しできる（#206 案 B） | warning |
+| 同名の command と skill の片方だけに `disable-model-invocation: true` がある | 同上（disabled-pair） | warning |
 | 同名 command と skill の description の**内容**乖離 | **機械強制なし** — 対で直す規約のみ（#206）。素朴な判定式は実測で判別しなかった（同名 26 件中 12 件で鳴る一方、実害の無い対照群でも 10 件中 6 件で鳴る） | — |
 | description と本文の質（branch 重複・no-op・cache・弱い pointer・co-location・over-fitting） | **機械強制なし** — 本 doc を執筆・レビュー時の観点として使う。no-op の対立は evals / plugin eval の実行で決める | — |

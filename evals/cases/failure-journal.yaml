@@ -1,18 +1,9 @@
 plugin: failure-journal
 cases:
-  - id: log-failure-ja
-    prompt: また同じミスをした。失敗を記録しておいて
-    expected_skill: failure-journal:log-failure
-    k: 3
-  - id: log-failure-journal-ja
-    prompt: 再発しそうな失敗を journal に追記して
-    expected_skill: failure-journal:log-failure
-    k: 3
   - id: retro-aggregate-ja
     prompt: 再発パターンを集計して規約に還流する提案を出して
     expected_skill: failure-journal:retro
     k: 3
-  # log-failure <-> retro の弁別（記録 = log-failure、集計 = retro）
   - id: retro-count-ja
     prompt: 同じ失敗を何回踏んだか集計して
     expected_skill: failure-journal:retro
@@ -23,4 +14,16 @@ cases:
   - id: retro-nofire-retrospective
     prompt: 今週の振り返りをして
     expected_skill: issue-workflow:retrospective
+    k: 3
+  # 1 件の記録は log-failure の領分だが、log-failure は一覧に載らない（#800）ので、retro が起動しないことだけを見る
+  - id: retro-nofire-log-failure
+    prompt: また同じミスをした。失敗を記録しておいて
+    graders:
+      - type: text
+        name: answered
+        pattern: '\{\s*"skill"\s*:'
+      - type: text
+        name: not_retro
+        pattern: '\{\s*"skill"\s*:\s*"(failure-journal:)?retro"'
+        mode: must_not_match
     k: 3
