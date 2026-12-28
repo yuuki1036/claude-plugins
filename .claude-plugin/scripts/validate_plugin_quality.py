@@ -58,7 +58,8 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
     保ったまま本文だけが別ファイルへ移るので, ファイル名の張り替え漏れは
     「ファイルは実在する」ぶん references 検査を素通りする（v2.47.0 の分割で 11 箇所発生）.
     参照は**同一行**で拾い, 節番号の直後に節タイトルが続く形も対象にする（issue #177）.
-  - トリガーフレーズ: SKILL.md description に 'トリガー:' が含まれているか
+  - トリガーフレーズ: SKILL.md description に 'トリガー:' が含まれているか. 同名の command と,
+    skill を一覧から外した別名のペアの command にも要る（issue #206 / #800）
   - skill-hop-cmd: 同名ペアと別名ペア（COMMAND_SKILL_ALIASES）の command 本文が `skills/<name>/SKILL.md`
     への Read 誘導を持つか（command を呼ぶと command 本文だけが返り SKILL.md に到達しない. 誘導が無いと
     model が cache を `ls | head -1` で辞書順に掴み旧版で走る / GitHub issue #219）. 別名ペアのうち
@@ -134,10 +135,13 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
   - コンテキスト予算: **常駐する** description の単体上限（600 chars）と全プラグイン
     合計上限（15,000 chars）. description は毎セッションのシステムプロンプトに常駐する
     ため, 肥大化は合計で判断品質を劣化させる. 数える対象は commands 全部と, 同名 command
-    を持たない skill（同名なら一覧に載るのは commands 側 / issue #206）. 旧実装は
+    を持たない skill（同名なら一覧に載るのは commands 側 / issue #206）.
+    `disable-model-invocation: true` を付けた側は数えない（issue #800）. 旧実装は
     SKILL.md だけを数えており, 常駐しないテキストを削る作業を 2 度誘発していた.
+  - disabled-pair: 同名の command と skill の片方だけに `disable-model-invocation: true` が付いた状態
+    （片方だけでは一覧から消えない / GitHub issue #800）. warning.
   - router-drift: 同名ペアで SKILL.md のトリガーフレーズ**だけ**を直した変更
-    （commands 側が据え置き）. トリガーフレーズの編集はルーティング意図そのものだが,
+    （commands 側が据え置き）. skill を一覧から外した別名のペアも見る（issue #800）. トリガーフレーズの編集はルーティング意図そのものだが,
     同名ペアではその description が router に届かないので選択挙動が変わらない（#205 の
     6/6 恒常 fail がこれ）. 比較基準は `QUALITY_VERSION_BASE`.
   - skill 本文サイズ: SKILL.md 本文の行数上限（500 行）. 超過は references への
@@ -1595,6 +1599,14 @@ def check_trigger_phrases(plugin_dir: Path, errors: list[str]) -> None:
                     f"[trigger-cmd:{name}] 同名 command の description に 'トリガー:' が無い"
                     f"（router に載るのはこちら側 / issue #206） — {cmd_md.relative_to(ROOT)}"
                 )
+            continue  # mutation-ok: 同名の command がある skill は COMMAND_SKILL_ALIASES に載らず, 下へ落ちても alias_md は None
+        # 別名の skill を一覧から外したら, 自然文のトリガーを受けるのは残した command だけになる（GitHub issue #800）
+        alias_md = disabled_skill_alias_command(plugin_dir, skill_md)
+        if alias_md is not None and "トリガー:" not in (description_of(alias_md) or ""):
+            errors.append(
+                f"[trigger-cmd:{name}] 一覧から外した skill の対の command の description に 'トリガー:' が無い"
+                f"（自然文で起動できない / issue #800） — {alias_md.relative_to(ROOT)}"
+            )
 
 
 # 未使用検出で『要確認』に留めるツール（日本語のファイル操作表現で間接言及されうる）.
@@ -1934,6 +1946,27 @@ def description_of(path: Path) -> str | None:
     return description_in(read_text(path)) if path.is_file() else None
 
 
+#: 一覧から外す宣言. CC は true のほかに yes / on / 1 も大文字小文字を問わず受け付ける（CC 2.1.218 の CHANGELOG）
+DISABLED_RE = re.compile(r"^disable-model-invocation:[ \t]*(?:true|yes|on|1)[ \t]*(?:#.*)?$", re.MULTILINE | re.IGNORECASE)
+
+
+def is_model_invocation_disabled(path: Path) -> bool:
+    """frontmatter に `disable-model-invocation: true` があるか（ファイルが無ければ False）."""
+    fm = parse_frontmatter(path) if path.is_file() else None
+    return fm is not None and DISABLED_RE.search(fm) is not None
+
+
+def disabled_skill_alias_command(plugin_dir: Path, skill_md: Path) -> Path | None:
+    """一覧から外した skill に, 一覧に残る別名の command（COMMAND_SKILL_ALIASES）があれば返す."""
+    if not is_model_invocation_disabled(skill_md):
+        return None
+    for (plugin, cmd), skill in COMMAND_SKILL_ALIASES.items():
+        cmd_md = plugin_dir / "commands" / f"{cmd}.md"
+        if (plugin, skill) == (plugin_dir.name, skill_md.parent.name) and cmd_md.is_file():
+            return None if is_model_invocation_disabled(cmd_md) else cmd_md
+    return None
+
+
 def router_visible_descriptions() -> list[tuple[str, Path, str]]:
     """スキル選択の一覧に**実際に載る** description を (label, path, text) で列挙する.
 
@@ -1948,19 +1981,25 @@ def router_visible_descriptions() -> list[tuple[str, Path, str]]:
     ずれは既に空振りを 2 回生んでいる — 「description 上位 10 件を圧縮し常駐コンテキストを
     削減」（6138179）は削減 1,564 chars の 88%, 「250 文字上限超過を修正」（fa16377）は
     722 chars の 80% が, そもそも常駐しないテキストに費やされていた.
+
+    `disable-model-invocation: true` を付けた側は一覧に載らないので数えない（GitHub issue #800）.
+    同名ペアで command にだけ付けると, SKILL.md の description が代わりに載る
+    （CC 2.1.355 の実測. issue #752 の表）.
     """
     out: list[tuple[str, Path, str]] = []
     for plugin_dir in sorted(ROOT.iterdir()):
         if not (plugin_dir / ".claude-plugin" / "plugin.json").is_file():
             continue
-        commands = sorted((plugin_dir / "commands").glob("*.md"))
+        commands = [
+            c for c in sorted((plugin_dir / "commands").glob("*.md")) if not is_model_invocation_disabled(c)
+        ]
         shadowed = {c.stem for c in commands}
         for cmd_md in commands:
             desc = description_of(cmd_md)
             if desc is not None:
                 out.append((f"{plugin_dir.name}:{cmd_md.stem}", cmd_md, desc))
         for skill_md in sorted((plugin_dir / "skills").glob("*/SKILL.md")):
-            if skill_md.parent.name in shadowed:
+            if skill_md.parent.name in shadowed or is_model_invocation_disabled(skill_md):
                 continue
             desc = description_of(skill_md)
             if desc is not None:
@@ -1986,6 +2025,28 @@ def check_context_budget(warnings: list[str]) -> None:
         )
 
 
+def check_disabled_pair(plugin_dir: Path, warnings: list[str]) -> None:
+    """同名の command と skill の片方だけに `disable-model-invocation: true` が付いていないか（warning）.
+
+    skill だけなら command の, command だけなら SKILL.md の description が一覧に残る
+    （CC 2.1.355 の実測. issue #752 の表）. 別名のペアは command を残して skill だけ外す形が
+    正しいので見ない（GitHub issue #800）.
+    """
+    for cmd_md in sorted((plugin_dir / "commands").glob("*.md")):
+        skill_md = plugin_dir / "skills" / cmd_md.stem / "SKILL.md"
+        if not skill_md.is_file():
+            continue
+        cmd_off, skill_off = is_model_invocation_disabled(cmd_md), is_model_invocation_disabled(skill_md)
+        if cmd_off == skill_off:
+            continue
+        missing = skill_md if cmd_off else cmd_md
+        warnings.append(
+            f"[disabled-pair:{plugin_dir.name}] 同名の command と skill の片方だけに"
+            f" disable-model-invocation: true がある（一覧に説明が残る）。"
+            f"{missing.relative_to(ROOT)} にも付けること"
+        )
+
+
 #: description の `トリガー:` 以降に現れる逐語フレーズ（鉤括弧で囲われたもの）
 TRIGGER_PHRASE_RE = re.compile(r"[「『]([^」』]+)[」』]")
 
@@ -2004,7 +2065,8 @@ def check_router_trigger_drift(warnings: list[str]) -> None:
     同名ペアでは router が読むのは `commands/*.md` 側なので（`router_visible_descriptions`）,
     `SKILL.md` のトリガーフレーズをいくら足しても**スキル選択は 1 ミリも変わらない**.
     トリガーフレーズの編集は定義からしてルーティング意図なので, この組み合わせは
-    「意図はあったが届かなかった」変更を名指しできる.
+    「意図はあったが届かなかった」変更を名指しできる. 別名のペアも, skill を一覧から外すと
+    同じ状態になるので見る（GitHub issue #800）.
 
     実害の実例が #205: `a3c6ad3` が「Linear の Issue をローカルに取り込む」を `SKILL.md`
     にだけ足し, その eval が 6/6 で別スキルへ流れ続けた. 効いた修正は `commands` 側の 1 行.
@@ -2025,6 +2087,12 @@ def check_router_trigger_drift(warnings: list[str]) -> None:
         for skill_md in sorted((plugin_dir / "skills").glob("*/SKILL.md")):
             cmd_md = plugin_dir / "commands" / f"{skill_md.parent.name}.md"
             if not cmd_md.is_file():
+                # 別名のペアも, skill を一覧から外すと届くのは command の description だけになる（GitHub issue #800）
+                alias_md = disabled_skill_alias_command(plugin_dir, skill_md)
+                if alias_md is None:
+                    continue
+                cmd_md = alias_md
+            if is_model_invocation_disabled(cmd_md):
                 continue
             base_text = text_at_base(skill_md)
             if base_text is None:
@@ -2039,7 +2107,7 @@ def check_router_trigger_drift(warnings: list[str]) -> None:
             moved = sorted(now ^ before)
             warnings.append(
                 f"[router-drift] トリガーフレーズを直したが router には届かない"
-                f"（同名ペアで一覧に載るのは commands 側 / issue #206）: "
+                f"（一覧に載るのは commands 側 / issue #206・#800）: "
                 f"{skill_md.relative_to(ROOT)} — 差分 {moved}。"
                 f"同じ意図を {cmd_md.relative_to(ROOT)} の description にも反映すること"
             )
@@ -2849,6 +2917,7 @@ def main() -> int:
         check_plugin_enabled_key_only(plugin_dir, warnings)
         check_repo_local_refs(plugin_dir, warnings)
         check_plugin_description_size(plugin_dir, warnings)
+        check_disabled_pair(plugin_dir, warnings)
 
     check_byte_replicas(errors)
     check_routing_axes_sync(errors)
