@@ -95,6 +95,7 @@ class CriteriaTest(unittest.TestCase):
         self.assertIn("判断し直さず", reuse)
         self.assertIn("U4 として聞く", reuse, "前回の feature-dev を使い回すと、無効な feature-dev を起動する")
         self.assertIn("「自分で進める」→", reuse)
+        self.assertIn("使い回すのは進め方だけ", reuse, "材料の無い Issue の 2 回目の /start が、中身を聞かずに実装へ進む（#816）")
         self.assertIn("U5・U6 に当たる → 聞く", steps[1][1])
         self.assertRegex(steps[2][1], r"U3 に当たる.*U2 に当たる")
         self.assertIn("U1 に当たる", steps[3][1])
@@ -150,7 +151,12 @@ class CriteriaTest(unittest.TestCase):
         self.assertIn("U4", undecided)
         u5 = next(ln for ln in undecided.splitlines() if ln.startswith("  - U5 "))
         self.assertIn("通常のメッセージで聞いてターンを終える", u5, "進め方の選択肢だけを出すと、足りない材料が埋まらない（#816）")
-        self.assertIn("実行の直前に、操作と対象を示して承認を取る", undecided)
+        op = next(ln for ln in after.splitlines() if ln.startswith("- **戻せない操作**"))
+        self.assertIn("実行の直前に、操作と対象を示して承認を取る", op)
+        for word in ("自動", "利用者の指定", "前回の記録", "feature-dev の手順の途中"):
+            with self.subTest(word=word):
+                self.assertIn(word, op, "承認が、聞いて決めた回だけの規則に戻る（#816）")
+        self.assertIn("F6 の報告を出し切った後", u5)
         self.assertIn("`auto`", u5, "中身を聞いた回を asked に数えると、進め方を聞いた回数が測れない")
 
     def test_sources_still_carry_the_summarized_wording(self):
@@ -168,7 +174,8 @@ class CriteriaTest(unittest.TestCase):
         for path, targets in (
             (WORK_MODE, ("feature-dev/skills/feature-dev/SKILL.md#適用範囲",
                          "issue-workflow/skills/start/references/lightweight-flow.md#対象")),
-            (LIGHTWEIGHT, ("issue-workflow/skills/start/references/work-mode.md#判断基準",)),
+            (LIGHTWEIGHT, ("issue-workflow/skills/start/references/work-mode.md#判断基準",
+                           "issue-workflow/skills/start/references/work-mode.md#決めた後")),
             (RETRO, ("issue-workflow/skills/start/references/work-mode.md#記録",)),
         ):
             head = before_first_heading(read(path))
@@ -249,6 +256,10 @@ class WiringTest(unittest.TestCase):
         self.assertIn("`feature_dev_plan:` frontmatter が既に埋まっている場合は", auto1)
         cont = section(fb, "**`TASK_INTENT = continue` のとき**", "\n")
         self.assertIn("feature-dev の案内は出さない", cont)
+        self.assertRegex(cont, r"進め方を指定し.*work-mode\.md を Read", "中身と進め方を両方書いた引数で、指定が無視される（#816）")
+        light = next(ln for ln in fb.splitlines() if ln.startswith("- 「軽量フロー」→"))
+        self.assertIn("`type: investigation` の回は作らずに調べ始め", light)
+        self.assertRegex(fb, r"(?m)^\*\*戻せない操作\*\*.*work-mode\.md の「決めた後」")
         self.assertIn("「自分で進める」（自動では選ばない）", fb)
         later = section(fb, "**Phase F3.2 の後回しの回**", "\n")
         self.assertIn("「記録」も同じ時点・同じファイルで行う", later)
@@ -264,6 +275,8 @@ class WiringTest(unittest.TestCase):
         self.assertIn("`進め方を変えた`", step1)
         self.assertIn("**調査の回**", step1, "調査の既定は軽量フローなので、差分の無い回の終わり方が要る（#816）")
         self.assertIn("Step 2〜7 を飛ばし", step1)
+        self.assertIn("調べ始める前は、effort・モデル・`CR` によらず止まらない", step1)
+        self.assertRegex(section(lw, "### Step 5: ", "### Step 5.5"), r"起動が失敗し、方針を Step 1 で新しく立て[^#]*返信を待つ")
         self.assertIn("変更方針と従う規約を出し直し", step1, "調べ方だけを見せて、直し方を見せずに実装に入る（#816）")
         self.assertRegex(step1, r"`CR=0` の回は読み合わせが無い[^#]*止まる")
         self.assertRegex(step1, r"\*\*戻せない操作\*\*[^#]*止まらない回でも[^#]*承認を取る")

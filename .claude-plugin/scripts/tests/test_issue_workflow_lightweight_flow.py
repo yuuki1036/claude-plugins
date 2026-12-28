@@ -565,7 +565,7 @@ class PreImplementationStopSkipTest(unittest.TestCase):
         self.assertIn("返信で（止まらずに進んだ回は実装の途中か後に）進め方を変えるよう言われたら", self.step1())
         self.assertIn("返信を受けたら（止まらない回はそのまま）", self.step1())
         self.assertIn("止まらない回は実装の途中か後に受ける", self.step1())
-        self.assertIn("（下の「止まらない回」を除く）", self.step1())
+        self.assertIn("（下の「止まらない回」と、「調査の回」の調べ始めを除く）", self.step1())
 
 
 if __name__ == "__main__":
