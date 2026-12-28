@@ -57,7 +57,7 @@ linear_status: {Linear上のステータス}   # BACKEND=linear のみ
 frozen_date: YYYY-MM-DD   # status: frozen のとき必須。frozen からの経過日数判定（maintain の frozen 再評価）に使用
 pr: #{PR番号}
 work_mode: {feature-dev / lightweight / self}   # start の F7 が書く（work-mode.md の「記録」）
-work_mode_by: {auto / asked / user}   # 同上。auto=判断基準で決めた / asked=聞いて決めた / user=利用者の指示で決まった・変わった
+work_mode_by: {auto / asked / user}   # 同上（値の意味も「記録」にある。整理では書き換えない）
 follow_up:
   - {後続Issue}
 ```

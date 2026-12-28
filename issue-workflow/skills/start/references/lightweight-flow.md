@@ -1,7 +1,8 @@
-<!-- 正本依存（SSoT pin）。Step 5 の変異テストの分岐（承認の取り方・回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。Step 3 の `UI_VERIFY_*` の値ごとの分岐は dev-workflow の ui-verify の verify.md の (f) を要約したもの。「対象」と Step 1 の既定・戻せない操作の扱いは、work-mode.md「判断基準」を要約したもの。正本が変わったら、変わった方の箇所（Step 5 と「報告」/ Step 3 と「報告」/ 「対象」と Step 1）を確認して pin を打ち直す -->
+<!-- 正本依存（SSoT pin）。Step 5 の変異テストの分岐（承認の取り方・回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。Step 3 の `UI_VERIFY_*` の値ごとの分岐は dev-workflow の ui-verify の verify.md の (f) を要約したもの。「対象」と Step 1 の既定は work-mode.md「判断基準」を、Step 1 の戻せない操作の承認と、Issue ファイルに本文が入らない回の扱いは同「決めた後」を要約したもの。正本が変わったら、変わった方の箇所（Step 5 と「報告」/ Step 3 と「報告」/ 「対象」と Step 1）を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @87b9de1e -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @7977d1da -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#決めた後 @c7331b0e -->
 
 # 軽量フロー（feature-dev を使わない一連のワークフロー）
 
@@ -35,7 +36,7 @@ Step 5.5（文書整合）は Step 5 のタスクの中で通す。
 
 ### Step 1: 実装
 
-**書き始める前に 1 回止まる**（下の「止まらない回」を除く）。設計と実装でメインモデルを分ける運用の切り替え点で、軽量フローで実装前に
+**書き始める前に 1 回止まる**（下の「止まらない回」と、「調査の回」の調べ始めを除く）。設計と実装でメインモデルを分ける運用の切り替え点で、軽量フローで実装前に
 止まるのはここだけ（feature-dev を回せば Phase 5 の承認がこの役を持つが、軽量フローはそこを通らない）。
 次の 3 つを出してターンを終え、返信を待ってから実装する:
 
@@ -75,15 +76,18 @@ F7 が進め方を自動で決めた回の「変えるなら返信で」も、�
 F7 で進め方を選んでもらった回にも要る（進め方の選択は操作の承認ではない / GitHub issue #816）。
 
 **調査の回**（`type: investigation` / GitHub issue #816）: 実装の代わりに調べる。変更方針には、何をどう調べるかを書く。
+調べ始める前は、effort・モデル・`CR` によらず止まらない（まだ何も変えない）。モデル切り替えの案内も添えない。
 調べ終えたら、結果と提案を報告し、Issue ファイルに書く（依頼の側が書いてよい欄を限っていて本文が入らない回は、書かずに報告の
 「DATA_DIR に未反映」に並べる）。
 
-- 実装まで進めることを Issue か会話が求めている → 結果に沿って変更方針と従う規約を出し直し、止まるか進むかをこの Step の
+- 実装まで進めることを Issue か会話が求めている → ブランチ未作成なら `modes/feature-branch.md` の F7「ブランチ未作成のとき」の手順で作り、
+  Phase CTX も書く。結果に沿って変更方針と従う規約を出し直し、止まるか進むかをこの Step の
   最初から判定し直す（調べ方を見せただけで、直し方はまだ見せていない）。そのうえで実装して Step 2 へ進む
 - 求めていない → 実装に入らない。Issue ファイルのほかに差分が無ければ Step 2〜7 を飛ばし、報告に「調査だけで終わり、差分なし」と
   残して Step 8 へ進む（更新履歴の行は `doc-sync: skipped`。完了なら doc-sync を回し直さずに completed へ移す）。Issue ファイルを git で
-  追跡している repo では、Step 8 の更新の後に、その差分だけを Step 6・7 でコミットして push する。調査の記録などほかの差分があれば、
-  Step 2 から順に通す
+  追跡している repo では、Step 8 の更新の後に、その差分だけを Step 6・7 でコミットして push する（ブランチ未作成なら、
+  先に上と同じ手順で作る）。このとき git-commit-helper には、Issue ファイルだけの機械的な更新なので self-review の提案（1.5）と
+  doc-sync（1.7）は要らないと添えて起動する。調査の記録などほかの差分があれば、ブランチを同じ手順で作ってから Step 2 から順に通す
 
 ### Step 2: 検証
 
@@ -155,7 +159,8 @@ Step 2 から戻った回は、この Step を通らず Step 4 から Step 6 へ
   ここに複製しない。**review-guide が出すもの（表示する回はレポートと各精読の解説、どちらの回も締め）は定型のまま出す**
   （要約して 1 行に畳まない）
 - `CR=0`: skip し、報告に理由（code-review が無効か未導入）を残す。起動が失敗した（review-guide を持たない版など）
-  ときも同じく skip して理由を残す
+  ときも同じく skip して理由を残す。ただし `CR=1` で起動が失敗し、方針を Step 1 で新しく立てて止まらずに進んだ回は、Step 6 の前に
+  方針と変更の要旨を示し、返信を待つ（読み合わせで確かめるはずだった方針を、見せないまま push しない / GitHub issue #816）
 
 締めの `self-review 以降の変更:` の行で分岐する:
 

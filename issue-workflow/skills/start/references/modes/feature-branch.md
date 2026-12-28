@@ -167,7 +167,7 @@ Phase F3〜F5 で収集した全情報を統合し、ユーザーに報告する
 Phase 1 で分類した `TASK_INTENT` と F2.5 の `WORK_STATE` で分岐する。`WORK_STATE = closed` と `detached` と `prunable` なら、`TASK_INTENT` に関わらず進め方の確認もテキスト案内も出さず、ブランチも作らない（判定行で報告・案内だけし、Phase CTX も書かない。`detached` でここで新しく始めると言われたら、existing-work.md の 2 のとおり決め直し（決め直した結果が worktree を持つ `fresh` なら、先に同 doc の 3 でそこへ移る）、Issue が `status: backlog` なら Phase F3.2 の 1 を決め直した `WORK_STATE` で行ってから（書き換えたら進め方の確認の前に 1 行で伝える）この Phase を通す。`prunable` は利用者が `git worktree prune` を打った後の /start で決め直す）。
 
 **`TASK_INTENT = new` のとき（`start {ISSUE-ID} 新規タスク` 等）: F2.5 で既存の作業が見つからなければ（`none` / `fresh`）、`${CLAUDE_PLUGIN_ROOT}/skills/start/references/work-mode.md` を Read し、その「判断基準」で進め方を決める。決めきれない回だけ、同 doc の「決めた後」に従って聞く。**
-`feature_dev_plan:` は見ない（省く判定を足した結果この導線が実質死んでいたのが元の設計）。決めた回も決めきれない回も、同 doc の「決めた後」に従い、聞いた回も含めて同 doc の「記録」をブランチ作成の前（F3.2 の後回しの回は締め）に行う。上の `closed` / `detached` / `prunable` のほかに黙るのは、この Issue の作業（既定ブランチに無いコミットか未コミットの変更）が F2.5 で見つかった回（`here` / `moved` / `branch`）だけで、そのときは選択 UI を出さずブランチも作らず、続きとして扱う — 下の `auto` の 2・3 と同じく、進捗が未記入なら `/issue-maintain` をテキストで案内するだけにする（GitHub issue #305 の完了条件「既存のコミットがあるのに、新規として着手の選択 UI とブランチ作成に進まない」。食い違いは判定行に「続き（引数は新規）」と書いてある）。利用者が既存は捨てて新しく始めたいと言ったら、existing-work.md の 2 のとおりこちらでは消さずに手順を案内し、その後の /start で決め直す。進め方を選んでもらう回の選択:
+`feature_dev_plan:` は見ない（省く判定を足した結果この導線が実質死んでいたのが元の設計）。決めた回も決めきれない回も、同 doc の「決めた後」と「記録」に従う（書く時機も「記録」にある）。上の `closed` / `detached` / `prunable` のほかに黙るのは、この Issue の作業（既定ブランチに無いコミットか未コミットの変更）が F2.5 で見つかった回（`here` / `moved` / `branch`）だけで、そのときは選択 UI を出さずブランチも作らず、続きとして扱う — 下の `auto` の 2・3 と同じく、進捗が未記入なら `/issue-maintain` をテキストで案内するだけにする（GitHub issue #305 の完了条件「既存のコミットがあるのに、新規として着手の選択 UI とブランチ作成に進まない」。食い違いは判定行に「続き（引数は新規）」と書いてある）。利用者が既存は捨てて新しく始めたいと言ったら、existing-work.md の 2 のとおりこちらでは消さずに手順を案内し、その後の /start で決め直す。進め方を選んでもらう回の選択:
 
 ```
 AskUserQuestion(
@@ -183,7 +183,7 @@ AskUserQuestion(
 ```
 
 - 「feature-dev」→ `Skill` tool で `feature-dev:feature-dev` を起動する。引数には `{ISSUE-ID}` を渡す（feature-dev の Phase 1.5 が Issue ファイルを読んで要件の出発点にする）。ブランチ未作成なら**起動する前に**下の「ブランチ未作成のとき」に従ってブランチを作る。今のチェックアウトや移り先がもうこの Issue のブランチだった回も、作った・移った回も、起動の直前に下の「Phase CTX の書き出し」を行う（後回しの回は F3.2 の書き換えの後。ブランチ作成を「スキップ」した回は書かない）。**feature-dev が有効でない**（`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" feature-dev` が `0`。無効化した・未導入のどちらも）**なら、この選択肢を option から外す**（dormant。使えないプラグインを提案肢に出さない）
-- 「軽量フロー」→ ブランチ未作成なら先に下の「ブランチ未作成のとき」に従ってブランチを作る。今のチェックアウトや移り先がもうこの Issue のブランチだった回も、作った・移った回も、次に下の「Phase CTX の書き出し」を行う（後回しの回は F3.2 の書き換えの後。ブランチ作成を「スキップ」した回は書かない）。そのうえで `${CLAUDE_PLUGIN_ROOT}/skills/start/references/lightweight-flow.md` を Read し、その 8 Step（実装 → 検証 → 動作確認 → self-review → 読み合わせ・文書整合 → commit → push + CI → Issue 更新）に従って最後まで通す。feature-dev 非依存で、動作確認 / self-review / 読み合わせ / commit の委譲先（dev-workflow / code-review）は有効なら委譲し（文書整合は同じ issue-workflow の doc-sync）、無効か未導入なら手動手順にフォールバックする（読み合わせは手動の代わりが無いので skip。この選択肢自体は委譲先の有無に関わらず提示する）
+- 「軽量フロー」→ ブランチ未作成なら先に下の「ブランチ未作成のとき」に従ってブランチを作る（`type: investigation` の回は作らずに調べ始め、Phase CTX も書かない。実装へ進むと決まったか、コミットするものができた時点で、ブランチを作って Phase CTX を書く。調査だけで終わると、使わないブランチが残るため / GitHub issue #816）。今のチェックアウトや移り先がもうこの Issue のブランチだった回も、作った・移った回も、次に下の「Phase CTX の書き出し」を行う（後回しの回は F3.2 の書き換えの後。ブランチ作成を「スキップ」した回は書かない）。そのうえで `${CLAUDE_PLUGIN_ROOT}/skills/start/references/lightweight-flow.md` を Read し、その 8 Step（実装 → 検証 → 動作確認 → self-review → 読み合わせ・文書整合 → commit → push + CI → Issue 更新）に従って最後まで通す。feature-dev 非依存で、動作確認 / self-review / 読み合わせ / commit の委譲先（dev-workflow / code-review）は有効なら委譲し（文書整合は同じ issue-workflow の doc-sync）、無効か未導入なら手動手順にフォールバックする（読み合わせは手動の代わりが無いので skip。この選択肢自体は委譲先の有無に関わらず提示する）
 - 「自分で進める」（自動では選ばない）→ 何も起動せず通常の作業に入る。同一セッションで再提案しない
 - feature-dev 起動後は、`feature_dev_plan:` frontmatter への記載をユーザーに案内する（手動更新、または `/issue-maintain` で反映）
 
@@ -196,9 +196,9 @@ AskUserQuestion(
 - 選んだ候補がブランチだけの `fresh` で、移らなかった回（「自分で進める」・ブランチ作成の「スキップ」・`continue`・選択を省いた回）→ 今のチェックアウトの Issue ファイル（作業の無いブランチなので、後で移るときも衝突しにくい）
 - `branch` で移らなかった回（ブランチ作成の「スキップ」）→ 書き換えず、「そのブランチへ移った後に `/start {ISSUE-ID}` し直すと in-progress に移る」と 1 行で案内する（Phase CTX も書かない。下の「Phase CTX の書き出し」）。今のチェックアウトを書き換えると、利用者がそのブランチへ移るときに未コミットの変更が `git switch` を止める
 
-**Phase CTX の書き出し**（F7 の冒頭で黙る `closed` / `detached` / `prunable` の回と、`branch` で移らなかった回（上の「`WORK_STATE = branch` のとき」でブランチ作成を「スキップ」した回）と、`none` か、選んだ候補がブランチだけの `fresh` で、feature-dev・軽量フローの前の「ブランチ未作成のとき」でブランチ作成を「スキップ」した回を除く。`detached` を決め直した回は、決め直した後の `WORK_STATE` で判断する）: 上の F3.2 の後回しの回と同じ F7 の締めで 1 回だけ、「セッションコンテキスト書き出し」の Phase CTX を行う（`session-context-write.md`。時機と理由もそこにある）。feature-dev・軽量フローを起動する回はその直前、どちらも起動しない回は F7 を終える時点。後回しの回の書き換えと重なるときは、その後に書く。F6 の後、ブランチを作る・移る前には書かない（`branch:` が移る前のブランチになり、読む側が session-context を使わない）
+**Phase CTX の書き出し**（F7 の冒頭で黙る `closed` / `detached` / `prunable` の回と、`branch` で移らなかった回（上の「`WORK_STATE = branch` のとき」でブランチ作成を「スキップ」した回）と、`none` か、選んだ候補がブランチだけの `fresh` で、feature-dev・軽量フローの前の「ブランチ未作成のとき」でブランチ作成を「スキップ」した回と、ブランチを作らずに調べ始めた調査の回（作った時点で書く）を除く。`detached` を決め直した回は、決め直した後の `WORK_STATE` で判断する）: 上の F3.2 の後回しの回と同じ F7 の締めで 1 回だけ、「セッションコンテキスト書き出し」の Phase CTX を行う（`session-context-write.md`。時機と理由もそこにある）。feature-dev・軽量フローを起動する回はその直前、どちらも起動しない回は F7 を終える時点。後回しの回の書き換えと重なるときは、その後に書く。F6 の後、ブランチを作る・移る前には書かない（`branch:` が移る前のブランチになり、読む側が session-context を使わない）
 
-**`TASK_INTENT = continue` のとき**: feature-dev の案内は出さない（やることが決まっているので選択 UI で止めるのは邪魔）。Phase F6 で「今回のセッションでやること」として意図を再掲するに留める。
+**`TASK_INTENT = continue` のとき**: feature-dev の案内は出さない（やることが決まっているので選択 UI で止めるのは邪魔）。Phase F6 で「今回のセッションでやること」として意図を再掲するに留める。ただし利用者が引数か会話で進め方を指定し（「軽量フローで」など）、`WORK_STATE` が `none` / `fresh` なら、上の `new` と同じく work-mode.md を Read してその指定で進む（GitHub issue #816）。
 
 **`TASK_INTENT = auto` のとき**: F2.5 の `WORK_STATE` で判定する（今のチェックアウトの HEAD ではなく、別の worktree とブランチまで見た結果）。判定に使うのは **既定ブランチに無いコミットと未コミットの変更**であり、Issue ファイルに計画が書かれているかではない。`issue-create` は起票時に計画・タスクを埋めるので、「計画が書いてあるか」で切ると未着手の Issue でも案内が出なくなる。
 
@@ -210,6 +210,8 @@ AskUserQuestion(
 3. **続き + 進捗も更新済み**:
    - この案内をスキップする
 
-**表示位置**: テキスト案内（`auto` の 2 と、既存の作業がある `new`）は Phase F6 の報告の**末尾ではなく冒頭**（Issue 情報の直後）に置く。F6 の報告は knowledge / git / Linear 同期まで含めて長く、末尾の 1 行は読まれない。work-mode.md の「決めた後」の 1 行も同じ位置に置く。AskUserQuestion は F6 の報告を出し切った**後**に呼ぶ（選択 UI が出ると報告が読めなくなるため）。
+**戻せない操作**（本番データの削除・移行など）を実行する回は、`TASK_INTENT`・`WORK_STATE`・進め方によらず、work-mode.md の「決めた後」の「戻せない操作」に従う（work-mode.md を読んでいない回も、その項を Read する / GitHub issue #816）。
+
+**表示位置**: テキスト案内（`auto` の 2 と、既存の作業がある `new`）は Phase F6 の報告の**末尾ではなく冒頭**（Issue 情報の直後）に置く。F6 の報告は knowledge / git / Linear 同期まで含めて長く、末尾の 1 行は読まれない。work-mode.md の「決めた後」の 1 行も同じ位置に置く。AskUserQuestion と、work-mode.md の U5 で中身を聞くメッセージは、F6 の報告を出し切った**後**に出す（選択 UI が出ると報告が読めなくなるため）。
 
 > ブランチ作成直後（コミット0件）で実装前に仕様を固めたい場合は、仕様系プラグインの利用も案内できる（導入済みのもののみ・案内のみ）: bdd-spec=振る舞い仕様 (WHAT) / design-doc=技術設計 (HOW) / adr-keeper=設計判断 (WHY)。詳細なルーティングは `issue-create` の spec 選択フェーズに従う。
