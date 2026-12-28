@@ -166,8 +166,8 @@ Phase F3〜F5 で収集した全情報を統合し、ユーザーに報告する
 
 Phase 1 で分類した `TASK_INTENT` と F2.5 の `WORK_STATE` で分岐する。`WORK_STATE = closed` と `detached` と `prunable` なら、`TASK_INTENT` に関わらず進め方の確認もテキスト案内も出さず、ブランチも作らない（判定行で報告・案内だけし、Phase CTX も書かない。`detached` でここで新しく始めると言われたら、existing-work.md の 2 のとおり決め直し（決め直した結果が worktree を持つ `fresh` なら、先に同 doc の 3 でそこへ移る）、Issue が `status: backlog` なら Phase F3.2 の 1 を決め直した `WORK_STATE` で行ってから（書き換えたら進め方の確認の前に 1 行で伝える）この Phase を通す。`prunable` は利用者が `git worktree prune` を打った後の /start で決め直す）。
 
-**`TASK_INTENT = new` のとき（`start {ISSUE-ID} 新規タスク` 等）: F2.5 で既存の作業が見つからなければ（`none` / `fresh`）、`${CLAUDE_PLUGIN_ROOT}/skills/start/references/work-mode.md` を Read し、その「判断基準」で進め方を Issue ファイルから決める。決めきれない回だけ AskUserQuestion を出す。**
-`feature_dev_plan:` は見ない（省く判定を足した結果この導線が実質死んでいたのが元の設計）。決めた回は同 doc の「決めた後」に従い、聞いた回も含めて同 doc の「記録」をブランチ作成の前（F3.2 の後回しの回は締め）に行う。上の `closed` / `detached` / `prunable` のほかに黙るのは、この Issue の作業（既定ブランチに無いコミットか未コミットの変更）が F2.5 で見つかった回（`here` / `moved` / `branch`）だけで、そのときは選択 UI を出さずブランチも作らず、続きとして扱う — 下の `auto` の 2・3 と同じく、進捗が未記入なら `/issue-maintain` をテキストで案内するだけにする（GitHub issue #305 の完了条件「既存のコミットがあるのに、新規として着手の選択 UI とブランチ作成に進まない」。食い違いは判定行に「続き（引数は新規）」と書いてある）。利用者が既存は捨てて新しく始めたいと言ったら、existing-work.md の 2 のとおりこちらでは消さずに手順を案内し、その後の /start で決め直す。決めきれない回の選択:
+**`TASK_INTENT = new` のとき（`start {ISSUE-ID} 新規タスク` 等）: F2.5 で既存の作業が見つからなければ（`none` / `fresh`）、`${CLAUDE_PLUGIN_ROOT}/skills/start/references/work-mode.md` を Read し、その「判断基準」で進め方を決める。決めきれない回だけ、同 doc の「決めた後」に従って聞く。**
+`feature_dev_plan:` は見ない（省く判定を足した結果この導線が実質死んでいたのが元の設計）。決めた回も決めきれない回も、同 doc の「決めた後」に従い、聞いた回も含めて同 doc の「記録」をブランチ作成の前（F3.2 の後回しの回は締め）に行う。上の `closed` / `detached` / `prunable` のほかに黙るのは、この Issue の作業（既定ブランチに無いコミットか未コミットの変更）が F2.5 で見つかった回（`here` / `moved` / `branch`）だけで、そのときは選択 UI を出さずブランチも作らず、続きとして扱う — 下の `auto` の 2・3 と同じく、進捗が未記入なら `/issue-maintain` をテキストで案内するだけにする（GitHub issue #305 の完了条件「既存のコミットがあるのに、新規として着手の選択 UI とブランチ作成に進まない」。食い違いは判定行に「続き（引数は新規）」と書いてある）。利用者が既存は捨てて新しく始めたいと言ったら、existing-work.md の 2 のとおりこちらでは消さずに手順を案内し、その後の /start で決め直す。進め方を選んでもらう回の選択:
 
 ```
 AskUserQuestion(
@@ -203,8 +203,8 @@ AskUserQuestion(
 **`TASK_INTENT = auto` のとき**: F2.5 の `WORK_STATE` で判定する（今のチェックアウトの HEAD ではなく、別の worktree とブランチまで見た結果）。判定に使うのは **既定ブランチに無いコミットと未コミットの変更**であり、Issue ファイルに計画が書かれているかではない。`issue-create` は起票時に計画・タスクを埋めるので、「計画が書いてあるか」で切ると未着手の Issue でも案内が出なくなる。
 
 1. **新規**（`none` / `fresh`）:
-   - 上の `new` と同じく work-mode.md で決め、決めきれない回だけ同じ AskUserQuestion を出す
-   - ただし `feature_dev_plan:` frontmatter が既に埋まっている場合は、実行済みとみなしてスキップする
+   - 上の `new` と同じく work-mode.md で決め、決めきれない回だけ同 doc の「決めた後」に従って聞く
+   - ただし `feature_dev_plan:` frontmatter が既に埋まっている場合は、実行済みとみなしてスキップする（利用者が会話で進め方を指定した回は除く。指定に従う）
 2. **続き**（`here` / `moved` / `branch`）**+ 進捗がプレースホルダのまま**（作業が進んでいるのに Issue が未更新）:
    - 「作業がありますが Issue の進捗が未記入です。`/issue-maintain` で更新しますか？」とテキストで案内する（選択 UI は使わない）
 3. **続き + 進捗も更新済み**:
