@@ -200,7 +200,7 @@ class FailureJournalInitTest(HookTestCase):
         with TempGitRepo() as root:
             self.assertIn("candidates.jsonl", self._run(root).stdout)
 
-    CONCRETE_VALUE = "永続成果物に書く具体値"
+    CONCRETE_VALUE = "伝える・書く具体値"
 
     def test_injects_concrete_value_rule_after_nudge(self):
         """還流規約は催促の行より後に出る（催促は自己申告ルールの末尾に付く行）."""
@@ -209,6 +209,15 @@ class FailureJournalInitTest(HookTestCase):
             out = self._run(root).stdout
             self.assertIn(self.CONCRETE_VALUE, out)
             self.assertLess(out.index(self.NUDGE), out.index(self.CONCRETE_VALUE))
+
+    def test_rule_covers_replies_and_messages_to_other_sessions(self):
+        """具体値と所在の 2 つの文が、会話の返答・subagent の報告・依頼文も対象に挙げる（GitHub issue #815）."""
+        with TempGitRepo() as root:
+            out = self._run(root).stdout
+            for sentence in ("に書く具体値（日付", "に、コードの所在・構造（"):
+                with self.subTest(sentence):
+                    line = next(x for x in out.splitlines() if sentence in x)
+                    self.assertTrue(line.startswith("利用者への返答、呼び出し元への報告、別のセッションへの依頼文・報告、"), line)
 
     def test_injects_behavior_assertion_rule(self):
         """挙動・因果の断定の規約も同じファイルから注入される（GitHub issue #266）."""
@@ -403,7 +412,7 @@ class FailureJournalInitTest(HookTestCase):
             self.assertIn("candidates.jsonl", self._run(root).stdout)
             (ledgers / "candidates.jsonl").chmod(0o444)
             out = self._run(root).stdout
-            self.assertIn("永続成果物に書く具体値", out)
+            self.assertIn("伝える・書く具体値", out)
             self.assertNotIn("candidates.jsonl", out)
 
     def test_worktree_without_jq_still_injects_the_main_path(self):

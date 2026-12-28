@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # subagent-start-rule.sh — SubagentStart hook
-# 永続成果物に書く具体値の規約（concrete-value-rule.md）を subagent の文脈へ注入する（GitHub issue #428）
+# 伝える・書く具体値の規約（concrete-value-rule.md）を subagent の文脈へ注入する（GitHub issue #428）
 #
 # 設計方針:
 #   - subagent は起動時に SessionStart の注入を受けない（compaction 後の SessionStart は
