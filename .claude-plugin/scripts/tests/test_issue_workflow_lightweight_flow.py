@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
+from guide_display_contract import assert_display_branches
 from skill_flow import flow_text
 
 REPO = Path(__file__).resolve().parents[3]
@@ -119,6 +120,10 @@ class WalkthroughCallTest(unittest.TestCase):
         self.assertEqual(re.findall(r'"([^"]+)"', options), ["表示する (Recommended)", "表示しない"],
                          "CR=1 に読み合わせを外す選択肢がある")
         self.assertNotIn("Step 6", cr1, "CR=1 の枝から読み合わせを飛ばして Step 6 へ進む道がある")
+
+    def test_repo_setting_answers_the_display_question(self):
+        """設定があれば聞かずに進み、無い回と読めない回だけ聞く。会話での指示は設定より先に見る（#820）."""
+        assert_display_branches(self, between(walkthrough_step(), "- `CR=1`", "- `CR=0`"))
 
     def test_review_guide_still_declares_arguments(self):
         """引数の宣言行だけを見る（description の散文にも同じ語があるので frontmatter 全体では外れても気づけない）.

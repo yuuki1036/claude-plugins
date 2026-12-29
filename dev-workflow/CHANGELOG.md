@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.55.0] - 2026-12-29
+
+### Added
+
+- `git-commit-helper` の提案から始める読み合わせで、リポジトリの `.claude/review-guide.json` の `show_guide` を読むようにした。`false` なら読み順ガイドを表示せずに同じ工程を通し、設定に従ったことを 1 行で示す。設定が無い回と読めない回は、これまでどおり表示する。会話での指示は設定より優先する（GitHub issue #820）
+
 ## [1.54.9] - 2026-12-27
 
 ### Changed

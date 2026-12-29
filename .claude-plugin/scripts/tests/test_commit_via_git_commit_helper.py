@@ -117,6 +117,17 @@ class ReviewOfferBeforeCommitTest(unittest.TestCase):
             self.assertIn(option, s, f"選択肢に {option} が無い")
         self.assertIn("`--base <控えた base_branch> --walkthrough`", s, "読み合わせを self-review と同じ base で回さない")
 
+    def test_repo_setting_hides_the_guide_without_another_question(self):
+        """この入口だけ設定を読まないと、「表示しない」のリポジトリでもガイドが出る（#820）."""
+        s = self.step()
+        script = s.index('python3 "${CLAUDE_PLUGIN_ROOT}/scripts/guide-display.py"')
+        self.assertLess(s.index("利用者がこの会話で指示していればそれに従い"), script, "会話での指示より先に設定を見ている")
+        self.assertIn("ガイドを表示しない回は `--hide-guide` も付ける", s)
+        self.assertIn("`hide` なら表示せず", s)
+        self.assertIn("`show` と `unset` なら聞かずに表示する", s)
+        self.assertIn("何も出なければスクリプトを起動できていない", s)
+        self.assertIn("設定を読めなかったことと理由", s)
+
     def test_does_not_ask_again_after_a_flow_already_reviewed(self):
         s = self.step()
         self.assertIn("今回コミットする変更に self-review か読み合わせ（review-guide の締め）を回した", s,

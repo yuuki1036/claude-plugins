@@ -22,6 +22,7 @@ import unittest
 from pathlib import Path
 
 from git_env import scrub
+from guide_display_contract import assert_display_branches
 from skill_flow import flow_text
 
 REPO = Path(__file__).resolve().parents[3]
@@ -393,6 +394,12 @@ class SummaryReadingGuideTest(unittest.TestCase):
         self.assertIn("`HIDE_GUIDE`（1 なら `WALKTHROUGH` も 1 にする）", guide, "--hide-guide が WALKTHROUGH を立てない")
         self.assertIn("省くのは**表示とターンの区切りだけ**", guide, "--hide-guide が工程を省いてよいことになっている")
         self.assertIn("1.〜4. はすべて同じに行い", guide, "--hide-guide の回に精読の読解・答え・修正を省いてよいことになっている")
+
+    def test_repo_setting_answers_the_display_question(self):
+        """設定があれば聞かずに進み、無い回と読めない回だけ聞く。会話での指示は設定より先に見る（#820）."""
+        p7 = self.phase7()
+        ask = p7[p7.index("3. **読み合わせの案内**"):p7.index("4. **読み合わせで入った修正を self-review に通す**")]
+        assert_display_branches(self, ask)
 
     COMMAND = REPO / "code-review" / "commands" / "review-guide.md"
     FORMAT = REPO / "code-review" / "references" / "review-guide-format.md"

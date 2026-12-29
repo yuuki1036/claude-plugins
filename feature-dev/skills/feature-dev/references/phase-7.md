@@ -8,7 +8,7 @@
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 ## Phase 7: Summary
 
-**Goal**: 人間が変更を自分で読み、コミットや PR に進めるかを判断できる状態で渡す（GitHub issue #290）。この時点で要るのは要約ではなく読み順なので、読み順と読み合わせ（精読を 1 件ずつ解説し、見つけた修正をその場で入れる）は `code-review:review-guide` に任せ（読み合わせは必須。利用者が選ぶのはガイドを表示するかだけ）、feature-dev からは review-guide が diff から知りえない申し送りだけを短く添える。読み合わせで入った修正は Phase 6 の self-review も Phase 6.9 の確認も通らないので、締めの判定で self-review にもう一度通してから終える。変更ファイルを列挙するだけの独自サマリは、どこから読むか・どこが難所かを伝えない。
+**Goal**: 人間が変更を自分で読み、コミットや PR に進めるかを判断できる状態で渡す（GitHub issue #290）。この時点で要るのは要約ではなく読み順なので、読み順と読み合わせ（精読を 1 件ずつ解説し、見つけた修正をその場で入れる）は `code-review:review-guide` に任せる（読み合わせは必須。選べるのはガイドを表示するかだけ）。feature-dev からは review-guide が diff から知りえない申し送りだけを短く添える。読み合わせで入った修正は Phase 6 の self-review も Phase 6.9 の確認も通らないので、締めの判定で self-review にもう一度通してから終える。変更ファイルを列挙するだけの独自サマリは、どこから読むか・どこが難所かを伝えない。
 
 **Actions**:
 1. Mark all todos complete
@@ -26,7 +26,14 @@
    - **レビュー後の変更** (Phase 6.9): 「**N ファイル・M 行（未レビュー）**」（ファイル名も並べる。「静的オラクルだけ回す」を選んで緑だった回は「（未レビュー・静的オラクルは緑）」。緑以外で進んだ回は「（未レビュー）」とし、静的オラクルの行に書く）/「確認できなかった」/「未追跡 N ファイル（self-review の対象外）」（`check` の `untracked_files=` が 1 以上。self-review をもう一度回した回も残す / GitHub issue #313）の回だけ。回し直しの self-review が失敗した回があれば、その回数を添える（組み込みのレビューだけが失敗した回も数える。失敗した回は記録し直さないので、その差は未レビューのまま残る）。「なし」「再レビュー済み」は省く。値は Phase 6.9 の時点のもので、3. の読み合わせで入れる修正は含まない（それは 4. の 2 回目の self-review が見る）
    - **worktree** (Phase 4.8 で分離した場合のみ): worktree のパスとブランチ、後片付けは teardown / worktree-gc に委ねる旨
    - **Design doc follow-up** (Phase 4.5 で `DESIGN_DOC_PATH` がある場合のみ): 実装が完了したので、doc の frontmatter を `phase: target → current` に更新するよう案内する（実装と設計が乖離した箇所があれば doc への追記 or supersede も）。更新は design-doc プラグイン側の運用（ユーザー操作）に委ねる
-3. **読み合わせの案内**（必須）: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" code-review` が `1` なら、読み合わせは**飛ばさない**（精読を選び、レビュー観点に答え、直せるものを直す工程がコードの質を上げるため）。利用者に選ばせるのは**ガイドを表示するかだけ**で、`AskUserQuestion` で聞く:
+3. **読み合わせの案内**（必須）: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" code-review` が `1` なら、読み合わせは**飛ばさない**（精読を選び、レビュー観点に答え、直せるものを直す工程がコードの質を上げるため）。選べるのは**ガイドを表示するかだけ**で、利用者がこの会話で表示するかを指示していれば、聞かずにそれに従う。指示が無ければ `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/guide-display.py"`（リポジトリの設定 `.claude/review-guide.json` の `show_guide` を読む）の出力で決める:
+   - `show` → 聞かずに「表示する」で進み、「ガイド表示: 表示する（`.claude/review-guide.json` の設定）」と 1 行出す
+   - `hide` → 聞かずに「表示しない」で進み、「ガイド表示: 表示しない（`.claude/review-guide.json` の設定）」と 1 行出す
+   - `unset` → 下の質問で聞く
+   - `error` → 設定を読めなかったことと理由（stderr）を 1 行で伝えてから、下の質問で聞く
+   - 何も出ない → スクリプトを起動できていないので、`${CLAUDE_PLUGIN_ROOT}` を実パス（この文書を Read したパスの、プラグインのルート）に直して再実行する。それでも出なければ `error` と同じに扱う
+
+   質問（`AskUserQuestion`）:
    - question: "読み順ガイドと精読の解説を表示する？（どちらでも読み合わせの工程は同じに通し、見つけた修正はその場で入れる）"
    - header: "ガイド表示"
    - options: "表示する (Recommended)"（読み順の概要を出した後、精読を 1 件ずつ解説する。難点がなぜ難点になったかとレビュー観点の答えを添え、見つけた修正はその場で入れる。入った修正は最後に self-review へもう一度通す）/ "表示しない"（同じ工程を表示せずに通し、結果は締めで受け取る。入った修正は同じく self-review へもう一度通す）

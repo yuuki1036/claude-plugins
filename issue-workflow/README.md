@@ -75,6 +75,16 @@ start / issue-create / follow-up の promote がブランチを切るとき、�
 - issue-maintain が worktree の中で Issue を完了にしたら、`.claude/` の git 未追跡のファイルをメインのチェックアウトへ写す（`scripts/sync-claude-to-main.py`。内容が違えば新しい側を残し、`.jsonl` は足りない行だけを足す）。メイン側への書き込みを止められた回（隔離された worktree のセッション）は写さず、報告に「写していない」と出す
 - start は、その Issue のブランチを別の worktree で checkout 済みなら、新しく作らずにそこへ移って続ける（`scripts/branch-setup.sh existing`。Claude アプリが作る detached HEAD の worktree は `.claude/session-context.md` で結び付けるが、別のセッションが使っていることがあるので移らずに案内だけする。作業がそこにしか無ければ、ここでブランチを作って新しく始めない。ディレクトリを消した worktree の登録が git に残っていてそのブランチへ移れないときは、登録の消し方（`git worktree prune`。locked なら unlock も、detached HEAD ならコミットを残す手順も）を案内して止まる）。引数で「新規タスク」と書いても、その Issue の作業（既定ブランチに無いコミットか未コミットの変更）が見つかれば、着手の選択を出さず続きとして扱う。新規か続きかの判定と根拠は報告の先頭に 1 行で出る
 
+## 軽量フローの読み合わせの設定
+
+軽量フローは、コミットの前の読み合わせで、読み順ガイドを表示するかを聞く。リポジトリの `.claude/review-guide.json` に答えを書くと、この質問を省ける。
+
+```json
+{ "show_guide": false }
+```
+
+`false` なら表示せず、`true` なら表示して進む。どちらでも読み合わせの工程は変わらない。設定が無い回と読めない回（JSON の誤り・真偽値でない値など）は聞く。利用者がその会話で指示した回は、設定より指示を優先する。worktree に値が無ければ、メインのチェックアウトのファイルを読む。feature-dev の Phase 7 と、dev-workflow の git-commit-helper がコミットの前に提案する読み合わせも、同じファイルを読む（GitHub issue #820）。
+
 ## 主な機能
 
 - 放置 Issue 検知・スコープ管理（`scope_size` の上限と判定は `scripts/scope-size.py`。超過はリアルタイム警告）
