@@ -205,6 +205,16 @@
     "pending-hint": {
       "by": "hook",
       "guard": "none"
+    },
+    "watch": {
+      "by": "hook",
+      "guard": "none",
+      "why": "mod（hooks/hub-watch.tsx）のタイマーが呼ぶ。hub でないセッションでは何も書かない"
+    },
+    "sort-note": {
+      "by": "hook",
+      "guard": "none",
+      "why": "mod（hooks/hub-watch.tsx）の prompt.submit が呼ぶ。hub でないセッションでは何も書かない"
     }
   }
 }

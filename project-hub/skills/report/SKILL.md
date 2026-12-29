@@ -62,6 +62,7 @@ sub（hub が束ねる作業セッション）側の手順。本文は hub の i
    - `status: ok` → SendMessage で `notify.to` に、次の文面を**そのまま**送る（report の中身は書かない）: `report を置いた（<出力の file>）。hub の status で取り込む`
      - `rule: host_session` は、hub の名前の行が一覧に無い（hub の会話が止まっているか、改名した）回。`to` は hub の会話の ID（`local_…`）で、送ると Desktop が hub の会話を再開する。`notify.warning` を利用者に伝えてから送る（hub が止まっていても、置くたびに知らせる / GitHub issue #373）
      - SendMessage が失敗したら（hub の会話が archive 中・届かない）、利用者に「report は置いた。hub への通知は送れなかった（<SendMessage のエラー>）。hub の次の status で取り込まれる」と伝える
+   - `status: quiet` → 送らない。hub がすることの無い report で、hub の次のターンで取り込まれる。通知の失敗ではないので、利用者には「report は置いた」とだけ伝える
    - `status: absent` → 送らない。hub の名前の行が一覧に無い（hub の会話が止まっているか、改名した）うえに、会話の ID でも送れない回（理由は `reason`）。利用者に「report は置いた。hub が一覧に居ないので知らせられなかった（<reason>）。hub の会話を開いて status を回せば取り込まれる」と伝える（置き直しても届かない。改名した hub は、hub の status（refresh-hub）が hub.json の名前を今の題に直す）
    - `status: unresolved` → 送らない。利用者に「report は置いた。hub への通知は送れなかった（<reason>）。hub の次の status で取り込まれる」と伝える
 
