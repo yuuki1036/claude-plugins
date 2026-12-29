@@ -2089,6 +2089,16 @@ class ByteReplicaSyncTest(unittest.TestCase):
             self.assertIn((".claude-plugin/lib/plugin-enabled.sh", replica), pairs)
 
 
+    def test_real_config_still_declares_the_guide_display_pairs(self):
+        """ガイドの表示の設定を読むスクリプトの複製も正本と突き合わせ続ける."""
+        real = _load_module()
+        pairs = {
+            (c.relative_to(real.ROOT).as_posix(), r.relative_to(real.ROOT).as_posix())
+            for c, rs in real.BYTE_REPLICAS.items() for r in rs
+        }
+        for plugin in ("dev-workflow", "feature-dev", "issue-workflow"):
+            self.assertIn((".claude-plugin/lib/guide-display.py", f"{plugin}/scripts/guide-display.py"), pairs)
+
     def test_real_config_still_declares_the_doc_locate_pairs(self):
         """文書の所在検出の複製（code-review / issue-workflow）も正本と突き合わせ続ける."""
         real = _load_module()
