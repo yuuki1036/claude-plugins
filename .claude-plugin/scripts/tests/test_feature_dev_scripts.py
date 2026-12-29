@@ -446,7 +446,7 @@ class SummaryReadingGuideTest(unittest.TestCase):
 
     def test_walkthrough_changes_are_measured_with_review_snapshot(self):
         """読み合わせの間の変更だけを数える。review-guide の締めの行は直近の self-review 以降の全変更を数えるので、
-        Phase 6.9 で「回さずに締める」を選んだ変更まで `あり` に入り、利用者の判断を上書きしてしまう.
+        Phase 6.9 で self-review を回さないと決めた変更まで `あり` に入り、その判断を上書きしてしまう.
         """
         p7 = self.phase7()
         call = p7.index("`code-review:review-guide` を `--base <BASE>` 付きで呼ぶ")
@@ -943,7 +943,7 @@ class SmokeDetectionTest(unittest.TestCase):
 
 
 class PostReviewChangeTest(unittest.TestCase):
-    """Phase 6.9 の推奨は差の中身で決める（GitHub issue #304）。差があるだけで self-review を推奨に固定しない."""
+    """Phase 6.9 は差の有無でなく中身で進み先を決め、利用者に聞かない（GitHub issue #304 / #824）."""
 
     SKILL = REPO / "feature-dev" / "skills" / "feature-dev" / "SKILL.md"
 
@@ -952,10 +952,16 @@ class PostReviewChangeTest(unittest.TestCase):
         i = text.index("## Phase 6.9")
         return text[i:text.index("## Phase 7", i)]
 
-    def test_reads_the_diff_before_asking(self):
+    def test_decides_from_the_diff_without_asking(self):
         p = self.phase69()
-        self.assertLess(p.index('review-snapshot.sh" diff'), p.index("`AskUserQuestion`"),
-                        "中身を読む前に推奨を決めて聞いている")
+        self.assertLess(p.index('review-snapshot.sh" diff'), p.index("利用者に聞かずに決める"),
+                        "中身を読む前に進み先を決めている")
+        self.assertNotIn("AskUserQuestion", p)
+        self.assertIn("決めた結果と理由を 1 行で示して進む", p)
+        self.assertIn("手順書（SKILL.md・references など）の動き", p)
+        self.assertIn("テストを弱めた変更（アサーションの削除・緩和、テストの削除・skip）が 1 つでもあれば「self-review", p)
+        # #446
+        self.assertRegex(p, r"上限以上なら、中身によらず「静的オラクルだけ回す」に進み")
 
     def test_rerun_narrows_by_since_and_keeps_untracked_as_unreviewed(self):
         """6.9 の回し直しは記録した tree を `--since` で渡し、未追跡の変更は Phase 7 に残す（GitHub issue #313）."""

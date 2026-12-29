@@ -1659,6 +1659,11 @@ class UnreviewedFixGuardTest(FixBaseFixture):
         reason = self.denied(self.hook())
         self.assertIn(f"--since={a['fix_base']}", reason)
         self.assertIn("1 ファイル・1 行", reason)
+        # 見直すかの基準（#824）
+        self.assertIn("利用者に聞かずに直した中身で決める", reason)
+        self.assertRegex(reason, r"コードの分岐・入出力か、Claude が従う手順書[^。]*見直してから push")
+        self.assertRegex(reason, r"テスト・コメント・説明の文書・言い回し・等価な書き換えだけなら、見直さずに")
+        self.assertIn("PR を作る前の報告に残す", reason)
         # 同じ作業ツリーの 2 回目は通す
         self.assertEqual(self.hook().stdout.strip(), "")
 

@@ -443,7 +443,7 @@ class UiVerifyStepTest(unittest.TestCase):
         r = report().replace("\n", "")
         self.assertIn("Step 3 の後の変更は動作確認を通していない", r)
         scope = between(r, "Step 3 の後に入れた変更（", "）")
-        for fix in ("Step 4 の self-review での修正", "読み合わせでの修正", "2 回目の self-review での修正"):
+        for fix in ("Step 4 の self-review・", "・読み合わせ・", "・2 回目の self-review・", "・push の前の見直しでの修正"):
             self.assertIn(fix, scope, f"{fix} が記録の対象に無い")
 
 
