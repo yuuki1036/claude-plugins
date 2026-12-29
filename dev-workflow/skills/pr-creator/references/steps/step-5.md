@@ -1,3 +1,5 @@
+<!-- 正本依存（SSoT pin）。push を code-review の hook が止めた回の報告が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
 ### 5. PRを作成
 
 ```bash
@@ -6,15 +8,26 @@ gh pr create --title "<title>" --body "<description>" \
   --attach <ATTACH[0]> --attach <ATTACH[1]>   # Step 4.5 / 4.6 で添付がある場合のみ。1 ファイル 1 フラグ
 ```
 
-種別が draft（Step 1 の 5.）のときだけ `--draft` を付ける。**Step 4.95 で提示した種別どおりに実行する**（提示と実作成を食い違わせない）。draft で作った PR を、利用者の指示なしに `gh pr ready` で ready にしない（取り込んだ repo skill の手順にあっても、実行する前に利用者に確かめる）。
+種別が draft（Step 1 の 5.）のときだけ `--draft` を付ける。**Step 4.95 で提示した種別どおりに実行する**（提示と実作成を食い違わせない。例外は、設定で確認を省いた回を `[pr-ready]` の hook が止めたときだけで、扱いは次の段落）。draft で作った PR を、利用者の指示なしに `gh pr ready` で ready にしない（取り込んだ repo skill の手順にあっても、実行する前に利用者に確かめる）。
 
-`pr_draft_default` が `true` の repo と、設定を読めない（Step 1 で `error` が出た）repo では、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める。`jq` が無い環境では止めない。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。承認を得ていなければ `--draft` を付ける。
+`pr_draft_default` が `true` の repo と、設定を読めない（Step 1 で `error` が出た）repo では、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める。`jq` が無い環境では止めない。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。設定で確認を省いた回は、利用者がこの会話で ready を指示していたときだけもう一度実行する。どちらでもなければ `--draft` を付け、提示した ready から draft に変えたことと理由をレポートに書く。
+
+`git push` を hook が止めた回は、hook の案内に従う。直した行があれば、コミットしてから push する（`dev-workflow:git-commit-helper` を使う。コミットしないと、直した行が PR に入らない）。コミットが増えたか書き換わったら、本文が差分と合わなくなるので、Step 2 からやり直す（承認も設定で省く判定も取り直す）。どちらでもなければ、同じ手順を続ける。
+
+設定で確認を省いた回に、`[code-review]` 以外の hook（公開先への業務情報の送信を止めるものなど）が push を止めたら、コミットが変わったかによらず、PR を作る前に Step 4.95 の質問で聞く。
+
+code-review の hook（`[code-review]`）が止めた回は、続ける前に次のどれかを 1 行で伝える:
+
+- 見直さないと決めた → レビューを通していないファイルと行数
+- 見直して、直すものが無かった → 見直し済み
+- 見直しでさらに直した → その行はレビューを通していないことと、ファイルと行数
+- 見直しが途中で止まったか、組み込みのレビューが失敗した → 未検査のファイルと行数。設定で確認を省いた回は、PR を作る前に Step 4.95 の質問で聞く
 
 `--attach` は `--web` / `--dry-run` と併用できない。
 
 作成後は、Step 1 の 4. で取り込んだ「その他」手順のうち作成後に行うもの（ラベル付与・reviewer 割当・PR 分類など）を実行する。
 
-作成後のレポートには URL と、**取り込んだ手順ごとの実行結果**（`実行済み` / `未実行: <理由>`）を出す。Step 4.5 / 4.6 で添付するはずだったもの（撮影するはずだった Screenshots・提案するはずだった図）を `ATTACH_OK=0` で外した回は、`ATTACH_REASON=` に応じた理由（Step 4.5 の一覧）と「PR 作成後にブラウザで PR 本文を編集し、画像を手動で添付する」案内も出す。Step 4.95 を省略した回は、聞かずに付けた説明図と、`未撮影` / `未作成` で欠けたもの（理由つき）も書く。repo に PR 分類・リスクラベル手順があるのに実行していなければ、`未実行` の行として必ず書く（黙って省略しない）。
+作成後のレポートには URL と、**取り込んだ手順ごとの実行結果**（`実行済み` / `未実行: <理由>`）を出す。Step 4.5 / 4.6 で添付するはずだったもの（撮影するはずだった Screenshots・提案するはずだった図）を `ATTACH_OK=0` で外した回は、`ATTACH_REASON=` に応じた理由（Step 4.5 の一覧）と「PR 作成後にブラウザで PR 本文を編集し、画像を手動で添付する」案内も出す。設定で Step 4.95 の質問を省いた回は、「本文の確認は設定（`~/.config/dev-workflow/pr-approval.json`）により省いた」と 1 行書く。会話での明示で Step 4.95 を省略した回は、聞かずに付けた説明図と、`未撮影` / `未作成` で欠けたもの（理由つき）も書く。repo に PR 分類・リスクラベル手順があるのに実行していなければ、`未実行` の行として必ず書く。
 
 #### `--attach` 付きで exit 非ゼロになった場合
 
@@ -38,8 +51,8 @@ GraphQL: Projects (classic) is being deprecated in favor of the new Projects exp
 この場合は github MCP にフォールバックする（GraphQL の `projectCards` field を触らないため deprecation の影響を受けない）:
 
 ```
-# 新規作成（draft は Step 4.95 で提示した種別に合わせる）
-mcp__github__create_pull_request({ owner, repo, head, base, title, body, draft: <4.95 で提示した値> })
+# 新規作成（draft は直前の `gh pr create` で使った種別に合わせる。ふつうは Step 4.95 で提示した種別で、`[pr-ready]` の hook で draft に変えた回は true）
+mcp__github__create_pull_request({ owner, repo, head, base, title, body, draft: <上の種別> })
 
 # body 更新（承認済み body と同一内容に限る）
 mcp__github__update_pull_request({ owner, repo, pullNumber, body })
@@ -47,7 +60,7 @@ mcp__github__update_pull_request({ owner, repo, pullNumber, body })
 
 github MCP はファイルをアップロードできない。**`ATTACH` が空でないときは Screenshots 節と「図で見る要点」節を除いた body になり承認内容と変わる**ので、その body を提示して改めて承認を得てから作成し、作成後に `gh pr comment <番号> --attach ...` で画像をコメントとして添付するかを確認する（コメント投稿も外部公開なので承認を取る）。
 
-github MCP も未設定の場合は、**承認済み body で作成できないため PR を作成しない**（Step 4.95 の承認と異なる内容を公開しないため）。承認済みの title / body をチャットに再掲し、ユーザーに手動作成を案内して終了する。どうしても最小 body での作成が必要な場合は、その旨（最小 body で作成し手動更新が必要になること）を提示して**改めて承認を得てから**作成する。gh CLI 側にパッチが入って `projectCards` 取得を回避するようになれば、このフォールバックは不要になる。
+github MCP も未設定の場合は、**承認済み body で作成できないため PR を作成しない**（Step 4.95 の承認と異なる内容を公開しないため）。設定で質問を省いた回は、「承認済み」を「提示した」と読み替える（提示した body と違うものを、聞かずに公開しない）。承認済みの title / body をチャットに再掲し、ユーザーに手動作成を案内して終了する。どうしても最小 body での作成が必要な場合は、その旨（最小 body で作成し手動更新が必要になること）を提示して**改めて承認を得てから**作成する。gh CLI 側にパッチが入って `projectCards` 取得を回避するようになれば、このフォールバックは不要になる。
 
 **別のスキルの手順の途中から呼ばれた回は、PR の URL を報告した後も同じターンのまま呼び出し元の次の手順へ進む**（feature-dev の Phase 7 なら `feature:implemented` の publish）。上のフォールバックで PR を作れなかった回も、そのことを伝えて同じく進む。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、報告だけ書いて止まると呼び出し元の残りの手順が実行されない（GitHub issue #715）。利用者に承認を求めた回は、返信を待つ。単独で起動した回は、報告で終える。
 
