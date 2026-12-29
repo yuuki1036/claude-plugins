@@ -9,10 +9,10 @@ Claude Code プラグインのマーケットプレイス repo。プラグイン
 コードを読めば分かる構成は書かない。どこに何を置くかの決まりだけを書く。
 
 - 各プラグインは `{plugin-name}/` で独立したディレクトリ。マニフェストは `.claude-plugin/plugin.json`、中は `commands/` `skills/` `agents/` `hooks/` `references/` `scripts/` `rules/` `evals/`（あるものだけ）と `CHANGELOG.md` / `README.md`。LICENSE ファイルは置かない
-- `.claude-plugin/marketplace.json` は plugin.json から派生する。`.claude-plugin/lib/` は複数の消費サイトへ複製する正本（`safe-hook.sh`・`routing-axes.md`・`comment-rule.md`・`backend-detect.md`・`plugin-enabled.sh`・`doc_locate.py`・`doc-sync-rule.md`）。複製は正本を直して全消費サイトへ反映し、`validate_plugin_quality.py` が一致を検証する。消費サイトの一覧は `validate_plugin_quality.py` の冒頭の定数（`BYTE_REPLICAS`・`*_CONSUMERS`）にある。safe-hook.sh は hook を持つ全プラグイン、backend-detect.md は区間を持つ SKILL.md を走査して決まる
+- `.claude-plugin/marketplace.json` は plugin.json から派生する。`.claude-plugin/lib/` は複数の消費サイトへ複製する正本（`safe-hook.sh`・`routing-axes.md`・`comment-rule.md`・`backend-detect.md`・`plugin-enabled.sh`・`guide-display.py`・`doc_locate.py`・`doc-sync-rule.md`）。複製は正本を直して全消費サイトへ反映し、`validate_plugin_quality.py` が一致を検証する。消費サイトの一覧は `validate_plugin_quality.py` の冒頭の定数（`BYTE_REPLICAS`・`*_CONSUMERS`）にある。safe-hook.sh は hook を持つ全プラグイン、backend-detect.md は区間を持つ SKILL.md を走査して決まる
 - repo 直下の検証・計測スクリプトは `.claude-plugin/scripts/`（各スクリプトの冒頭 docstring が説明の正本）、回帰テストは `.claude-plugin/scripts/tests/`
 - 機械層の検査の並びの正本は `machine-layer.sh`（exit 0 緑 / 1 検出 / 2 判定不能）。Stop hook（`auto-quality-check.sh`）と self-review の前段の両方がこれを呼ぶ
-- `.claude/` はリポジトリローカルの設定で、プラグインではない（git 追跡下）。`settings.json`（Stop hook と PR の即時マージの deny）、`rules/`、`review-oracles.sh` / `doc-checks.sh` / `mutation-test.sh`（どれも存在自体が opt-in の宣言）、`commands/` `skills/`（配布しない自前の /quality-check）、`adr/` `designs/`（この repo 自身の設計判断と設計書）
+- `.claude/` はリポジトリローカルの設定で、プラグインではない（git 追跡下）。`settings.json`（Stop hook と PR の即時マージの deny）、`rules/`、`review-oracles.sh` / `doc-checks.sh` / `mutation-test.sh`（どれも存在自体が opt-in の宣言）、`review-guide.json`（読み合わせのガイドを表示するかの設定）、`commands/` `skills/`（配布しない自前の /quality-check）、`adr/` `designs/`（この repo 自身の設計判断と設計書）
 - `docs/` は横断の設計指針（pipeline-design / rule-placement / skill-writing / event-bus / shared-state / testing-pitfalls / ssot-pin / plugin-eval / issue-workflow-migration と session-reports/）
 - `INDEX.md` はプラグイン詳細の一覧で、plugin.json との一致を検証される。下の表は `validate_ssot.py` が記載漏れを、`/quality-check` が数を確かめる
 

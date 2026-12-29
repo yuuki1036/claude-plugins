@@ -25,6 +25,7 @@ worktree-setup / worktree-teardown はコマンドを持たず、トリガーフ
 - Conventional Commits 準拠の日本語コミットメッセージ生成（subject 行の品質規約つき）
 - writing-polish soft 連携（opt-in）でコミットメッセージを推敲
 - このセッションで self-review を回していない変更なら、コミットの前に self-review と読み合わせ（review-guide）を回すかを聞く（code-review が有効なときだけ。このセッションで self-review を回した後（その後の変更が文書・コメント・テストの追加だけの回を含む）と、フローの中で利用者が回さないと決めた回は聞かない。軽量フロー・feature-dev から起動されたことだけでは飛ばさない）
+- 提案から読み合わせを始める回は、リポジトリの `.claude/review-guide.json` が `{ "show_guide": false }` なら、読み順ガイドを表示せずに同じ工程を通す。設定が無い回と読めない回は表示する。利用者がその会話で指示した回は、設定より指示を優先する（GitHub issue #820）
 - コミットの前に doc-sync（issue-workflow）で文書とコメントの整合を確かめる（issue-workflow が有効なときだけ。呼び出し元の base を `--base` で渡し、渡せない回は doc-sync が使った base を 1 行出す。このセッションで回した後にコードを変えておらず、base も同じなら飛ばし、飛ばした理由を 1 行出す）
 
 **トリガー例**: 「コミットして」「変更をコミット」「/commit」

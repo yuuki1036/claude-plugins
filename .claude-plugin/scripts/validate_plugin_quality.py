@@ -14,7 +14,7 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
     **無言で対象ゼロ**になる（hook は配布されたまま検査だけ消える / issue #176）.
   - safe-hook.sh 同期: 各プラグインの replica が canonical と byte-identical か
   - byte-replica 同期: プラグイン間で丸ごと複製しているファイル（grill-protocol.md /
-    plugin-enabled.sh / doc_locate.py）が正本と byte-identical か. grill-protocol.md の複製は「byte-identical 複製」と宣言していたのに検査が無く, 正本にだけ
+    plugin-enabled.sh / doc_locate.py / guide-display.py）が正本と byte-identical か. grill-protocol.md の複製は「byte-identical 複製」と宣言していたのに検査が無く, 正本にだけ
     #233 の節（14 行）が入ったまま複製が古くなっていた. 言い換えの消費サイトは SSoT pin が担う
   - routing-axes 同期: spec ルーティング 3 軸コアの delimiter 区間が正本と一致するか（dedent 比較）
   - backend-detect 同期: issue-workflow の Phase 0（backend 検出）区間が正本と一致するか（dedent 比較・区間を持つ SKILL.md を走査）
@@ -197,6 +197,11 @@ BYTE_REPLICAS = {
         ROOT / "dev-workflow" / "scripts" / "plugin-enabled.sh",
         ROOT / "feature-dev" / "scripts" / "plugin-enabled.sh",
         ROOT / "issue-workflow" / "scripts" / "plugin-enabled.sh",
+    ],
+    ROOT / ".claude-plugin" / "lib" / "guide-display.py": [
+        ROOT / "dev-workflow" / "scripts" / "guide-display.py",
+        ROOT / "feature-dev" / "scripts" / "guide-display.py",
+        ROOT / "issue-workflow" / "scripts" / "guide-display.py",
     ],
     # repo 内の文書の所在検出（GitHub issue #352 / #365）. code-review は仕様ソースに, issue-workflow は doc-sync に使う
     ROOT / ".claude-plugin" / "lib" / "doc_locate.py": [
