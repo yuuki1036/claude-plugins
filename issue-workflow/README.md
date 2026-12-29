@@ -85,6 +85,10 @@ start / issue-create / follow-up の promote がブランチを切るとき、�
 
 `false` なら表示せず、`true` なら表示して進む。どちらでも読み合わせの工程は変わらない。設定が無い回と読めない回（JSON の誤り・真偽値でない値など）は聞く。利用者がその会話で指示した回は、設定より指示を優先する。worktree に値が無ければ、メインのチェックアウトのファイルを読む。feature-dev の Phase 7 と、dev-workflow の git-commit-helper がコミットの前に提案する読み合わせも、同じファイルを読む（GitHub issue #820）。
 
+## 軽量フローの push の前の見直し
+
+self-review で直した修正を見直さないまま push しようとして code-review の hook に止められた回は、見直すかを利用者に聞かずに決め、結果と理由を 1 行で伝える。コードの分岐・入出力か、Claude が従う手順書の動きを変えた修正は見直してから push し、テスト・コメント・説明の文書・言い回しだけならそのまま push する。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正も見直す。見直しは 1 回までで、レビューを通していない行は PR を作る前の報告に残る（GitHub issue #824）。
+
 ## 主な機能
 
 - 放置 Issue 検知・スコープ管理（`scope_size` の上限と判定は `scripts/scope-size.py`。超過はリアルタイム警告）

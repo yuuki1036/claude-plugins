@@ -832,7 +832,7 @@ def is_main_delta_key(key):
     return DELTA_TAG not in key
 
 
-DELTA_SPLIT_NOTE = ("> `（delta）` の行は self-review を `--since` で delta に絞った回（feature-dev の Phase 6.9）。"
+DELTA_SPLIT_NOTE = ("> `（delta）` の行は self-review を `--since` で delta に絞った回（feature-dev の Phase 6.9・push の前の見直しなど）。"
                     "見る範囲と体数を決めた帯が diff 全体と違うので世代の行に混ぜず、⚠️ の判定からも外す（#313）")
 
 
