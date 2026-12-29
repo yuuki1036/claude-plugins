@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.34.0] - 2026-12-29
+
+### Added
+
+- Phase 7 の読み合わせの前に出る「読み順ガイドを表示するか」の質問を、リポジトリの `.claude/review-guide.json` の `show_guide` で省けるようにした。`false` なら表示せず、`true` なら表示して進み、設定に従ったことを 1 行で示す。設定が無い回と読めない回は、これまでどおり聞く。会話での指示は設定より優先し、読み合わせの工程は変わらない（GitHub issue #820）
+
 ## [2.33.29] - 2026-12-27
 
 ### Fixed
