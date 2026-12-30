@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.12.0] - 2026-12-29
+
+### Added
+
+- **zsh-trap-guard: パイプの終了コードを読み違える書き方を検出する**（GitHub issue #819）。
+  `PIPESTATUS` の参照は、zsh では未設定で空になるので止め、`${pipestatus[1]}`（1 始まり）を案内する。
+  `tail`・`head`・`sed` などの整形だけのコマンドで終わるパイプの直後の `$?` は、前のコマンドが失敗しても 0 になるので、
+  警告し（止めない）、`${pipestatus[1]}` か `set -o pipefail` を案内する（`tee` で終わるパイプは `set -o pipefail` だけ）。
+  `pipefail` を付けたコマンドの `$?` と、シングルクォートや、区切りを引用した heredoc で bash に渡すスクリプトの中は対象外
+
 ## [0.11.5] - 2026-12-20
 
 ### Fixed

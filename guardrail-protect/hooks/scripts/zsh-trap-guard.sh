@@ -7,7 +7,9 @@
 # 実測（過去の transcript の Bash 呼び出し 22,307 回）: オプション値の未引用グロブ 296 回
 # （うち 292 回が結果に no matches found）/ 語頭の = 100 回 / `$VAR:c` 10 回 / path・status への代入 4 回。
 # 目視で誤検出は 0。後ろ 2 つはエラーが出ずに空出力・PATH 破壊で**黙って結果を誤る**型で、
-# 止めないと気づけない。echo のエスケープだけは 3 回・実害未確認なので止めず、コンテキストに警告を出す。
+# 止めないと気づけない。echo のエスケープは 3 回・実害未確認なので止めず、コンテキストに警告を出す。
+# `PIPESTATUS`（137,887 回のうち 192 回。値が取れた回は無い）は止める。パイプの直後の `$?`（整形だけのコマンドで
+# 終わるパイプで 696 回）は、前のコマンドの成否を問わない回にも当たるので、警告だけにする（GitHub issue #819）。
 # 語頭の = は Claude Code 2.1.328 以降では壊れない（Bash tool が NO_EQUALS で実行する）ので、版が分かれば
 # 検査しない。m1 の 2026-10-06〜11-29 の停止 154 件はこの規則だけで止めていた（GitHub issue #419）。
 #
@@ -43,16 +45,21 @@ fi
 
 # 安価な事前フィルタ: どの規則にも当たりえないコマンドは python を起動しない。
 # 規則を足したら、ここにも当たる形を足すこと（漏れると検出器に届かない）
-prefilter='\$[A-Za-z_0-9]+:|(^|[^A-Za-z0-9_])(path|status)([^A-Za-z0-9_]|$)|(^|[[:space:]])=[^[:space:]]|-[^[:space:]]*[][*?]|(^|[^A-Za-z0-9_])-i?(name|path|wholename|regex|lname)[[:space:]]|echo'
-if ! grep -Eq -- "$prefilter" <<< "$cmd"; then
-  exit 0
+prefilter='\$[A-Za-z_0-9]+:|(^|[^A-Za-z0-9_])(path|status)([^A-Za-z0-9_]|$)|(^|[[:space:]])=[^[:space:]]|-[^[:space:]]*[][*?]|(^|[^A-Za-z0-9_])-i?(name|path|wholename|regex|lname)[[:space:]]|echo|PIPESTATUS'
+# パイプと `$?` は別の行にあることが多いので、行ごとに見る grep でなくコマンド全体で見る。
+# `*'|'*'$?'*` とまとめると、`|` の多い長いコマンドで所要時間が長さの 2 乗で伸びる
+reads_exit_status=0
+case "$cmd" in *'$?'*|*'${?'*|*'$status'*|*'${status'*) case "$cmd" in *'|'*) reads_exit_status=1 ;; esac ;; esac
+if [ "$reads_exit_status" -eq 0 ]; then
+  grep -Eq -- "$prefilter" <<< "$cmd" || exit 0
 fi
 
 detection=$(printf '%s' "$cmd" | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-zsh-traps.py" "$transcript")
 [ -n "$detection" ] || exit 0
 
-blocking=$(grep -v '^echo-escape	' <<< "$detection" | cut -f2- || true)
-advisory=$(grep '^echo-escape	' <<< "$detection" | cut -f2- || true)
+advisory_rules='^(echo-escape|pipe-status)	'
+blocking=$(grep -Ev "$advisory_rules" <<< "$detection" | cut -f2- || true)
+advisory=$(grep -E "$advisory_rules" <<< "$detection" | cut -f2- || true)
 
 if [ -n "$blocking" ]; then
   # `[ ] && …` を `$( )` の最後に置かない（`.claude/rules/shell.md`）
