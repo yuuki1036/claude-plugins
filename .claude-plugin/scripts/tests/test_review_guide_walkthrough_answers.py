@@ -159,7 +159,7 @@ class PacingTest(TemplateLineMixin, unittest.TestCase):
 
     def test_reply_without_an_answer_keeps_the_closing_question(self):
         s = self.block("- Step 7 の 1. で受けた", "最後の精読の後も Step 7 へ")
-        self.assertIn("聞いた問いの答えが返信に無い（質問や別の指示だけ） → 同じ問いをもう一度示してターンを終える", s)
+        self.assertIn("聞いた問いの答えが返信に無い（質問や別の指示だけ。「ほかに気になるところ」への指示や補足は、それが答えになる） → 同じ問いをもう一度示してターンを終える", s)
         self.assertIn("質問があった回は、聞くものが残っていなくても締めへ進まない", s, "答えが締めの前に埋もれる")
 
     def test_report_is_refreshed_after_fixes(self):
@@ -177,10 +177,17 @@ class PacingTest(TemplateLineMixin, unittest.TestCase):
         s = self.block("- Step 7 の 1. で受けた", "最後の精読の後も Step 7 へ")
         self.assertIn("`HIDE_GUIDE=1` の回は下の 3 つを当てず、返信ごとに次の 1 問へ進み", s)
         self.assertIn("`HIDE_GUIDE=1` の回は、同じターンに出す文によらず `AskUserQuestion` で聞き", step7())
+        self.assertIn("`HIDE_GUIDE=1` の回は返信ごとに判断する", step7())
+        self.assertIn("（`--hide-guide` の回は返信ごとに）次の 1 問へ進む", closing_template())
 
     def test_mid_reading_question_is_a_plain_message(self):
-        s = self.block("- 聞く問いがある精読に着いた", "- 聞く問いが無いまま最後の精読を終えた")
-        self.assertIn("`AskUserQuestion` を使わず", s, "Step 7 を読む前に質問の画面で聞いてしまう")
+        s = self.block("- **直さずに聞く**", "- 前提・決定（控え）と食い違う")
+        self.assertIn("`HIDE_GUIDE=1` 以外の回では `AskUserQuestion` を使わず", s, "1 件ずつの回も含めて画面で聞かない")
+        self.assertIn("繰り返さない", s)
+
+    def test_answers_to_replies_lead_the_last_message(self):
+        s = self.block("**止まるのは聞く問いがある精読だけ**", "- 聞く問いがある精読に着いた")
+        self.assertIn("質問への答え・追記・直した結果を、その 1 通の先頭に置く", s, "答えが途中の文に埋もれる")
 
     def test_pacing_words_do_not_become_the_pr_argument(self):
         step0 = between(flow_text(SKILL), "### 0. 入力確定と diff 収集", "### 1. PR コンテキスト")
