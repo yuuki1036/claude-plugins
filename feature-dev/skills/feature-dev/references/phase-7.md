@@ -1,9 +1,11 @@
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @97b1929a -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @c4991b8f -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 4. の変異テストの分岐（回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（聞かずに回すことは Phase 7 自身の決定 / GitHub issue #444）。正本が変わったら Phase 7 の 4. を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 2 回目の self-review を回すかの分岐（`次の一手:` が `決定的な検証` の回・`不明（…）` の扱い）は code-review の review-guide-format.md「回し直すかの判断」を要約したもの。正本が変わったら Phase 7 のその分岐を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @977b3a36 -->
+<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @675a4dde -->
+<!-- 正本依存（SSoT pin）。Phase 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Phase 7 のその項を確認して pin を打ち直す -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
 <!-- 正本依存（SSoT pin）。ui-verify の結果の報告（`UI_VERIFY_RESULT` / `UI_VERIFY_REASON` / `UI_VERIFY_UNCOVERED` の値ごとに残すもの）は dev-workflow の ui-verify の verify.md の (f) を要約したもの。正本が変わったら Phase 7 の報告を確認して pin を打ち直す -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 ## Phase 7: Summary
@@ -23,7 +25,7 @@
    - **コメント精査** (Phase 6.7): 適用件数 / ID 除去件数（Phase 6.9 の回し直しで適用した分も足す）、または「精査対象のコメント変更なし」。コメントの未精査を添える: ブロックを適用し、Fix Mode・Step 4 の一括修正・Phase 6.9 の回し直しの修正でコメントを足した・変えた回は「修正で足したコメントは未精査」（phase-6.7.md と phase-6.9.md の手順）。未追跡のファイル（`git ls-files --others --exclude-standard` が出すもの。run の前からあるものも含み、この run で作ったものと区別しない。Phase 6.9 の `untracked_files=` は Phase 6 より後の分しか数えないので使わない）がある回は、そのファイル名を並べて「未追跡のファイルのコメントは未精査（comment-polish は未追跡のファイルを読まない）」
    - **BDD spec の未解消指摘** (Phase 1.4): 再評価後も 🔴 が残った回だけ、件数と内容を出す（Phase 1.4 は聞かずに進めるため、ここで初めて利用者に見える）
    - **未確認のライブラリ仕様** (Phase 4 / Phase 5 の `delta-proposal`): 採用した案か修正が、確かめられなかった仕様に依存する回だけ。ライブラリ名・依存する仕様・確かめられなかった理由を出す
-   - **レビュー後の変更** (Phase 6.9): 「**N ファイル・M 行（未レビュー）**」（ファイル名も並べる。「静的オラクルだけ回す」を選んで緑だった回は「（未レビュー・静的オラクルは緑）」。緑以外で進んだ回は「（未レビュー）」とし、静的オラクルの行に書く）/「確認できなかった」/「未追跡 N ファイル（self-review の対象外）」（`check` の `untracked_files=` が 1 以上。self-review をもう一度回した回も残す / GitHub issue #313）の回だけ。回し直しの self-review が失敗した回があれば、その回数を添える（組み込みのレビューだけが失敗した回も数える。失敗した回は記録し直さないので、その差は未レビューのまま残る）。「なし」「再レビュー済み」は省く。値は Phase 6.9 の時点のもので、3. の読み合わせで入れる修正は含まない（それは 4. の 2 回目の self-review が見る）
+   - **レビュー後の変更** (Phase 6.9): 「**N ファイル・M 行（未レビュー）**」（ファイル名も並べる。「静的オラクルだけ回す」に進んで緑だった回は「（未レビュー・静的オラクルは緑）」。緑以外で進んだ回は「（未レビュー）」とし、静的オラクルの行に書く）/「確認できなかった」/「未追跡 N ファイル（self-review の対象外）」（`check` の `untracked_files=` が 1 以上。self-review をもう一度回した回も残す / GitHub issue #313）の回だけ。回し直しの self-review が失敗した回があれば、その回数を添える（組み込みのレビューだけが失敗した回も数える。失敗した回は記録し直さないので、その差は未レビューのまま残る）。「なし」「再レビュー済み」は省く。値は Phase 6.9 の時点のもので、3. の読み合わせで入れる修正は含まない（それは 4. の 2 回目の self-review が見る）
    - **worktree** (Phase 4.8 で分離した場合のみ): worktree のパスとブランチ、後片付けは teardown / worktree-gc に委ねる旨
    - **Design doc follow-up** (Phase 4.5 で `DESIGN_DOC_PATH` がある場合のみ): 実装が完了したので、doc の frontmatter を `phase: target → current` に更新するよう案内する（実装と設計が乖離した箇所があれば doc への追記 or supersede も）。更新は design-doc プラグイン側の運用（ユーザー操作）に委ねる
 3. **読み合わせの案内**（必須）: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" code-review` が `1` なら、読み合わせは**飛ばさない**（精読を選び、レビュー観点に答え、直せるものを直す工程がコードの質を上げるため）。選べるのは**ガイドを表示するかだけ**で、利用者がこの会話で表示するかを指示していれば、聞かずにそれに従う。指示が無ければ `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/guide-display.py"`（リポジトリの設定 `.claude/review-guide.json` の `show_guide` を読む）の出力で決める:
@@ -41,7 +43,7 @@
    どちらでも `Skill` tool で `code-review:review-guide` を `--base <BASE>` 付きで呼ぶ（読み合わせとして `--walkthrough` も付け、「表示しない」なら `--hide-guide` も付ける）。PR がまだ無い段階なので base モードで呼び、未コミットの変更まで読み順に入れる（PR モードは PR に push 済みのコミットしか見ない）。`<BASE>` は Phase 6 の self-review が冒頭で出した `base_branch=` の値を使う（同じ base から読ませる）。Phase 6 が走らなかった・値が分からないときは `--base` を付けずに `--walkthrough`（「表示しない」なら `--hide-guide` も）で呼ぶ（PR が無ければ review-guide が同じ順で base を決める）。**呼ぶ直前に** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する（4. で読み合わせの間に入った変更だけを数えるため。Phase 6 の記録を上書きするが、その確認は Phase 6.9 で済んでいる）。
 
    **読み合わせは何ターンも続く**: review-guide は概要を出してターンを終え、利用者の「次」ごとに精読を 1 件ずつ解説し（1 精読 1 ターン）、最後に締め（精読の外で気になるところ → `変異テスト:` / `self-review 以降の変更:` / `次の一手:` の行）を出す。`--hide-guide` の回は概要と解説を出さずに全精読を 1 ターンで通し、締めから始まる（締めでは持ち越した確認と、精読の外の点の対応可否を 1 問ずつ聞くので、そこからも続く）。進め方は review-guide の手順に任せ、feature-dev は途中で次の一手やサマリを挟まない。4. 以降は締めが出てから進める
-4. **読み合わせで入った修正を self-review に通す**（3. で読み合わせた回）: review-guide は判断の材料を出すだけで self-review を起動しないので、回すのは feature-dev。まず `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" check` で 3. の直前に `save` した時点との差を取り、`changed_files` が 1 以上なら下の `あり`、0 なら `なし` として扱う（読み合わせの間に入った変更だけを数える。Phase 6.7 のコメント適用と、Phase 6.9 で self-review を回さなかった変更は数えない — そちらは 6.9 で利用者が決めた）。`snapshot=missing` / `unavailable` のときだけ、締めの `self-review 以降の変更:` の行で分岐する（この行は直近の self-review の publish 以降の全変更を数えるので、6.7 / 6.9 の変更も `あり` に入る）:
+4. **読み合わせで入った修正を self-review に通す**（3. で読み合わせた回）: review-guide は判断の材料を出すだけで self-review を起動しないので、回すのは feature-dev。まず `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" check` で 3. の直前に `save` した時点との差を取る。`changed_files` が 1 以上なら下の `あり`、0 なら `なし` として扱う（読み合わせの間に入った変更だけを数える。Phase 6.7 のコメント適用と、Phase 6.9 で self-review を回さなかった変更は数えない — そちらは 6.9 で決めた）。`snapshot=missing` / `unavailable` のときだけ、締めの `self-review 以降の変更:` の行で分岐する（この行は直近の self-review の publish 以降の全変更を数えるので、6.7 / 6.9 の変更も `あり` に入る）:
    - `あり` → 締めの `次の一手:` が `決定的な検証` で始まるなら、self-review は回さずに Phase 5.3（静的オラクル）を同じ手順でもう一度回し、緑なら `次の一手:` の理由を 1 行添えて次の一手へ進む（緑以外なら Phase 5.3 Step 3 の扱い。review-guide が、読み合わせの変更は挙動を変えず解説で確かめ済みと判断した回 / GitHub issue #304）。それ以外（`self-review をもう一度` / 行が無い）なら `Skill` tool で `code-review:self-review` を呼ぶ。**引数は base だけ**（3. と同じ `<BASE>`。分からなければ引数なし）。例外は Phase 6 で `--spec=<BDD_SPEC_PATH>` を渡した回で、それも渡す（渡さないと spec-compliance reviewer が BDD spec を読まない）。Phase 6 Step 2 と違い `--embed` を付けない — 読み合わせの後は feature-dev が findings を集約しないので、self-review の Step 7（指摘の修正と、直した指摘の prior-fixes への記録）をそのまま通す。`--focus` / `--rereview` / `--since` / `--prior-findings` も付けない（前回の指摘が直ったかを確かめる回ではなく、読み合わせで入った修正を含めて diff 全体を見直す回 / GitHub issue #300）。2 回目の self-review の「⚠️ 欠損観点」に `builtin-review` がある回（組み込みのレビューが起動し直しても失敗。総合判定は Needs work）は、次の一手に「2 回目の self-review は組み込みのレビューが失敗（未検査）」と添える。Step 6 の定型レポートと 6.4 の publish は Phase 6 Step 2 と同じく省かない・1 行に畳まない（GitHub issue #232 / #250）
    - `なし` → 回さずに次の一手へ
    - `不明（…）` → 読み合わせで修正を入れた（締めの「入れた修正」が 1 件以上）なら `あり` と同じ、入れていなければ `なし` と同じ
@@ -52,7 +54,7 @@
    - 先頭が `不要` / `道具なし` → 聞かずに、行の理由を 1 行添えて次の一手へ
    - 行が無い（`変異テスト:` を出さない旧版の code-review / 締めが出なかった）→ 何もしない
 
-   **読み合わせ以降の画面の変更を残す**（GitHub issue #306。3. で読み合わせて修正を入れた回はすべて。上の分岐で 2 回目の self-review を回した回も、`決定的な検証` で Phase 5.3 だけを回した回も同じ）: 3. の読み合わせ以降に入った変更（読み合わせでの修正・2 回目の self-review での修正）に画面のファイル（Phase 5.5 Step 3 の定義）があれば、次の一手に「読み合わせ後の変更は動作確認を通していない」と添える（Phase 5.5 はもう一度回さない）。変わったファイルは 4. の冒頭の `review-snapshot.sh check` が出す `<追加>\t<削除>\t<path>` の行（`snapshot=missing` / `unavailable` の回は締めの「入れた修正」）と、2 回目の self-review で直したファイルで見る
+   **読み合わせ以降の画面の変更を残す**（GitHub issue #306。3. で読み合わせて修正を入れた回はすべて。上の分岐で 2 回目の self-review を回した回も、`決定的な検証` で Phase 5.3 だけを回した回も同じ）: 3. の読み合わせ以降に入った変更（読み合わせでの修正・2 回目の self-review での修正・push の前の見直しでの修正）に画面のファイル（Phase 5.5 Step 3 の定義）があれば、次の一手に「読み合わせ後の変更は動作確認を通していない」と添える（Phase 5.5 はもう一度回さない）。push の前の見直しで直した回は、PR を作る前の報告に添える。変わったファイルは 4. の冒頭の `review-snapshot.sh check` が出す `<追加>\t<削除>\t<path>` の行（`snapshot=missing` / `unavailable` の回は締めの「入れた修正」）と、2 回目の self-review と push の前の見直しで直したファイルで見る
 
    **コミットの前に文書整合を通す**（2026-11-07 決定。3. で読み合わせた回も、5. の従来のサマリの回も同じ。上の分岐と変異テストを済ませてから 1 回だけ）: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" issue-workflow` が `1` なら、`Skill` tool で `issue-workflow:doc-sync` を `--base <BASE>`（3. と同じ。分からなければ付けない）で起動する。doc-sync は、コードの変更で更新が要る文書とコメントを承認を取らずに直し、残った指摘を一覧にする。応答の末尾の `DOC_SYNC_*=` の行で分岐する（`--base` を付けなかった回は、`DOC_SYNC_BASE=` の値も次の一手に「doc-sync の base: <値>」と 1 行添える（行が無い古い版の issue-workflow なら「不明」）。main 以外から切ったブランチでは、見る範囲が親ブランチの変更まで広がりうる / GitHub issue #463）:
    - 直した（`DOC_SYNC_FIXED=` が 1 以上）→ Phase 5.3（静的オラクル）をもう一度回す（文書とコメントだけの変更なので self-review は回し直さない）。次の一手に「doc-sync の文書修正は self-review を通していない」と添え、直した文書はコミットに含める
@@ -63,6 +65,10 @@
    - Phase 1.5 で Issue ファイルを読んだ回は、その更新履歴に `doc-sync: <DOC_SYNC_RESULT の値>` と 1 行足す（未確認の挙動があれば `（挙動 X 件は未確認）` を続ける。issue-workflow の issue-maintain は、この行があれば completed にするときに doc-sync を回し直さない）
 
    - 2 回目の self-review の後は、読み合わせも self-review も繰り返さない。最後に次の一手（コミット → PR）を 1 行添える
+   - **push を code-review の hook（`[code-review]`）が止めた回**は、2 回目の self-review で直した修正をまだ見直していない。見直すかは利用者に聞かずに、直した中身で決める（利用者がこの会話で指示していればそれに従う / GitHub issue #824）。上の「繰り返さない」より優先する:
+     - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある（どちらか迷う修正を含む）→ 2 回目の self-review と同じ引数（`<BASE>` と、渡していれば `--spec`）に、hook が示した `--since=<tree>` を足して `code-review:self-review` を回す。修正が入ったら Phase 5.3 をもう一度回し、コミットしてから push する。見直しは 1 回まで。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。見直しが途中で止まった回と、組み込みのレビューが失敗した回は、修正が無くても見直したものとして数えず「未検査」とする
+     - テスト・コメント・説明の文書・言い回し・等価な書き換えだけ → 見直さずに同じ push をもう一度実行する。前に見直さないと決めた後の変更が、main の取り込みと版の上げ直しだけのときも同じ（取り込みの衝突を直した行は、版と CHANGELOG のほかは中身で決める）
+     - 決めた結果と理由を 1 行で伝え、レビューを通していないファイルと行数（見直しでさらに直した行・未検査の行を含む）を PR を作る前の報告に残す
    - **コミット・PR は dev-workflow の skill で行う**: 利用者が次の一手どおりに進めるよう返したら、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" dev-workflow` が `1` なら、コミットは `Skill` tool で `dev-workflow:git-commit-helper`、PR は `dev-workflow:pr-creator` を起動する（command の `dev-workflow:commit` / `dev-workflow:pr` を経由せず、skill を直接呼ぶ）。`git commit` / `gh pr create` を直接打たない。`0` なら Conventional Commits 形式で論理単位に分けてコミットする。5. の従来のサマリの回も同じ
 5. **従来のサマリ**（code-review が無効 / review-guide の呼び出しが失敗した回。review-guide を持たない旧版の code-review も含む）: What was built / Key decisions made / Files modified / Suggested next steps を出す。2. の申し送りはそのまま残す
 6. **Event Bus publish (`feature:implemented`)**:

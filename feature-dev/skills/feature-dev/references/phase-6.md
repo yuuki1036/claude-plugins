@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @1ed653ab -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @97b1929a -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @c4991b8f -->
 ## Phase 6: Quality Review
 
 **Goal**: `code-review:self-review` skill に委譲して品質ゲートを通し、致命指摘を Generator-Verifier ループで自動 fix する。ループの対象外の指摘は Step 4 でまとめて直す
@@ -88,7 +88,7 @@ self-review の出力を severity × confidence で auto-fix トリガーに変�
 
 ### Step 4: Consolidate and present
 
-0. **レビューした時点を記録する**（GitHub issue #276）: Step 3 のループが終わった直後（skip した回は Step 2 の直後）に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する。この後に入る変更（下の 5. のユーザー判断の修正・6. の一括修正・Phase 6.7・別の決定の反映）は self-review を通らないので、Phase 6.9 で差を取る。組み込みのレビューが失敗したまま進む回（`reason=builtin-failed`、または Step 3 を飛ばした回で初回の FINDINGS_JSON の `missing_coverage` に `builtin-review`）も `save` するが、この記録は組み込みのレビューを通っていない。そのことを控え、Phase 6.9 に渡す。下の 4. で Phase 6 をやり直し、組み込みのレビューが通った回はこの控えを消す（Phase 6.9 は差があれば中身によらず self-review の回し直しを推奨にし、`--since` / `--prior-findings` を付けずに diff 全体を見直させる）
+0. **レビューした時点を記録する**（GitHub issue #276）: Step 3 のループが終わった直後（skip した回は Step 2 の直後）に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する。この後に入る変更（下の 5. のユーザー判断の修正・6. の一括修正・Phase 6.7・別の決定の反映）は self-review を通らないので、Phase 6.9 で差を取る。組み込みのレビューが失敗したまま進む回（`reason=builtin-failed`、または Step 3 を飛ばした回で初回の FINDINGS_JSON の `missing_coverage` に `builtin-review`）も `save` するが、この記録は組み込みのレビューを通っていない。そのことを控え、Phase 6.9 に渡す。下の 4. で Phase 6 をやり直し、組み込みのレビューが通った回はこの控えを消す（Phase 6.9 は差があれば中身によらず self-review の回し直しに進み、`--since` / `--prior-findings` を付けずに diff 全体を見直させる）
 1. **集約**: Step 2 の初回のレポートと Step 3 の**各回の**再レビューのレポート、`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" summary`（Step 3 が走った回）を読み、全ての BLOCKER / CRITICAL / MAJOR / MINOR を列挙する。同じ fingerprint（`file:line:focus`）は後の回の判定を使う。ただし行番号の無い指摘（`file:0:focus`）は要旨も比べ、要旨が違うか空なら別の指摘として並べる（gv-loop.py の判定と同じ / GitHub issue #703）。再レビューは delta を主に見るので、最後の回だけを読むと初回や途中の回で出た delta の外の指摘が落ちる（GitHub issue #313）。`--since` を渡したのに再レビューのレポート冒頭に `**範囲**:` の行が無かった回は、code-review が旧版で diff 全体を見直した旨を 1 行添える（`since=unavailable` で渡さなかった回は、新版でも行が出ない）
 2. **タグ付け**: Step 3 で解決したものは `[auto-fixed]`、ループ後も残ったもの（summary の `remaining`）は `[persisting]`（`reason=builtin-failed` の回の `remaining` のうち、summary の `unverified` の行にも出る対象は `[unverified]`。直前の回で直したが組み込みで確かめていない。ほかはその回にまた報告された対象なので `[persisting]`）、delta の外にあったか行番号が無く、ループに入れなかったもの（`deferred`）は `[deferred]`。summary の `regression_candidate` の行に出る対象は `[deferred・regression の候補]` とし、直した対象（行の 4 列目の fingerprint と 5 列目の要旨）を並べて添える。前の回に直した指摘と同じファイル・観点に出た行番号の無い指摘で、直したはずの指摘が出直した可能性がある。直した対象との要旨は比べていない（GitHub issue #708）。範囲外の変更（`out_of_scope`）が 1 以上なら「範囲外の変更 N か所」と場所を添える（ループの再レビューは通っているが、auto-fix の対象ではない変更）
 3. **Recommend**: 手動修正を推奨する高 severity issue を identify
