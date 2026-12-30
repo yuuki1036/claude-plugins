@@ -112,6 +112,84 @@ class CarryOverTest(unittest.TestCase):
         self.assertIn("答えに書き換えて控えから外す", step6())
 
 
+class PacingTest(TemplateLineMixin, unittest.TestCase):
+    """聞く問いが無い精読では止まらない（GitHub issue #826）."""
+
+    def block(self, start: str, end: str) -> str:
+        return between(step6(), start, end)
+
+    def test_stops_only_at_readings_with_a_question(self):
+        s = self.block("**止まるのは聞く問いがある精読だけ**", "各精読で行うこと:")
+        self.assertIn("ターンを終えずに次の精読へ進む", s)
+        self.assertIn("1 問だけ聞いてターンを終える。答えを受けたら残りの精読を続ける", s)
+        self.assertIn("同じターンのまま Step 7 の 1. へ進み", s, "最後の精読の後にもう 1 回止まる")
+        self.assertIn("ターンの最後の 1 通にまとめて", s)
+
+    def test_report_does_not_stop_by_default(self):
+        s5 = between(flow_text(SKILL), "### 5. レポート出力", "### 6. 精読の解説")
+        self.assertIn("ターンを終えずに Step 6 へ進む**（GitHub issue #826）", s5)
+        self.assertIn("`ONE_BY_ONE=1` の回だけ、レポートの末尾に読み合わせの案内を 1 行出してターンを終える", s5)
+
+    def test_one_by_one_keeps_the_old_pacing(self):
+        step0 = between(flow_text(SKILL), "### 0. 入力確定と diff 収集", "### 1. PR コンテキスト")
+        self.assertIn("既定は 0", step0)
+        self.assertIn("呼び出し元の質問の選択肢や手順の文にある「1 件ずつ」は、利用者の頼みとして数えない", step0)
+        s = self.block("**`ONE_BY_ONE=1` の回**: ", "**`HIDE_GUIDE=1` の回**: ")
+        self.assertIn("1 精読 = 1 ターン", s)
+        self.assertIn("聞く問いが無くてもターンを終えて", s)
+        self.template_line(explain_template(), "次: 「次」で精読 <i+1>")
+
+    def test_hide_guide_pacing_is_unchanged(self):
+        s = self.block("**`HIDE_GUIDE=1` の回**: ", "**利用者の返信の扱い**")
+        self.assertIn("ターンを終えずに次の精読へ進む（全精読を 1 ターンで通す）", s)
+        self.assertIn("すべて持ち越した確認に積む", s)
+
+    def test_numbered_replies_return_to_the_flow(self):
+        s = step6()
+        self.assertIn("もう出した精読ならどれでも受ける", s)
+        self.assertIn("同じ問いをもう一度示してターンを終える", s, "質問に答えただけで、止まった問いが消える")
+        self.assertIn("残っていなければ同じターンで締めを出す", s, "番号の質問に答えた後に締めが出ない")
+        self.assertIn("番号で書いてください", self.template_line(explain_template(), "続き: "))
+        self.assertIn("番号で書いてください", closing_template())
+
+    def test_question_with_explanations_is_a_plain_message(self):
+        s7 = step7()
+        self.assertIn("精読の解説と同じターンで聞く回は、`AskUserQuestion` を使わず", s7)
+        self.assertIn("質問への答え・解説への追記・直した結果を同じターンで出す回も、同じ形で聞く", s7)
+
+    def test_reply_without_an_answer_keeps_the_closing_question(self):
+        s = self.block("- Step 7 の 1. で受けた", "最後の精読の後も Step 7 へ")
+        self.assertIn("聞いた問いの答えが返信に無い（質問や別の指示だけ） → 同じ問いをもう一度示してターンを終える", s)
+        self.assertIn("質問があった回は、聞くものが残っていなくても締めへ進まない", s, "答えが締めの前に埋もれる")
+
+    def test_report_is_refreshed_after_fixes(self):
+        s = self.block("**出す前に見直す**", "**精読を指定して解説だけを頼まれた回**")
+        self.assertIn("レポートと解説を今のコードに合わせる", s)
+
+    def test_single_reading_request_stops_after_it(self):
+        s = self.block("**精読を指定して解説だけを頼まれた回**", "各精読で行うこと:")
+        self.assertIn("`WALKTHROUGH=0`", s)
+        self.assertIn("頼まれた精読だけを解説してターンを終える", s)
+        after = self.block("**返信を扱った後の進み方**", "- 止まった問いに答えが出たか")
+        self.assertIn("残りの精読へは続きを頼まれたときに進む", after, "問いに答えると残りの精読まで続く")
+
+    def test_hide_guide_closing_is_unchanged(self):
+        s = self.block("- Step 7 の 1. で受けた", "最後の精読の後も Step 7 へ")
+        self.assertIn("`HIDE_GUIDE=1` の回は下の 3 つを当てず、返信ごとに次の 1 問へ進み", s)
+        self.assertIn("`HIDE_GUIDE=1` の回は、同じターンに出す文によらず `AskUserQuestion` で聞き", step7())
+
+    def test_mid_reading_question_is_a_plain_message(self):
+        s = self.block("- 聞く問いがある精読に着いた", "- 聞く問いが無いまま最後の精読を終えた")
+        self.assertIn("`AskUserQuestion` を使わず", s, "Step 7 を読む前に質問の画面で聞いてしまう")
+
+    def test_pacing_words_do_not_become_the_pr_argument(self):
+        step0 = between(flow_text(SKILL), "### 0. 入力確定と diff 収集", "### 1. PR コンテキスト")
+        self.assertIn("進め方の指示は `PR_ARG` に入れず", step0)
+
+    def test_reading_without_explanation_is_answered_on_the_spot(self):
+        self.assertIn("その場でコードを読んで答える", step6())
+
+
 class ClosingTest(unittest.TestCase):
     def test_closing_lists_open_checks_then_asks_one(self):
         closing = closing_template()
