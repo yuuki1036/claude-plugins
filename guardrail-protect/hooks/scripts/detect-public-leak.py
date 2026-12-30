@@ -1736,6 +1736,18 @@ def url_dest(values):
     return None
 
 
+def gh_shows_help(vals):
+    """版かヘルプを出すだけの呼び出しか.
+
+    `--help` は最後の引数のときだけ見る。前にフラグがあると、`--help` がその値として読まれうる。
+    後ろに引数があると、`--help=false` で打ち消されうる
+    """
+    if len(vals) == 1:
+        return vals[0] in ("--version", "--help", "-h")
+    return (len(vals) >= 2 and vals[0] in GH_BUILTIN and vals[-1] == "--help"
+            and all(v is not None and not v.startswith("-") for v in vals[:-1]))
+
+
 def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
     vals = static_words(args, ctx, env)
     if not args:
@@ -1744,6 +1756,8 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
     if group is None:
         if MENTIONS_PUBLISH_RE.search("gh " + " ".join(a.literal_text() for a in args)):
             ctx.ops.append(_unresolved_op("gh", "gh のサブコマンドに展開がある"))
+        return
+    if gh_shows_help(vals) and not extra:
         return
     if group not in GH_BUILTIN:
         expansion = gh_aliases().get(group)
@@ -1769,6 +1783,9 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
                     out.append(w)
             out += [w for k, w in enumerate(rest) if k not in used]
             analyze_gh(cmd, out, env, ctx, extra, depth, alias_depth + 1)
+            return
+        # 送るのは購読する PR の URL とイベントの種類だけで、本文を取らない
+        if vals[:2] == ["event", "listen"] and not extra:
             return
         # 拡張・未知のサブコマンド: 宛先不明の書き込みとして全引数を検査する
         op = Op("gh %s" % group, dest_from_env(ctx) or Dest("unknown", reason="gh の拡張・未知のサブコマンド"))
@@ -1978,6 +1995,11 @@ def collect_gh(cmd, op, rest, rest_vals, spec, env, ctx, extra, flags=None, pos=
                 op.text("位置引数", v)
 
 
+def leading_literal(w):
+    """最初の展開の手前までの字面."""
+    return "".join(p.text for p in itertools.takewhile(lambda p: p.kind == "lit", w.parts))
+
+
 def api_target(endpoint, host):
     """エンドポイント → (送り先のホスト, パス). ホストは URL のものが --hostname と GH_HOST に勝つ."""
     if "://" not in endpoint:
@@ -2001,6 +2023,24 @@ def api_repo_dest(owner, repo, host, ctx):
     if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", x) and x not in (".", "..") for x in (owner, repo)):
         return Dest("unknown", reason="エンドポイントのリポジトリ名を静的に決められない")
     return Dest("repo", [(host, "%s/%s" % (owner, repo))])
+
+
+def reads_graphql(fields):
+    """変数の入った query が、値に関わらず読み取りか.
+
+    `{` で始まる文書は、その 1 つの読み取りしか持てない（GraphQL の仕様）。`query` で始まる文書に
+    mutation を足しても、operationName を渡さなければ実行されない
+    """
+    queries = []
+    for _, w in fields:
+        head = leading_literal(w) if w is not None else ""
+        name, eq, body = head.partition("=")
+        if not eq or name == "operationName":
+            return False
+        if name == "query":
+            queries.append((w, body))
+    return len(queries) == 1 and bool(re.match(r"\s*(?:\{|query\b)", queries[0][1])) \
+        and not re.search(r"\bmutation\b", queries[0][0].literal_text())
 
 
 def analyze_gh_api(cmd, args, env, ctx):
@@ -2033,6 +2073,9 @@ def analyze_gh_api(cmd, args, env, ctx):
     if method in ("GET", "HEAD", "DELETE"):
         return
     endpoint = word_value(pos[0], ctx, env) if pos else None
+    # 位置引数が余っていれば、`"${ARGS[@]}"` のような展開がフィールドを足しうる
+    if endpoint == "graphql" and len(pos) == 1 and input_w is None and reads_graphql(fields):
+        return
     op = Op("gh api %s" % (method or "?"), Dest("unknown", reason="API の宛先"))
     stdin = stdin_of(cmd, ctx, env)
     parsed = {}
@@ -2063,6 +2106,16 @@ def analyze_gh_api(cmd, args, env, ctx):
             except ValueError:
                 pass
     if endpoint is None:
+        head = leading_literal(pos[0]) if pos else ""
+        target_host, path = api_target(head, host)
+        parts = path.split("/")
+        # リポジトリ名の後ろの `/` までが直書きなら、宛先はそのリポジトリ。変数の中の `..` は見えないので、無いとみなす。
+        # 変数が空だとリポジトリ自体の設定になるので、公開化しうるフィールドがあれば宛先を決めない
+        settings = parts[3:] == [""] and (input_w is not None or any(
+            w is None or leading_literal(w).partition("=")[0] in ("visibility", "private")
+            or "=" not in leading_literal(w) for _, w in fields))
+        if parts[0] == "repos" and len(parts) >= 4 and ".." not in parts and not settings:
+            op.dest = api_repo_dest(parts[1], parts[2], target_host, ctx)
         op.unresolved.append("エンドポイントに展開がある")
         ctx.ops.append(op)
         return

@@ -2,6 +2,18 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.12.3] - 2026-12-31
+
+### Fixed
+
+- **public-leak-guard: 本文を送らない呼び出しと、非公開宛てと分かる `gh api` を止めていた**（GitHub issue #419）。
+  - `gh --version` / `gh --help` / `gh -h` と、`--help` で終わり、その前にフラグの無い `gh <group> <sub> --help` を通す
+  - `gh event listen` を通す。送るのは PR の URL とイベントの種類だけで、本文を取らない
+  - `gh api repos/<owner>/<repo>/…/$id/…` のように、リポジトリ名までが直書きで後ろに変数があるときは、そのリポジトリの visibility で判定する
+  - 文の中に変数がある graphql のうち、`{` か `query` で始まり mutation を含まないものは、読み取りとして通す。
+    ただし、`operationName`・`--input`・名前の決まらないフィールド・引数を足しうる展開を渡すものは検査する。
+    止まった呼び出しの記録 306 件を流し直すと、通るようになった 17 件のうち 11 件がこの形だった
+
 ## [0.12.2] - 2026-12-31
 
 ### Fixed

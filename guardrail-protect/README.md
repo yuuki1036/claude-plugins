@@ -159,6 +159,12 @@ CLAUDE_PROJECT_DIR=/tmp/scratch-repo bash path/to/hooks/scripts/x.sh < payload.j
 - `git commit … && git push` のように **push の前段で履歴が変わりうる**なら止める（push を別の
   Bash 呼び出しに分ける）
 
+**止めない呼び出し**（本文を送らないと分かるもの）: `gh --version` / `gh --help` / `gh -h`、最後の引数が `--help` で、その前にフラグの無い
+`gh <group> <sub> --help`、`gh event listen`（送るのは PR の URL とイベントの種類だけ）、`{` か `query` で始まり mutation を含まない graphql
+（文の中に変数があってもよい。その場合、`operationName`・`--input`・名前の決まらないフィールド（`-f "$F"`）・
+引数を足しうる展開（`"${ARGS[@]}"`）を渡すものは検査する。`-F n="$N"` のように値だけが決まらないものは通す）。
+`gh api repos/<o>/<r>/…/$id/…` のように、リポジトリ名までが直書きで後ろだけに変数があるときは、そのリポジトリの visibility で判定する。
+
 **照合**:
 
 | 種類 | 扱い |
@@ -517,7 +523,7 @@ git commit -m "fix" && git log -n 5            → PASS（他コマンドの -n 
 - **公開先ガード（機能 5）で塞げないもの**: 関数の定義の後で入れ直された変数（`f() { gh … -R $R; }; R=…; f`）と `source` したファイルが入れ直す変数、
   別の名前や zsh の組み込みで入れ直された変数（`typeset -n` の参照・`set -A`・`vared`・`sysread`）、
   `&&` / `||` の後ろで初めて代入された変数（`GH_REPO` / `GH_HOST` を除き、代入した値とみなす）、中身の決まらない `eval` や
-  展開で決まる名前（`export "$V=…"`）による `GH_REPO` / `GH_HOST` の変更、スクリプトファイルの中から呼ぶ gh（`bash post.sh`。中身は読まない）、
+  展開で決まる名前（`export "$V=…"`）による `GH_REPO` / `GH_HOST` の変更、`gh api` のエンドポイントに入れた変数の中の `..`、スクリプトファイルの中から呼ぶ gh（`bash post.sh`。中身は読まない）、
   plugin の hook スクリプト自身が呼ぶ gh、ユーザーのシェル alias / 関数、画像・動画の中身（確認として止める）、
   バイナリファイルの中身（push ではファイル名だけ見る）、人が Web UI・モバイル・GUI クライアントで投稿するもの、
   hook が入っていない機械・cloud session・scheduled agent・Actions の中の gh、`curl` などで GitHub API を

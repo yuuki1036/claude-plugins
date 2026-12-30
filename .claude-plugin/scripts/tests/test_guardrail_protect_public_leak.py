@@ -782,6 +782,68 @@ class ApiHostTest(CommandTableTest):
         self.blocked("gh api repos/{owner}/{repo}/issues/1 -f body=AcmeCorp")
 
 
+class FalseStopTest(CommandTableTest):
+    """本文を送らないコマンドと、非公開宛てと分かるコマンドを止めない（#419）."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.work = self.make_repo("work", "git@github.com:acme-work/secret-app.git")
+
+    def test_version_and_help(self):
+        self.passed("gh --version", "gh --version | head -1", "gh --help", "gh -h", "gh pr edit --help",
+                    "gh pr edit 1 --help 2>&1 | head", cwd=self.work)
+        self.passed("gh gist create --help", "gh pr edit AcmeCorp --help")
+        self.passed("gh pr create --help", cwd=self.plain)
+
+    def test_help_that_does_not_stop_the_command(self):
+        self.blocked(
+            "gh pr edit 1 %s -t AcmeCorp -b --help" % PUB,
+            "gh pr edit 1 %s --help=false -t AcmeCorp --help" % PUB,
+            "gh pr edit 1 --help --help=false %s -t AcmeCorp" % PUB,
+            "gh pr comment 1 %s -b AcmeCorp -- --help" % PUB,
+            "gh pr comment 1 $X --help %s -b AcmeCorp" % PUB,
+            "gh unknown AcmeCorp --help",
+            "echo x | xargs gh unknown AcmeCorp")
+
+    def test_event_listen(self):
+        self.passed("gh event listen https://github.com/acme-user/AcmeCorp/pull/1")
+        self.blocked("gh event send AcmeCorp", "echo x | xargs gh event listen AcmeCorp")
+        self.fixture["aliases"] = {"event": "issue create %s -t t -b" % PUB}
+        self._save_fixture()
+        self.blocked("gh event listen AcmeCorp -b AcmeCorp")
+
+    def test_a_variable_after_the_repository_name(self):
+        tail = "pulls/1/comments/$id/replies -f body=AcmeCorp"
+        self.passed("gh api repos/%s/%s" % (PRIV_SLUG, tail),
+                    "gh api https://api.github.com/repos/%s/%s" % (PRIV_SLUG, tail),
+                    "gh api repos/{owner}/{repo}/" + tail, cwd=self.priv)
+        self.blocked(
+            "gh api repos/%s/%s" % (PUB_SLUG, tail),
+            "gh api repos/%s/pulls/1/comments/$id/replies -f body=clean" % PUB_SLUG,
+            "gh api repos/%s$X/issues -f body=AcmeCorp" % PRIV_SLUG,
+            "R=%s; gh api repos/$R/%s" % (PRIV_SLUG, tail),
+            "gh api repos/$O/private-repo/issues -f body=AcmeCorp",
+            "gh api repos/%s/../$X/issues -f body=AcmeCorp" % PRIV_SLUG,
+            "gh api repos/{owner}/public-repo/" + tail,
+            "GH_HOST=ghe.other.com gh api repos/%s/%s" % (PRIV_SLUG, tail),
+            "for R in %s; do gh api repos/$R/%s; done" % (PUB_SLUG, tail), cwd=self.priv)
+        self.blocked(*("gh api -X PATCH repos/%s/$X %s" % (PRIV_SLUG, f) for f in (
+            "-f visibility=public", "-F private=false", '-f visibility="$V"', '-f "$F"', "--input body.json")),
+            cwd=self.priv)
+        self.passed('gh api repos/%s/$X -f body="$B"' % PRIV_SLUG, cwd=self.priv)
+
+    def test_graphql_queries_with_variables_only_read(self):
+        self.passed('gh api graphql -f query="{ search(query: \\"$q\\") { x } }"',
+                    'gh api graphql -f query="query { x(a: \\"$q\\") { y } }" -F n="$N"')
+        self.blocked(
+            'gh api graphql -f query="mutation { a(b: \\"$q\\") }"', 'gh api graphql -f query="$Q"',
+            'gh api graphql -f query="query A { x } $Q mutation B { y }"',
+            'gh api graphql -f query="query A { x } $Q" -f operationName=B',
+            'gh api graphql -f query="{ x } $Q" -f "$F"', 'gh api graphql -f query="{ x } $Q" "${ARGS[@]}"',
+            'gh api graphql -f query="{ x } $Q" $EXTRA',
+            'gh api graphql -f query="{ x } $Q" --input body.json')
+
+
 class ExecutionFormTest(PublicLeakBase):
     """gh / git の呼び方を変えてもすり抜けない."""
 
