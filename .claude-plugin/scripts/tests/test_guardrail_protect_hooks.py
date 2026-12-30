@@ -1013,10 +1013,123 @@ class ZshTrapGuardTest(HookTestCase):
         self.assertFired(self.run_cmd(r'echo "a\nb" -E'), "printf")
         self.assertFired(self.run_cmd(r'echo "a\n" "b\t"'), r"`\t`")
 
+    # --- パイプの終了コード（GitHub issue #819） ---
+    def test_blocks_the_bash_pipestatus_array(self):
+        """`echo` を含まない形の多くは、事前フィルタの PIPESTATUS でしか検出器に届かない."""
+        for cmd in ('make | tail -3; printf "%s" "${PIPESTATUS[0]}"', "make | tee log; exit ${PIPESTATUS[0]}",
+                    "make | tail; [[ ${PIPESTATUS[0]} -eq 0 ]]", "a | b; x=$PIPESTATUS", "a | b; n=${#PIPESTATUS[@]}",
+                    "set -o pipefail; a | b; rc=${PIPESTATUS[0]}", "v=$(a | b; printf %s ${PIPESTATUS[0]})",
+                    # 算術式と入れ子の展開
+                    "a | b; rc=$(( ${PIPESTATUS[0]} + 0 ))", "a | b; rc=$((PIPESTATUS[0]))",
+                    "a | b; (( PIPESTATUS[0] == 0 )) && c", "a | b; rc=${x:-${PIPESTATUS[0]}}",
+                    # 区切りを引用しない heredoc は zsh が先に展開する
+                    "a | b\nbash <<EOF\nprintf %s ${PIPESTATUS[0]}\nEOF",
+                    "a | b\ncat <<EOF\nrc=$(( PIPESTATUS[0] + 0 ))\nEOF",
+                    # シェルの版の名前が出るだけで、条件として調べていない
+                    "make | tail; printf %s ${PIPESTATUS[0]} # $ZSH_VERSION",
+                    "a | b; printf %s ${PIPESTATUS[0]}; cat > x.sh <<'E'\necho $BASH_VERSION\nE",
+                    "if [[ -n $ZSH_VERSION ]]; then if a; then b; fi; fi; a | b; rc=${PIPESTATUS[0]}",
+                    "a | b; rc=${PIPESTATUS[0]}; PIPESTATUS=(1)"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.run_cmd(cmd), "${pipestatus[1]}")
+
+    def test_a_nested_reference_is_listed_once(self):
+        res = self.run_cmd("a | b; rc=${x:-${PIPESTATUS[0]}}")
+        self.assertEqual(res.stderr.count("PIPESTATUS は無く"), 1, res)
+
+    def test_exit_status_after_a_formatting_pipe_only_warns(self):
+        for cmd in ('make | tail -3; echo "rc=$?"', "make 2>&1 | head; rc=$?", "make |& cut -c1-9; exit ${?}",
+                    "make | tail -3\nprintf %s $?", "a | b | /usr/bin/sed s/x/y/; [ $? -eq 0 ]",
+                    "make | tail || printf %s $?", "(make | tail); x=$(( $? + 1 ))",
+                    "v=$(make | tail; printf %s $?)", "if make | tail; then printf %s $?; fi",
+                    "set +o pipefail; make | tail; rc=$?",
+                    "set -o pipefail; set +o pipefail; make | tail; rc=$?",
+                    "setopt pipefail; unsetopt pipefail; make | tail; rc=$?",
+                    "grep pipefail f; make | tail; rc=$?",
+                    "set -o pipefail; setopt no_pipe_fail; make | tail; rc=$?",
+                    # `$?` を外へ渡す形
+                    "out=$(make | tail); rc=$?", "{ make | tail; }; rc=$?",
+                    "for f in a; do make | tail; done; printf %s $?", "if a; then make | tail; fi; rc=$?",
+                    "make | tail; v=$(printf %s $?)", "make | tail\ncat <<EOF\nrc=$?\nEOF",
+                    "make | tail; if (( $? )); then a; fi", "make | tail; if ! (( $? )); then a; fi",
+                    "(make | tail) 2>&1; rc=$?", "(make | tail) > log; rc=$?",
+                    "make | tail; rc=$status", "make | tail; rc=${status}", "make | tail; rc=${?:-0}",
+                    "make | command tail; rc=$?", "make | env LC_ALL=C sort; rc=$?",
+                    # heredoc の本文と `${…}` の中のコマンド置換
+                    "cat <<EOF\n$(make | tail; printf %s $?)\nEOF", "cat <<EOF\n`make | tail; printf %s $?`\nEOF",
+                    "x=${y:-$(make | tail; printf %s $?)}"):
+            with self.subTest(cmd=cmd):
+                res = self.run_cmd(cmd)
+                self.assertEqual(res.returncode, 0, res)
+                self.assertFired(res, "${pipestatus[1]}")
+                self.assertIn("set -o pipefail", res.stdout)
+
+    def test_the_warning_for_tee_offers_only_pipefail(self):
+        """`pipestatus[1]` に直すと、tee が書き込めなかった失敗を見落とす."""
+        for cmd in ("make | tee log; rc=$?", "make | cat | tee log; rc=$?"):
+            with self.subTest(cmd=cmd):
+                res = self.run_cmd(cmd)
+                self.assertFired(res, "set -o pipefail")
+                self.assertNotIn("pipestatus[1]", res.stdout)
+
+    def test_the_warning_for_head_explains_sigpipe(self):
+        self.assertFired(self.run_cmd("git log | head -3; rc=$?"), "141")
+        self.assertNotIn("141", self.run_cmd("git log | tail -3; rc=$?").stdout)
+
+    def test_a_long_line_of_unclosed_expansions_is_read_quickly(self):
+        res = self.run_cmd("a | tail; rc=$?\ncat <<EOF\n%s\nEOF" % ("${" * 40000))
+        self.assertFired(res, "tail の終了コード")
+
+    def test_the_warning_names_the_last_command_of_the_pipe(self):
+        self.assertFired(self.run_cmd("make | grep x | /usr/bin/tail -3; rc=$?"), "`$?` は tail の終了コード")
+
+    def test_a_warning_is_listed_together_with_a_block(self):
+        res = self.run_cmd("a | tail; rc=$?; b | tail; rc=${PIPESTATUS[0]}")
+        self.assertBlocked(res, "PIPESTATUS は無く")
+        self.assertIn("パイプの直後の `$?`", res.stderr)
+
+    def test_silent_for_exit_statuses_that_are_read_correctly(self):
+        for cmd in ("set -o pipefail; make | tail; rc=$?", "set -euo pipefail\nmake | tail\necho $?",
+                    "setopt pipefail; make | tail; rc=$?", "setopt PIPE_FAIL; make | tail; rc=$?",
+                    "set -o pipefail; v=$(make | tail; printf %s $?)",
+                    "{ set -o pipefail; make | tail; rc=$?; }", "if a; then set -o pipefail; make | tail; rc=$?; fi",
+                    "out=$(set -o pipefail; make | tail); rc=$?", "unsetopt no_pipefail; make | tail; rc=$?",
+                    "set -opipefail; make | tail; rc=$?", "set -euopipefail; make | tail; rc=$?",
+                    # 末尾の終了コードを見たい形
+                    "printf x | grep -q x; echo $?", "echo '{}' | bash hook.sh; echo $?", "a | python3 t.py; rc=$?",
+                    "a | $CMD; echo $?", "a | while read -r l; do b; done; echo $?",
+                    # `$?` の直前がパイプではない
+                    "make; echo $?", "a | tail; make; echo $?", "tail f; echo $? | cat", "a | tail; echo ok",
+                    "a | tail; x=1; echo $?", "x=$(a | tail) make; echo $?", "out=$(a | tail; b); echo $?",
+                    # 書き込みの成否を見る tee
+                    "echo x | tee f; echo $?", "cat <<'EOF' | tee f\nx\nEOF\necho $?",
+                    "if a; then b | tail; else echo $?; fi", "if a; then b | tail; elif [ $? = 2 ]; then c; fi",
+                    # zsh の書き方と、両対応の書き方
+                    "make | tail; echo ${pipestatus[1]}", 'make | tail; echo "$? ${pipestatus[1]}"',
+                    'make | tail; echo "${pipestatus[1]:-${PIPESTATUS[0]}}"',
+                    'make | tail; echo "${PIPESTATUS[0]:-${pipestatus[1]}}"', "echo $PIPESTATUS_FILE",
+                    'make | tail; echo "${PIPESTATUS[0]}${pipestatus[1]}"',
+                    'a | b; if [[ -n $ZSH_VERSION ]]; then rc=${pipestatus[1]}; else rc=${PIPESTATUS[0]}; fi',
+                    'a | b; [[ -n $BASH_VERSION ]] && rc=${PIPESTATUS[0]}',
+                    'if [[ -n $BASH_VERSION ]]; then if a; then b; fi; a | b; rc=${PIPESTATUS[0]}; fi',
+                    "case $BASH_VERSION in ?*) a | b; rc=${PIPESTATUS[0]} ;; esac",
+                    # 自分で代入してから読む
+                    "a | b; PIPESTATUS=(${pipestatus[@]}); rc=${PIPESTATUS[1]}",
+                    # 置換の中の `$?` は、その中の直前のコマンドの値
+                    "a | tail; x=${y:-$(b; printf %s $?)}", "a | tail\ncat <<EOF\n$(b; printf %s $?)\nEOF",
+                    "grep 'PIPESTATUS[0]' f", "cat <<EOF\n\\${PIPESTATUS[0]} PIPESTATUS[0]\nEOF",
+                    # bash に渡すスクリプトと、ただの文字列
+                    "bash -c 'a | tail; echo ${PIPESTATUS[0]} $?'", "echo 'PIPESTATUS'; grep PIPESTATUS f",
+                    "bash <<'EOF'\na | tail; echo ${PIPESTATUS[0]} $?\nEOF",
+                    "cat > x.sh <<'EOF'\na | tail\necho $?\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertPassedQuietly(self.run_cmd(cmd))
+
     # --- 黙る ---
     def test_silent_when_the_shell_is_not_zsh(self):
         for shell in ("/bin/bash", "", "/usr/local/bin/fish"):
             with self.subTest(shell=shell):
+                self.assertPassedQuietly(self.run_cmd('a | tail; echo "$? ${PIPESTATUS[0]}"', shell=shell))
                 self.assertPassedQuietly(self.run_cmd('git show "$h:code/x"', shell=shell))
 
     def test_claude_code_shell_wins_over_shell(self):
