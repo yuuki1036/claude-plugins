@@ -3947,6 +3947,17 @@ class CiFailureTest(HubTestBase):
         self.assertEqual(self.ci(row("CANCELLED", 1, old))["cancelled"], url)
         self.assertEqual(self.ci(row("CANCELLED", 1, old), row("SUCCESS", 2, new))["cancelled"], [])
 
+    def test_ci_judgement_matches_the_pr_signal(self):
+        # 同じ基準の複製が dev-workflow/hooks/pr-signal-lib.ts の ciOf にある
+        source = (Path(__file__).parent / "mods/dev-workflow/tests/ci-rollup-cases.ts").read_text(encoding="utf-8")
+        cases = json.loads(source.split("[] = ", 1)[1])
+        self.assertGreater(len(cases), 10)
+        for case in cases:
+            with self.subTest(case=case["name"]):
+                ci = self.ci(*case["rollup"])
+                got = "fail" if ci["failed"] else "stopped" if ci["cancelled"] else None
+                self.assertEqual(got, case["ci"] if case["ci"] in ("fail", "stopped") else None)
+
     def test_cancelled_checks_are_shown_but_not_sent(self):
         ci = self.ci(check_run("slow", "CANCELLED", 1), check_run("ok", "SUCCESS", 2))
         self.assertEqual((ci["failed"], ci["record"]), ([], None))
