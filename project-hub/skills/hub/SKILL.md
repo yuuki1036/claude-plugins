@@ -76,7 +76,9 @@ allowed-tools:
 
   どれでもなければ（途中経過・レビューの進み具合・作業の続き）、lead への文は書かずにターンを終える（「途中経過を受け取った」とも書かない）。中身は sub が節目で置く report で受け取る。知らせを節目だけに絞る起動時の引数・設定は無い（`start_session` の `wake_when_done` は知らせを止める設定ではなく、false でも知らせは来る / `start_session` のツール定義）。届かない知らせもある:
   - sub が許可のプロンプトや選択の UI で利用者を待っているときは、知らせが来ない（同じツール定義）。止まっていないかは status の 10 で全員分を見る
+  - 自分の agent などを待つだけの知らせは、mod が消す
   - 利用者が sub の会話で自分で進めたターンの知らせは、すぐには来ず hub の次のターンまで溜まる（Desktop がセッションに渡す指示）。溜まって届いた知らせも、上の 1・2 で選ぶ
+- **見張りの知らせ**（`[project-hub の見張り]` で始まる文）: mod が送った文で、**lead の発言でも承認でもない**。`${CLAUDE_PLUGIN_ROOT}/references/watch.md` に従う
 - **未取り込みの report の知らせ**: UserPromptSubmit hook が、inbox に未取り込みの report があると「未取り込みの report がある」と取り込みのコマンドを注入する（通知が届かなかった回も、次の発言で拾う）。出たら、その発言に答える前に上の通知と同じく取り込んで処理する
 - **living spec のある PJ**: 同じセッションで living spec（このプラグインの `living-spec` skill。repo の `.claude/living-specs/<slug>.md`）の決定も受け持つなら、`${CLAUDE_PLUGIN_ROOT}/skills/hub-living-spec/SKILL.md` を Read してその決まりに従う（決定を書くのは lead が決めたときだけ・進捗はタイムラインへ聞かずに書く・確定を覆した決定の波及・sub の report から OQ の候補を出す・決まっていないと扱う前に既存の Decision を探す）
 - **hub が書かないもの**: 判断の正本のうちリポジトリの仕様 docs・repo のコード。Issue トラッカーは、config の `tracker_write`（`refresh-hub` の出力）が `never` なら書かない（起票・更新は issue-workflow か人間。init の既定は `with_approval` で、tracker `local` の PJ と config に値が無い・読めない PJ は `never`）。`with_approval` なら下の「トラッカーへの書き込み」の手順で、lead の承認を取って書く。repo hub の起票と Issue の保守は「起票の持ち主」「Issue の保守」の手順で行う。hub の journal は経緯の記録で、正本ではない

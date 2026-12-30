@@ -38,7 +38,7 @@ brief を経ずに始めた sub（issue-workflow の `start` など）も、cwd 
 
 ## 連絡の形
 
-- **sub → hub**: report の本文は hub の inbox にファイルで置き、SendMessage では「置いた」とだけ知らせる。通知が届かなくても、hub の次の `status` で取り込まれる。ListAgents の抜き出しが自己検査に合わなければ、何も書かずに止まる。hub に聞きたいことは `questions`、lead の判断が要ることは `needs_lead`、sub の会話で決まったことは `decisions`（節目を待たずに置く）、マージを待っている別の PR は `waiting_prs` に書く。自分で出した PR は `pr` に入れれば、hub がマージを見つけて done の report までの締めを頼む。CI が失敗していれば、ジョブの名前と URL を知らせる。ListAgents の出力はそのまま渡せば hub.py が抜き出す
+- **sub → hub**: report の本文は hub の inbox にファイルで置き、SendMessage では「置いた」とだけ知らせる（見張りが動いている間、hub がすることの無い report では知らせない）。通知が届かなくても、hub の次の `status` で取り込まれる。ListAgents の抜き出しが自己検査に合わなければ、何も書かずに止まる。hub に聞きたいことは `questions`、lead の判断が要ることは `needs_lead`、sub の会話で決まったことは `decisions`（節目を待たずに置く）、マージを待っている別の PR は `waiting_prs` に書く。自分で出した PR は `pr` に入れれば、hub がマージを見つけて done の report までの締めを頼む。CI が失敗していれば、ジョブの名前と URL を知らせる。ListAgents の出力はそのまま渡せば hub.py が抜き出す
 - **外に出る文**: repo の docs・トラッカー・PR・コミットメッセージには hub・lead・sub の語を書かず、決定は日付で書く。relay の `[lead の言葉]` は lead の発言の引用だけにし、hub の説明は `[hub の補足]` の段に分ける
 - **hub → sub**: 本文を SendMessage で送り、送った全文・宛先・送信の結果・根拠（`basis`）を hub の journal に残す
 - **宛先**: SendMessage の宛先は名前だけで、セッション ID は使えない（2026-10-21 に実測）。送る直前に毎回 ListAgents を引き、登録名・登録した時の ref（改名しても変わらない）・Issue ID のどれかで 1 件に決まったときだけ、その行の今の名前へ送る。0 件・2 件以上・ListAgents の出力を解析できないときは送らずに lead に出す
@@ -258,6 +258,8 @@ ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}/
     inbox/<ts>-<session_id>.json sub の report（一時名で書いてから rename）
     inbox/done/                取り込み済みの report
     inbox/invalid/             取り込めなかった report（版のずれ・壊れたファイル。消さずに退避）
+    watch.json                 見張りの記録（最後に見た時刻と、知らせ済みの印。mod だけが書く）
+    quiet.jsonl                見張りの mod がモデルに渡さずに消した知らせ（追記のみ）
     ls_check.json              living spec を前回判定したときの中身の hash・段 6 の閾値・日付・判定のスクリプトの hash と、出した 1 行（ls-check が比べて、同じなら回さずにその 1 行を返す）
     todos.jsonl                hub 自身の残作業（add / done の追記のみ）
     last_resolve.json          直前の ok の resolve の宛先と resolve_id（record --from-resolve が --resolve-id と突き合わせて使い、消す）
@@ -277,9 +279,19 @@ sub・ListAgents・トラッカー由来の文面（report の本文・fact の�
 
 ほかのセッションでは何も出さない。subagent が compaction したときも SessionStart は走るが、stdin に `agent_id` があれば何も出さない（sub の `session_id` は main と同じなので、hub のセッションの sub に hub の状態を入れないため / GitHub issue #486）。
 
+## 見張り
+
+hub のセッションでは、mod（`hooks/hub-watch.tsx`）が次の 3 つをする。連絡・マージ・トラッカーへの書き込みはしない。
+
+- **PR の見張り**: 5 分おきに、sub が待っている PR と sub 自身の PR を `gh` で見る。マージ・マージなしのクローズ・sub 自身の PR の CI の失敗のどれかを見つけたら、会話を 1 回起こす。起きた hub は、マージと CI の失敗を `status` と同じ手順で sub に知らせ、利用者に 1〜2 行で伝える。閉じた PR は利用者にだけ伝える。hub が作業中なら、次の回に起こす。同じことは 2 回知らせない
+- **知らせの仕分け**: sub のターンの終わりの知らせのうち、自分の agent やテストの結果を待っているとだけ書かれたものを、hub のターンを始めずに消す。問い・失敗・完了を含む文、することのある report が届いている回の知らせ、形の読めない知らせは、今までどおり hub が読む。消したものは `quiet.jsonl` に残る。見張りが動いている間は、中身の無い途中経過の `report`（新しい PR を書いたものは除く）も通知を送らず、hub の次のターンで取り込む
+- **帯**: 待っている PR の件数、最後に見た時刻、引けなかった PR を、入力欄の上に 1 行で出す。待っている PR も失敗も無ければ出さない
+
+Mac のスリープ中とアプリの終了中は見張りも止まり、その間のマージは見張りが再開したときに知らせる。mod の動かない環境では、`status` を回したときに確かめる。判定の条件を決めた根拠は `references/design-notes/watch.md`。
+
 ## 入っている範囲
 
-入っているもの: 状態ファイル・`hub` と `report` と `hub-living-spec` の skill・living spec（`living-spec` と `living-spec-maintain` の skill。旧 living-spec-workflow）・注入 hook・未取り込みの知らせ（UserPromptSubmit）・sub への紐付けの案内（段階 ①）、自動の連絡・`start`・`mode`・report の `questions`（段階 ②a）、report の `decisions` と `waiting_prs`・待っている PR のマージの知らせ・hub の残作業（`todo`）・sub を閉じる（`close-sub`）・トラッカーへの承認つきの書き込み（`tracker-write`）・ListAgents の生の出力の受け取り・後から sub にしたセッションのサイドバーのグループ（`sidebar-group`）。
+入っているもの: 状態ファイル・`hub` と `report` と `hub-living-spec` の skill・living spec（`living-spec` と `living-spec-maintain` の skill。旧 living-spec-workflow）・注入 hook・未取り込みの知らせ（UserPromptSubmit）・sub への紐付けの案内（段階 ①）、自動の連絡・`start`・`mode`・report の `questions`（段階 ②a）、report の `decisions` と `waiting_prs`・待っている PR のマージの知らせ・hub の残作業（`todo`）・sub を閉じる（`close-sub`）・トラッカーへの承認つきの書き込み（`tracker-write`）・待っている PR の見張りと知らせの仕分け（mod）・ListAgents の生の出力の受け取り・後から sub にしたセッションのサイドバーのグループ（`sidebar-group`）。
 
 まだ無いもの（段階 ② の残りと ③。使ってから設計する）: マージの連鎖（待っている PR の知らせを除く）、判断の波及と living spec への受け渡しの機械化（いまは `hub-living-spec` の決まりに沿って hub が手で行う）、status への living spec の数字の機械表示（いまは status の手順で hub が `/project-hub:living-spec status` を見る）、決定と経緯（journal・facts）の ID による機械的な紐付け、意見の台帳、送る前の文面の検査。
 
@@ -298,11 +310,11 @@ claude plugin install /path/to/claude-plugins/project-hub
 ## 依存
 
 - `python3`（必須）: 状態ファイルの読み書きと宛先の照合（`scripts/hub.py`）・living spec の機械判定（`scripts/ls_check.py`）
-- `gh`（任意）: tracker が GitHub のときの Issue と PR の取得。`tracker_write: with_approval` の PJ では Issue の起票・本文の直しにも使う
+- `gh`（任意）: tracker が GitHub のときの Issue と PR の取得と、待っている PR の見張り。`tracker_write: with_approval` の PJ では Issue の起票・本文の直しにも使う
 - Linear MCP（任意）: tracker が Linear のときの Issue の取得。`tracker_write: with_approval` の PJ では Issue の保存（`save_issue`）にも使う
 - issue-workflow の local backend（任意）: tracker が local のときの Issue ファイル（`hub.py` が直接読む。プラグインとしての依存は無い）。repo hub の tracker local では、起票に issue-create の `--create-only`、Issue の保守に issue-maintain を lead が hub の会話で呼ぶ（`--create-only` を持たない版では、hub が更新を勧める）
 
 - doc-freshness（任意・0.4.0 以降）: living spec のファイル単位の鮮度 lint を委譲する。未導入でも living spec は動く
 ## テスト
 
-`.claude-plugin/scripts/tests/test_project_hub_scripts.py`（`hub.py` の CLI）と `test_project_hub_hooks.py`（注入 hook・未取り込みの知らせ・依存チェック）。どちらも `PROJECT_HUB_DIR` を使い捨ての dir に向ける。`test_project_hub_ls_check.py` は `ls_check.py` の CLI（段ごとの判定と、format-spec 9・10 節の正規表現との一致）。
+`.claude-plugin/scripts/tests/test_project_hub_scripts.py`（`hub.py` の CLI）と `test_project_hub_hooks.py`（注入 hook・未取り込みの知らせ・依存チェック）。どちらも `PROJECT_HUB_DIR` を使い捨ての dir に向ける。`test_project_hub_watch.py` は見張りと知らせの仕分け（`gh` は stub）、`tests/mods/project-hub/` は mod。`test_project_hub_ls_check.py` は `ls_check.py` の CLI（段ごとの判定と、format-spec 9・10 節の正規表現との一致）。
