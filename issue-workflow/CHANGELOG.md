@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.24.1] - 2026-12-30
+
+### Changed
+
+- 読み合わせの説明を、review-guide の新しい進み方（聞くことが無い精読では止まらずに解説を続ける）に合わせた（GitHub issue #826）
+
 ## [1.24.0] - 2026-12-29
 
 ### Added
