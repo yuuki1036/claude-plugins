@@ -3,6 +3,8 @@
 <!-- 正本依存（SSoT pin）。Step 5 の表示の質問の選択肢（読み合わせの進み方）は code-review の review-guide-format.md「精読の解説」を要約したもの -->
 <!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
+<!-- 正本依存（SSoT pin）。Step 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Step 7 を確認して pin を打ち直す -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @7977d1da -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#決めた後 @c7331b0e -->
 
@@ -250,13 +252,27 @@ doc-sync は文書とコメントの側を承認を取らずに直してから�
 
 push し、CI があれば結果を確認する。**CI が緑になるまで完了と見なさない**（移植性・環境差はローカルで
 検出できない）。赤なら修正して Step 2 から繰り返す（Step 5 は通らない）。CI が無いプロジェクトでは push まで。
+
+**push を code-review の hook（`[code-review]`）が止めた回**は、self-review の Step 7 で直した修正をまだ見直していない。
+見直すかは利用者に聞かずに、直した中身で決める（利用者がこの会話で指示していればそれに従う / GitHub issue #824）:
+
+- コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある（どちらか迷う修正を
+  含む）→ Step 4 の `base_branch=` の値と、hook が示した `--since=<tree>` を付けて `code-review:self-review` を起動する。修正が
+  入ったら Step 2（検証）と Step 6（コミット）を通して push する。見直しは 1 回まで（読み合わせも繰り返さない）。
+  規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。
+  見直しが途中で止まった回と、組み込みのレビューが失敗した回は、修正が無くても見直したものとして数えず「未検査」とする
+- テスト・コメント・説明の文書・言い回し・等価な書き換えだけ → 見直さずに、同じ push をもう一度実行する。前に見直さないと決めた後の
+  変更が、main の取り込みと版の上げ直しだけのときも同じ（取り込みの衝突を直した行は、版と CHANGELOG のほかは中身で決める）
+
+決めた結果と理由を 1 行で伝え、レビューを通していないファイルと行数（見直しでさらに直した行・未検査の行を含む）を、PR を作る前の報告と、下の「報告」に残す。
+
 push しない運用（ローカルのみ・PR 前に溜める等）が明らかな場合は、その旨をユーザーに確認してスキップしてよい。
 
 ### Step 8: Issue 更新
 
 進捗・完了を Issue ファイルへ反映する（`/issue-maintain` 委譲でも直接編集でもよい）。**最初に**更新履歴へ Step 5.5 の結果を
 `doc-sync: <結果>`（未確認の挙動があれば `（挙動 X 件は未確認）` を続ける）と 1 行書く（`/issue-maintain` に委譲するときは委譲の前に。issue-maintain の文書整合ガードはこの行で
-二重に回すのを省く）。Step 7 で CI が赤くなって修正を入れた回は、Step 5.5 の後に入った変更も doc-sync に通す。Step 7 の修正の後の
+二重に回すのを省く）。Step 7 で CI が赤くなって修正を入れた回と、push の前の見直しで修正を入れた回は、Step 5.5 の後に入った変更も doc-sync に通す。Step 7 の修正の後の
 Step 6 で `DOC_SYNC_RESULT=` の行が出ていれば（git-commit-helper がコミットの前に回した / GitHub issue #450）、その値を同じ形で残し、
 ここでは回し直さない。ただし、その応答の `DOC_SYNC_BASE=` が Step 4 の `base_branch=` の値と違えば（`origin/` の有無だけの違いは同じとみなす。見た範囲が違う / GitHub issue #463）、その結果は使わず、下の出ていない回と同じく回し直す（Step 4 に `base_branch=` が無い回は比べず、`DOC_SYNC_BASE=` の値を報告に残す）。出ていなければ（`DW=0`・git-commit-helper が回さなかった・古い版）、completed に移す前に `issue-workflow:doc-sync` を
 同じ `--base` でもう一度回し、結果を同じ形で残す。そこで文書を直した（`DOC_SYNC_FIXED=` が 1 以上）なら、
@@ -273,10 +289,10 @@ Step 2 → 6 → 7 は上のとおり通し、書けなかった項目（`doc-sy
 
 全 Step 完了時（または中断時）に、実施した Step / スキップした Step とその理由を 1 行ずつで報告する。
 Step 5 を skip した理由と、2 回目の self-review を回さなかった理由（締めが `なし` だった等）もここに 1 行で残す。
-self-review（1 回目・2 回目）で組み込みのレビューが失敗した回は、「self-review: 組み込みのレビューが失敗（未検査）」も 1 行で残す。
+self-review（1 回目・2 回目・push の前の見直し）で組み込みのレビューが失敗した回は、「self-review: 組み込みのレビューが失敗（未検査）」も 1 行で残す。
 Step 3 も同じく 1 行で残す: `skipped` / `blocked` の理由（`UI_VERIFY_REASON=`）、fail を承知で進めた回は fail したケース、
 手動の回は「手動確認待ち」か返ってきた結果、`pass` でも未カバー（`UI_VERIFY_UNCOVERED=`）が `none` 以外ならその値。
-Step 3 の後に入れた変更（Step 4 の self-review での修正・読み合わせでの修正・2 回目の self-review での修正）に画面の
+Step 3 の後に入れた変更（Step 4 の self-review・読み合わせ・2 回目の self-review・push の前の見直しでの修正）に画面の
 ファイル（Step 3 の定義）があれば、「Step 3 の後の変更は動作確認を通していない」と残す。
 変異テストを回さなかった理由（締めの `変異テスト:` が `不要` / `道具なし` だった・利用者が回さないと返した）と、回した回の
 結果（Step 5 の 4 区分: `生存 N 件` / `一部未実行`（実行した数と未実行の数）/ `未計測` / `判定不能`）と増えたファイルも

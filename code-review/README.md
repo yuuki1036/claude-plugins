@@ -33,7 +33,7 @@ PR ベースのコードレビュー。PR が必須（`gh pr diff` で差分を�
 - `--focus <観点>` — 仕様整合・コメント整合・規約整合・コメント推敲の起動を絞る（組み込みの /code-review には効かない。Markdown 推敲を止めるのは `--exclude md-polish`。カンマ区切りで複数指定可）
 - `--exclude <観点1,観点2>` — 同一セッションで既に検証済みの観点をスキップする（組み込みの /code-review には効かない）
 - `--embed` — 他 plugin からの呼び出し用。終端の Step 7（指摘の修正と報告）を skip し、レポート + 機械可読 findings JSON を return する（feature-dev Phase 6 等で使用）
-- `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。組み込みの /code-review には delta のパスと前回の対象のファイルを渡す（feature-dev の G-V ループと Phase 6.9 が渡す）
+- `--since=<tree>` — その tree の後に変えた分（delta）を主な対象にする。組み込みの /code-review には delta のパスと前回の対象のファイルを渡す（feature-dev の G-V ループと Phase 6.9、push の前の見直しが渡す）
 - `--rereview` — 直前のレビューの指摘を直した後の確認の回であることを申告する（構成は変わらない。計測で修正確認の回を見分けるために使う）
 - `--prior-findings=<path>` — 前回の対象（`[{file, line, focus, title}]` の JSON）。範囲を絞った回でも確認対象に戻す
 - `--reviewer-model <opus|sonnet>` — spec-compliance の reviewer の行だけを起動するモデル（既定は opus）。組み込みを包む agent・comment-accuracy と claude-md-compliance の reviewer・Markdown 推敲は替えない。recall fixture は仕様ソースを持たないので、fixture でモデルを比べるのには使えない（evals/fixtures/recall/README.md）
@@ -235,7 +235,7 @@ bash <plugin>/scripts/review-retro.sh --logs ... --show-paths   # 母集団行�
 self-review の Step 7 で直した修正を回し直さないまま push すると、最初の push を 1 回止める（GitHub issue #637）。直した行に入った退行が、push の後に外のレビューで見つかった実例がある。
 
 - Step 7 の `prior-fixes.sh after-fix` が、回し直すべきか（`next=`）を記録に残す。次の self-review の Step 1 が見直しの開始を記録する
-- `git push` の前の PreToolUse hook（`hooks/scripts/unreviewed-fix-guard.sh`）が `prior-fixes.sh push-check` を呼び、回し直すべきなのに見直しが始まっていなければ push を止めて、`--since=<tree>` を付けた回し直しを案内する
+- `git push` の前の PreToolUse hook（`hooks/scripts/unreviewed-fix-guard.sh`）が `prior-fixes.sh push-check` を呼ぶ。回し直すべきなのに見直しが始まっていなければ push を止めて、`--since=<tree>` を付けた回し直しを案内する。見直すかは Claude が利用者に聞かずに決め、結果と理由を 1 行で伝える。コードの分岐・入出力か、Claude が従う手順書の動きを変えた修正は見直し、テスト・コメント・説明の文書・言い回しだけなら見直さずに push する。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正も見直す。回し直しは 1 回までで、レビューを通していない行は PR を作る前の報告に残す（GitHub issue #824）
 - 案内に出るファイル数と行数には、レビューの後に取り込んだ main の変更を入れない（衝突を直した行は入る）。main の分を見分けられない回は、main の変更も数えて判定する（GitHub issue #804）
 - 同じ作業ツリーのまま push をもう一度実行すれば通す。止めた後に main を衝突なしで取り込んだだけのときも通す。回し直しの上限に達した回（`next=stop`）・記録が無い回・別のブランチに残した記録しか無い回（下の項）・作業ツリーを読めないか記録を書けない回・`--dry-run`・ブランチを消すだけの push は止めない
 - 別のブランチに残した記録は、修正を持ち越していれば使う。修正を持ったままブランチを切った回・改名した回・cherry-pick した回は止める。持ち越したかを決められない回も止める。既知の限界は `references/prior-fixes-guide.md` の 5 節（GitHub issue #804）

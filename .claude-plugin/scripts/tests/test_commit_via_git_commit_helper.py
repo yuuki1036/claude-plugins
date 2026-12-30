@@ -148,7 +148,10 @@ class ReviewOfferBeforeCommitTest(unittest.TestCase):
 
     def test_doc_sync_fixes_after_review_still_count_as_reviewed(self):
         """フローは doc-sync の文書修正と変異テストの後のテストを self-review に通さない。それを理由に提案を出し直さない（#450）."""
-        self.assertIn("その後に入った変更が文書・コメントの修正とテストの追加だけなら、回したに数える", self.step())
+        s = self.step()
+        self.assertIn("その後に入った変更が、説明の文書・手順書の言い回し・コメントの修正、テストの追加や変更、等価な書き換えだけなら、回したものとして数える", s)
+        self.assertIn("self-review の Step 7 で直した分は、その後に入った変更に数えない", s)
+        self.assertIn("手順書（SKILL.md・references など）の動きや規約の規則を変えた修正と、テストを弱めた修正があれば数えない", s)
 
     def test_reviews_return_here_instead_of_committing_by_themselves(self):
         """起動した self-review / review-guide が git-commit-helper を起動し直すと、読み合わせの前にコミットが入る."""

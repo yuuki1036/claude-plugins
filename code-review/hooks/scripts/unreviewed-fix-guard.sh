@@ -60,6 +60,6 @@ FIX_BASE=$(printf '%s\n' "$OUT" | sed -n 's/^fix_base=//p' | head -1)
 FILES=$(printf '%s\n' "$OUT" | sed -n 's/^changed_files=//p' | head -1)
 LINES=$(printf '%s\n' "$OUT" | sed -n 's/^changed_lines=//p' | head -1)
 
-REASON="[code-review] self-review の Step 7 で直した修正（${FILES} ファイル・${LINES} 行）を、まだ見直していない。確かめるなら /code-review:self-review --since=${FIX_BASE} で回し直してから push する。呼び出し元のフロー（feature-dev・issue-workflow の軽量フローなど）に手順があればそれに従い、無ければ回し直すかを利用者に確かめる。見直さずに push すると決めたら、同じ push をもう一度実行する（作業ツリーが変わっていないか、main を衝突なしで取り込んだだけなら止めない）。"
+REASON="[code-review] self-review の Step 7 で直した修正（${FILES} ファイル・${LINES} 行）を、まだ見直していない。見直すかは、利用者に聞かずに直した中身で決める（利用者がこの会話で決めていればそれに従う）。コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもあれば、/code-review:self-review --since=${FIX_BASE}（前の回で base を渡していれば同じ base も）で見直してから push する。呼び出し元のフロー（feature-dev・issue-workflow の軽量フローなど）に手順があれば、self-review の引数と、見直した後の検証・コミットはそれに従う。見直しで直した行は、コミットしてから push する。テスト・コメント・説明の文書・言い回し・等価な書き換えだけなら、見直さずに同じ push をもう一度実行する（作業ツリーが変わっていないか、main を衝突なしで取り込んだだけなら止めない）。前に見直さないと決めた後の変更が、main の取り込みと版の上げ直しだけのときも見直さない（取り込みの衝突を直した行は、版と CHANGELOG のほかは中身で決める）。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。どちらか迷う修正も見直す。決めた結果と理由を 1 行で伝え、見直さない回・見直しでさらに直した回・見直しが失敗した回は、レビューを通していないファイルと行数を PR を作る前の報告に残す。"
 
 printf '%s' "$REASON" | python3 -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":sys.stdin.read()}}, ensure_ascii=False))'
