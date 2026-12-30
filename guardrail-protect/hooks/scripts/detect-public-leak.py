@@ -29,6 +29,7 @@ code-review の publish 設定 dir（`~/.config/claude-review/`。`post-publish`
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -593,7 +594,7 @@ class Visibility:
             if host != "github.com":
                 args += ["--hostname", host]
             args += ["repos/%s" % slug, "--jq", ".visibility // (if .private then \"private\" else \"public\" end)"]
-            env = dict(os.environ, GH_PROMPT_DISABLED="1", NO_COLOR="1")
+            env = dict(os.environ, GH_PROMPT_DISABLED="1", NO_COLOR="1", GH_HOST=host)
             rc, out = run(args, timeout=GH_API_TIMEOUT, env=env)
             v = out.strip().lower()
             if rc == 0 and v in ("public", "private", "internal"):
@@ -650,27 +651,80 @@ class PushSpec:
 
 
 UNKNOWN = object()
+UNSET = object()
 
 
 class Ctx:
     def __init__(self, cwd, session_cwd, env=None):
         self.cwd = cwd                 # None = 静的に決まらない
         self.session_cwd = session_cwd
-        self.env = dict(env or {})     # 同じコマンド内の静的な代入
+        self.env = dict(env or {})     # 同じコマンド内の代入（None = 静的に決まらない）
+        self.exports = {}              # 名前 → export 済みか（無い名前は hook の環境にあるかで決まる）
+        self.scope = ()                # 今のコマンドを囲むブロック（Command.scope）
+        self.pending = {}              # (scope, 名前) → そのブロックで代入する前の (値, export 済みか)
         self.vfs = {}                  # 同じコマンド内で書かれたファイル → 内容（UNKNOWN = 不明）
         self.opaque = False            # 前段に内容を変えうるコマンドがあった
         self.opaque_reason = ""
         self.ops = []
         self.bypass = []               # ガードの迂回（宛先に関係なく止める）
+        self.command_env = {}          # 今のコマンドにだけ渡す環境変数（前置きの代入と env の引数）
 
     def child(self):
         c = Ctx(self.cwd, self.session_cwd, self.env)
+        c.exports = dict(self.exports)
         c.vfs = self.vfs
         c.opaque = self.opaque
         c.opaque_reason = self.opaque_reason
         c.ops = self.ops
         c.bypass = self.bypass
         return c
+
+    def reaches_children(self, name):
+        return self.exports.get(name, name in os.environ)
+
+    def _remember(self, name):
+        value = self.env.get(name, os.environ.get(name, "") if name in GH_ENVS else None)
+        # 未設定だった変数は、`&&` / `||` の列を抜けても代入した値とみなす（`cd d && Q=…; gh … "$Q"` を
+        # 止めないため）。GH_REPO / GH_HOST は、空だと宛先が変わるので除く
+        unset = name not in self.env and name not in os.environ and name not in GH_ENVS
+        for k in range(1, len(self.scope) + 1):
+            kept = unset and sh.in_and_or_list(self.scope[:k])
+            self.pending.setdefault((self.scope[:k], name), (UNSET if kept else value, self.reaches_children(name)))
+
+    def assign(self, name, value):
+        self._remember(name)
+        self.env[name] = value
+
+    def export(self, name, on=True):
+        self._remember(name)
+        self.exports[name] = on
+
+    def enter(self, scope):
+        """次のコマンドのブロックへ移る。抜けたブロックは実行されたか分からないので、中で変わった値を None にする."""
+        for (at, name), (value, exported) in reversed(list(self.pending.items())):
+            if scope[:len(at)] == at:
+                continue
+            del self.pending[(at, name)]
+            if value is not UNSET and self.env.get(name) != value:
+                self.env[name] = None
+            if self.reaches_children(name) != exported:
+                self.exports[name] = False
+        self.scope = scope
+
+    def run_child(self, walk_child):
+        """子のシェルの中身を解析する. 届くのは export 済みの変数と command_env で、子の中の代入は戻らない."""
+        saved = self.env, self.exports, self.pending, self.scope
+        # GH_REPO / GH_HOST は、届かないことを gh_env が見分けるので残す
+        inherited = {n: v for n, v in self.env.items() if n in GH_ENVS or self.reaches_children(n)}
+        self.env = {**inherited, **self.command_env}
+        self.exports = {**self.exports, **{n: True for n in self.command_env}}
+        self.pending, self.scope = {}, ()
+        walk_child()
+        self.env, self.exports, self.pending, self.scope = saved
+
+    def forget(self, names):
+        for name in names:
+            self.env[name] = None
 
     def abspath(self, path):
         if path.startswith("~/") or path == "~":
@@ -820,7 +874,7 @@ def command_output(cmd, ctx, env):
 
 
 def script_output(cmds, ctx, env):
-    real = [c for c in cmds if c.words or c.redirs]
+    real = [c for c in cmds if not c.empty()]
     if len(real) != 1:
         return None
     return command_output(real[-1], ctx, env)
@@ -886,11 +940,120 @@ def protected_kind(path):
     return None
 
 
+NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+#: 引数に書いた名前の変数へ値を入れる組み込みコマンドと、引数に無くても書き換える変数
+READERS = {"read": ("REPLY",), "mapfile": ("MAPFILE",), "readarray": ("MAPFILE",),
+           "getopts": ("OPTARG", "OPTIND")}
+DECLARERS = {"export", "declare", "typeset", "readonly", "local"}
+#: `${NAME:=値}` / `${NAME=値}`（zsh は `${NAME::=値}` も）
+DEFAULT_ASSIGN_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:::?)?=")
+
+
+def builtin_words(cmd, ctx, env):
+    """先頭の予約語と `builtin` / `command` / `noglob` を除いた語."""
+    words = cmd.simple_words()
+    while words and word_value(words[0], ctx, env) in ("builtin", "command", "noglob"):
+        words = words[1:]
+    return words
+
+
+def declared(word, ctx, env):
+    """`export` / `declare` の引数 1 つ → (名前, 演算子, 値). 名前が静的に決まらなければ名前は None."""
+    v = word_value(word, ctx, env)
+    m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)(\+?=)?", v if v is not None else word.literal_text())
+    if m is None:
+        return (None if v is None else ""), None, None
+    if v is None and not m.group(2):
+        return None, None, None           # `A$X`: 名前の途中に展開がある
+    value = v[m.end():] if v is not None and not word.array else None
+    return m.group(1), m.group(2), value
+
+
+def reassigned_names(cmd, ctx, env):
+    """for / select / read などが、静的に決まらない値を入れ直す変数の名前.
+
+    名前と紛らわしいオプションの値（`read -d x`）も含める。余分に忘れても「値が分からない」になるだけ
+    """
+    names = [m.group(1) for w in [w for _, w in cmd.assigns] + cmd.words for p in w.parts if p.kind == "param"
+             for m in [DEFAULT_ASSIGN_RE.match(p.text)] if m]
+    kws = cmd.keywords()
+    words = builtin_words(cmd, ctx, env)
+    if kws and kws[-1] in ("for", "select"):
+        for w in cmd.simple_words():
+            if w.raw == "in" or not NAME_RE.fullmatch(w.raw):
+                break
+            names.append(w.raw)
+        return names
+    if not words:
+        return names
+    # `NAME[0]=値` は代入の語にならない。$NAME は配列の先頭を指す
+    m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\[[^]]*\]\+?=", words[0].raw)
+    if m:
+        return names + [m.group(1)]
+    base = word_value(words[0], ctx, env)
+    if base in ("printf", "print"):
+        for k, w in enumerate(words[1:], 1):
+            v = word_value(w, ctx, env)
+            if base == "print" and re.fullmatch(r"-[A-Zac-uw-z]+", v or ""):
+                continue                  # `print -r -v NAME`
+            bundled = base == "print" and re.fullmatch(r"-[A-Za-z]+v", v or "")      # `print -rv NAME`
+            if v is None or not (bundled or v.startswith("-v")):
+                break
+            target = "" if bundled else v[2:]
+            target = target or (word_value(words[k + 1], ctx, env) if k + 1 < len(words) else "")
+            m = NAME_RE.match(target or "")
+            return names + ([m.group(0)] if m else list(ctx.env))
+        return names
+    if base not in READERS:
+        return names
+    names += READERS[base]
+    for w in words[1:]:
+        v = word_value(w, ctx, env)
+        if v is None:
+            return names + list(ctx.env)      # 入れ先の名前が展開で決まる
+        # `read -raARR` のように、名前がオプションに続くことがある。zsh は `read "NAME?prompt"` も書ける
+        m = NAME_RE.match(re.sub(r"^-[A-Za-z]*?[aA]", "", v))
+        if m:
+            names.append(m.group(0))
+    return names
+
+
+def loop_commands(cmds, start):
+    """`cmds[start]` で始まるループの中のコマンド."""
+    loop = cmds[start].loop
+    return list(itertools.takewhile(lambda c: c.scope[:len(loop)] == loop, cmds[start:]))
+
+
+def assigned_names(cmds, ctx, env):
+    names = []
+    for cmd in cmds:
+        names += [n for n, _ in cmd.assigns] if not cmd.simple_words() else []
+        names += reassigned_names(cmd, ctx, env)
+        words = builtin_words(cmd, ctx, env)
+        base = word_value(words[0], ctx, env) if words else None
+        if base in DECLARERS or base == "unset":
+            found = [declared(w, ctx, env)[0] for w in words[1:]]
+            names += list(ctx.env) if None in found else found
+        elif base == "eval":
+            vals = static_words(words[1:], ctx, env)
+            try:
+                names += list(ctx.env) if None in vals else assigned_names(sh.parse(" ".join(vals)), ctx, env)
+            except sh.ParseError:
+                names += list(ctx.env)
+    return names
+
+
 def walk(cmds, ctx, depth=0):
     if depth > 6:
         ctx.bypass.append("入れ子が深すぎて解析できない")
         return
-    for cmd in cmds:
+    outer = ctx.scope
+    for idx, cmd in enumerate(cmds):
+        ctx.enter(outer + cmd.scope)
+        if cmd.loop is not None:
+            # 2 周目には、ループの後ろの代入も先頭から効いている
+            names = assigned_names(loop_commands(cmds, idx), ctx, ctx.env)
+            ctx.forget(n for n in names if n in ctx.env or n in GH_ENVS)
         # 置換の中のコマンドも実行される（`$(gh issue create …)`）
         for w in [x for _, x in cmd.assigns] + cmd.words + [r.target for r in cmd.redirs if r.target]:
             for p in w.substitutions():
@@ -903,15 +1066,23 @@ def walk(cmds, ctx, depth=0):
         local = {}
         for name, w in cmd.assigns:
             check_guard_assign(name, ctx, "前置きで設定")
-            local[name] = word_value(w, ctx, env_for_resolution(ctx, local))
-        env = env_for_resolution(ctx, local)
+            before = env_for_resolution(ctx, local)
+            value = None if w.array else word_value(w, ctx, before)
+            if w.append:
+                value = before[name] + value if value is not None and before.get(name) is not None else None
+            local[name] = value
+        prefix_only = not cmd.simple_words()
+        if prefix_only:
+            for name, value in local.items():
+                ctx.assign(name, value)
+        # 前置きの代入はそのコマンドの環境に入るだけで、同じ行の `$NAME` は前の値に展開される
+        env = env_for_resolution(ctx, {})
         check_redirect_targets(cmd, ctx, env)
-        if not cmd.words:
-            ctx.env.update(local)
-            track_writes(cmd, ctx, env)
-            continue
-        analyze_command(cmd, list(cmd.words), env, ctx, depth)
+        ctx.forget(reassigned_names(cmd, ctx, env))
+        if not prefix_only:
+            analyze_command(cmd, list(cmd.words), env, ctx, depth, local)
         track_writes(cmd, ctx, env)
+    ctx.enter(outer)
 
 
 def _unresolved_op(what, reason):
@@ -1070,26 +1241,29 @@ def strip_wrappers(words, ctx, env):
             i = 1
             while i < len(words):
                 v = vals[i]
+                name, op, value = declared(words[i], ctx, env)
+                if name and op == "=":
+                    check_guard_assign(name, ctx, "env で設定")
+                    ctx.command_env[name] = value
+                    i += 1
+                    continue
                 if v is None:
                     break
-                if v in ("-u", "--unset"):
-                    check_guard_assign(vals[i + 1] if i + 1 < len(vals) else "", ctx, "env -u で解除")
-                    i += 2
+                m = re.fullmatch(r"(?:-u|--unset=)(.+)", v, re.S)
+                if v in ("-u", "--unset") or m:
+                    target = m.group(1) if m else vals[i + 1] if i + 1 < len(vals) else ""
+                    check_guard_assign(target or "", ctx, "env で解除")
+                    ctx.command_env.update({n: "" for n in ([target] if target else GH_ENVS)})
+                    i += 1 if m else 2
                     continue
-                if v.startswith("--unset="):
-                    check_guard_assign(v.split("=", 1)[1], ctx, "env --unset で解除")
+                if v in ("-", "-i", "--ignore-environment"):
+                    ctx.command_env.update({n: "" for n in (*GH_ENVS, *ctx.env, *ctx.command_env)})
                     i += 1
                     continue
                 if v in ("-C", "--chdir", "-S", "--split-string"):
                     i += 2
                     continue
                 if v.startswith("-"):
-                    i += 1
-                    continue
-                m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", v, re.S)
-                if m:
-                    check_guard_assign(m.group(1), ctx, "env で設定")
-                    env[m.group(1)] = m.group(2)
                     i += 1
                     continue
                 break
@@ -1131,7 +1305,16 @@ def strip_wrappers(words, ctx, env):
     return words, extra
 
 
-def analyze_command(cmd, words, env, ctx, depth):
+def unexport(names, ctx):
+    """変数を、gh に届かないものとして記録する。GH_REPO / GH_HOST は hook の環境の値も使わせない."""
+    for name in names:
+        ctx.export(name, False)
+        if name in GH_ENVS:
+            ctx.forget([name])
+
+
+def analyze_command(cmd, words, env, ctx, depth, prefix=None):
+    ctx.command_env = dict(prefix or {})
     words, extra = strip_wrappers(words, ctx, env)
     if not words:
         return
@@ -1158,17 +1341,41 @@ def analyze_command(cmd, words, env, ctx, depth):
             p = ctx.abspath(target) if not target.startswith("-") else ctx.cwd
             ctx.cwd = p
         return
-    if base in ("export", "declare", "typeset", "readonly", "local", "set"):
-        for w, v in zip(args, vals):
-            nm = (getattr(w, "assign_name", None) or (v or "").split("=", 1)[0])
+    if base == "set":
+        for v in vals:
+            check_guard_assign(v, ctx, "set で設定")
+        return
+    if base in DECLARERS:
+        options = "".join(v for v in vals if v and re.match(r"[-+][A-Za-z]", v))
+        unexports = base == "export" and "n" in options or bool(re.search(r"\+[A-Za-z]*x", options))
+        exports = not unexports and (base == "export" or "x" in options)
+        for w in args:
+            nm, op, value = declared(w, ctx, env)
+            if nm is None:
+                ctx.forget(list(ctx.env))
+                continue
             check_guard_assign(nm, ctx, "%s で設定" % base)
-            if v and "=" in v and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", v):
-                k, _, val = v.partition("=")
-                ctx.env[k] = val
+            if not nm:
+                continue
+            if op == "=":
+                ctx.assign(nm, value)
+            elif op or base in ("declare", "typeset", "local"):
+                ctx.forget([nm])
+            if exports:
+                ctx.export(nm)
+            elif unexports:
+                unexport([nm], ctx)
         return
     if base == "unset":
+        if vals[:1] == ["-f"]:            # 関数だけを消す
+            return
         for v in vals:
             check_guard_assign(v or "", ctx, "unset で解除")
+            if v is None:
+                ctx.forget(list(ctx.env))
+            elif not v.startswith("-"):
+                ctx.export(v, False)
+                ctx.assign(v, "")
         return
     if base == "launchctl" and vals[:1] == ["setenv"]:
         check_guard_assign(vals[1] if len(vals) > 1 and vals[1] else "", ctx, "launchctl setenv で設定")
@@ -1180,13 +1387,25 @@ def analyze_command(cmd, words, env, ctx, depth):
                 ctx.bypass.append("%sを %s で書き換えている" % (kind, base))
                 break
     if base in SHELLS:
-        analyze_shell(cmd, args, vals, env, ctx, depth)
+        ctx.run_child(lambda: analyze_shell(cmd, args, vals, env, ctx, depth))
         return
     if base == "eval":
+        prefix = dict(ctx.command_env)
+        before = dict(ctx.env), dict(ctx.exports)
+        for n, v in prefix.items():
+            ctx.assign(n, v)
+            ctx.export(n)
         if all(v is not None for v in vals):
             _walk_source(" ".join(vals), ctx, depth)
-        elif MENTIONS_PUBLISH_RE.search(raw_text):
-            ctx.ops.append(_unresolved_op("eval", "eval の中身を静的に決められない"))
+        else:
+            if MENTIONS_PUBLISH_RE.search(raw_text):
+                ctx.ops.append(_unresolved_op("eval", "eval の中身を静的に決められない"))
+            ctx.forget(list(ctx.env))
+        for n, v in prefix.items():
+            for now, old in ((ctx.env, before[0]), (ctx.exports, before[1])):
+                now.pop(n, None)
+                if n in old:
+                    now[n] = old[n]
         return
     interp = INTERP_VERSION_RE.sub("", base)
     if base in INTERPRETERS or interp in INTERPRETERS:
@@ -1414,22 +1633,89 @@ def gh_aliases():
     return _GH_ALIASES
 
 
-def dest_from_env(env):
-    v = env.get("GH_REPO") if "GH_REPO" in env else os.environ.get("GH_REPO")
-    if v is None:
+#: 宛先を変える、gh の環境変数
+GH_ENVS = ("GH_REPO", "GH_HOST")
+
+
+def gh_env(name, ctx):
+    """gh に渡る環境変数の値。無ければ空文字、静的に決まらなければ None.
+
+    `GH_REPO=…; gh …` のように export していない代入は gh に届かない（利用者のシェルが既に export して
+    いれば届く）。どちらか分からないので None にする
+    """
+    if name in ctx.command_env:
+        return ctx.command_env[name]
+    if name in ctx.env:
+        return ctx.env[name] if ctx.reaches_children(name) or ctx.env[name] == "" else None
+    return os.environ.get(name, "")
+
+
+def normalize_host(host):
+    """gh の --hostname / GH_HOST / URL のホスト → visibility を引くホスト. 解釈できなければ None."""
+    h = host.strip().lower()
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", h):
         return None
+    if h.endswith(".github.com"):
+        return "github.com"
+    return h[len("api."):] if h.startswith("api.") and h.endswith(".ghe.com") else h
+
+
+def gh_hosts_yml(ctx=None):
+    """gh にログインしているホストの設定。読めなければ空文字、場所が静的に決まらなければ None.
+
+    `ctx` を渡すと、コマンドの中で変えた設定の場所にも従う
+    """
+    found = {}
+    for name in ("GH_CONFIG_DIR", "XDG_CONFIG_HOME"):
+        found[name] = os.environ.get(name) or ""
+        for env in (ctx.env, ctx.command_env) if ctx else ():
+            if name in env:
+                found[name] = ctx.abspath(env[name]) if env[name] else env[name]
+    if found["GH_CONFIG_DIR"] is None or (not found["GH_CONFIG_DIR"] and found["XDG_CONFIG_HOME"] is None):
+        return None
+    cfg_dir = found["GH_CONFIG_DIR"] or os.path.join(found["XDG_CONFIG_HOME"] or os.path.join(HOME, ".config"), "gh")
+    try:
+        with open(os.path.join(cfg_dir, "hosts.yml"), encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def only_logged_in_host(ctx):
+    """GH_HOST が無いときに gh が使うホスト。設定にあるホストが 1 つだけならそれ、それ以外は github.com."""
+    config = gh_hosts_yml(ctx)
+    if config is None:
+        return ""
+    hosts = re.findall(r"^[\"']?([A-Za-z0-9.-]+)[\"']?:", config, re.M)
+    return hosts[0] if len(hosts) == 1 else "github.com"
+
+
+def default_host(ctx):
+    """`OWNER/REPO` だけの指定や相対のエンドポイントを gh が送るホスト. 決まらなければ None."""
+    v = gh_env("GH_HOST", ctx)
+    return None if v is None else normalize_host(v or only_logged_in_host(ctx))
+
+
+def repo_dest(value, ctx, reason):
+    """リポジトリの指定（None = 展開がある）→ Dest. ホストの無い指定は default_host に従う."""
+    r = parse_repo_arg(value, default_host(ctx)) if value else None
+    return Dest("repo", [r]) if r and r[0] else Dest("unknown", reason=reason)
+
+
+def dest_from_env(ctx):
+    v = gh_env("GH_REPO", ctx)
     if v == "":
         return None
-    r = parse_repo_arg(v)
-    return Dest("repo", [r]) if r else Dest("unknown", reason="GH_REPO を解釈できない")
+    return repo_dest(v, ctx, "GH_REPO か GH_HOST を静的に決められないか、解釈できない")
 
 
-def implicit_dest(ctx, env):
-    if "GH_REPO" in env and env["GH_REPO"] is None:
-        return Dest("unknown", reason="GH_REPO に展開がある")
-    d = dest_from_env(env)
+def implicit_dest(ctx):
+    d = dest_from_env(ctx)
     if d is not None:
         return d
+    host = gh_env("GH_HOST", ctx)
+    if host is None or (host and normalize_host(host) != "github.com"):
+        return Dest("unknown", reason="GH_HOST が github.com 以外か、静的に決まらない")
     if ctx.cwd is None:
         return Dest("unknown", reason="cwd が静的に決まらない")
     top = git_toplevel(ctx.cwd)
@@ -1463,7 +1749,7 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
         expansion = gh_aliases().get(group)
         if expansion is not None and alias_depth < 3:
             if expansion.startswith("!"):
-                _walk_source(expansion[1:], ctx, depth)
+                ctx.run_child(lambda: _walk_source(expansion[1:], ctx, depth))
                 return
             try:
                 exp_words = [sh_lit_word(t) for t in shlex.split(expansion)]
@@ -1485,7 +1771,7 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
             analyze_gh(cmd, out, env, ctx, extra, depth, alias_depth + 1)
             return
         # 拡張・未知のサブコマンド: 宛先不明の書き込みとして全引数を検査する
-        op = Op("gh %s" % group, dest_from_env(env) or Dest("unknown", reason="gh の拡張・未知のサブコマンド"))
+        op = Op("gh %s" % group, dest_from_env(ctx) or Dest("unknown", reason="gh の拡張・未知のサブコマンド"))
         for k, (w, v) in enumerate(zip(args[1:], vals[1:])):
             if v is not None:
                 op.text("gh %s の引数" % group, v)
@@ -1527,9 +1813,7 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
     dest = None
     repo_w = flag_val("-R", "--repo")
     if repo_w is not None:
-        rv = word_value(repo_w, ctx, env)
-        r = parse_repo_arg(rv) if rv else None
-        dest = Dest("repo", [r]) if r else Dest("unknown", reason="--repo を静的に決められない")
+        dest = repo_dest(word_value(repo_w, ctx, env), ctx, "--repo か GH_HOST を静的に決められない")
     if dest is None and group in ("issue", "pr"):
         dest = url_dest([word_value(p, ctx, env) for p in pos])
     if group == "gist":
@@ -1563,12 +1847,10 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
         return
     if key in (("repo", "edit"), ("repo", "rename"), ("repo", "sync")):
         if pos:
-            pv = word_value(pos[0], ctx, env)
-            r = parse_repo_arg(pv) if pv else None
             if key != ("repo", "rename") or len(pos) > 1:
-                dest = Dest("repo", [r]) if r else Dest("unknown", reason="対象リポジトリを静的に決められない")
+                dest = repo_dest(word_value(pos[0], ctx, env), ctx, "対象リポジトリを静的に決められない")
     if dest is None:
-        dest = implicit_dest(ctx, env)
+        dest = implicit_dest(ctx)
 
     op = Op("gh %s %s" % (group, sub), dest)
     if key == ("repo", "edit"):
@@ -1582,16 +1864,12 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
     if key == ("repo", "sync"):
         src_w = flag_val("-s", "--source")
         if src_w is not None:
-            sv = word_value(src_w, ctx, env)
-            r = parse_repo_arg(sv) if sv else None
-            src_dest = Dest("repo", [r]) if r else Dest("unknown", reason="--source を静的に決められない")
-            op.sync_source = src_dest
+            op.sync_source = repo_dest(word_value(src_w, ctx, env), ctx, "--source を静的に決められない")
         ctx.ops.append(op)
         return
     if key == ("issue", "transfer"):
         target = word_value(pos[1], ctx, env) if len(pos) > 1 else None
-        r = parse_repo_arg(target) if target else None
-        op.transfer_to = Dest("repo", [r]) if r else Dest("unknown", reason="移動先を静的に決められない")
+        op.transfer_to = repo_dest(target, ctx, "移動先を静的に決められない")
         ctx.ops.append(op)
         return
     collect_gh(cmd, op, rest, rest_vals, spec, env, ctx, extra, flags=flags, pos=pos)
@@ -1700,6 +1978,31 @@ def collect_gh(cmd, op, rest, rest_vals, spec, env, ctx, extra, flags=None, pos=
                 op.text("位置引数", v)
 
 
+def api_target(endpoint, host):
+    """エンドポイント → (送り先のホスト, パス). ホストは URL のものが --hostname と GH_HOST に勝つ."""
+    if "://" not in endpoint:
+        return host, endpoint.lstrip("/")
+    m = re.match(r"https?://([^/?#]*)/(.*)$", endpoint, re.S | re.I)
+    if not m:
+        return None, endpoint
+    return normalize_host(m.group(1)), re.sub(r"^api/v3/", "", m.group(2))
+
+
+def api_repo_dest(owner, repo, host, ctx):
+    """`repos/<owner>/<repo>` の宛先. `{owner}` と `{repo}` は gh が今のリポジトリの値に置き換える."""
+    if host is None:
+        return Dest("unknown", reason="gh api の送り先のホストを静的に決められない")
+    if (owner, repo) in (("{owner}", "{repo}"), (":owner", ":repo")):
+        dest = implicit_dest(ctx)
+        # 置き換わるのは名前だけで、送り先のホストは変わらない
+        if any(h != host for h, _ in dest.repos):
+            return Dest("unknown", reason="gh api の送り先のホストが今のリポジトリと違う")
+        return dest
+    if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", x) and x not in (".", "..") for x in (owner, repo)):
+        return Dest("unknown", reason="エンドポイントのリポジトリ名を静的に決められない")
+    return Dest("repo", [(host, "%s/%s" % (owner, repo))])
+
+
 def analyze_gh_api(cmd, args, env, ctx):
     vals = static_words(args, ctx, env)
     spec = Spec((), (), (), ("-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header",
@@ -1709,7 +2012,7 @@ def analyze_gh_api(cmd, args, env, ctx):
     method_w = None
     fields = []
     input_w = None
-    host = "github.com"
+    host = default_host(ctx)
     for name, w, _ in flags:
         if name in ("-X", "--method"):
             method_w = w
@@ -1720,7 +2023,8 @@ def analyze_gh_api(cmd, args, env, ctx):
         elif name == "--input":
             input_w = w
         elif name == "--hostname" and w is not None:
-            host = word_value(w, ctx, env) or host
+            hv = word_value(w, ctx, env)
+            host = normalize_host(hv) if hv else (None if hv is None else default_host(ctx))
     if method_w is not None:
         method = word_value(method_w, ctx, env)
         method = method.upper() if method else None
@@ -1762,7 +2066,8 @@ def analyze_gh_api(cmd, args, env, ctx):
         op.unresolved.append("エンドポイントに展開がある")
         ctx.ops.append(op)
         return
-    ep = re.sub(r"^https?://[^/]+/", "", endpoint).lstrip("/")
+    host, ep = api_target(endpoint, host)
+    ep = re.split(r"[?#]", ep, maxsplit=1)[0]
     parts = ep.split("/")
     if ep == "graphql":
         q = parsed.get("query")
@@ -1770,11 +2075,8 @@ def analyze_gh_api(cmd, args, env, ctx):
             return
         op.dest = Dest("unknown", reason="graphql の宛先は node ID で決まる")
     elif parts[0] == "repos" and len(parts) >= 3:
-        owner, repo = parts[1], parts[2]
-        if "{owner}" in (owner,) or "{repo}" in (repo,) or owner.startswith(":") or repo.startswith(":"):
-            op.dest = implicit_dest(ctx, env)
-        else:
-            op.dest = Dest("repo", [(host, "%s/%s" % (owner, repo))])
+        if ".." not in parts:
+            op.dest = api_repo_dest(parts[1], parts[2], host, ctx)
         if len(parts) == 3 and method in ("PATCH", "POST", "PUT"):
             vis = str(parsed.get("visibility", "")).lower()
             priv = str(parsed.get("private", "")).lower()
@@ -1855,7 +2157,7 @@ def analyze_git(cmd, args, env, ctx, depth, alias_depth=0):
         expansion = out.strip() if rc == 0 else ""
         if expansion:
             if expansion.startswith("!"):
-                _walk_source(expansion[1:], ctx, depth)
+                ctx.run_child(lambda: _walk_source(expansion[1:], ctx, depth))
                 return
             try:
                 exp = [sh_lit_word(t) for t in shlex.split(expansion)]
@@ -2246,14 +2548,7 @@ def cross_context(session_cwd, dest, vis):
 
 
 def self_login():
-    cfg_dir = os.environ.get("GH_CONFIG_DIR") or os.path.join(
-        os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "gh")
-    try:
-        with open(os.path.join(cfg_dir, "hosts.yml"), encoding="utf-8") as fh:
-            text = fh.read()
-    except OSError:
-        return None
-    m = re.search(r"^github\.com:\s*\n(?:[ \t]+.*\n)*?[ \t]+user:\s*(\S+)", text, re.M)
+    m = re.search(r"^github\.com:\s*\n(?:[ \t]+.*\n)*?[ \t]+user:\s*(\S+)", gh_hosts_yml(), re.M)
     return m.group(1).lower() if m else None
 
 

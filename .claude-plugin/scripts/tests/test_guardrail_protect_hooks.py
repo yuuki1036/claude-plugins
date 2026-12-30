@@ -1040,7 +1040,7 @@ class ZshTrapGuardTest(HookTestCase):
     def test_exit_status_after_a_formatting_pipe_only_warns(self):
         for cmd in ('make | tail -3; echo "rc=$?"', "make 2>&1 | head; rc=$?", "make |& cut -c1-9; exit ${?}",
                     "make | tail -3\nprintf %s $?", "a | b | /usr/bin/sed s/x/y/; [ $? -eq 0 ]",
-                    "make | tail || printf %s $?", "(make | tail); x=$(( $? + 1 ))",
+                    "make | tail || printf %s $?", "make |\n tail -3; echo $?", "(make | tail); x=$(( $? + 1 ))",
                     "v=$(make | tail; printf %s $?)", "if make | tail; then printf %s $?; fi",
                     "set +o pipefail; make | tail; rc=$?",
                     "set -o pipefail; set +o pipefail; make | tail; rc=$?",
@@ -1100,7 +1100,8 @@ class ZshTrapGuardTest(HookTestCase):
                     "a | $CMD; echo $?", "a | while read -r l; do b; done; echo $?",
                     # `$?` の直前がパイプではない
                     "make; echo $?", "a | tail; make; echo $?", "tail f; echo $? | cat", "a | tail; echo ok",
-                    "a | tail; x=1; echo $?", "x=$(a | tail) make; echo $?", "out=$(a | tail; b); echo $?",
+                    "a | tail; x=1; echo $?", "if a | tail; then x=$(b); echo $?; fi", "a | tail; { x=1; echo $?; }",
+                    "x=$(a | tail) make; echo $?", "out=$(a | tail; b); echo $?",
                     # 書き込みの成否を見る tee
                     "echo x | tee f; echo $?", "cat <<'EOF' | tee f\nx\nEOF\necho $?",
                     "if a; then b | tail; else echo $?; fi", "if a; then b | tail; elif [ $? = 2 ]; then c; fi",

@@ -25,6 +25,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from git_env import scrub
 from hook_harness import HookTestCase, ROOT
@@ -53,6 +54,8 @@ VIS = {
     "acme-user/upstream-pub": "public",
     "acme-work/secret-app": "private",
     "other-org/oss-lib": "public",
+    "ghe.example.com/acme-user/private-repo": "private",
+    "ghe.example.com/acme-user/public-repo": "public",
 }
 
 GH_STUB = r'''#!/usr/bin/env python3
@@ -68,12 +71,15 @@ if args[:2] == ["alias", "list"]:
 if args and args[0] == "api":
     time.sleep(fx.get("sleep", 0))
     rest = args[1:]
+    host = os.environ.get("GH_HOST") or "github.com"
     if "--hostname" in rest:
         i = rest.index("--hostname")
+        host = rest[i + 1]
         del rest[i:i + 2]
     ep = rest[0] if rest else ""
     if ep.startswith("repos/"):
-        v = fx.get("repos", {}).get(ep[len("repos/"):])
+        slug = ep[len("repos/"):]
+        v = fx.get("repos", {}).get(slug if host == "github.com" else "%s/%s" % (host, slug))
         if v is None:
             sys.stderr.write("HTTP 404: Not Found\n")
             sys.exit(1)
@@ -166,18 +172,19 @@ class PublicLeakBase(HookTestCase):
         self.git("checkout", "-qb", branch, cwd=repo)
         self.commit(repo, "feat: きれい", "clean.txt")
 
-    def env(self, **extra: str) -> dict:
+    def env(self, **extra: str | None) -> dict:
         env = {
             "HOME": str(self.home),
             "PATH": "%s:%s" % (self.bin, os.environ.get("PATH", "")),
             "PLG_FIXTURE": str(self.fixture_path),
             "GH_CONFIG_DIR": str(self.home / ".config" / "gh"),
             "GH_REPO": "",
+            "GH_HOST": "",
             "GUARDRAIL_SENSITIVE_DICT": "",
             "GUARDRAIL_PUBLIC_LEAK_CONFIG": "",
         }
         env.update(extra)
-        return env
+        return {k: v for k, v in env.items() if v is not None}
 
     # ---- 叩く -----------------------------------------------------------------
     def bash(self, command: str, cwd: Path | None = None, **payload_extra):
@@ -477,6 +484,304 @@ class DestinationTest(PublicLeakBase):
         self.assertEqual(len(api), 2, "TTL 切れで引き直していない")
 
 
+PRIV_SLUG = "acme-user/private-repo"
+PUB_SLUG = "acme-user/public-repo"
+SEND = "-t t -b AcmeCorp"
+
+
+class CommandTableTest(PublicLeakBase):
+    """コマンドの一覧をまとめて流す土台."""
+
+    def blocked(self, *cmds: str, cwd: Path | None = None, **extra) -> None:
+        for cmd in cmds:
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd, cwd=cwd, **extra))
+
+    def passed(self, *cmds: str, cwd: Path | None = None, **extra) -> None:
+        for cmd in cmds:
+            with self.subTest(cmd=cmd):
+                self.assertPassed(self.bash(cmd, cwd=cwd, **extra))
+
+
+class ReassignedVariableTest(CommandTableTest):
+    """値が入れ直された変数を、前の代入の値で判定しない（#825）."""
+
+    def test_for_and_read_forget_the_previous_destination(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked(
+            "R=%s; for R in %s; do %s; done" % (PRIV_SLUG, PUB_SLUG, use),
+            "R=%s; for R in %s; do gh api repos/$R/issues/1/comments -f body=AcmeCorp; done" % (PRIV_SLUG, PUB_SLUG),
+            "R=%s; select R in %s; do %s; done" % (PRIV_SLUG, PUB_SLUG, use),
+            "R=%s; read R; %s" % (PRIV_SLUG, use),
+            "R=%s; read -raR; %s" % (PRIV_SLUG, use),
+            "R=%s; command read R; %s" % (PRIV_SLUG, use),
+            "R=%s; noglob read R; %s" % (PRIV_SLUG, use),
+            "command=%s; for command in %s; do gh issue create -R $command %s; done" % (PRIV_SLUG, PUB_SLUG, SEND),
+            "V=R; R=%s; read \"$V\"; %s" % (PRIV_SLUG, use),
+            "R=%s; read \"$V\"; %s" % (PRIV_SLUG, use),
+            "R=%s; while IFS= read -r R; do %s; done < list" % (PRIV_SLUG, use),
+            "REPLY=%s; read; gh issue create -R $REPLY %s" % (PRIV_SLUG, SEND))
+
+    def test_for_and_read_forget_the_previous_body(self):
+        use = 'gh issue create %s -t t -b "$B"' % PUB
+        self.blocked("B=clean; for B in AcmeCorp; do %s; done" % use, "B=clean; read B; %s" % use)
+
+    def test_other_builtins_that_write_a_variable(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked(
+            "R=%s; mapfile -t R < list; %s" % (PRIV_SLUG, use),
+            "R=%s; readarray R < list; %s" % (PRIV_SLUG, use),
+            "MAPFILE=%s; mapfile < list; gh issue create -R $MAPFILE %s" % (PRIV_SLUG, SEND),
+            "R=%s; printf -v R %%s %s; %s" % (PRIV_SLUG, PUB_SLUG, use),
+            "R=%s; printf -vR %%s %s; %s" % (PRIV_SLUG, PUB_SLUG, use),
+            "R=%s; printf -v \"$V\" %%s %s; %s" % (PRIV_SLUG, PUB_SLUG, use),
+            "R=%s; while getopts r: R; do %s; done" % (PRIV_SLUG, use),
+            "R=%s; export R=$(cat list); %s" % (PRIV_SLUG, use),
+            "R=%s; declare R; %s" % (PRIV_SLUG, use),
+            "R=%s; unset R; %s" % (PRIV_SLUG, use))
+        self.passed("R=%s; printf '%%s' x; %s" % (PRIV_SLUG, use), "R=%s; export R; %s" % (PRIV_SLUG, use))
+
+    def test_append_and_array_assignments(self):
+        use = 'gh issue create %s -t t -b "$B"' % PUB
+        self.blocked("B=AcmeCorp; B+=x; " + use, "B=(AcmeCorp); " + use, "B=x; B[0]=AcmeCorp; " + use,
+                     "B+=AcmeCorp; " + use, "B=x; export B+=AcmeCorp; " + use)
+        self.passed("B=a; B+=b; " + use)
+
+    def test_an_assignment_that_may_not_run_leaves_the_value_unknown(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked(
+            "R=%s; if test -f x; then R=%s; fi; %s" % (PRIV_SLUG, PUB_SLUG, use),
+            "R=%s; test -f x && R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; test -f x || R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; (R=%s); %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; f() { R=%s; }; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; case x in y) R=%s;; esac; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; test -f x && export R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use))
+        self.passed(
+            "R=%s; R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; test -f x && true; R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; if test -f x; then true; fi; R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; (true); R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "test -f x && R=%s && %s" % (PRIV_SLUG, use))
+
+    def test_a_line_break_after_an_operator_continues_the_list(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked("R=%s; test -f x &&\n R=%s\n%s" % (PUB_SLUG, PRIV_SLUG, use),
+                     "R=%s; test -f x || # c\n\n R=%s\n%s" % (PUB_SLUG, PRIV_SLUG, use))
+        self.passed("echo clean |\n gh issue create %s -t t --body-file -" % PUB)
+        self.passed("R=%s; test -f x &&\n true\nR=%s\n%s" % (PUB_SLUG, PRIV_SLUG, use))
+
+    def test_a_destination_exported_in_a_block_is_unknown_after_the_block(self):
+        self.blocked("if test -f x; then export GH_REPO=%s; fi; gh issue create %s" % (PRIV_SLUG, SEND),
+                     "(export GH_REPO=%s); gh issue create %s" % (PRIV_SLUG, SEND),
+                     "export GH_REPO=%s; if test -f x; then GH_REPO=%s; fi; gh issue create %s"
+                     % (PUB_SLUG, PRIV_SLUG, SEND),
+                     "R=%s; R=%s | cat; gh issue create -R $R %s" % (PUB_SLUG, PRIV_SLUG, SEND),
+                     "R=%s; R=%s & gh issue create -R $R %s" % (PUB_SLUG, PRIV_SLUG, SEND),
+                     "if test -f x; then R=%s; else R=%s; fi; gh issue create -R $R %s" % (PRIV_SLUG, PUB_SLUG, SEND))
+
+    def test_a_variable_first_assigned_after_an_operator_keeps_its_value(self):
+        self.passed('cd %s && B=clean; gh issue create %s -t t -b "$B"' % (self.tmp, PUB))
+        self.blocked('cd %s && B=AcmeCorp; gh issue create %s -t t -b "$B"' % (self.tmp, PUB))
+        use = 'gh issue create -R "acme-user/p$S" ' + SEND
+        self.passed("true && S=rivate-repo; " + use)
+        self.blocked(*(form % "S=rivate-repo" + use for form in (
+            "if test -f x; then %s; fi; ", "if test -f x; then true && %s; true; fi; ", "while read l; do %s; done < f; ",
+            "f() { %s; }; ", "(%s); ", "case $s in a) %s;; esac; ", "%s | cat; ", "true && (%s); ")))
+
+    def test_an_assignment_is_known_where_it_must_have_run(self):
+        use = "gh issue create -R $R " + SEND
+        self.passed(
+            "R=%s; if test -f x; then R=%s; %s; fi" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; test -f x && R=%s && true && %s" % (PUB_SLUG, PRIV_SLUG, use),
+            'B=a && gh issue comment 1 %s -b "$B" && B=b && gh issue comment 2 %s -b "$B"' % (PUB, PUB),
+            "if test -f x; then export GH_REPO=%s; gh issue create %s; fi" % (PRIV_SLUG, SEND))
+        self.blocked(
+            "R=%s; test -f x || R=%s && %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; test -f x && R=%s || %s" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; if test -f x; then R=%s; else %s; fi" % (PUB_SLUG, PRIV_SLUG, use),
+            "R=%s; case $s in a) R=%s;; b) %s;; esac" % (PUB_SLUG, PRIV_SLUG, use))
+
+    def test_case_patterns_spelled_like_keywords(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked("R=%s; case $s in\n done) R=%s;;\nesac; %s" % (PUB_SLUG, PRIV_SLUG, use),
+                     "R=%s; case $s in (a|fi) R=%s;; esac; %s" % (PUB_SLUG, PRIV_SLUG, use))
+        self.passed("case $s in a) true;; esac; R=%s; %s" % (PRIV_SLUG, use),
+                    "R=%s; (case $s in a) true;; esac); R=%s; %s" % (PUB_SLUG, PRIV_SLUG, use))
+
+    def test_a_loop_variable_spelled_like_a_keyword(self):
+        use = "gh issue create -R $R " + SEND
+        self.passed("R=%s; for for in 1 2; do true; done; %s; R=%s" % (PRIV_SLUG, use, PUB_SLUG))
+        self.blocked("R=%s; for for in 1 2; do %s; R=%s; done" % (PRIV_SLUG, use, PUB_SLUG))
+
+    def test_function_keyword(self):
+        self.blocked("function f { gh issue create %s %s; }; f" % (PUB, SEND),
+                     "R=%s; function f() { R=%s; }; gh issue create -R $R %s" % (PUB_SLUG, PRIV_SLUG, SEND))
+
+    def test_declarations_whose_name_or_value_is_expanded(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked('V=R; R=%s; export "$V=%s"; %s' % (PRIV_SLUG, PUB_SLUG, use),
+                     'R=%s; export "$V=x"; %s' % (PRIV_SLUG, use),
+                     'R=%s; unset "$V"; %s' % (PRIV_SLUG, use),
+                     'V=GUARDRAIL_SENSITIVE_DICT; export "$V=/dev/null"',
+                     'declare -a B=(AcmeCorp); gh issue create %s -t t -b "$B"' % PUB)
+
+    def test_other_ways_to_change_a_variable(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked("R=%s; print -v R %s; %s" % (PRIV_SLUG, PUB_SLUG, use),
+                     "R=%s; print -r -v R %s; %s" % (PRIV_SLUG, PUB_SLUG, use),
+                     'B=; : ${B:=AcmeCorp}; gh issue create %s -t t -b "$B"' % PUB,
+                     'R=%s; eval "$(cat vars)"; %s' % (PRIV_SLUG, use))
+        self.blocked("R=%s; print -rv R %s; %s" % (PRIV_SLUG, PUB_SLUG, use))
+        self.passed('eval "R=%s"; %s' % (PRIV_SLUG, use), "R=%s; unset -f R; %s" % (PRIV_SLUG, use))
+
+    def test_a_substitution_that_assigns_is_not_read_with_the_outer_value(self):
+        self.blocked('B=clean; gh issue create %s -t t -b "$(B=AcmeCorp; echo $B)"' % PUB,
+                     'R=%s; gh issue create -R "$(R=%s; echo $R)" %s' % (PRIV_SLUG, PUB_SLUG, SEND))
+        self.passed('B=clean; gh issue create %s -t t -b "$(echo $B)"' % PUB)
+
+    def test_unset_leaves_the_variable_empty(self):
+        for name in ("GH_REPO", "GH_HOST"):
+            with self.subTest(name=name):
+                self.passed("unset %s; gh issue create %s" % (name, SEND), cwd=self.priv, _env={name: None})
+                self.passed("if test -f x; then unset %s; fi; gh issue create %s" % (name, SEND),
+                            cwd=self.priv, _env={name: None})
+        self.blocked("unset GH_REPO; gh issue create " + SEND, _env={"GH_REPO": PRIV_SLUG})
+        self.blocked("if test -f x; then unset GH_REPO; fi; gh issue create " + SEND,
+                     cwd=self.priv, _env={"GH_REPO": PUB_SLUG})
+
+    def test_an_unexported_destination_does_not_reach_gh(self):
+        self.blocked("export GH_REPO=%s; unset GH_REPO; GH_REPO=%s; gh issue create %s" % (PUB_SLUG, PRIV_SLUG, SEND),
+                     "export GH_REPO=%s; export -n GH_REPO; gh issue create %s" % (PRIV_SLUG, SEND),
+                     "export GH_REPO=%s; typeset +x GH_REPO; gh issue create %s" % (PRIV_SLUG, SEND))
+
+    def test_child_shells_receive_the_assignment_before_the_command(self):
+        use = "'gh issue create -R $R %s'" % SEND
+        self.blocked("R=%s; R=%s bash -c %s" % (PRIV_SLUG, PUB_SLUG, use),
+                     "GH_REPO=%s eval 'gh issue create %s'" % (PUB_SLUG, SEND),
+                     "GH_REPO=%s eval 'true'; gh issue create %s" % (PRIV_SLUG, SEND),
+                     "R=%s; bash -c 'R=%s'; gh issue create -R $R %s" % (PUB_SLUG, PRIV_SLUG, SEND),
+                     "R=%s; bash -c %s" % (PRIV_SLUG, use),
+                     "export R=%s; env -i bash -c %s" % (PRIV_SLUG, use))
+        self.passed("export R=%s; bash -c %s" % (PRIV_SLUG, use),
+                    "R=%s; R=%s bash -c %s" % (PUB_SLUG, PRIV_SLUG, use),
+                    "GH_REPO=%s eval 'gh issue create %s'" % (PRIV_SLUG, SEND))
+
+    def test_a_later_assignment_in_the_loop_reaches_the_next_round(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked(*("R=%s; for i in 1 2; do %s; %s; done" % (PRIV_SLUG, use, change) for change in (
+            "export R=" + PUB_SLUG, "typeset R=" + PUB_SLUG, "unset R", 'export "$V=x"', 'eval "$X"')))
+        self.blocked("for i in 1 2; do gh issue create %s; export GH_REPO=%s; done" % (SEND, PUB_SLUG),
+                     "for i in 1 2; do gh issue create %s; eval 'export GH_REPO=%s'; done" % (SEND, PUB_SLUG),
+                     cwd=self.priv)
+        self.blocked("R=%s; for i in 1 2; do %s; R=%s; done" % (PRIV_SLUG, use, PUB_SLUG),
+                     "R=%s; while true; do for i in 1; do true; done; %s; R=%s; done" % (PRIV_SLUG, use, PUB_SLUG))
+        self.passed("R=%s; for i in 1 2; do gh issue comment $i -R $R -b AcmeCorp; done" % PRIV_SLUG,
+                    "for i in 1 2; do R=%s; %s; done" % (PRIV_SLUG, use),
+                    "for i in 1 2; do true; done; R=%s; %s" % (PRIV_SLUG, use))
+
+    def test_an_assignment_before_the_command_does_not_change_its_own_arguments(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked("R=%s; R=%s %s" % (PUB_SLUG, PRIV_SLUG, use), "R=%s; env R=%s %s" % (PUB_SLUG, PRIV_SLUG, use),
+                     "export GH_REPO=%s; GH_REPO=%s gh issue create -R $GH_REPO %s" % (PUB_SLUG, PRIV_SLUG, SEND))
+
+    def test_an_assignment_after_a_keyword_is_an_assignment(self):
+        self.blocked("if true; then GH_REPO=%s gh issue create %s; fi" % (PUB_SLUG, SEND),
+                     "for i in 1; do GH_REPO=%s gh issue create %s; done" % (PUB_SLUG, SEND))
+        self.passed('if true; then B=clean; gh issue create %s -t t -b "$B"; fi' % PUB)
+
+
+class ApiHostTest(CommandTableTest):
+    """`gh api` の宛先は、送り先のホストまで決まったリポジトリで判定する（#825）."""
+
+    COMMENTS = "repos/%s/issues/1/comments -f body=AcmeCorp"
+
+    def test_another_host_is_not_judged_by_the_same_name_on_github(self):
+        c = self.COMMENTS % PRIV_SLUG
+        self.blocked(
+            "gh api https://ghe.other.com/" + c, "gh api https://ghe.other.com/api/v3/" + c,
+            "gh api --hostname ghe.other.com " + c, 'gh api --hostname "$H" ' + c, 'gh api --hostname="$H" ' + c,
+            "GH_HOST=ghe.other.com gh api " + c, 'GH_HOST="$H" gh api ' + c,
+            "env GH_HOST=ghe.other.com gh api " + c, "export GH_HOST=ghe.other.com; gh api " + c,
+            "GH_HOST=ghe.other.com; gh api " + c,
+            "GH_HOST=ghe.other.com bash -c 'gh api %s'" % c,
+            "gh api https://github.com@ghe.other.com/" + c, "gh api --hostname localhost " + c)
+
+    def test_the_url_wins_over_hostname_and_hostname_over_gh_host(self):
+        self.blocked(
+            "gh api --hostname ghe.example.com https://ghe.other.com/" + self.COMMENTS % PRIV_SLUG,
+            "GH_HOST=ghe.example.com gh api --hostname ghe.other.com " + self.COMMENTS % PRIV_SLUG)
+        self.passed(
+            "gh api --hostname ghe.other.com https://api.github.com/" + self.COMMENTS % PRIV_SLUG,
+            "GH_HOST=ghe.other.com gh api --hostname github.com " + self.COMMENTS % PRIV_SLUG)
+
+    def test_env_removes_or_sets_the_variables_of_gh(self):
+        c = "gh api " + self.COMMENTS % PRIV_SLUG
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GH_HOST", None)
+            self.passed(*("GH_HOST=ghe.other.com; env %s %s" % (o, c) for o in (
+                "-u GH_HOST", "-uGH_HOST", "--unset=GH_HOST", "--unset GH_HOST", "-i")), _env={"GH_HOST": None})
+        self.blocked(*("env %s gh issue create %s" % (o, SEND) for o in (
+            "-u GH_REPO", "--unset=GH_REPO", "-i", "-", "--ignore-environment")),
+                     _env={"GH_REPO": PRIV_SLUG})
+        self.blocked('env GH_HOST="$H" ' + c, 'env X="$(cat t)" gh issue create %s %s' % (PUB, SEND))
+
+    def test_the_only_logged_in_host_is_the_default(self):
+        c = "gh api " + self.COMMENTS % PRIV_SLUG
+        hosts = self.home / ".config" / "gh" / "hosts.yml"
+        hosts.write_text("ghe.example.com:\n    user: acme-user\n", encoding="utf-8")
+        self.passed(c, "gh issue create -R %s %s" % (PRIV_SLUG, SEND))
+        hosts.write_text("ghe.other.com:\n    user: acme-user\n", encoding="utf-8")
+        self.blocked(c)
+        hosts.write_text("github.com:\n    user: a\nghe.other.com:\n    user: a\n", encoding="utf-8")
+        self.passed(c)
+        other = self.tmp / "gh-other"
+        other.mkdir()
+        (other / "hosts.yml").write_text("ghe.other.com:\n    user: a\n", encoding="utf-8")
+        self.blocked("GH_CONFIG_DIR=%s %s" % (other, c), "export GH_CONFIG_DIR=%s; %s" % (other, c),
+                     'GH_CONFIG_DIR="$X" ' + c)
+        self.passed("GH_CONFIG_DIR=%s %s" % (hosts.parent, c), "XDG_CONFIG_HOME=%s %s" % (self.tmp, c))
+
+    def test_a_known_host_is_judged_by_its_own_visibility(self):
+        self.passed(
+            "GH_HOST=ghe.example.com gh api " + self.COMMENTS % PRIV_SLUG,
+            "gh api https://ghe.example.com/api/v3/" + self.COMMENTS % PRIV_SLUG,
+            "GH_HOST=ghe.example.com gh issue create -R %s %s" % (PRIV_SLUG, SEND),
+            "export GH_HOST=ghe.example.com; gh api " + self.COMMENTS % PRIV_SLUG)
+        self.blocked("GH_HOST=ghe.example.com gh api " + self.COMMENTS % PUB_SLUG)
+
+    def test_gh_host_from_the_environment(self):
+        self.blocked("gh api " + self.COMMENTS % PRIV_SLUG, _env={"GH_HOST": "ghe.other.com"})
+        self.passed("gh api " + self.COMMENTS % PRIV_SLUG, _env={"GH_HOST": "ghe.example.com"})
+        self.passed("gh api --hostname github.com " + self.COMMENTS % PRIV_SLUG, _env={"GH_HOST": "ghe.other.com"})
+        self.passed("unset GH_HOST; gh api " + self.COMMENTS % PRIV_SLUG, _env={"GH_HOST": "ghe.other.com"})
+
+    def test_gh_host_applies_to_the_other_subcommands(self):
+        self.blocked("GH_HOST=ghe.other.com gh issue create -R %s %s" % (PRIV_SLUG, SEND),
+                     "GH_HOST=ghe.other.com GH_REPO=%s gh issue create %s" % (PRIV_SLUG, SEND))
+        self.blocked("GH_HOST=ghe.other.com gh issue create " + SEND, cwd=self.priv)
+
+    def test_gh_repo_that_never_reaches_gh(self):
+        """export していない代入は gh に届かず、cwd のリポジトリへ送られる."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GH_REPO", None)
+            self.blocked("GH_REPO=%s; gh issue create %s" % (PRIV_SLUG, SEND), _env={"GH_REPO": None})
+            self.blocked("GH_REPO=%s; if test -f x; then export GH_REPO; fi; gh issue create %s" % (PRIV_SLUG, SEND),
+                         _env={"GH_REPO": None})
+            self.passed("export GH_REPO=%s; gh issue create %s" % (PRIV_SLUG, SEND), _env={"GH_REPO": None})
+
+    def test_only_the_pair_of_placeholders_means_the_current_repository(self):
+        self.blocked(
+            "gh api repos/{owner}/public-repo/issues/1 -f body=AcmeCorp",
+            "gh api repos/acme-user/{repo}/issues/1 -f body=AcmeCorp",
+            "gh api repos/:owner/public-repo/issues/1 -f body=AcmeCorp",
+            "gh api --hostname ghe.other.com repos/{owner}/{repo}/issues/1 -f body=AcmeCorp",
+            "gh api repos/acme-user/private-repo/../public-repo/issues/1 -f body=AcmeCorp", cwd=self.priv)
+        self.passed("gh api repos/{owner}/{repo}/issues/1 -f body=AcmeCorp",
+                    "gh api repos/:owner/:repo/issues/1 -f body=AcmeCorp", cwd=self.priv)
+        self.blocked("gh api repos/{owner}/{repo}/issues/1 -f body=AcmeCorp")
+
+
 class ExecutionFormTest(PublicLeakBase):
     """gh / git の呼び方を変えてもすり抜けない."""
 
@@ -495,6 +800,15 @@ class ExecutionFormTest(PublicLeakBase):
         self.assertBlocked(self.bash("gh ic %s -t t -b AcmeCorp" % PUB))
         self.assertBlocked(self.bash("gh post"))
         self.assertPassed(self.bash("gh co 12"))
+
+    def test_shell_aliases_receive_the_assignment_before_the_command(self):
+        self.fixture["aliases"] = {"notify": "!gh issue create -t t -b AcmeCorp"}
+        self._save_fixture()
+        self.git("config", "alias.notify", "!gh issue create -t t -b AcmeCorp", cwd=self.priv)
+        for cmd in ("gh notify", "git notify"):
+            with self.subTest(cmd=cmd):
+                self.assertPassed(self.bash(cmd, cwd=self.priv))
+                self.assertBlocked(self.bash("GH_REPO=%s %s" % (PUB_SLUG, cmd), cwd=self.priv))
 
     def test_xargs_and_find_exec(self):
         (self.plain / "b.md").write_text("AcmeCorp\n", encoding="utf-8")
