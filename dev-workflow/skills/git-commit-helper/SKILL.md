@@ -14,7 +14,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。1.5 の締めの分岐（`次の一手:` の値・`変異テスト: 提案する` の扱い）は code-review の review-guide-format.md「回し直すかの判断」「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。正本が変わったら 1.5 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @977b3a36 -->
+<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @675a4dde -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 
 # Git Commit Helper
@@ -49,7 +49,7 @@ issue-workflow の軽量フローと feature-dev は、コミットの前に sel
 **聞かない回**（どれか 1 つに当たれば 2. へ進む）:
 - 使える skill に `code-review:self-review` が無い（code-review が無効か未導入）
 - 呼び出し元のフロー（issue-workflow の軽量フロー・feature-dev）の中で、利用者が今回の変更に self-review を回さないと決めた
-- このセッションで、今回コミットする変更に self-review か読み合わせ（review-guide の締め）を回した（その後に入った変更が文書・コメントの修正とテストの追加だけなら、回したに数える。フローは doc-sync・doc-checks の修正と、変異テストの後に足すテストを self-review に通さない設計）
+- このセッションで、今回コミットする変更に self-review か読み合わせ（review-guide の締め）を回した（self-review の Step 7 で直した分は、その後に入った変更に数えない。見直すかは push の前に直した中身で決めるので、ここでは聞かない。push の前の見直しで直した分と、見直しの上限に達した回も同じ / GitHub issue #824。その後に入った変更が、説明の文書・手順書の言い回し・コメントの修正、テストの追加や変更、等価な書き換えだけなら、回したものとして数える。手順書（SKILL.md・references など）の動きや規約の規則を変えた修正と、テストを弱めた修正があれば数えない。フローは doc-sync・doc-checks の修正と、変異テストの後に足すテストを self-review に通さない設計）
 - 変更が版番号・CHANGELOG・lock ファイルなどの機械的な更新だけ
 - 利用者がこの依頼で「レビューは要らない」「このままコミット」と言っている
 

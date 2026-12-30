@@ -5,6 +5,13 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.35.0] - 2026-12-29
+
+### Changed
+
+- Phase 6.9 で、レビューの後に入った変更を見直すかを利用者に聞かず、差の中身で決めるようにした。結果と理由を 1 行で伝える。静的オラクルも回さずに締めるのは、利用者がそう指示した回だけになる（GitHub issue #824）
+- Phase 7 の 2 回目の self-review で直した修正を、push の前に見直すかどうかも、聞かずに決めるようにした。コードの分岐・入出力か、Claude が従う手順書の動きを変えた修正は見直し、テスト・コメント・説明の文書・言い回しだけなら見直さずに push する。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正も見直す（GitHub issue #824）
+
 ## [2.34.0] - 2026-12-29
 
 ### Added

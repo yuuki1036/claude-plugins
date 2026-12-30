@@ -24,7 +24,7 @@ worktree-setup / worktree-teardown はコマンドを持たず、トリガーフ
 - ファイル単位での `git add <file>` によるステージング
 - Conventional Commits 準拠の日本語コミットメッセージ生成（subject 行の品質規約つき）
 - writing-polish soft 連携（opt-in）でコミットメッセージを推敲
-- このセッションで self-review を回していない変更なら、コミットの前に self-review と読み合わせ（review-guide）を回すかを聞く（code-review が有効なときだけ。このセッションで self-review を回した後（その後の変更が文書・コメント・テストの追加だけの回を含む）と、フローの中で利用者が回さないと決めた回は聞かない。軽量フロー・feature-dev から起動されたことだけでは飛ばさない）
+- このセッションで self-review を回していない変更なら、コミットの前に self-review と読み合わせ（review-guide）を回すかを聞く（code-review が有効なときだけ。このセッションで self-review を回した後（その後の変更が、self-review が直した分・説明の文書・コメント・弱めていないテストの変更・等価な書き換えだけの回を含む。手順書や規約の動きを変えた回は聞く）と、フローの中で利用者が回さないと決めた回は聞かない。軽量フロー・feature-dev から起動されたことだけでは飛ばさない）
 - 提案から読み合わせを始める回は、リポジトリの `.claude/review-guide.json` が `{ "show_guide": false }` なら、読み順ガイドを表示せずに同じ工程を通す。設定が無い回と読めない回は表示する。利用者がその会話で指示した回は、設定より指示を優先する（GitHub issue #820）
 - コミットの前に doc-sync（issue-workflow）で文書とコメントの整合を確かめる（issue-workflow が有効なときだけ。呼び出し元の base を `--base` で渡し、渡せない回は doc-sync が使った base を 1 行出す。このセッションで回した後にコードを変えておらず、base も同じなら飛ばし、飛ばした理由を 1 行出す）
 
@@ -157,6 +157,32 @@ PreToolUse hook（`pr-create-check.sh`）が `gh pr create` と `gh pr ready` �
 `pr_draft_default` を書いてあるのに読めない回（JSON の誤り・真偽値でない値・読み取り権限が無い）は、設定なしとみなさない。pr-creator は種別を利用者に聞き、hook は 1 回止める。
 
 hook の判定には `jq` が要る（無ければ止めない）。`cd` で別のリポジトリへ移ってから作る形や `-R` で別のリポジトリを指す形でも、Claude の作業ディレクトリのリポジトリの設定で判断する。GitHub MCP で作る PR は見ない。
+
+## PR 本文の確認を省く設定
+
+pr-creator は、PR を作る前に title と本文を示して承認を取る。リポジトリごとに、条件を満たす回だけこの質問を省ける（GitHub issue #824）。`~/.config/dev-workflow/pr-approval.json` に、GitHub.com のリポジトリを `owner/name` で並べる:
+
+```json
+{ "skip_approval_repos": ["your-name/your-repo"] }
+```
+
+**auto-merge を使うリポジトリで有効にすると、CI が通れば、人が PR を見ないまま main に入る。** 確認を省いてもそうなってよいリポジトリだけを書く。
+
+次をすべて満たす回だけ省き、1 つでも外れたらこれまでどおり聞く。
+
+- 撮るはずだった画面や、作るはずだった図が欠けておらず（`gh` が古い・権限が無い・公開リポジトリで guardrail-protect が添付を止める・機密の画面なので外した、などで添付できない回も、欠けたものに数える）、適用できなかった必須の手順も無い
+- 添付する画像と図が無い
+- 本文の機械検証（ローカルパスの検出）を通っている。添付か PR 作成の失敗から本文を作り直した回は、通っていても聞く
+- 決まりどうしの食い違いが残っていない。Claude Code のセッションに AI 署名の行を付ける指示が入っていると、pr-creator の「付けない」と食い違うので毎回聞く。聞かれたくなければ、付けるかどうかを自分の CLAUDE.md（`~/.claude/CLAUDE.md`）に書いておく
+- リポジトリの skill から取り込んだ手順（ラベル付与・通知など）が無い
+
+省いた回も、title・本文・base・種別は会話に出る。作成後に、URL と、設定により確認を省いたことを 1 行で伝える。hook が push か PR の作成を止めた回（guardrail-protect の public-leak-guard など）は聞く。code-review の hook が push を止めた回は、見直しが失敗して未検査の修正が残ったときだけ聞く。`pr_draft_default` の hook が止めた回は聞かず、会話で ready の指示が無ければ draft で作って、そのことを伝える。
+
+省くのは本文の確認だけで、説明図を付けるかの質問は残る（出さないなら `--no-diagrams`）。会話で本文を見たいと頼んだ回は、設定より優先して聞く。
+
+- 設定が無い・載っていないリポジトリでは、これまでどおり聞く。書いてあるのに読めない回（JSON の誤り、`owner/name` の配列でない、`gh` でリポジトリを決められない）は、そのことを伝えて聞く
+- 作業中のリポジトリの中に置いたファイルは読まない。設定の場所は環境変数（`HOME` を含む）でも変わらない（どちらも、リポジトリの側から確認を外せてしまうため）。`GH_REPO` を設定した回は、作成先を決められないので聞く
+- fork から upstream へ出す PR では、`gh repo view` が示すリポジトリ（ふつうは upstream）の名前で判断する
 
 ## commit・push・PR 作成の hook が起動する書き方
 
