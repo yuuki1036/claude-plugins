@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.25.1] - 2026-12-30
+
+### Changed
+
+- 読み合わせの説明を、review-guide の新しい進み方（聞くことが無い精読では止まらずに解説を続ける）に合わせた（GitHub issue #826）
+
+### Fixed
+
+- 軽量フローが参照する読み合わせの書式の変更に、SSoT pin を合わせた（GitHub issue #826）
+
 ## [1.25.0] - 2026-12-29
 
 ### Changed

@@ -5,6 +5,16 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.35.1] - 2026-12-30
+
+### Changed
+
+- 読み合わせの説明を、review-guide の新しい進み方（聞くことが無い精読では止まらずに解説を続ける）に合わせた（GitHub issue #826）
+
+### Fixed
+
+- Phase 7 の読み合わせの締めの説明に、正本とのずれを検知する SSoT pin を足した（GitHub issue #826）
+
 ## [2.35.0] - 2026-12-29
 
 ### Changed

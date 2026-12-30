@@ -1,5 +1,7 @@
 <!-- 正本依存（SSoT pin）。Step 5 の変異テストの分岐（承認の取り方・回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。Step 3 の `UI_VERIFY_*` の値ごとの分岐は dev-workflow の ui-verify の verify.md の (f) を要約したもの。「対象」と Step 1 の既定は work-mode.md「判断基準」を、Step 1 の戻せない操作の承認と、Issue ファイルに本文が入らない回の扱いは同「決めた後」を要約したもの。正本が変わったら、変わった方の箇所（Step 5 と「報告」/ Step 3 と「報告」/ 「対象」と Step 1）を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
+<!-- 正本依存（SSoT pin）。Step 5 の表示の質問の選択肢（読み合わせの進み方）は code-review の review-guide-format.md「精読の解説」を要約したもの -->
+<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。Step 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Step 7 を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
@@ -145,7 +147,7 @@ Step 2 から戻った回は止まらない（一度返信を受けた後に同�
 
 ### Step 5: 読み合わせ（review-guide）
 
-コミット前に、変更を精読 1 件ずつ利用者と読み合わせる。**`CR=1` なら必須**（精読を選び、レビュー観点に答え、直せるものを直す
+コミット前に、変更を精読ごとに利用者と読み合わせる。**`CR=1` なら必須**（精読を選び、レビュー観点に答え、直せるものを直す
 工程がコードの質を上げるため）。選べるのはガイドを表示するかだけで、どちらでも工程は同じに通す。**フロー中 1 回だけ**: Step 7 で CI が赤くなって
 Step 2 から戻った回は、この Step を通らず Step 4 から Step 6 へ進む。
 
@@ -161,7 +163,7 @@ Step 2 から戻った回は、この Step を通らず Step 4 から Step 6 へ
   質問（`AskUserQuestion`）:
   - question: "読み順ガイドと精読の解説を表示する？（どちらでも読み合わせの工程は同じに通し、見つけた修正はその場で入れる）"
   - header: "ガイド表示"
-  - options: "表示する (Recommended)"（概要の後に精読を 1 件ずつ解説する）/ "表示しない"（同じ工程を表示せずに通し、
+  - options: "表示する (Recommended)"（概要に続けて精読を解説する。止まるのは判断を聞くときと最後だけ）/ "表示しない"（同じ工程を表示せずに通し、
     結果は締めで受け取る）
 
   どちらでも `Skill` tool で `code-review:review-guide` を
@@ -186,7 +188,7 @@ Step 2 から戻った回は、この Step を通らず Step 4 から Step 6 へ
 - `不明（…）` → 読み合わせで修正を入れたなら `あり`、入れていなければ `なし` と同じ扱い
 
 **締めの行が出ないまま読み合わせが終わったとき**（旧版の code-review で review-guide が `--walkthrough` を
-知らない＝レポートの末尾に読み合わせの案内が出ない / 利用者が途中で切り上げ、締めを出さずに終わった）:
+知らない＝レポートだけで終わり、読み合わせの案内も、精読の解説も締めも出ない / 利用者が途中で切り上げ、締めを出さずに終わった）:
 読み合わせの間に修正を入れた（利用者が editor で直したものを含む）なら `あり`、入れていなければ `なし` と同じ分岐にする。
 
 **Step 6 へ進む前に、締めの `変異テスト:` の行で分岐する**（GitHub issue #307。上の分岐で Step 2・Step 4 をもう一度
