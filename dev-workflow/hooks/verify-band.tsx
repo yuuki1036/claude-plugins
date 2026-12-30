@@ -1,29 +1,32 @@
-// verify-band: ui-verify の動作確認を済ませたかを、プロンプトの上の帯に出す mod（GitHub issue #574）
+// verify-band: ui-verify の動作確認を済ませたかと PR の状態を、プロンプトの上の帯に信号で出す mod（GitHub issue #574 / #831）
 //
 // 画面の確認の記録は 2 つで、ここは読むだけ。verify が書く `.claude/verification/<branch>.md`（合否・head・環境）と、
 // UI ファイルの変更で立つ印 `.claude/.ui-verify-pending`（unverified / verified-local / verified-snap）。印は作業ツリーに
 // 1 つなので、別のブランチのものは「未」と扱う。verify の記録がある回は記録を優先し、別のブランチの印は、未コミットの UI の
 // 変更が残っているかを調べるきっかけにだけ使う（GitHub issue #685）。
 //
-// 自動テストは、main の Bash がテストを走らせたのをここで見つけて記録する（scripts/test-run-record.sh。画面の確認とは
-// 別の項目で出す / GitHub issue #685）。subagent の Bash は、別の worktree で走ることがあるので数えない。
+// PR は gh で読む（hooks/pr-signal-lib.ts）。gh の答えを読めない回は、前に読めた PR があればそれを使い、無ければ PR の信号だけを
+// 出さない。push した跡の無いブランチでは gh を呼ばないので、gh が無い環境でも「まだ無い」を出す。
 //
-// 読み直すのは session.start と main の turn.complete だけ（prompt.submit のたびに git を叩かない）。session.start は
+// 自動テストの結果は出さない。PR の CI で分かり、起動して確かめたことにはならない（2026-12-30 決定 / GitHub issue #831）。
+//
+// 読み直すのは session.start と main の turn.complete だけ（描くたび・prompt.submit のたびに git や gh を呼ばない）。session.start は
 // matcher 無しでは 1 プラグインに 1 度しか登録できず、$ は import をまたいで渡せない版がある（2.1.288 は読み込みで拒否し、2.1.355 は渡せる）ので、
 // handler はここに置き、worktree-gc のコマンドの登録もここで行う
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
-import type { VerifyBand } from '../types'
-import { detectTestRun, isCdFailed } from './test-run-lib'
-import type { Outcome, TestRun } from './test-run-lib'
-import { flagState, parseFlag, parseTestRecord, parseVerification, sameHead, verificationPath, verifyParts } from './verify-band-lib'
-import type { BandPart } from './verify-band-lib'
+import type { PrState, PullRequest, VerifyBand } from '../types'
+import { PR_FIELDS, ownerOf, parsePrList, prSignal, prState } from './pr-signal-lib'
+import { signalRow } from './status-signal'
+import { flagState, parseFlag, parseVerification, sameHead, verificationPath, verifySignal } from './verify-band-lib'
 
 const state = atom({ plugin: 'dev-workflow', key: 'verifyBand' } as const, null)
+const pr = atom({ plugin: 'dev-workflow', key: 'pr' } as const, null)
 const isHidden = atom({ plugin: 'dev-workflow', key: 'verifyBandHidden' } as const, false)
-
-const MARK_COLOR = { '✓': 'success', '✗': 'error', '⚠': 'warning', '•': 'inactive', '○': 'inactive' } as const satisfies Record<BandPart['mark'], string>
+/** つないだ帯（status-row.tsx）の「隠す」の印 */
+const statusRowHidden = atom({ plugin: 'dev-workflow', key: 'statusRowHidden' } as const, null)
+const isOpen = atom({ plugin: 'dev-workflow', key: 'verifyBandOpen' } as const, false)
 
 async function git($: EngineInterface, args: string[], cwd: string) {
   return $.process.run(['git', '--no-optional-locks', ...args], { cwd, timeoutMs: 10_000 })
@@ -38,29 +41,13 @@ async function text($: EngineInterface, path: string): Promise<string | null> {
   }
 }
 
-/** 今のブランチと作業ツリーの中身（未追跡のファイルを含む）の tree。取れなければ null。ツールの結果を待たせるので短く切る */
-async function snapshot($: EngineInterface, cwd: string): Promise<{ branch: string; tree: string } | null> {
-  const r = await $.process.run(['bash', `${$.plugin.root}/scripts/test-run-record.sh`, 'tree'], { cwd, timeoutMs: 5_000 })
-  const [branch, tree] = r.stdout.trim().split('\n')
-  return r.exitCode === 0 && branch && tree ? { branch, tree } : null
-}
-
-/** このブランチで走らせた自動テスト。記録した tree と今の作業ツリーを比べる */
-async function loadTests($: EngineInterface, root: string, gitDir: string, branch: string): Promise<{ tests: VerifyBand['tests']; at: string }> {
-  const t = await text($, `${gitDir}/claude-test-run.json`)
-  const rec = t === null ? null : parseTestRecord(t, branch)
-  if (rec === null) return { tests: null, at: '' }
-  const now = await snapshot($, root)
-  return { tests: { runs: rec.runs, check: now === null ? 'unknown' : now.tree === rec.tree ? 'fresh' : 'changed' }, at: rec.at }
-}
-
-/** 今の帯の中身。画面の記録も flag も自動テストの記録も無い・git でない・detached HEAD なら null */
+/** 今の帯の中身。記録も flag も無い・git でない・detached HEAD なら null */
 async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
   const cwd = await $.session.cwd()
-  const r = await git($, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--abbrev-ref', 'HEAD'], cwd)
+  const r = await git($, ['rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD'], cwd)
   if (r.exitCode !== 0) return null
-  const [root, gitDir, branch] = r.stdout.trim().split('\n')
-  if (!root || !gitDir || !branch || branch === 'HEAD') return null
+  const [root, branch] = r.stdout.trim().split('\n')
+  if (!root || !branch || branch === 'HEAD') return null
   // 書き手（ui-change-reminder.sh・verify・pr-creator）は cwd 相対の `.claude/` に書くので、cwd を先に見る。
   // monorepo のサブディレクトリから起動した回は toplevel と違う。今のブランチのものが無ければ toplevel を見る
   // （記録と印は別々に探す。片方だけが cwd にある回がある）
@@ -78,8 +65,7 @@ async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
     if (found !== null && flagState(found, branch) !== 'other-branch') current ??= found
   }
   const mark = current ?? nearest
-  const { tests, at: testedAt } = await loadTests($, root, gitDir, branch)
-  if (record === null && mark === null && tests === null) return null
+  if (record === null && mark === null) return null
   const flag = mark === null ? '' : flagState(mark, branch)
   const isVerified = flag.startsWith('verified-')
   let isUiChangedAfter = isVerified && mark?.changedAt !== ''
@@ -96,8 +82,14 @@ async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
     const h = await git($, ['rev-parse', '-q', '--verify', 'HEAD'], root)
     isCommittedAfter = h.exitCode === 0 && !sameHead(verifiedHead, h.stdout.trim())
   }
-  const key = [branch, record?.at ?? '', flag, mark?.at ?? '', isUiChangedAfter, testedAt].join('|')
-  return { record, flag, isCommittedAfter, isUiChangedAfter, tests, key }
+  const key = [branch, record?.at ?? '', flag, mark?.at ?? '', isUiChangedAfter].join('|')
+  return { record, flag, isCommittedAfter, isUiChangedAfter, key }
+}
+
+/** 隠した帯をまた出す。つないだ帯の印も消さないと、CI が直った後の次の失敗のように、記録が隠したときと同じ印に戻った回に出ない */
+async function showAgain($: EngineInterface) {
+  await update($, isHidden, () => false)
+  await update($, statusRowHidden, v => v?.filter(h => !h.startsWith(`${$.plugin.name}|`)) ?? null)
 }
 
 /** 記録を読み直して帯を更新する。失敗しても帯を消すだけで、呼んだ handler を止めない */
@@ -109,14 +101,122 @@ async function refreshVerifyBand($: EngineInterface) {
     v = null
   }
   const prev = await read($, state)
-  // 動作確認を回し直す・自動テストを走らせる・UI を変える・ブランチを移ると、隠していた帯をまた出す
-  if (v !== null && prev?.key !== v.key) await update($, isHidden, () => false)
+  // 動作確認を回し直す・UI を変える・ブランチを移ると、隠していた帯をまた出す
+  if (v !== null && prev?.key !== v.key) await showAgain($)
   await update($, state, () => v)
+}
+
+const isDefaultBranch = (name: string, base: string) => name === 'main' || name === 'master' || base === `origin/${name}`
+
+/**
+ * 今のブランチを push した名前と、push 先の持ち主。push した跡が手元に無ければ null、ほかの人の PR を取り出したブランチは undefined。
+ * hasOtherRemote は、push していない remote もあるか
+ */
+async function pushedHead($: EngineInterface, branch: string, root: string, base: string, all: string[]): Promise<{ name: string; owners: string[]; hasOtherRemote: boolean } | null | undefined> {
+  const refs = await git($, ['for-each-ref', '--format=%(refname)', `refs/remotes/*/${branch}`], root)
+  const remotes = refs.stdout.split('\n').flatMap(r => /^refs\/remotes\/([^/]+)\//.exec(r)?.[1] ?? [])
+  const merge = (await git($, ['config', '--get', `branch.${branch}.merge`], root)).stdout.trim()
+  // `gh pr checkout` は、head に push できない PR の upstream をこの形にする
+  if (merge.startsWith('refs/pull/')) return undefined
+  const upstream = merge.replace(/^refs\/heads\//, '')
+  const remote = (await git($, ['config', '--get', `branch.${branch}.remote`], root)).stdout.trim()
+  let name = remotes.length > 0 ? branch : ''
+  if (upstream === branch) {
+    // マージの後に remote のブランチが消えた回も、`-u` 付きで push していれば upstream の設定が残る
+    name = branch
+    remotes.push(remote)
+  } else if (name === '' && upstream !== '' && !isDefaultBranch(upstream, base) && remote !== '.') {
+    // 名前の違う upstream は、push した先か、分岐元（ほかの作業ブランチから切った回）。分岐元の PR を自分のものと
+    // して出さないよう、このブランチで作ったコミットが upstream に載ったことがあるかで見分ける
+    const reflog = async (format: string, ref: string) => (await git($, ['reflog', 'show', `--format=${format}`, ref, '--'], root)).stdout.split('\n')
+    const own = (await reflog('%H %gs', `refs/heads/${branch}`)).flatMap(l => /^(\S+) (?:commit|cherry-pick|revert|rebase|am)\b/.exec(l)?.[1] ?? [])
+    const tracked = new Set(await reflog('%H', `refs/remotes/${remote}/${upstream}`))
+    if (own.some(sha => tracked.has(sha))) {
+      name = upstream
+      remotes.push(remote)
+    }
+  }
+  if (name === '') return null
+  const owners: string[] = []
+  for (const r of new Set(remotes)) {
+    // branch.<name>.remote には、登録していない remote の URL も書ける
+    const url = await git($, ['remote', 'get-url', '--push', r], root)
+    owners.push(ownerOf(url.exitCode === 0 ? url.stdout : r))
+  }
+  return { name, owners, hasOtherRemote: all.some(r => !remotes.includes(r)) }
+}
+
+/** gh の答え。読めなければ undefined、PR が無ければ null */
+async function askPr($: EngineInterface, head: { name: string; owners: string[]; hasOtherRemote: boolean }, root: string): Promise<PullRequest | null | undefined> {
+  // gh は fork の同名ブランチの PR も返すので、自分の PR が押し出されにくいよう多めに取る
+  const argv = ['gh', 'pr', 'list', '--head', head.name, '--state', 'all', '--limit', '20', '--json', PR_FIELDS]
+  try {
+    const r = await $.process.run(argv, { cwd: root, timeoutMs: 10_000 })
+    return r.exitCode === 0 ? parsePrList(r.stdout, head.owners, head.hasOtherRemote) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** 今のブランチの PR。出さない回（既定ブランチ・remote が無い・ほかの人の PR を取り出した・gh の答えも前に読めた PR も無い）は null */
+async function loadPr($: EngineInterface, branch: string, root: string, last: PullRequest | null): Promise<PrState | null> {
+  const originHead = await git($, ['rev-parse', '--abbrev-ref', 'origin/HEAD'], root)
+  const base = originHead.exitCode === 0 ? originHead.stdout.trim() : ''
+  if (isDefaultBranch(branch, base)) return null
+  const remotes = (await git($, ['remote'], root)).stdout.split('\n').filter(r => r !== '')
+  if (remotes.length === 0) return null
+  const head = await pushedHead($, branch, root, base, remotes)
+  if (head === undefined) return null
+  if (head === null && last === null) return { branch, root, ...prState(null, null, false) }
+  // `-u` を付けずに push したブランチは、マージの後に remote のブランチが消えると push した跡も消える
+  const answer = head === null ? undefined : await askPr($, head, root)
+  // gh が一度失敗しただけで信号を消すと、隠した帯もまた出るので、前に読めた PR を使う
+  if (answer === undefined && last === null) return null
+  const pr = answer === undefined ? last : answer
+  if (pr === null) return { branch, root, ...prState(null, null, false) }
+  // マージの後に既定ブランチを取り込んだだけの回は、自分のコミットを足したと数えない
+  const upTo = async () => base || (await git($, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin/main', 'refs/remotes/origin/master'], root)).stdout.trim()
+  const range = pr.state === 'MERGED' ? ['--no-merges', 'HEAD', `^${pr.head}`, `^${await upTo()}`] : [`${pr.head}..HEAD`]
+  const ahead = await git($, ['rev-list', '--count', ...range], root)
+  const status = await git($, ['status', '--porcelain', '--untracked-files=no'], root)
+  return { branch, root, ...prState(pr, ahead.exitCode === 0 ? Number(ahead.stdout.trim()) : null, status.stdout.trim() !== '') }
+}
+
+let prReads = 0
+let lastBranch = ''
+
+/** PR を読み直す。GitHub の答えは 1 秒ほどかかるので、ターンの終わりを待たせずに後から足す */
+async function refreshPr($: EngineInterface) {
+  prReads += 1
+  const id = prReads
+  let v: PrState | null = null
+  try {
+    // `--abbrev-ref` は、同じ名前のタグがあると `heads/<branch>` を返す
+    const r = await git($, ['rev-parse', '--show-toplevel', '--symbolic-full-name', 'HEAD'], await $.session.cwd())
+    const [root, ref] = r.stdout.trim().split('\n')
+    if (r.exitCode === 0 && root && ref?.startsWith('refs/heads/')) {
+      const branch = ref.slice('refs/heads/'.length)
+      if (lastBranch !== '' && lastBranch !== branch) await update($, statusRowHidden, () => null)
+      lastBranch = branch
+      // ブランチか repo を移った回に、答えが来るまで前の PR を出さない
+      const old = await read($, pr)
+      const isSame = old?.branch === branch && old.root === root
+      if (old !== null && !isSame) await update($, pr, () => null)
+      v = await loadPr($, branch, root, isSame ? old.pull : null)
+    }
+  } catch {
+    v = null
+  }
+  if (id !== prReads) return
+  const prev = await read($, pr)
+  if (v !== null && v.key !== '' && prev?.key !== v.key) await showAgain($)
+  await update($, pr, () => v)
 }
 
 export function registerVerifyBand(on: On) {
   on('session.start', async ($, e, next) => {
     await refreshVerifyBand($)
+    $.clock.after(0, () => refreshPr($))
     // worktree-gc のコマンド（command.run は worktree-gc が受ける）
     await $.command.register({
       name: 'worktree-gc-pane',
@@ -128,86 +228,28 @@ export function registerVerifyBand(on: On) {
 
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
-    if (e.agentId === undefined) await refreshVerifyBand($)
-    return r
-  })
-
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    // テストらしい語の無いコマンドで git を起動しない
-    if (e.agentId !== undefined || e.run_in_background === true || !/test|jest|mocha|\bava\b|rspec|phpunit|\btox\b|cypress/.test(e.command)) return next(e)
-    let root = ''
-    let prefix = ''
-    let before: Awaited<ReturnType<typeof snapshot>> = null
-    let run: TestRun | null = null
-    try {
-      // コマンドの中の cd は次の呼び出しへ残るので、場所は走らせる前に読む
-      const top = await git($, ['rev-parse', '--show-toplevel', '--show-prefix'], await $.session.cwd())
-      if (top.exitCode === 0) [root = '', prefix = ''] = top.stdout.split('\n')
-      run = root === '' ? null : detectTestRun(e.command, root, prefix, 'ok')
-      if (run !== null && run.at !== 'last') before = await snapshot($, root)
-    } catch {
-      run = null
-    }
-    const r = await next(e)
-    if (run === null || r.deny !== undefined) return r
-    const output = typeof r.text === 'string' ? r.text : ''
-    if (run.hasCd && isCdFailed(output)) return r
-    let outcome: Outcome = 'ok'
-    const res = r.result as { interrupted?: unknown; backgroundTaskId?: unknown; returnCodeInterpretation?: unknown } | null | undefined
-    if (r.isError === true) {
-      // 時間切れ・中断も isError になるので、終了コードが返った回だけを失敗と読む。124（timeout の時間切れ）・126 以上
-      // （起動できないかシグナル）・5（pytest と unittest の「テストが 0 件」）は除く
-      const code = Number(/^(?:Error: )?Exit code (\d+)/.exec(output)?.[1] ?? 'NaN')
-      if (!(code < 126 && code !== 124 && code !== 5)) return r
-      outcome = 'error'
-    } else if (res?.interrupted === true || res?.backgroundTaskId !== undefined) {
-      return r
-    } else if (res?.returnCodeInterpretation !== undefined) {
-      // grep・diff などで終わる回は、終了コード 1 でも isError にならない
-      outcome = 'unclear'
-    }
-    if (outcome !== 'ok') run = detectTestRun(e.command, root, prefix, outcome)
-    if (run === null) return r
-    try {
-      // テストした中身の tree を選ぶ。テストより後のコマンドが変えうるなら実行前、前のコマンドが変えうるなら実行後、両方なら前後が同じときだけ
-      const after = run.at === 'first' ? null : await snapshot($, root)
-      const isSame = before?.tree === after?.tree && before?.branch === after?.branch
-      const tested = run.at === 'first' ? before : run.at === 'last' || isSame ? after : null
-      if (tested !== null) {
-        const pairs = run.runs.flatMap(x => [x.tool, x.key])
-        await $.process.run(['bash', `${$.plugin.root}/scripts/test-run-record.sh`, 'record', tested.branch, tested.tree, run.result, ...pairs], { cwd: root, timeoutMs: 10_000 })
-      }
-    } catch {
-      // 記録は付随物なので、書けなくてもツールの結果はそのまま返す
+    if (e.agentId === undefined) {
+      await refreshVerifyBand($)
+      $.clock.after(0, () => refreshPr($))
     }
     return r
   })
 
-  // 他のプラグインの帯の上に重ねる（next を呼ばずに返すと、下の帯が消える）
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    // next を呼ばずに返すと、下の帯が消える
     const below = await next(e)
     const b = await read($, state)
-    const parts = b === null ? [] : verifyParts(b)
-    if (parts.length === 0 || e.props.hasSurvey || (await read($, isHidden))) return below
-    const { Box, Button, Text } = $.ui.resolve(e)
-    return (
-      // key は、ほかのプラグインの帯と 1 行に並べてよい行の目印（status-row.tsx）
-      <Box key="status-line" flexDirection="column">
-        <Box gap={1}>
-          <Text wrap="truncate-end">
-            <Text dimColor>動作確認: </Text>
-            {parts.map((p, i) => (
-              <Text key={p.text}>
-                <Text dimColor>{i === 0 ? '' : ' · '}</Text>
-                <Text color={MARK_COLOR[p.mark]}>{p.mark}</Text>
-                <Text dimColor>{` ${p.text}`}</Text>
-              </Text>
-            ))}
-          </Text>
-          <Button key="hide-verify-band" label="隠す" onPress={() => update($, isHidden, () => true)} />
-        </Box>
-        {below}
-      </Box>
-    )
+    const p = await read($, pr)
+    const verify = b === null ? null : verifySignal(b)
+    const signals = [...(verify === null ? [] : [verify]), ...(p === null ? [] : [prSignal(p)])]
+    if (signals.length === 0 || e.props.hasSurvey || (await read($, isHidden))) return below
+    return signalRow(e.surface, $.ui.resolve(e), signals, {
+      recordKey: `${b?.key ?? ''}|${p?.key ?? ''}`,
+      isIdle: verify === null && (p === null || p.key === ''),
+      isOpen: await read($, isOpen),
+      below,
+      onToggle: () => update($, isOpen, v => !v),
+      onHide: () => update($, isHidden, () => true),
+    })
   })
 }

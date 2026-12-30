@@ -9,7 +9,7 @@ import { registerReviewState } from './review-state'
 
 export const register: Register = on => {
   registerGuideDiff(on)
-  // 先に登録した hook の行が外側になる。review-progress より外に置かないと、レビューの実行中だけ帯が 1 行に並ばない
+  // 先に登録した hook の行が外側になる。review-state の信号の行は、dev-workflow の status-row が key を読めるよう一番外に置く
   registerReviewState(on)
   registerLedger(on)
   // `agent.spawn` は 1 度しか登録できないので、受ける review-progress から ledger へ渡す
