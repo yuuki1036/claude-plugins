@@ -4,7 +4,7 @@ lint / hook / static check の「骨抜き」変更、`git commit --no-verify`�
 
 | 種類 | hook | 機能 |
 |---|---|---|
-| 止める | PreToolUse（Edit / Write / MultiEdit、Bash、GitHub MCP など） | 1〜7（6 の echo のエスケープは警告だけ）、8 の `gh run list --commit` |
+| 止める | PreToolUse（Edit / Write / MultiEdit、Bash、GitHub MCP など） | 1〜7（6 の echo のエスケープとパイプの直後の `$?` は警告だけ）、8 の `gh run list --commit` |
 | 記録する | PostToolUse（Bash） | 7 の照合元（`branch-drift-record.sh`） |
 | 止めずに知らせる | PreToolUse（Bash）、Stop | 8 の `--comments`、9、10（Stop） |
 
@@ -226,16 +226,37 @@ Bash tool のシェルが zsh のとき（`CLAUDE_CODE_SHELL`、無ければ `SH
 | `path` / `status` への代入 | `while read -r path; do git …` / `status=$(…)` | `path` は PATH と連動し以降が command not found、`status` は読み取り専用 |
 | 語頭の `=`（Claude Code 2.1.328 より前だけ） | `[ "$a" == b ]` / `echo =====` | `=cmd` 展開で `= not found` |
 | オプション値の引用なしグロブ | `grep --include=*.sh` / `find -name *.py` | 一致しないグロブがエラー（`no matches found`） |
+| `PIPESTATUS` の参照 | `make \| tail; echo "rc=${PIPESTATUS[0]}"` | 未設定で空になる。zsh の配列は小文字の `pipestatus` で、1 始まり |
+| 整形だけのコマンドで終わるパイプの直後の `$?`（**止めずに警告だけ**） | `make \| tail -3; echo "rc=$?"` | `tail` の終了コードになり、`make` が失敗しても 0 と出る（bash でも同じ） |
 | echo の引数のエスケープ（**止めずに警告だけ**） | `echo "a\nb"` | zsh の echo は `\n` などを解釈する |
 
-止めたときは箇所と書き直し方（`${VAR}` で囲む・引用する・別の名前にする）を stderr に出す。過去の
-transcript の Bash 呼び出し 22,307 回で測ると、上の 4 規則は計 410 回当たり、目視で誤検出は 0 件だった。
-echo だけは 3 回・実害を確認できなかったので止めていない。zsh が字面どおりに読む形（`"${sha}:code"`・
+止めたときは箇所と書き直し方（`${VAR}` で囲む・引用する・別の名前にする・`${pipestatus[1]}` を読む）を stderr に出す。過去の
+transcript の Bash 呼び出し 22,307 回で測ると、上の 4 規則（修飾子・代入・語頭の `=`・グロブ）は計 410 回当たり、目視で誤検出は 0 件だった。
+echo のエスケープは 3 回・実害を確認できなかったので止めていない。zsh が字面どおりに読む形（`"${sha}:code"`・
 `"$sha":code`・`$h:8080`・`[[ a == b ]]`・`ls *.md` のようなファイルのグロブ）は止めない。
 解析できないコマンドも通す。語頭の `=` は、Claude Code 2.1.328 以降では止めない（Bash tool がコマンドを
 `setopt NO_EQUALS` で実行するので字面のまま動く）。版は hook の環境変数 `AI_AGENT`、無ければ transcript の末尾に
 出る最後の `version` から読み、版が分からないときは止める。
 
+終了コードの 2 規則は、別に Bash 呼び出し 137,887 回で測った（GitHub issue #819）。止める対象は 192 回あり、`PIPESTATUS` の
+値が取れた回は見つからなかった。パイプの直後の `$?` は 1,190 回あり、警告は末尾が `tail`・`head`・`sed` などの整形だけの
+コマンドのものに絞った（696 回。うち 45 回は、失敗の文が出ているのに 0 と表示していた）。`grep`・`python3`・`bash` などで終わるパイプは、その終了コードを
+見たいことが多いので知らせない。`$?` の別名の `$status` も同じに扱う。`head` で終わるパイプは、`head` が先に閉じると前の
+コマンドが 141（SIGPIPE）で終わるので、141 は失敗と数えないと添える。次の形も対象外:
+
+- 先に `set -o pipefail`（`setopt pipefail`）を付けたコマンドの `$?`（`PIPESTATUS` は付けても空なので止める）
+- bash と zsh の両方に対応した形（1 つのコマンドで `pipestatus` も読む / `ZSH_VERSION`・`BASH_VERSION` を調べる条件の後）。
+  パイプの後で調べるなら `[[ ]]` を使う。`[ ]` は、実行した時点で `pipestatus` / `PIPESTATUS` を上書きする（この形は検出しない）
+- 自分で `PIPESTATUS` に代入した後の参照
+- シングルクォートや、区切りを引用した heredoc（`<<'EOF'`）で bash に渡すスクリプトの中。引用しない `<<EOF` は zsh が
+  先に展開するので検出する
+- `echo x | tee f` のように、書き込みの成否を見る `tee` の `$?`
+
+コマンドの解析の都合で、次の形は正しく判定できない:
+
+- サブシェルの中で `pipefail` を付けると、サブシェルを出た後のパイプを見逃す。中で `pipefail` を外すと、出た後のパイプに余分に警告する
+- 行末の `|` で折り返したパイプと、末尾を `( )` で囲んだパイプ（`make | (tail -3)`）は見逃す
+- 関数の定義（`f() { make | tail; }`）の直後の `$?` に余分に警告し、関数を呼んだ後の `$?` は見逃す
 
 ### 7. 知らない間のブランチ切り替え後の git 書き込みブロック（branch-drift-guard）
 
