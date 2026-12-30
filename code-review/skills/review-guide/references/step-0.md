@@ -3,7 +3,7 @@
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 ### 0. 入力確定と diff 収集
 
-引数を解析する。**`--base <ref>` の値を `BASE_REF`、`--top N` の値を精読の上限 N（省略時 5）、`--walkthrough` の有無を `WALKTHROUGH`、`--hide-guide` の有無を `HIDE_GUIDE`（1 なら `WALKTHROUGH` も 1 にする）、残りの非オプション引数（PR 番号）を `PR_ARG` に入れる**。`--base` があれば base モード、無ければ PR モードに入る。N は 1〜5 に収める（範囲の外なら近い方の端に寄せ、数でなければ 5 に戻す。寄せたときはレポート冒頭に 1 行で書く）。
+引数を解析する。**`--base <ref>` の値を `BASE_REF`、`--top N` の値を精読の上限 N（省略時 5）、`--walkthrough` の有無を `WALKTHROUGH`、`--hide-guide` の有無を `HIDE_GUIDE`（1 なら `WALKTHROUGH` も 1 にする）、残りの非オプション引数（PR 番号・URL・ブランチ名）を `PR_ARG` に入れる**。「1 件ずつ」のような進め方の指示は `PR_ARG` に入れず、下の `ONE_BY_ONE` で受ける。`--base` があれば base モード、無ければ PR モードに入る。N は 1〜5 に収める（範囲の外なら近い方の端に寄せ、数でなければ 5 に戻す。寄せたときはレポート冒頭に 1 行で書く）。
 
 ```bash
 # PR モード（既定）: PR_ARG（省略時は現ブランチの PR）を解決する。--base 指定時は PR モードに入らない
@@ -38,6 +38,8 @@ fi
 
 **ガイド非表示（`HIDE_GUIDE=1`）**: Step 1〜7 の工程は `WALKTHROUGH=1` の回と同じで、省くのは**表示とターンの区切りだけ**。精読の選抜・スレッドの組み立て・4 項目の執筆・読み順の記録（Step 5）・精読ごとの読解とレビュー観点への答え・修正（Step 6）・締めの判定（Step 7）を 1 つも飛ばさない。表示しない分、利用者が解説で見るはずだったもの（入れた修正の確かめ方と副作用・何で確かめたか・答えの出なかった問い）は締めに集めて出す。各 Step の差分はその Step に書く。
 
-**完了基準**: `diff_file` の実パス・`size_tier`・見出しに使う `## size` の値（`total_files` / `total_added` / `total_deleted` / `core_files` / `core_lines`）・`## files` の分類済みファイル一覧・PR/base モードの別・`WALKTHROUGH` と `HIDE_GUIDE` と `FIX_OK` が確定している。PR モードでは `META` の `baseRefName` と `headRefOid` の実値を控えている（Step 7 の 4. で変異テストの `<ref>` を手元の `HEAD` ではなく PR head から求める。シェル変数は Bash 呼び出し間で消える）。`## size` の `total_files` が 0 なら「変更なし」で終了（呼び出し元のフローの途中なら、そう伝えて同じターンのまま呼び出し元の次の手順へ進む）。
+**1 件ずつ進めるか（`ONE_BY_ONE`）を決める**（GitHub issue #826）: 読み合わせは、聞く問いが無い精読では止まらずに解説を続けて出す（Step 5・6）。利用者が会話か引数で「1 件ずつ」「1 つずつ止まって」のように頼んだ回だけ `ONE_BY_ONE=1` にし、概要の後と精読 1 件ごとに止まる。既定は 0。呼び出し元の質問の選択肢や手順の文にある「1 件ずつ」は、利用者の頼みとして数えない。読み合わせの途中で頼まれたら、そこから 1 にする。`HIDE_GUIDE=1` の回は、頼まれていても 0 のままにする（解説を表示しないので、止まる所が無い）。
+
+**完了基準**: `diff_file` の実パス・`size_tier`・見出しに使う `## size` の値（`total_files` / `total_added` / `total_deleted` / `core_files` / `core_lines`）・`## files` の分類済みファイル一覧・PR/base モードの別・`WALKTHROUGH` / `HIDE_GUIDE` / `ONE_BY_ONE` / `FIX_OK` が確定している。PR モードでは `META` の `baseRefName` と `headRefOid` の実値を控えている（Step 7 の 4. で変異テストの `<ref>` を手元の `HEAD` ではなく PR head から求める。シェル変数は Bash 呼び出し間で消える）。`## size` の `total_files` が 0 なら「変更なし」で終了（呼び出し元のフローの途中なら、そう伝えて同じターンのまま呼び出し元の次の手順へ進む）。
 
 **次は Step 1**（SKILL.md に戻り、その見出しを見る）

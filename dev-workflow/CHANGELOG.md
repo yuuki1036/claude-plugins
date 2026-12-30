@@ -2,6 +2,27 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.56.1] - 2026-12-30
+
+### Changed
+
+- `git-commit-helper` のコミット前の質問で、読み合わせの説明を新しい進み方（精読を続けて解説し、止まるのは判断を聞くときと最後だけ）に合わせた（GitHub issue #826）
+
+### Fixed
+
+- `git-commit-helper` が参照する読み合わせの書式の変更に、SSoT pin を合わせた（GitHub issue #826）
+
+## [1.56.0] - 2026-12-29
+
+### Added
+
+- `pr-creator` の PR 本文の確認を、リポジトリごとに省ける設定を足した。対象は、`~/.config/dev-workflow/pr-approval.json` の `skip_approval_repos` に `owner/name` で並べたリポジトリ。画面や図の欠け・添付・決まりどうしの食い違いなどが無い回だけ、質問を省く（条件の一覧は README の「PR 本文の確認を省く設定」）。省いた回も title と本文は会話に出し、作成後に省いたことを伝える。設定が無ければこれまでどおり聞く。作業中のリポジトリのファイルからは読まない（GitHub issue #824）
+- `pr-creator` の push を hook が止めた回の扱いを足した。案内に従って直した行はコミットしてから push し、コミットが変わったら本文の生成からやり直す（GitHub issue #824）
+
+### Changed
+
+- `git-commit-helper` がコミットの前にレビューを提案する条件で、手順書や規約の動きを変えた修正と、テストを弱めた修正を「レビュー済み」に数えないようにした。self-review が直した分だけの回は、これまでどおり聞かない。弱めていないテストの変更と等価な書き換えだけの回も聞かない（GitHub issue #824）
+
 ## [1.55.0] - 2026-12-29
 
 ### Added

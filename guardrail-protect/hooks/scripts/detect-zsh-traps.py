@@ -21,15 +21,16 @@ stdin にコマンド文字列を、引数に transcript のパス（省略可�
   ことが多く判定できないので対象外
 - `PIPESTATUS` の参照 — zsh では未設定で、空になる（`[[ ${PIPESTATUS[0]} -eq 0 ]]` は常に真）。zsh の配列は
   小文字の `pipestatus` で 1 始まり。算術式の `$` なしの参照と、区切りを引用しない heredoc の中（zsh が先に展開する）も
-  見る。両方に対応した形（1 つのコマンドで `pipestatus` も読む / `ZSH_VERSION`・`BASH_VERSION` を調べる条件の後）と、
-  自分で `PIPESTATUS` に代入した後、シングルクォートや区切りを引用した heredoc で bash に渡すスクリプトの中は
-  対象外（GitHub issue #819）
+  見る。対象外は、両方に対応した形（1 つのコマンドの中で `pipestatus` も読む / どちらのシェルかを調べた分岐の中。
+  範囲は `_ShellBranch`）、自分で `PIPESTATUS` に代入した後、シングルクォートや区切りを引用した heredoc で bash に渡す
+  スクリプトの中（GitHub issue #819）
 - パイプの直後の `$?`（`$status` も同じ） — 最後のコマンドの終了コードになり、前のコマンドの失敗が 0 に見える。bash でも同じだが、
   直し方（`pipestatus`）が zsh で違うのでここで知らせる。対象は末尾が `PASSTHROUGH` のパイプだけで、`grep` や
   `python3` で終わるパイプは、その終了コードを見たいことが多いので外す。`pipefail` を付けた後も対象外（同 #819）。
   パーサが `( )` を捨てるので、次は正しく判定できない: サブシェルの中で `pipefail` を
   付け外しした後の、外のパイプ / `make | (tail)` / 関数の定義（`f() { … }` は本体を
-  その場で実行したと読むので、定義の直後の `$?` に警告し、呼んだ後の `$?` は見逃す）
+  その場で実行したと読むので、定義の直後の `$?` に警告し、呼んだ後の `$?` は見逃す） / `(( a | cat ))`（算術式の `|` を
+  パイプと読む） / 単独の `> f`（`$?` を 0 に戻すが、`( … ) > f` と見分けられない）
 
 **解析できないコマンドは黙る**（ParseError）。推測で当てにいくと、止めてはいけないコマンドを止める。
 """
@@ -76,7 +77,16 @@ PIPESTATUS_RE = re.compile(r"\$\{?[#!]?PIPESTATUS(?![A-Za-z0-9_])")
 ARITH_PIPESTATUS_RE = re.compile(r"(?<![A-Za-z0-9_])PIPESTATUS(?![A-Za-z0-9_])")
 #: `(( … ))` はパーサが語に分けるので、引用なしの語の `PIPESTATUS[` も参照として扱う
 BARE_PIPESTATUS_RE = re.compile(r"(?<![A-Za-z0-9_])PIPESTATUS\[[^\]]*\]?")
-SHELL_VERSION_RE = re.compile(r"\$\{?(?:ZSH|BASH)_VERSION(?![A-Za-z0-9_])")
+#: `(( PIPESTATUS ))` の先頭の語。`PIPESTATUS=` は代入なので外し、`PIPESTATUS==0` は比較として含める
+ARITH_HEAD_RE = re.compile(r"[!~+-]*PIPESTATUS(?![A-Za-z0-9_\[]|=(?!=))")
+ARITH_TEST_OPS = {"-eq", "-ne", "-lt", "-le", "-gt", "-ge"}
+#: どちらのシェルかを調べる展開。`${PIPESTATUS+x}` は、変数があるかで見分ける形
+SHELL_TEST_RE = re.compile(r"\$\{?\+?(?:ZSH_VERSION|BASH_VERSION|BASH_VERSINFO|SHELL)(?![A-Za-z0-9_])"
+                           r"|\$\{\+PIPESTATUS\b|\$\{PIPESTATUS(?:\[[^\]]*\])?:?\+")
+SHELL_VARS = {"ZSH_VERSION", "BASH_VERSION", "BASH_VERSINFO", "PIPESTATUS"}
+#: zsh でだけ真になる条件（`[[ -n $ZSH_VERSION ]]` / `[[ -v ZSH_VERSION ]]` / `(( ${+ZSH_VERSION} ))`）
+ZSH_ONLY_RE = re.compile(r"(?:\[\[?|test) (?:-n \"?\$(?:ZSH_VERSION|\{ZSH_VERSION(?::?-)?\})\"?|-v ZSH_VERSION)(?: \]\]?)?"
+                         r"|\$\{\+ZSH_VERSION\}")
 #: zsh の `$status` は `$?` の別名
 EXIT_STATUS_RE = re.compile(r"\$\{?(?:\?|status(?![A-Za-z0-9_]))")
 #: 直前のコマンドの終了コードをそのまま外へ渡す語
@@ -85,6 +95,10 @@ CLOSERS = {"}", "done", "fi", "esac"}
 TEE_SOURCES = {"echo", "printf", "print", "cat"}
 #: 後ろのコマンドをそのまま実行する前置き
 PREFIXES = {"command", "builtin", "noglob", "env"}
+#: 次の語を値に取る env のオプション
+ENV_VALUE_OPTS = {"-u", "-C", "-S", "--unset", "--chdir"}
+#: 並べ替えずに、整列済みかを終了コードで返す sort のオプション
+SORT_CHECK_RE = re.compile(r"-[bdfgiMhnRrVsuz]*[cC]|--check(?:=.*)?")
 
 
 def _modifier_hits(word):
@@ -195,9 +209,10 @@ def _all_words(cmd):
     return [w for _, w in cmd.assigns] + cmd.words + [r.target for r in cmd.redirs if r.target]
 
 
-def _text_parts(text):
-    """引用なし heredoc の本文や `${…}` の中身から、zsh が展開する部分だけを読む."""
+def _read_text(text):
+    """引用なし heredoc の本文や `${…}` の中身を、zsh が展開する部分と、それを除いた字面に分ける."""
     parser, word = sh.Parser(text), sh.Word()
+    own, pos = [], 0
     try:
         while True:
             m = re.compile(r"[\\$`]").search(text, parser.i)
@@ -206,14 +221,17 @@ def _text_parts(text):
             parser.i = m.start()
             if m.group() == "\\":
                 parser.i += 2
-            elif m.group() == "$":
+                continue
+            if m.group() == "$":
                 parser.parse_dollar(word, quoted=True)  # mutation-ok: quoted を読むのは lit の判定だけで、ここの lit は使わない
             else:
                 parser.i += 1
-                word.parts.append(sh.Part("cmdsub", script=parser.parse_script("`")))
+                word.parts.append(sh.Part("cmdsub", script=parser.parse_script("`"), quoted=True))  # mutation-ok: 同上
+            own.append(text[pos:m.start()])
+            pos = parser.i
     except sh.ParseError:
         pass
-    return word.parts
+    return word.parts, "".join(own) + text[pos:]
 
 
 def _split_parts(parts):
@@ -223,12 +241,13 @@ def _split_parts(parts):
         if part.kind in ("cmdsub", "procsub"):
             scripts.append(part.script or [])
         elif part.kind in ("param", "arith"):
-            own = re.split(r"\$\((?!\()|`", part.text, maxsplit=1)
-            texts.append(own[0])
-            if len(own) > 1:
-                inner_texts, inner_scripts = _split_parts(_text_parts(part.text[2:]))
-                texts += inner_texts
-                scripts += inner_scripts
+            if not re.search(r"\$\((?!\()|`", part.text):
+                texts.append(part.text)
+                continue
+            inner_parts, own = _read_text(part.text[2:])
+            inner_texts, inner_scripts = _split_parts(inner_parts)
+            texts += [part.text[:2] + own] + inner_texts
+            scripts += inner_scripts
     return texts, scripts
 
 
@@ -237,111 +256,225 @@ def _expansions(cmd):
     parts = [p for w in _all_words(cmd) for p in w.parts]
     for redir in cmd.redirs:
         if redir.heredoc is not None and not redir.heredoc.quoted:
-            parts += _text_parts(redir.heredoc.body or "")
+            parts += _read_text(redir.heredoc.body or "")[0]
     return _split_parts(parts)
+
+
+def _after_reserved(cmd):
+    """先頭の予約語（`then`・`do`・`{` など）を除いた語."""
+    words = cmd.words
+    while words and words[0].static() in RESERVED:
+        words = words[1:]
+    return words
+
+
+def _is_assignment(word):
+    return sh.ASSIGN_RE.match(word.raw) is not None
+
+
+def _command_vals(cmd):
+    """予約語・代入・前置き（`env -u X` など）を除いた、実行するコマンドの語の値."""
+    words = _after_reserved(cmd)
+    prefix = None
+    while words:
+        val = words[0].static() or ""
+        if val in PREFIXES:
+            prefix = val
+        elif prefix and val.startswith("-"):
+            if prefix == "env" and val in ENV_VALUE_OPTS:
+                words = words[1:]
+        elif not _is_assignment(words[0]):
+            break
+        words = words[1:]
+    return [w.static() or "" for w in words]
+
+
+def _command_name(cmd):
+    return "".join(_command_vals(cmd)[:1]).rsplit("/", 1)[-1]
+
+
+def _bare_arith_refs(cmd):
+    """`(( PIPESTATUS ))` と `[[ PIPESTATUS -ne 0 ]]` の、`$` も添字も無い参照."""
+    raws = [w.raw for _, w in cmd.assigns] + [w.raw for w in _after_reserved(cmd)]
+    if not raws:
+        return []
+    if ARITH_HEAD_RE.match(raws[0]):
+        return ["PIPESTATUS"]
+    in_arith = raws[0].isdigit() or (raws[0] == "[[" and ARITH_TEST_OPS & set(raws))
+    return ["PIPESTATUS"] if in_arith and "PIPESTATUS" in raws else []
 
 
 def _bash_pipestatus_refs(cmd, texts):
     if any("pipestatus" in t for t in texts):
         return []
-    refs = [t for t in texts if PIPESTATUS_RE.search(t) or (t.startswith("$((") and ARITH_PIPESTATUS_RE.search(t))]
+    refs = [t for t in texts if PIPESTATUS_RE.search(t) or ("$((" in t and ARITH_PIPESTATUS_RE.search(t))]
     for word in _all_words(cmd):
         for part in word.parts:
             if part.kind == "lit" and not part.quoted:
                 refs += BARE_PIPESTATUS_RE.findall(part.text)
-    return refs
-
-
-def _command_name(cmd):
-    vals = [w.static() or "" for w in cmd.words]
-    while vals and (vals[0] in PREFIXES or "=" in vals[0]):
-        vals = vals[1:]
-    return vals[0].rsplit("/", 1)[-1] if vals else ""
+    return refs + _bare_arith_refs(cmd)
 
 
 def _sets_pipestatus(cmd):
-    return any(name == "PIPESTATUS" for name, _ in cmd.assigns) or any(
-        w.raw.startswith("PIPESTATUS=") for w in cmd.words)
+    return any(re.match(r"PIPESTATUS\+?=(?!=)", w.raw) for w in _all_words(cmd))
 
 
-def _tests_shell_version(vals, texts):
+def _tests_shell(cmd, texts):
     """`[[ -n $ZSH_VERSION ]]` のように、どちらのシェルかを調べる条件か."""
-    while vals and vals[0] in RESERVED:
-        vals = vals[1:]
-    return vals[:1] in (["["], ["[["], ["test"], ["case"]) and any(SHELL_VERSION_RE.search(t) for t in texts)
+    words = _after_reserved(cmd)
+    if not words:
+        return False
+    if words[0].static() not in ("[", "[[", "test", "case"):
+        return SHELL_TEST_RE.match(words[0].raw) is not None     # `(( ${+ZSH_VERSION} ))` の中身
+    return (any(SHELL_TEST_RE.search(t) for t in texts)
+            or any(p.raw == "-v" and w.raw in SHELL_VARS for p, w in zip(words, words[1:])))
 
 
-def _pipefail_after(vals, current):
+class _ShellBranch:
+    """どちらのシェルかを調べた後の、`PIPESTATUS` を読んでよい範囲を追う.
+
+    `if` / `case` で調べたら、その `fi` / `esac` まで。`[[ … ]] && a || b` の形なら、続く 2 コマンド（パイプと `{ }` は
+    まとめて 1 つ）まで。パーサが `&&` と `;` を区別しないので、2 つ目が `;` の後でも読んでよいとみなす。
+    """
+
+    def __init__(self):
+        self.depth = 0             # `if` / `case` の深さ
+        self.in_condition = False  # `if` / `elif` から `then` まで
+        self.tested_at = None      # シェルを調べた `if` / `case` の深さ
+        self.zsh_side = False      # zsh でだけ通る側にいる
+        self.left = 0              # `[[ … ]] &&` の後ろの、残りのコマンド数
+        self.braces = 0
+        self.readable = False
+
+    def step(self, cmd, texts):
+        """`cmd` の中で `PIPESTATUS` を読んでよいか."""
+        vals = [w.static() for w in cmd.words]
+        opener = next((v for v in vals if v not in RESERVED - {"if"}), None)
+        first = vals[0] if vals else None
+        if opener in ("if", "case"):
+            self.depth += 1
+            self.in_condition = opener == "if"
+        elif first == "elif":
+            self.in_condition = True
+        elif first == "then":
+            self.in_condition = False
+        elif first in ("fi", "esac"):
+            self.depth -= 1
+            if self.tested_at is not None and self.depth < self.tested_at:
+                self.tested_at = None
+        if first in ("else", "elif") and self.depth == self.tested_at:
+            self.zsh_side = False
+        if self.tested_at is not None:
+            return not self.zsh_side
+        if _tests_shell(cmd, texts):
+            self.zsh_side = "!" not in vals and ZSH_ONLY_RE.fullmatch(
+                " ".join(w.raw for w in _after_reserved(cmd))) is not None
+            if self.in_condition or opener == "case":
+                self.tested_at = self.depth
+            else:
+                self.left = 2
+            return True
+        if cmd.piped:
+            return self.readable
+        self.readable = self.left > 0 and not (self.zsh_side and self.left == 2)
+        self.braces += (first == "{") - (first == "}")
+        if self.left and self.braces <= 0:
+            self.left -= 1
+        return self.readable
+
+
+def _pipefail_after(cmd, current):
     """このコマンドを実行した後に pipefail が有効か（`set -o` / `setopt` の付け外しだけを追う）."""
-    while vals and vals[0] in RESERVED:
-        vals = vals[1:]
+    vals = _command_vals(cmd)
     if not vals or vals[0] not in ("set", "setopt", "unsetopt"):
         return current
     for prev, v in zip(vals, vals[1:]):
-        joined = re.match(r"([-+])[A-Za-z]*?o(.+)$", v or "")     # `-opipefail`
+        joined = re.match(r"([-+])[A-Za-z]*?o(.+)$", v)     # `-opipefail`
         prev, v = joined.groups() if joined else (prev, v)
-        name = (v or "").replace("_", "").lower()
+        name = v.replace("_", "").lower()
         if name in ("pipefail", "nopipefail"):
-            turned_on = vals[0] != "unsetopt" and not (prev or "").startswith("+")
+            turned_on = vals[0] != "unsetopt" and not prev.startswith("+")
             return turned_on == (name == "pipefail")
     return current
 
 
+def _pipe_stages(cmd):
+    """`cmd` で終わるパイプの、先頭からのコマンドの並び."""
+    stages = [cmd]
+    while stages[0].piped:
+        stages.insert(0, stages[0].prev)
+    return stages
+
+
 def _masking_tail(cmd, pipefail):
-    """`cmd` がパイプの前段の失敗を隠す末尾なら、そのコマンド名."""
+    """`cmd` がパイプの前段の失敗を隠す末尾なら、そのコマンド名とパイプの段数."""
     name = _command_name(cmd)
     if not cmd.piped or pipefail or name not in PASSTHROUGH:
         return None
-    if name == "tee" and not cmd.prev.piped and _command_name(cmd.prev) in TEE_SOURCES:
+    if name == "sort" and any(SORT_CHECK_RE.fullmatch(v) for v in _command_vals(cmd)):
         return None
-    return name
+    stages = _pipe_stages(cmd)
+    if name == "tee" and len(stages) == 2 and _command_name(stages[0]) in TEE_SOURCES:
+        return None
+    # `case` の選択肢（`case $1 in head|tail)` / `head|tail)`）も、パーサはパイプとして返す
+    if _command_name(stages[0]) == "case" or (
+            _command_name(stages[0]) in PASSTHROUGH and all(len(c.words) == 1 and not c.redirs for c in stages)):
+        return None
+    return name, len(stages)
+
+
+def _pipe_status_fix(name, stages):
+    if name == "tee":     # tee の失敗（書き込めない）は `pipestatus` の前の段では見えない
+        return "先に `set -o pipefail` を付ける"
+    fix = "先に `set -o pipefail` を付けるか、パイプのすぐ後（`if`・`( )`・`{ }`・`$( )` を出る前）に "
+    if stages > 2:
+        fix += "`$pipestatus` の全部の段か、失敗を見たい段の番号（1 始まり）の `${pipestatus[N]}` を読む"
+    else:
+        fix += "`${pipestatus[1]}`（1 始まり）を読む"
+    if name == "head":
+        fix += "。head が先に閉じると前のコマンドは 141（SIGPIPE）で終わるので、141 は失敗に数えない"
+    return fix
 
 
 def _check_pipe_status(cmds, out, pipefail=False, masking=None, readable=False):
     """`PIPESTATUS` の参照と、パイプの直後の `$?` を探す（コマンドの並びを見るので `_check_command` と分ける）.
 
-    `masking` は、いまの `$?` が前段の失敗を隠すパイプの値なら、その末尾のコマンド名。`cmds` の最後まで
-    進めた時点の `masking` を返す。`readable` は、いまの `PIPESTATUS` の参照が正しく読めるか（シェルを調べた後か、
-    自分で代入した後）。
+    `masking` は、いまの `$?` が前段の失敗を隠すパイプの値なら、その末尾のコマンド名と段数。戻り値は `cmds` を読み終えた時点の
+    `masking`。`readable` は、いまの `PIPESTATUS` の参照が正しく読めるか（シェルを調べた後か、自分で代入した後）。
     """
-    depth, version_depth = 0, None     # `if` / `case` の深さと、シェルを調べた深さ
+    branch = _ShellBranch()
+    before_array = None     # `rcs=(` の前の `masking`
     for cmd in cmds:
         texts, scripts = _expansions(cmd)
         vals = [w.static() for w in cmd.words]
-        opener = next((v for v in vals if v not in RESERVED - {"if"}), None)
-        if opener in ("if", "case"):
-            depth += 1
-        elif vals[:1] in (["fi"], ["esac"]):
-            depth -= 1
-            if version_depth is not None and depth < version_depth:
-                version_depth = None
-        if version_depth is None and _tests_shell_version(vals, texts):
-            version_depth = depth
-        refs = [] if readable or version_depth is not None else _bash_pipestatus_refs(cmd, texts)
-        readable = readable or _sets_pipestatus(cmd)
-        for ref in refs:
+        readable_here = branch.step(cmd, texts) or readable
+        for ref in [] if readable_here else _bash_pipestatus_refs(cmd, texts):
             out.append("bash-pipestatus\t%s — zsh に PIPESTATUS は無く、空になる。`${pipestatus[1]}`（1 始まり）を使う。"
-                       "bash に渡す文字列の中なら、シングルクォートで囲む" % " ".join(ref.split()))
+                       "bash に渡す文字列の中なら、シングルクォートで囲む（heredoc なら区切りを `<<'EOF'` と引用する）"
+                       % " ".join(ref.split()))
+        readable = readable or _sets_pipestatus(cmd)
         # `else` / `elif` の後ろの `$?` は、直前に並ぶコマンドではなく条件の終了コード
         if vals[:1] in (["else"], ["elif"]):
             masking = None
+        # `rcs=($?)` はパーサが `(` で切るので、`$?` が次のコマンドの先頭に来る
+        if before_array and cmd.words and EXIT_STATUS_RE.match(cmd.words[0].raw.lstrip('"')):
+            masking = before_array
+        before_array = None
         if (masking and any(EXIT_STATUS_RE.search(t) for t in texts)
                 and not any("pipestatus" in t.lower() for t in texts)):
-            # tee の失敗（書き込めない）は `pipestatus[1]` では見えない
-            fix = "先に `set -o pipefail` を付ける" if masking == "tee" else (
-                "先に `set -o pipefail` を付けるか、パイプのすぐ後（`( )`・`{ }`・`$( )` を出る前）に "
-                "`${pipestatus[1]}`（1 始まり）を読む")
-            if masking == "head":
-                fix += "。head が先に閉じると前のコマンドは 141（SIGPIPE）で終わるので、141 は失敗と数えない"
             out.append("pipe-status\tパイプの直後の `$?` は %s の終了コードで、前のコマンドが失敗しても 0 になる。%s"
-                       % (masking, fix))
+                       % (masking[0], _pipe_status_fix(*masking)))
         assigned = None
         for script in scripts:
-            assigned = _check_pipe_status(script, out, pipefail, masking, readable or version_depth is not None)
-        pipefail = _pipefail_after(vals, pipefail)
+            assigned = _check_pipe_status(script, out, pipefail, masking, readable_here)
+            if len(script) == 1 and not (script[0].words or script[0].assigns):
+                assigned = None     # `$(<f)` はファイルを読むだけで、前の `$?` を引き継がない
+        pipefail = _pipefail_after(cmd, pipefail)
         if cmd.assigns and not cmd.simple_words():
+            if cmd.assigns[-1][1].array:
+                before_array = masking
             masking = assigned     # 代入だけのコマンドの `$?` は、最後のコマンド置換の値
-        elif not all(v in RESERVED | CLOSERS for v in vals):     # `( … ) > log` の後ろは語の無いコマンドになる
+        elif not all(v in RESERVED | CLOSERS for v in vals):     # 語の無いコマンド（`( … ) > log` の `> log`）は `$?` を変えない
             masking = _masking_tail(cmd, pipefail)
     return masking
 

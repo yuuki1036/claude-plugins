@@ -14,8 +14,10 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。1.5 の締めの分岐（`次の一手:` の値・`変異テスト: 提案する` の扱い）は code-review の review-guide-format.md「回し直すかの判断」「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。正本が変わったら 1.5 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @977b3a36 -->
+<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @675a4dde -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
+<!-- 正本依存（SSoT pin）。1.5 の選択肢の説明（読み合わせの進み方）は code-review の review-guide-format.md「精読の解説」を要約したもの -->
+<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
 
 # Git Commit Helper
 
@@ -49,7 +51,7 @@ issue-workflow の軽量フローと feature-dev は、コミットの前に sel
 **聞かない回**（どれか 1 つに当たれば 2. へ進む）:
 - 使える skill に `code-review:self-review` が無い（code-review が無効か未導入）
 - 呼び出し元のフロー（issue-workflow の軽量フロー・feature-dev）の中で、利用者が今回の変更に self-review を回さないと決めた
-- このセッションで、今回コミットする変更に self-review か読み合わせ（review-guide の締め）を回した（その後に入った変更が文書・コメントの修正とテストの追加だけなら、回したに数える。フローは doc-sync・doc-checks の修正と、変異テストの後に足すテストを self-review に通さない設計）
+- このセッションで、今回コミットする変更に self-review か読み合わせ（review-guide の締め）を回した（self-review の Step 7 で直した分は、その後に入った変更に数えない。見直すかは push の前に直した中身で決めるので、ここでは聞かない。push の前の見直しで直した分と、見直しの上限に達した回も同じ / GitHub issue #824。その後に入った変更が、説明の文書・手順書の言い回し・コメントの修正、テストの追加や変更、等価な書き換えだけなら、回したものとして数える。手順書（SKILL.md・references など）の動きや規約の規則を変えた修正と、テストを弱めた修正があれば数えない。フローは doc-sync・doc-checks の修正と、変異テストの後に足すテストを self-review に通さない設計）
 - 変更が版番号・CHANGELOG・lock ファイルなどの機械的な更新だけ
 - 利用者がこの依頼で「レビューは要らない」「このままコミット」と言っている
 
@@ -58,7 +60,7 @@ issue-workflow の軽量フローと feature-dev は、コミットの前に sel
 それ以外は `AskUserQuestion` で 1 問だけ聞く:
 - question: "コミットの前に self-review と読み合わせ（review-guide）を通しますか？"
 - header: "コミット前"
-- options: "self-review → 読み合わせ (Recommended)"（self-review で指摘を直した後、精読を 1 件ずつ読み合わせて直せるものを直す）/ "self-review だけ"（読み合わせは省く）/ "このままコミット"
+- options: "self-review → 読み合わせ (Recommended)"（self-review で指摘を直した後、精読を続けて読み合わせ、直せるものを直す。止まるのは判断を聞くときと最後だけ）/ "self-review だけ"（読み合わせは省く）/ "このままコミット"
 
 無操作の自動続行（`askUserQuestionTimeout`）の回答は選ばれたものとみなさない。通常のメッセージで同じ 3 つを並べて聞き直し、ターンを終える。
 

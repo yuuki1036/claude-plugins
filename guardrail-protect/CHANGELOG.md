@@ -2,7 +2,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [0.12.3] - 2026-12-31
+## [0.12.4] - 2026-12-31
 
 ### Fixed
 
@@ -31,6 +31,19 @@
     `env -u` / `env -i` / `unset` / `export -n` で外した後も、外す前の値で判定していた。
     `bash -c` の中では、export していない変数を親のシェルの値で読んでいた
 - **zsh-trap-guard: 行末の `|` で折り返したパイプの直後の `$?` を見逃していた**
+
+## [0.12.1] - 2026-12-30
+
+### Fixed
+
+- **zsh-trap-guard: パイプの終了コードの規則の見逃しと余分な警告を直した**（GitHub issue #819）
+  - 3 段以上のパイプの直後の `$?` に `${pipestatus[1]}` を案内していた。途中の段の失敗を見落とすので、`$pipestatus` の全部の段か、見たい段の番号を読む案内にした
+  - 見逃していた形を検出する: `then`・`do`・`{` の後ろの `out=$(make | tail); rc=$?`、`rcs+=($?)`、`make | { tail; }`、`env -u X` の付いた末尾、
+    `(( PIPESTATUS ))`・`[[ PIPESTATUS -ne 0 ]]`、算術式の中のコマンド置換の後ろにある `PIPESTATUS[0]`
+  - どちらのシェルかを一度調べると、`if` / `case` の外でもそれ以降の `PIPESTATUS` をすべて通していた。調べた分岐の中だけに絞り、zsh でだけ通る側は止める
+  - 余分に止めたり警告したりしていた形を外す: `[[ -v BASH_VERSION ]]`・`(( ${+ZSH_VERSION} ))`・`$BASH_VERSINFO`・`$SHELL` でシェルを調べる形、`do`・`then` の後ろの
+    `echo x | tee f`、`builtin set -o pipefail`、`sort -c`、`case` の選択肢の `head|tail)`、`x=$(<f)` の後の `$?`
+  - README が両方のシェルに対応する書き方として `[[ ]]` での分岐を勧めていた。bash 3.2 では `[[ ]]` も `PIPESTATUS` を上書きするので、1 つの代入で両方を読む形と `case` に直した
 
 ## [0.12.0] - 2026-12-29
 
