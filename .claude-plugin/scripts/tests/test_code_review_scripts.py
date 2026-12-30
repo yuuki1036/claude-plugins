@@ -3299,7 +3299,7 @@ class ReviewedTreePublishTest(ScriptTestBase):
 class SelfReviewRecordTest(ScriptTestBase):
     """publish が self-review の回だけ、作業ツリーの git dir に帯の記録を書く（GitHub issue #574）.
 
-    code-review の mod（review-state）はこの記録の tree と今の作業ツリーを比べて「済み / 変更後は未実施」を出す。
+    code-review の mod（review-state）はこの記録の tree と今の作業ツリーを比べて「今の変更まで見ている / 後で変更がある」を出す。
     記録を誤ると帯が嘘をつく（別ブランチ・PR レビュー・dry-run の回を「済み」と出す）ので、書かない側を厚く見る。
     """
 

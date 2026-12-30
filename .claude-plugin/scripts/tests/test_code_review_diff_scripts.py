@@ -3619,7 +3619,7 @@ class GuideOrderTest(DiffBaseFixture):
                          "ガイドを作り直したら、前の読み合わせは残さない")
 
     def test_close_keeps_a_tree_that_matches_after_new_files_are_added(self):
-        """読み合わせで作ったファイルを git add・commit しただけで、帯が「変更後は未実施」にならない."""
+        """読み合わせで作ったファイルを git add・commit しただけで、帯が「後で変更がある」にならない."""
         self.record("--diff-base", "main", "--base", "main", "--read", "mine.txt")
         (self.root / "new.test").write_text("1\n")
         w = self.close()["walkthrough"]
