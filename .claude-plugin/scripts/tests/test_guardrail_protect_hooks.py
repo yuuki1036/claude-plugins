@@ -1015,8 +1015,8 @@ class ZshTrapGuardTest(HookTestCase):
 
     # --- パイプの終了コード（GitHub issue #819） ---
     def test_blocks_the_bash_pipestatus_array(self):
-        """`echo` を含まない形の多くは、事前フィルタの PIPESTATUS でしか検出器に届かない."""
-        for cmd in ('make | tail -3; printf "%s" "${PIPESTATUS[0]}"', "make | tee log; exit ${PIPESTATUS[0]}",
+        for cmd in (# `echo` も、パイプの後の `$?` も無いので、事前フィルタの PIPESTATUS でしか検出器に届かない
+                    'make | tail -3; printf "%s" "${PIPESTATUS[0]}"', "make | tee log; exit ${PIPESTATUS[0]}",
                     "make | tail; [[ ${PIPESTATUS[0]} -eq 0 ]]", "a | b; x=$PIPESTATUS", "a | b; n=${#PIPESTATUS[@]}",
                     "set -o pipefail; a | b; rc=${PIPESTATUS[0]}", "v=$(a | b; printf %s ${PIPESTATUS[0]})",
                     # 算術式と入れ子の展開
@@ -1029,9 +1029,26 @@ class ZshTrapGuardTest(HookTestCase):
                     "make | tail; printf %s ${PIPESTATUS[0]} # $ZSH_VERSION",
                     "a | b; printf %s ${PIPESTATUS[0]}; cat > x.sh <<'E'\necho $BASH_VERSION\nE",
                     "if [[ -n $ZSH_VERSION ]]; then if a; then b; fi; fi; a | b; rc=${PIPESTATUS[0]}",
-                    "a | b; rc=${PIPESTATUS[0]}; PIPESTATUS=(1)"):
+                    "a | b; rc=${PIPESTATUS[0]}; PIPESTATUS=(1)",
+                    # 添字も `$` も無い参照
+                    "a | b; (( PIPESTATUS )) && c", "a | b; if (( !PIPESTATUS )); then c; fi", "a | b; (( PIPESTATUS==0 )) && c",
+                    "a | b; (( 0 == PIPESTATUS )) && c", "a | b; [[ PIPESTATUS -ne 0 ]] && c",
+                    # 算術式の中のコマンド置換の後ろと、`${…}` の中の算術式
+                    "a | b; rc=$(( $(c) + PIPESTATUS[0] ))", "a | b; rc=${y:-$((PIPESTATUS[0]))}",
+                    # シェルを調べた範囲を出た後
+                    '[ -n "$ZSH_VERSION" ] && setopt x; c | tail; d; printf %s ${PIPESTATUS[0]}',
+                    '[[ -n $BASH_VERSION ]] && { a; b; } || c; a | b; rc=${PIPESTATUS[0]}',
+                    "if [[ -n $BASH_VERSION ]]; then a; fi; a | b; rc=${PIPESTATUS[0]}",
+                    # zsh でだけ通る側
+                    "if [[ -n $ZSH_VERSION ]]; then a | b; rc=${PIPESTATUS[0]}; fi",
+                    "if [ -v ZSH_VERSION ]; then a | b; rc=${PIPESTATUS[0]}; fi",
+                    '[ -n "${ZSH_VERSION:-}" ] && rc=${PIPESTATUS[0]}', "(( ${+ZSH_VERSION} )) && rc=${PIPESTATUS[0]}",
+                    "[[ -n $ZSH_VERSION ]] && { a | b; rc=${PIPESTATUS[0]}; }"):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.run_cmd(cmd), "${pipestatus[1]}")
+
+    def test_the_block_says_how_to_quote_a_heredoc(self):
+        self.assertBlocked(self.run_cmd("bash <<EOF\na | b; printf %s ${PIPESTATUS[0]}\nEOF"), "<<'EOF'")
 
     def test_a_nested_reference_is_listed_once(self):
         res = self.run_cmd("a | b; rc=${x:-${PIPESTATUS[0]}}")
@@ -1039,7 +1056,7 @@ class ZshTrapGuardTest(HookTestCase):
 
     def test_exit_status_after_a_formatting_pipe_only_warns(self):
         for cmd in ('make | tail -3; echo "rc=$?"', "make 2>&1 | head; rc=$?", "make |& cut -c1-9; exit ${?}",
-                    "make | tail -3\nprintf %s $?", "a | b | /usr/bin/sed s/x/y/; [ $? -eq 0 ]",
+                    "make | tail -3\nprintf %s $?", "b | /usr/bin/sed s/x/y/; [ $? -eq 0 ]",
                     "make | tail || printf %s $?", "(make | tail); x=$(( $? + 1 ))",
                     "v=$(make | tail; printf %s $?)", "if make | tail; then printf %s $?; fi",
                     "set +o pipefail; make | tail; rc=$?",
@@ -1047,14 +1064,21 @@ class ZshTrapGuardTest(HookTestCase):
                     "setopt pipefail; unsetopt pipefail; make | tail; rc=$?",
                     "grep pipefail f; make | tail; rc=$?",
                     "set -o pipefail; setopt no_pipe_fail; make | tail; rc=$?",
-                    # `$?` を外へ渡す形
+                    # パイプと `$?` の間に、囲みや置換の境目がある形
                     "out=$(make | tail); rc=$?", "{ make | tail; }; rc=$?",
                     "for f in a; do make | tail; done; printf %s $?", "if a; then make | tail; fi; rc=$?",
                     "make | tail; v=$(printf %s $?)", "make | tail\ncat <<EOF\nrc=$?\nEOF",
                     "make | tail; if (( $? )); then a; fi", "make | tail; if ! (( $? )); then a; fi",
                     "(make | tail) 2>&1; rc=$?", "(make | tail) > log; rc=$?",
+                    "for f in a; do out=$(make | tail); rc=$?; done", "{ out=$(make | tail); rc=$?; }",
+                    "if a; then x=1 out=$(make | tail); rc=$?; fi", "make | { tail; }; rc=$?",
+                    # 配列への代入
+                    "make | tail; rcs+=($?)", 'make | tail; rcs=("$?")', "for f in a; do make | tail; rcs+=($?); done",
+                    # `$?` の別の書き方
                     "make | tail; rc=$status", "make | tail; rc=${status}", "make | tail; rc=${?:-0}",
-                    "make | command tail; rc=$?", "make | env LC_ALL=C sort; rc=$?",
+                    # 前置きの付いた末尾
+                    "make | command tail; rc=$?", "make | env LC_ALL=C sort; rc=$?", "make | env -u X -i sort; rc=$?",
+                    "make | command -p tail; rc=$?", "make | sort -t c -k 1; rc=$?",
                     # heredoc の本文と `${…}` の中のコマンド置換
                     "cat <<EOF\n$(make | tail; printf %s $?)\nEOF", "cat <<EOF\n`make | tail; printf %s $?`\nEOF",
                     "x=${y:-$(make | tail; printf %s $?)}"):
@@ -1071,6 +1095,17 @@ class ZshTrapGuardTest(HookTestCase):
                 res = self.run_cmd(cmd)
                 self.assertFired(res, "set -o pipefail")
                 self.assertNotIn("pipestatus[1]", res.stdout)
+
+    def test_the_warning_for_a_longer_pipe_does_not_offer_the_first_stage(self):
+        """3 段以上では、`pipestatus[1]` に直すと途中の段の失敗を見落とす."""
+        for cmd in ("printf x | node hook.js | tail -3; rc=$?", "for f in a; do a | b | c | cut -c1; rc=$?; done"):
+            with self.subTest(cmd=cmd):
+                res = self.run_cmd(cmd)
+                self.assertFired(res, "$pipestatus")
+                self.assertNotIn("pipestatus[1]", res.stdout)
+
+    def test_the_warning_says_to_read_before_leaving_a_compound_command(self):
+        self.assertFired(self.run_cmd("if a; then make | tail; fi; rc=$?"), "`if`・")
 
     def test_the_warning_for_head_explains_sigpipe(self):
         self.assertFired(self.run_cmd("git log | head -3; rc=$?"), "141")
@@ -1095,31 +1130,53 @@ class ZshTrapGuardTest(HookTestCase):
                     "{ set -o pipefail; make | tail; rc=$?; }", "if a; then set -o pipefail; make | tail; rc=$?; fi",
                     "out=$(set -o pipefail; make | tail); rc=$?", "unsetopt no_pipefail; make | tail; rc=$?",
                     "set -opipefail; make | tail; rc=$?", "set -euopipefail; make | tail; rc=$?",
+                    "builtin set -o pipefail; make | tail; rc=$?", "command set -o pipefail; make | tail; rc=$?",
                     # 末尾の終了コードを見たい形
                     "printf x | grep -q x; echo $?", "echo '{}' | bash hook.sh; echo $?", "a | python3 t.py; rc=$?",
                     "a | $CMD; echo $?", "a | while read -r l; do b; done; echo $?",
                     # `$?` の直前がパイプではない
                     "make; echo $?", "a | tail; make; echo $?", "tail f; echo $? | cat", "a | tail; echo ok",
                     "a | tail; x=1; echo $?", "x=$(a | tail) make; echo $?", "out=$(a | tail; b); echo $?",
+                    "a | tail; x=$(<f); echo $?", "a | tail; x=; echo $?", "a | tail; rcs=(1); echo $?",
+                    # `case` の選択肢の `|`
+                    "case $1 in head|tail) echo $? ;; esac", "case $1 in a) b ;; head|tail) echo $? ;; esac",
+                    # 整列済みかを返す sort
+                    "a | sort -c; echo $?", "a | sort -rC; echo $?", "a | sort --check=quiet; echo $?",
                     # 書き込みの成否を見る tee
                     "echo x | tee f; echo $?", "cat <<'EOF' | tee f\nx\nEOF\necho $?",
+                    "for f in a; do echo x | tee f; echo $?; done", "time echo x | tee f; echo $?",
+                    # 条件の終了コード
                     "if a; then b | tail; else echo $?; fi", "if a; then b | tail; elif [ $? = 2 ]; then c; fi",
                     # zsh の書き方と、両対応の書き方
                     "make | tail; echo ${pipestatus[1]}", 'make | tail; echo "$? ${pipestatus[1]}"',
                     'make | tail; echo "${pipestatus[1]:-${PIPESTATUS[0]}}"',
                     'make | tail; echo "${PIPESTATUS[0]:-${pipestatus[1]}}"', "echo $PIPESTATUS_FILE",
                     'make | tail; echo "${PIPESTATUS[0]}${pipestatus[1]}"',
+                    "a | b; case $ZSH_VERSION in ?*) rc=${pipestatus[1]} ;; *) rc=${PIPESTATUS[0]} ;; esac",
+                    # シェルを調べた範囲（パイプの後の `[[ ]]` は bash で値を上書きするが、検出しない）
                     'a | b; if [[ -n $ZSH_VERSION ]]; then rc=${pipestatus[1]}; else rc=${PIPESTATUS[0]}; fi',
                     'a | b; [[ -n $BASH_VERSION ]] && rc=${PIPESTATUS[0]}',
+                    'a | b; [[ -n $ZSH_VERSION ]] && rc=${pipestatus[1]} || rc=${PIPESTATUS[0]}',
+                    '[[ -n $BASH_VERSION ]] && { a | b; rc=${PIPESTATUS[0]}; }',
+                    '[[ -n $ZSH_VERSION ]] && a | b || printf x | c ${PIPESTATUS[0]}',
+                    "if [[ -v BASH_VERSION ]]; then a | b; rc=${PIPESTATUS[0]}; fi",
+                    "if (( ${+ZSH_VERSION} )); then a; else rc=${PIPESTATUS[0]}; fi",
+                    "if ! [[ -n $ZSH_VERSION ]]; then rc=${PIPESTATUS[0]}; fi",
+                    "if [ -n \"$BASH_VERSINFO\" ]; then rc=${PIPESTATUS[0]}; fi",
+                    "if [[ $SHELL == *zsh ]]; then a; else rc=${PIPESTATUS[0]}; fi",
+                    "if a && [[ -z $ZSH_VERSION ]]; then rc=${PIPESTATUS[0]}; fi",
+                    "a | b; [[ -n ${PIPESTATUS+x} ]] && rc=${PIPESTATUS[0]}",
                     'if [[ -n $BASH_VERSION ]]; then if a; then b; fi; a | b; rc=${PIPESTATUS[0]}; fi',
                     "case $BASH_VERSION in ?*) a | b; rc=${PIPESTATUS[0]} ;; esac",
                     # 自分で代入してから読む
                     "a | b; PIPESTATUS=(${pipestatus[@]}); rc=${PIPESTATUS[1]}",
+                    "if a; then PIPESTATUS=(0); rc=${PIPESTATUS[1]}; fi",
                     # 置換の中の `$?` は、その中の直前のコマンドの値
                     "a | tail; x=${y:-$(b; printf %s $?)}", "a | tail\ncat <<EOF\n$(b; printf %s $?)\nEOF",
+                    # 参照ではない文字列
                     "grep 'PIPESTATUS[0]' f", "cat <<EOF\n\\${PIPESTATUS[0]} PIPESTATUS[0]\nEOF",
                     # bash に渡すスクリプトと、ただの文字列
-                    "bash -c 'a | tail; echo ${PIPESTATUS[0]} $?'", "echo 'PIPESTATUS'; grep PIPESTATUS f",
+                    "bash -c 'a | tail; echo ${PIPESTATUS[0]} $?'", "echo 'PIPESTATUS'; grep PIPESTATUS f; [[ PIPESTATUS == x ]]",
                     "bash <<'EOF'\na | tail; echo ${PIPESTATUS[0]} $?\nEOF",
                     "cat > x.sh <<'EOF'\na | tail\necho $?\nEOF"):
             with self.subTest(cmd=cmd):
