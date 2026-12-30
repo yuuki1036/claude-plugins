@@ -45,7 +45,7 @@ export type ReviewProgress = {
   isReported: boolean
 }
 
-/** 記録と今の作業ツリーを比べた結果: 済み / 変更後は未実施 / その後にコミットあり（tree を作れなかった review-guide の記録）/ 照合できない */
+/** 記録と今の作業ツリーを比べた結果: 済み / 後で変更がある / 後でコミットがある（tree を作れなかった review-guide の記録）/ 照合できない */
 export type ReviewCheck = 'fresh' | 'changed' | 'committed' | 'unknown'
 
 /** review-guide の読み合わせで入れた変更（読み順を記録した時点から締めまでの差分） */
@@ -53,7 +53,7 @@ export type Walkthrough = { files: number; added: number; deleted: number }
 
 /** 今の変更に対して self-review と review-guide を済ませたか（hooks/review-state.tsx が帯に出す） */
 export type ReviewState = {
-  /** このブランチの記録が無ければ null（帯では「未」） */
+  /** このブランチの記録が無ければ null（信号は「まだ」） */
   self: ReviewCheck | null
   guide: ReviewCheck | null
   /** このブランチで self-review を回した回数。記録が無い・回数を持たない古い記録なら null */
@@ -71,6 +71,7 @@ declare module 'claude-code' {
       progressHidden: boolean
       reviewState: ReviewState | null
       reviewStateHidden: boolean
+      reviewStateOpen: boolean
     }
   }
 }

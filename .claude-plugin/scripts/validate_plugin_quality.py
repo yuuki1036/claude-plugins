@@ -14,7 +14,7 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
     **無言で対象ゼロ**になる（hook は配布されたまま検査だけ消える / issue #176）.
   - safe-hook.sh 同期: 各プラグインの replica が canonical と byte-identical か
   - byte-replica 同期: プラグイン間で丸ごと複製しているファイル（grill-protocol.md /
-    plugin-enabled.sh / doc_locate.py / guide-display.py）が正本と byte-identical か. grill-protocol.md の複製は「byte-identical 複製」と宣言していたのに検査が無く, 正本にだけ
+    plugin-enabled.sh / doc_locate.py / guide-display.py / status-signal.tsx）が正本と byte-identical か. grill-protocol.md の複製は「byte-identical 複製」と宣言していたのに検査が無く, 正本にだけ
     #233 の節（14 行）が入ったまま複製が古くなっていた. 言い換えの消費サイトは SSoT pin が担う
   - routing-axes 同期: spec ルーティング 3 軸コアの delimiter 区間が正本と一致するか（dedent 比較）
   - backend-detect 同期: issue-workflow の Phase 0（backend 検出）区間が正本と一致するか（dedent 比較・区間を持つ SKILL.md を走査）
@@ -207,6 +207,11 @@ BYTE_REPLICAS = {
     ROOT / ".claude-plugin" / "lib" / "doc_locate.py": [
         ROOT / "code-review" / "scripts" / "lib" / "doc_locate.py",
         ROOT / "issue-workflow" / "scripts" / "lib" / "doc_locate.py",
+    ],
+    # 工程ごとの信号の描き方（GitHub issue #831）. status-row が 1 本につなぐときと, code-review が記録の無い行を取り除くときに, 互いの行の key を読む
+    ROOT / ".claude-plugin" / "lib" / "status-signal.tsx": [
+        ROOT / "code-review" / "hooks" / "status-signal.tsx",
+        ROOT / "dev-workflow" / "hooks" / "status-signal.tsx",
     ],
 }
 

@@ -1,4 +1,4 @@
-// review-state: 今の変更に対して self-review と review-guide を済ませたかを、プロンプトの上の帯に出す mod
+// review-state: 今の変更に対して self-review と review-guide を済ませたかを、プロンプトの上の帯に信号で出す mod
 //
 // review-progress はレビューの実行中しか帯を出さず、publish で消すので、済ませたことが帯に残らなかった
 // （GitHub issue #574）。記録は作業ツリーごとの git dir にある 2 つのファイル（self-review は
@@ -13,15 +13,16 @@ import type { EngineInterface, On } from 'claude-code'
 
 import type { ReviewCheck, ReviewState } from '../types'
 import { agentFinished } from './review-progress'
-import { parseGuideRecord, parseSelfRecord, reviewParts, treeCheck } from './review-state-lib'
-import type { BandPart, CheckRecord } from './review-state-lib'
+import { parseGuideRecord, parseSelfRecord, reviewSignals, treeCheck } from './review-state-lib'
+import type { CheckRecord } from './review-state-lib'
+import { readSignalRow, signalRow } from './status-signal'
 
 const state = atom({ plugin: 'code-review', key: 'reviewState' } as const, null)
 const isHidden = atom({ plugin: 'code-review', key: 'reviewStateHidden' } as const, false)
+const isOpen = atom({ plugin: 'code-review', key: 'reviewStateOpen' } as const, false)
 /** review-progress の帯の値（同じ key なので同じ値を指す。import した atom は update に渡せない） */
 const progress = atom({ plugin: 'code-review', key: 'progress' } as const, null)
-
-const MARK_COLOR = { '✓': 'success', '⚠': 'warning', '○': 'inactive' } as const satisfies Record<BandPart['mark'], string>
+const isProgressHidden = atom({ plugin: 'code-review', key: 'progressHidden' } as const, false)
 
 /** 比べる git は index のロックを取らない（利用者や Claude の git 操作とぶつけない） */
 async function git($: EngineInterface, args: string[], cwd: string) {
@@ -48,7 +49,7 @@ async function check($: EngineInterface, root: string, rec: CheckRecord): Promis
   return head.stdout.trim() === rec.head ? 'fresh' : 'committed'
 }
 
-/** 今の帯の中身。記録が 1 つも無い・git でない・detached HEAD なら null */
+/** 今の帯の中身。記録が 1 つも無ければ self と guide が null。git でない・detached HEAD なら全体が null */
 async function loadReviewState($: EngineInterface): Promise<ReviewState | null> {
   const cwd = await $.session.cwd()
   const r = await git($, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--abbrev-ref', 'HEAD'], cwd)
@@ -63,7 +64,6 @@ async function loadReviewState($: EngineInterface): Promise<ReviewState | null> 
   }
   const self = await read1('claude-self-review.json', parseSelfRecord)
   const guide = await read1('claude-review-guide.json', parseGuideRecord)
-  if (self === null && guide === null) return null
   return {
     self: self === null ? null : await check($, root, self),
     guide: guide === null ? null : await check($, root, guide),
@@ -116,31 +116,29 @@ export function registerReviewState(on: On) {
     return r
   })
 
-  // 他のプラグインの帯の上に重ねる（next を呼ばずに返すと、下の帯が消える）
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
     const s = await read($, state)
-    const parts = s === null ? [] : reviewParts(s)
-    if (parts.length === 0 || e.props.hasSurvey || (await read($, isHidden))) return below
-    const { Box, Button, Text } = $.ui.resolve(e)
-    return (
-      // key は、ほかのプラグインの帯と 1 行に並べてよい行の目印（並べるのは dev-workflow の hooks/status-row.tsx。
-      // 無ければこの行だけで出る / GitHub issue #685）
-      <Box key="status-line" flexDirection="column">
-        <Box gap={1}>
-          <Text wrap="truncate-end">
-            {parts.map((p, i) => (
-              <Text key={p.text}>
-                <Text dimColor>{i === 0 ? '' : ' · '}</Text>
-                <Text color={MARK_COLOR[p.mark]}>{p.mark}</Text>
-                <Text dimColor>{` ${p.text}`}</Text>
-              </Text>
-            ))}
-          </Text>
-          <Button key="hide-review-state" label="隠す" onPress={() => update($, isHidden, () => true)} />
-        </Box>
-        {below}
-      </Box>
-    )
+    if (s === null || e.props.hasSurvey || (await read($, isHidden))) return below
+    // 進み具合の行（review-progress）が出ている間は、信号を出さない。dev-workflow の status-row が 1 本につなぐと
+    // 進み具合の行が消え、つながずに出すと dev-workflow 側で隠した帯がこの行だけまた出る
+    if ((await read($, progress)) !== null && !(await read($, isProgressHidden))) return below
+    return signalRow(e.surface, $.ui.resolve(e), reviewSignals(s), {
+      recordKey: s.key,
+      isIdle: s.self === null && s.guide === null,
+      isOpen: await read($, isOpen),
+      below,
+      onToggle: () => update($, isOpen, v => !v),
+      onHide: () => update($, isHidden, () => true),
+    })
+  })
+
+  // 記録の無い行は、何も描かなくても帯に 1 行分の間が空く。つなぐ相手（dev-workflow の行）がいなければ取り除く
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const isOwn = (plugin: string) => plugin === $.plugin.name
+    const rows = e.props.rows.map(row => ({ row, status: readSignalRow(row.tree) }))
+    if (rows.some(r => r.status !== null && !isOwn(r.row.plugin))) return next(e)
+    const kept = rows.filter(r => !(isOwn(r.row.plugin) && r.status?.isIdle)).map(r => r.row)
+    return next(kept.length === rows.length ? e : { ...e, props: { ...e.props, rows: kept } })
   })
 }

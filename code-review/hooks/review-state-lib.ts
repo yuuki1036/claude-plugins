@@ -1,5 +1,6 @@
-// review-state mod の純粋な部分（記録の読み取りと帯の文の組み立て）。$ に触れないので単体で試せる
+// review-state mod の純粋な部分（記録の読み取りと信号の組み立て）。$ に触れないので単体で試せる
 import type { ReviewCheck, ReviewState, Walkthrough } from '../types'
+import type { Signal } from './status-signal'
 
 const TREE_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
 const SHA_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/
@@ -58,7 +59,7 @@ export function parseSelfRecord(text: string): SelfRecord | null {
 
 /**
  * guide-order.sh が書く claude-review-guide.json。tree を作れなかった記録は head で比べる。読み合わせを締めた記録は、
- * 締めた時点の tree を比べる（読み合わせで入れた修正は読んだ内容なので、「変更後は未実施」に数えない）
+ * 締めた時点の tree を比べる（読み合わせで入れた修正は読んだ内容なので、「後で変更がある」に数えない）
  */
 export function parseGuideRecord(text: string): GuideRecord | null {
   const r = object(text)
@@ -76,32 +77,31 @@ export function parseGuideRecord(text: string): GuideRecord | null {
   return { branch, tree: str(w.tree), treeAdded, head, isIndex: false, at: str(w.closed_at), walkthrough: { files, added, deleted } }
 }
 
-/** `git diff --quiet <tree>` の終了コード → 済み / 変更後は未実施 / 照合できない（tree が gc で消えた など） */
+/** `git diff --quiet <tree>` の終了コード → 済み / 後で変更がある / 照合できない（tree が gc で消えた など） */
 export function treeCheck(exitCode: number): ReviewCheck {
   if (exitCode === 0) return 'fresh'
   if (exitCode === 1) return 'changed'
   return 'unknown'
 }
 
-/** 帯の 1 項目。印は ✓ 済み・最新 / ⚠ 変更後は未実施・その後にコミットあり・照合できない / ○ 未実施 */
-export type BandPart = { mark: '✓' | '⚠' | '○'; text: string }
-
 const STALE_TEXT: Record<Exclude<ReviewCheck, 'fresh'>, string> = {
-  changed: '変更後は未実施',
-  committed: 'その後にコミットあり',
-  unknown: '照合できない',
+  changed: '後で変更がある',
+  committed: '後でコミットがある',
+  unknown: '今の変更と照合できない',
 }
 
-function part(label: string, c: ReviewCheck | null, detail: string): BandPart {
-  if (c === null) return { mark: '○', text: `${label} 未` }
-  const notes = [c === 'fresh' ? '' : STALE_TEXT[c], detail].filter(s => s !== '').join(' · ')
-  return { mark: c === 'fresh' ? '✓' : '⚠', text: notes === '' ? label : `${label}（${notes}）` }
+function signal(name: string, c: ReviewCheck | null, fresh: string, note: string): Signal {
+  if (c === null) return { name, tone: 'todo', detail: 'まだ' }
+  const state = c === 'fresh' ? fresh : STALE_TEXT[c]
+  return { name, tone: c === 'fresh' ? 'done' : 'stale', detail: note === '' ? state : `${state} · ${note}` }
 }
 
-/** 帯に並べる項目。どちらの記録も無ければ空（記録の無いブランチで毎回「未」と出さない） */
-export function reviewParts(s: ReviewState): BandPart[] {
-  if (s.self === null && s.guide === null) return []
+/** 帯に並べる信号。回数や読み合わせの変更は説明（detail）に入れる */
+export function reviewSignals(s: ReviewState): Signal[] {
   const w = s.walkthrough
   const fixes = w === null ? '' : w.files === 0 ? '読み合わせの変更なし' : `読み合わせで ${w.files} ファイル +${w.added} −${w.deleted}`
-  return [part(s.runs === null ? 'self-review' : `self-review ×${s.runs}`, s.self, ''), part('review-guide', s.guide, fixes)]
+  return [
+    signal('レビュー', s.self, '今の変更まで見ている', s.runs === null ? '' : `${s.runs} 回`),
+    signal('ガイド', s.guide, '今の変更まで読んでいる', fixes),
+  ]
 }

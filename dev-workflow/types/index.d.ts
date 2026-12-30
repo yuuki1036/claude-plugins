@@ -1,4 +1,4 @@
-// dev-workflow の mod（hooks/worktree-gc.tsx / hooks/verify-band.tsx）が $.state に置く値の型の契約
+// dev-workflow の mod（hooks/worktree-gc.tsx / hooks/verify-band.tsx / hooks/status-row.tsx）が $.state に置く値の型の契約
 
 /** scan.sh の 1 行（表示に使う分だけ取り出し、元の行は `line` にそのまま持つ） */
 export type GcRow = {
@@ -40,14 +40,36 @@ export type VerifyBand = {
   isCommittedAfter: boolean
   /** 印が確認済みになった後に UI ファイルを変えたか。記録のある回は、別のブランチから持ち込んだ未コミットの UI の変更も含む */
   isUiChangedAfter: boolean
-  /** main の Bash で走らせた自動テストと、その後に変更があるか。このブランチの記録が無ければ null */
-  tests: { runs: { tool: string; result: string }[]; check: 'fresh' | 'changed' | 'unknown' } | null
-  /** ブランチ・記録・flag・自動テストの記録のどれかが変わったら、隠した帯をまた出す */
+  /** ブランチ・記録・flag・後で画面の変更があるか のどれかが変わったら、隠した帯をまた出す */
   key: string
+}
+
+/** gh で読んだ PR のうち、信号に使う分 */
+export type PullRequest = { number: number; state: string; isDraft: boolean; head: string; ci: 'none' | 'pending' | 'pass' | 'stopped' | 'fail' }
+
+/** PR の信号（hooks/verify-band.tsx が読む） */
+export type PrState = {
+  /** 読んだときのブランチと作業ツリー */
+  branch: string
+  root: string
+  tone: 'todo' | 'done' | 'stale' | 'fail'
+  detail: string
+  /** PR の番号・状態・CI が失敗しているか。変わったら隠した帯をまた出す。PR が無ければ '' */
+  key: string
+  /** 読めた PR。次に gh が失敗した回は、これと手元のコミットを比べ直す */
+  pull: PullRequest | null
 }
 
 declare module 'claude-code' {
   interface PluginState {
-    'dev-workflow': { gc: GcView | null; verifyBand: VerifyBand | null; verifyBandHidden: boolean }
+    'dev-workflow': {
+      gc: GcView | null
+      verifyBand: VerifyBand | null
+      pr: PrState | null
+      verifyBandHidden: boolean
+      verifyBandOpen: boolean
+      statusRowHidden: string[] | null
+      statusRowOpen: boolean
+    }
   }
 }
