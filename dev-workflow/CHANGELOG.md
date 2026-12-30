@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.55.2] - 2026-12-30
+
+### Fixed
+
+- `git-commit-helper` が参照する読み合わせの書式の変更に、SSoT pin を合わせた（GitHub issue #826）
+
 ## [1.55.1] - 2026-12-30
 
 ### Changed

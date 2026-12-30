@@ -6,8 +6,10 @@
 <!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @977b3a36 -->
 <!-- 正本依存（SSoT pin）。ui-verify の結果の報告（`UI_VERIFY_RESULT` / `UI_VERIFY_REASON` / `UI_VERIFY_UNCOVERED` の値ごとに残すもの）は dev-workflow の ui-verify の verify.md の (f) を要約したもの。正本が変わったら Phase 7 の報告を確認して pin を打ち直す -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
+<!-- 正本依存（SSoT pin）。読み合わせの段落の締めの聞き方（1 問ずつ聞く）は code-review の review-guide-format.md「読み合わせの締め」を要約したもの -->
+<!-- SSOT: code-review/references/review-guide-format.md#読み合わせの締め @957934f5 -->
 <!-- 正本依存（SSoT pin）。読み合わせの進み方（どこでターンを終えるか）は code-review の review-guide-format.md「精読の解説」を要約したもの。正本が変わったら Phase 7 の読み合わせの段落を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @df13700d -->
+<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
 ## Phase 7: Summary
 
 **Goal**: 人間が変更を自分で読み、コミットや PR に進めるかを判断できる状態で渡す（GitHub issue #290）。この時点で要るのは要約ではなく読み順なので、読み順と読み合わせ（精読を続けて解説し、見つけた修正をその場で入れる）は `code-review:review-guide` に任せる（読み合わせは必須。選べるのはガイドを表示するかだけ）。feature-dev からは review-guide が diff から知りえない申し送りだけを短く添える。読み合わせで入った修正は Phase 6 の self-review も Phase 6.9 の確認も通らないので、締めの判定で self-review にもう一度通してから終える。変更ファイルを列挙するだけの独自サマリは、どこから読むか・どこが難所かを伝えない。

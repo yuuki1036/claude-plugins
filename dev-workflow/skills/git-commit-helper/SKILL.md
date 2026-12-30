@@ -17,7 +17,7 @@ allowed-tools:
 <!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @977b3a36 -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。1.5 の選択肢の説明（読み合わせの進み方）は code-review の review-guide-format.md「精読の解説」を要約したもの -->
-<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @df13700d -->
+<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
 
 # Git Commit Helper
 
