@@ -1338,10 +1338,12 @@ def merge_warnings(parts: list[dict]) -> list[str]:
     plain = [str(i) for i, p in enumerate(parts, 1) if not p.get("anonymized")]
     if plain:
         warn.append(f"伏せ字なしの summary が混ざっている（{', '.join(plain)} 番目）。合算の結果も共有しない")
-    old = [str(i) for i, p in enumerate(parts, 1) if not all(k in p for k in USAGE_KEYS)]
-    if old and len(old) < len(parts):
-        warn.append(f"{', '.join(old)} 番目の summary に {' / '.join(USAGE_KEYS)} が無い"
-                    "（古い版の集計。これらの合算は一部のマシンだけの値）")
+    # どの summary にも無い欄は合算にも出ないので、一部のマシンだけの値にならない
+    counted = [k for k in USAGE_KEYS if any(k in p for p in parts)]
+    lacking = [(i, [k for k in counted if k not in p]) for i, p in enumerate(parts, 1)]
+    named = [f"{i} 番目の summary に {' / '.join(keys)}" for i, keys in lacking if keys]
+    if named:
+        warn.append(f"{'、'.join(named)} が無い（古い版の集計。これらの合算は一部のマシンだけの値）")
     # ほかの実利用の欄より後に足したので、これだけが無い summary がある
     no_failures = [str(i) for i, p in enumerate(parts, 1) if "hook_failures" not in p]
     if no_failures and len(no_failures) < len(parts):

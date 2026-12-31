@@ -1018,6 +1018,35 @@ class UsageMerge(Base):
         self.assertEqual(s["skill_routes"], {"dev-workflow:pr": {"prompt": 1}})
         self.assertEqual(s["skill_activations"], {"dev-workflow:pr": 2})
 
+    def usage_warnings(self, *lacking):
+        """欄を 1 つも欠かない集計から、引数ごとにその欄を除いた集計を作って足し、欄の欠けの警告だけを返す."""
+        full = json.loads(self.run_machine([human("作業して")], "m1").read_text(encoding="utf-8"))
+        paths = []
+        for i, keys in enumerate(lacking, 1):
+            paths.append(Path(self.tmp.name) / f"part{i}.json")
+            paths[-1].write_text(json.dumps({k: v for k, v in full.items() if k not in keys}), encoding="utf-8")
+        stderr = self.run_script("--merge", *map(str, paths)).stderr
+        return [line.split("（")[0] for line in stderr.splitlines() if "古い版の集計。これらの" in line]
+
+    def test_one_missing_field_is_the_only_one_named(self):
+        self.assertEqual(self.usage_warnings((), ("skill_routes",)),
+                         ["WARN: 2 番目の summary に skill_routes が無い"])
+
+    def test_missing_fields_are_named_per_summary(self):
+        self.assertEqual(self.usage_warnings(("phase_reads", "procedures"), (), ("hook_injections",)),
+                         ["WARN: 1 番目の summary に phase_reads / procedures、3 番目の summary に hook_injections が無い"])
+
+    def test_a_summary_without_any_usage_field_does_not_widen_the_others(self):
+        every = ("skill_routes", "phase_reads", "hook_injections", "procedures")
+        self.assertEqual(self.usage_warnings((), every, ("procedures",)),
+                         ["WARN: 2 番目の summary に skill_routes / phase_reads / hook_injections / procedures、"
+                          "3 番目の summary に procedures が無い"])
+
+    def test_a_field_missing_from_every_summary_is_not_named(self):
+        self.assertEqual(self.usage_warnings(("procedures",), ("procedures", "phase_reads")),
+                         ["WARN: 2 番目の summary に phase_reads が無い"])
+        self.assertEqual(self.usage_warnings(("procedures",), ("procedures",)), [])
+
     def test_events_on_only_some_machines_warn(self):
         a = self.run_machine([human("作業して")], "m1")
         b = Path(self.tmp.name) / "b.json"
