@@ -19,7 +19,7 @@ sub（hub が束ねる作業セッション）側の手順。本文は hub の i
 
 1. **PJ と state を決める**
    - PJ: brief が渡した `--project <PJ>`。無ければ省く。既定は省く側で、`--project` を付けるのは brief や利用者が指定したときだけ（`hub.py` が宛先を決める。cwd の repo を含む active な PJ が 1 つだけならそれ。同じ repo に repo hub があれば、登録済みの PJ か、Issue の範囲で決まる PJ）
-   - 同じ repo に repo hub があり、まだどの PJ にも登録していなければ（初めての report）、Issue の範囲の材料を 4 で渡す。github は `gh issue view <番号> --repo <tracker の repo> --json milestone -q .milestone.title` で milestone を取り、名前があれば `--milestone '<名前>'`、空なら `--no-milestone`。linear は Issue の project を `--issue-project '<名前>'` か `--no-issue-project` で渡す。local は要らない（`hub.py` が Issue ファイルの slug を見る）。repo hub があるかは、紐付けの案内（hook）の「`--project` を付けずに report を置けば」の行か、`needs_project` が返ったことで分かる。どちらでもなければ渡さなくてよい
+   - 同じ repo に repo hub があり、まだどの PJ にも登録していなければ（初めての report）、Issue の範囲の材料を 4 で渡す。github は `gh issue view <番号> --repo <tracker の repo> --json milestone -q .milestone.title` で milestone を取り、名前があれば `--milestone '<名前>'`、空なら `--no-milestone`。linear は Issue の project を `--issue-project '<名前>'` か `--no-issue-project` で渡す。local は要らない（`hub.py` が Issue ファイルの slug を見る）。github の PJ の `ABC-12` は milestone を取らず、brief の `--project` を付ける。repo hub があるかは、紐付けの案内（hook）の「`--project` を付けずに report を置けば」の行か、`needs_project` が返ったことで分かる。どちらでもなければ渡さなくてよい
    - state: `hello`（brief を受けた直後の自己登録）/ `in_progress` / `blocked` / `ready_for_review` / `done`。引数に無ければ会話の状況から選ぶ
 2. **ListAgents を引く**: 出力をそのまま 3 の `list_agents` に入れる（抜き出しは hub.py がする）。4 が `parse_failed` を返したら、`${CLAUDE_PLUGIN_ROOT}/references/list-agents.md` を Read し、その手順で自分の名前と ref・`Peer sessions` の行・件数 N を抜き出して、`list_agents` の代わりに `name` / `self_ref` / `agents` / `peer_count` を入れる
 3. **本文を作る**（JSON）。ListAgents の出力も同じ JSON に入れる:
@@ -34,8 +34,8 @@ sub（hub が束ねる作業セッション）側の手順。本文は hub の i
     "list_agents": "<ListAgents の出力そのまま>"}
    ```
    - 文字列の中の改行は `\n` と書き、1 つの文字列を 1 行に収める
-   - `follow_ups` は Issue の起票の候補にもなる。自分で起票したもの（tracker github / linear）は、文の先頭に Issue ID を書く（`#123 ログのローテーション` / `ABC-12 …`。hub は先頭が Issue ID の follow-up を起票の候補にしない）。brief が「Issue を起票しない」と言った PJ（tracker local）と、repo hub に置く report（どの tracker でも）では、Issue を起票せずにここへ書く（hub のセッションの lead が起票する）
-   - `issue` は brief の Issue ID（GitHub は `#308`、Linear と issue-workflow の local は `ABC-12` の形。それ以外は弾かれる）。`pr` は `gh pr view --json number -q .number` で取れれば数値で入れる
+   - `follow_ups` は Issue の起票の候補にもなる。自分で起票したもの（tracker github / linear）は、文の先頭に Issue ID を書く（`#123 ログのローテーション` / `ABC-12 …`。hub は先頭が Issue ID の follow-up を起票の候補にしない）。brief が「Issue を起票しない」「Issue ファイルは作らない」と言った PJ（tracker local・`issue-dir`）と、repo hub に置く report（どの tracker でも）では、Issue を起票せずにここへ書く（hub のセッションの lead が起票する）
+   - `issue` は brief の Issue ID（GitHub は `#308`、Linear と issue-workflow の local は `ABC-12` の形。それ以外は弾かれる）。github の PJ の `ABC-12` は、hub が `issue-dir` で結んだ dir に Issue ファイルのある ID だけが通る。断られたら stderr に出る方法（hub のセッションで Issue ファイルを起票する・GitHub の issue を先に立てる・hub で `issue-dir` を設定する）を利用者に伝え、別の番号で置き直さない。`pr` は `gh pr view --json number -q .number` で取れれば数値で入れる
    - `claims` は出典を付けられるものだけ。出典の無い推測は claims に入れず、確かめてから書くか questions / needs_lead に問いとして書く
    - `questions` と `needs_lead` の分け方: Issue・仕様 docs・これまでの lead の判断から答えが決まりそうなものは questions、lead が新しく決めることは needs_lead。迷ったら needs_lead に書く（hub が答えてよいかを sub が決めない）
    - hub に先に聞いてよいこと（questions）: 着手前の進め方の案・他の sub と触るファイルや順番が重ならないか・仕様の解釈で Issue と docs から決まりそうなこと。利用者に上げる前に hub に聞いてよい。節目でなくても、聞きたいことができたら in_progress で report を置く

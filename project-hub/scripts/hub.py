@@ -11,6 +11,8 @@ root: ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}
   init / takeover / refresh-hub / set-mode / close / reopen / projects   PJ と hub の登録・送る前の承認の方式
                                                            （init --repo-hub は PJ を定義せずに repo を束ねる repo hub）
   set-tracker-write                                        hub がトラッカーに書いてよいか
+  set-issue-dir                                            tracker github の PJ で、GitHub の issue が無い作業の Issue ファイルを
+                                                           置く dir（設定すると、そこにある ABC-12 の ID も report に使える）
   ls-check                                                 PJ の living spec の機械判定（前回と違うときだけ ls_check.py を回す）
   set-sidebar-group / sidebar                              サイドバーのグループにまとめるか・まとめる相手と結果の記録
   fact / facts / record / sent                             facts と brief・relay・start・トラッカーへの書き込みの記録・
@@ -40,9 +42,9 @@ exit code: 0 成功 / 1 決まらない（宛先・PJ が 1 件に決まらな�
            2 入力が不正・ListAgents の抜き出しが自己検査に合わない /
            3 状態の前提が違う（init 済み・未 init・別セッションの hub・active でない PJ への report）/
            4 想定外の失敗（書き込みの失敗など。原因は stderr）
-init / reopen の exit 3 と、set-tracker-write / set-sidebar-group の設定値を理由にした exit 3 は、stdout にも
+init / reopen の exit 3 と、set-tracker-write / set-sidebar-group / set-issue-dir の設定値を理由にした exit 3 は、stdout にも
 {"status": <理由コード>, "reason": <stderr と同じ文面>} を出す（report の拒否の status と同じ形 / GitHub issue #382）。
-後者の 2 つの未 init・別セッションの hub の exit 3 は stdout が空のまま
+後者の未 init・別セッションの hub の exit 3 は stdout が空のまま
 """
 
 from __future__ import annotations
@@ -60,7 +62,7 @@ import time
 from pathlib import Path
 
 JOURNAL_KINDS = ("relay", "brief", "start", "report", "fact", "takeover", "close", "mode", "tracker", "close_sub",
-                 "tracker_write", "sidebar_group", "sidebar", "cross", "reopen")
+                 "tracker_write", "sidebar_group", "sidebar", "cross", "reopen", "issue_dir")
 # state.md の直近の journal と注入の kind 別の数から外す kind（status のたびに 1 行入り、経緯の行を押し出す）
 JOURNAL_QUIET_KINDS = ("cross",)
 # 印の無い別の PJ（初めて cross で見る PJ）の決定は、この日数より新しく journal に入ったものだけ出す
@@ -403,12 +405,30 @@ def tracker_kind(config: dict) -> str | None:
 def local_issues_dir(config: dict) -> Path:
     """tracker local の Issue ファイルの dir（`{DATA_DIR}/<slug>/issues`）."""
     if tracker_kind(config) != "local":
-        raise HubError(2, "この PJ の tracker は local ではない（Issue ファイルを読むのは tracker local だけ）")
+        raise HubError(2, "この PJ の tracker は local ではない")
     base = config["tracker"].get("dir")
     issues = Path(base) / "issues" if isinstance(base, str) and base else None
     if issues is None or not issues.is_dir():
         raise HubError(3, f"tracker local の Issue の dir が無い: {issues}（config.json の tracker.dir を直す）")
     return issues
+
+
+def extra_issues_dir(config: dict) -> Path | None:
+    """tracker github の PJ で、GitHub の issue が無い作業の Issue ファイルを置く dir（set-issue-dir / GitHub issue #835）."""
+    base = config["tracker"].get("issue_dir") if tracker_kind(config) == "github" else None
+    return Path(base) / "issues" if isinstance(base, str) and base else None
+
+
+def has_extra_issue(config: dict, issue) -> bool:
+    """issue が、set-issue-dir の dir に Issue ファイルのある `ABC-12` の形の ID か."""
+    issues = extra_issues_dir(config)
+    if issues is None or not isinstance(issue, str) or not LOCAL_ISSUE_RE.fullmatch(issue.strip()):
+        return False
+    try:
+        # is_file では、大文字と小文字を区別しないファイルシステムで `abc-12` が ABC-12.md に当たる
+        return f"{issue.strip()}.md" in os.listdir(issues)
+    except OSError:
+        return False
 
 
 def read_frontmatter(text: str) -> tuple[dict, str]:
@@ -620,8 +640,11 @@ def name_problem(name) -> str | None:
     return None
 
 
-def validate_report(data, project: str | None = None, kind: str | None = None, strict: bool = False) -> list[str]:
-    """report の形の検査。strict は sub が置くときだけの検査を足す（hub の取り込みでは、版の古い sub の report を落とさない）."""
+def validate_report(data, project: str, config: dict, known: bool, strict: bool = False) -> list[str]:
+    """report の形の検査。strict は sub が置くときだけの検査を足す（hub の取り込みでは、版の古い sub の report を落とさない）.
+
+    known は project_issue_token と同じ
+    """
     if not isinstance(data, dict):
         return ["JSON のオブジェクトではない"]
     schema = data.get("schema")
@@ -637,12 +660,13 @@ def validate_report(data, project: str | None = None, kind: str | None = None, s
         errs.append(problem)
     if isinstance(data.get("session_id"), str) and not SESSION_ID_RE.fullmatch(data["session_id"]):
         errs.append("session_id に使えない文字がある")
-    if project is not None and data.get("project") != project:
+    if data.get("project") != project:
         errs.append(f"project が {project} ではない")
     # issue と pr は state.md の表に載って hub に注入されるので、自由文を入れられない形に限る
+    kind = tracker_kind(config)
     if isinstance(data.get("issue"), str) and data["issue"].strip() and kind is not None \
-            and issue_token(kind, data["issue"]) is None:
-        errs.append(f"issue が tracker（{kind}）の Issue ID の形ではない")
+            and project_issue_token(config, data["issue"], known) is None:
+        errs.append(f"issue が tracker（{kind}）の Issue ID の形ではない" + extra_issue_hint(config, data["issue"]))
     if data.get("state") not in REPORT_STATES:
         errs.append(f"state が {'|'.join(REPORT_STATES)} のどれでもない")
     pr = data.get("pr")
@@ -796,6 +820,71 @@ def issue_token(kind: str | None, issue: str) -> re.Pattern | None:
     if not m:
         return None
     return re.compile(rf"(?<![A-Za-z0-9]){re.escape(m.group(1))}-{m.group(2)}(?!\d)")
+
+
+def project_issue_token(config: dict, issue: str, known: bool) -> re.Pattern | None:
+    """issue_token と同じ正規表現。tracker github の PJ では、set-issue-dir の dir に Issue ファイルのある ID も受ける.
+
+    known は、前に report の検査を通った Issue か。Issue ファイルは作業の途中でも片付けられるので、通った後は形だけを見る
+
+    report の宛先の PJ を決める判定（issue_in_scope / in_hub_range）では使わない。そこでは ID の形が tracker と
+    合わないことを、その PJ の Issue ではない根拠にしている
+    """
+    token = issue_token(tracker_kind(config), issue)
+    if token is None and tracker_kind(config) == "github" and (known or has_extra_issue(config, issue)):
+        return issue_token("local", issue)
+    return token
+
+
+def accepted_issues(pdir: Path, sid: str) -> set[str]:
+    """この会話が report で通した、set-issue-dir の dir の Issue ID.
+
+    巻き戻した会話は CLI の session_id が変わるので（desktop_cli_session）、Desktop の会話の ID が同じ登録も見る
+    """
+    host = verified_host(sid)
+    out: set[str] = set()
+    for path in (pdir / "sessions").glob("*.json"):
+        try:
+            reg = read_obj(path)
+        except HubError:
+            continue
+        ids = reg.get("issue_ids")
+        if isinstance(ids, list) and (reg.get("session_id") == sid or (host and reg.get("host_session_id") == host)):
+            out.update(i for i in ids if isinstance(i, str))
+    return out
+
+
+def is_extra_issue(pdir: Path, sid: str, issue: str) -> bool:
+    """ID の形は tracker と合わないが、set-issue-dir によって受ける Issue か."""
+    config = load_config(pdir)
+    return issue_token(tracker_kind(config), issue) is None \
+        and project_issue_token(config, issue, issue.strip() in accepted_issues(pdir, sid)) is not None
+
+
+def extra_issue_hint(config: dict, issue: str) -> str:
+    """tracker github の PJ が `ABC-12` の形の ID を断る文に足す、report を置く方法."""
+    if tracker_kind(config) != "github" or not LOCAL_ISSUE_RE.fullmatch(issue.strip()):
+        return ""
+    by_number = "GitHub の issue を先に立て、`#<番号>` で置く"
+    issues = extra_issues_dir(config)
+    if issues is None:
+        return (f"。{by_number}か、hub のセッションで `issue-dir`（hub.py set-issue-dir）を設定し、"
+                "Issue ファイルのある ID で置く")
+    actual = other_case_id(issues, issue)
+    if actual is not None:
+        return f"。Issue ファイルの ID は {actual}。大文字と小文字をそろえて置く"
+    # 作業側が Issue ファイルを作ると採番がぶつかるので、hub のセッションに起票を頼むよう案内する
+    return (f"。Issue ファイルが無い: {issues / (issue.strip() + '.md')}。"
+            f"hub のセッションで Issue ファイルを起票してもらうか、{by_number}")
+
+
+def other_case_id(issues: Path, issue: str) -> str | None:
+    """大文字と小文字だけが違う Issue ファイルの ID."""
+    try:
+        names = os.listdir(issues)
+    except OSError:
+        return None
+    return next((n[:-3] for n in names if n.lower() == f"{issue.strip()}.md".lower()), None)
 
 
 def issue_key(kind: str | None, issue) -> str | None:
@@ -974,16 +1063,21 @@ def scope_conflicts(pdir: Path, config: dict) -> list[str]:
 
 
 def local_dir_problem(main: Path, data_dir: Path) -> str | None:
-    """repo hub の tracker local の dir が git に載るなら理由（.claude/designs/20261102-project-hub-repo-hub.md の未解決事項 7 の (a)）.
+    """Issue ファイルの dir（repo hub の tracker local と set-issue-dir）が、main の repo で git に載るなら理由（.claude/designs/20261102-project-hub-repo-hub.md の未解決事項 7 の (a)）.
 
     hub のセッションが書いた Issue ファイルが本体の checkout に未コミットで残ると、worktree の sub は自分の
     複製を読むので見えない。repo の外の dir は git に載らないので見ない
     """
-    top = git(data_dir, "rev-parse", "--show-toplevel")
-    if top is not None and Path(top).resolve() != main and git_common_dir(data_dir) == git_common_dir(main):
+    top, git_dir = (git(data_dir, "rev-parse", arg) for arg in ("--show-toplevel", "--git-dir"))
+    common = git_common_dir(data_dir)
+    same_repo = bool(top and git_dir) and common == git_common_dir(main)
+    # main とのパスの比較では、submodule など main を決められない repo で本体の dir まで worktree と読む
+    if same_repo and (data_dir / git_dir).resolve() != common:
         # worktree の中の dir は、本体の check-ignore では `.claude/worktrees/` の ignore に当たって通ってしまい、
         # その worktree を消すと tracker も切れる
         return "worktree の中の dir（メインのチェックアウト側のパスを渡す）"
+    if same_repo:
+        main = Path(top).resolve()
     try:
         rel = data_dir.relative_to(main)
     except ValueError:
@@ -1279,6 +1373,39 @@ def cmd_set_tracker_write(args) -> int:
     config["tracker_write"] = args.mode
     write_json(pdir / "config.json", config)
     emit({"project": args.project, "tracker_write": args.mode, "previous": previous})
+    return 0
+
+
+def cmd_set_issue_dir(args) -> int:
+    """GitHub の issue が無い作業の Issue ファイルを置く dir を、config の tracker に入れる・外す（GitHub issue #835）."""
+    pdir = project_dir(args.project)
+    require_hub(pdir, args.session_id)
+    config = load_config(pdir)
+    if tracker_kind(config) != "github":
+        raise HubError(3, "Issue ファイルの dir を足せるのは tracker github の PJ だけ", "issue_dir_not_github")
+    value = None
+    if args.dir is not None:
+        if not args.dir.strip():
+            raise HubError(2, "--dir が空")
+        # 作業側は worktree の中からも読むので、絶対パスで持つ
+        value = str(Path(args.dir).expanduser().resolve())
+        if not (Path(value) / "issues").is_dir():
+            raise HubError(2, f"--dir の下に issues/ が無い: {value}")
+        for repo in repo_commons(config).values():
+            try:
+                main = main_checkout(repo)
+            except HubError:
+                main = Path(repo).resolve()  # submodule など、メインのチェックアウトが common dir から決まらない repo
+            problem = local_dir_problem(main, Path(value))
+            if problem:
+                raise HubError(3, f"{problem}: {value}。Issue ファイルの dir は、git に載らず、worktree を消しても"
+                                  "残る場所にする", "local_dir_tracked")
+    previous = config["tracker"].pop("issue_dir", None)
+    if value is not None:
+        config["tracker"]["issue_dir"] = value
+    journal_append(pdir, "issue_dir", value or "off", {"from": previous})
+    write_json(pdir / "config.json", config)
+    emit({"project": args.project, "issue_dir": value, "previous": previous})
     return 0
 
 
@@ -1721,6 +1848,8 @@ def cmd_record(args) -> int:
         if tracker_write(config) != "with_approval":
             raise HubError(3, "この PJ の tracker_write は never（hub はトラッカーに書かない）。"
                               "書くなら lead に頼まれてから `set-tracker-write --mode with_approval`")
+        if tracker_kind(config) == "github" and LOCAL_ISSUE_RE.fullmatch(subject.strip()):
+            raise HubError(3, "Issue ファイルの起票と本文は issue-workflow の持ち物なので、hub は書かない")
         if args.basis is not None or any(v is not None for v in (to, session, started, sources)):
             raise HubError(2, "kind tracker の記録は subject（Issue ID）・text（書いた本文）・error だけを持つ")
     if args.basis == "source" and not sources:
@@ -1815,7 +1944,6 @@ def cmd_ingest(args) -> int:
     pdir = project_dir(args.project)
     hub = require_hub(pdir, args.session_id)
     config = load_config(pdir)
-    kind = tracker_kind(config)
     inbox = pdir / "inbox"
     for sub in ("done", "invalid"):
         (inbox / sub).mkdir(parents=True, exist_ok=True)
@@ -1829,7 +1957,8 @@ def cmd_ingest(args) -> int:
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            errs = validate_report(data, args.project, kind)
+            # Issue ファイルの有無は置くときに見た。待つ間に片付いても設定が外れても、置けた report は取り込む
+            errs = validate_report(data, args.project, config, known=True)
         except (OSError, ValueError) as e:
             errs = [f"JSON として読めない: {e}"]
         if errs:
@@ -2567,8 +2696,17 @@ def cmd_issue(args) -> int:
     issue = args.issue.strip()
     if not LOCAL_ISSUE_RE.fullmatch(issue):
         raise HubError(2, f"Issue ID の形ではない: {issue}（ABC-12 の形）")
-    path = local_issues_dir(config) / f"{issue}.md"
-    got = local_issue(path) if path.is_file() else None
+    issues = extra_issues_dir(config)
+    if issues is not None:
+        path = issues / f"{issue}.md"
+        # report と同じ照合にする（片方だけ通る ID で作業を始めさせない）
+        found = has_extra_issue(config, issue)
+    elif tracker_kind(config) == "github":
+        raise HubError(2, "Issue ファイルの dir が設定されていない（tracker github の PJ では set-issue-dir で設定する）")
+    else:
+        path = local_issues_dir(config) / f"{issue}.md"
+        found = path.is_file()
+    got = local_issue(path) if found else None
     if got is None:
         raise HubError(2, f"Issue ファイルが無いか読めない: {path}")
     row, body = got
@@ -2594,9 +2732,9 @@ def cmd_presence(args) -> int:
     presence: dict = {}
     present, absent, renamed = [], [], []
     ts = stamp()
-    kind = tracker_kind(load_config(pdir))
+    config = load_config(pdir)
     for reg in regs:
-        token = issue_token(kind, reg.get("issue") or "")
+        token = project_issue_token(config, reg.get("issue") or "", known=True)
         row = ref_row(reg, agents)
         if row is not None and row["name"] != reg.get("name"):
             # 登録した時の ref の行が別の名前でいる = 改名した同じセッション。登録名の行が別にあっても、
@@ -3218,7 +3356,9 @@ def cmd_resolve(args) -> int:
     registered = reg.get("name") if reg else None
     absent = absent_since(reg, absent_map(pdir)) if reg else None
     issue = args.issue or (reg.get("issue") if reg else None)
-    token = issue_token(tracker_kind(config), issue) if issue else None
+    passed = [reg.get("issue"), *(reg.get("issue_ids") or [])] if reg else []
+    known = (issue or "").strip() in [i.strip() for i in passed if isinstance(i, str)]
+    token = project_issue_token(config, issue, known) if issue else None
     by_ref = ref_row(reg, agents)
     host = registered_host(reg)
     # 会話の ID 宛ては Desktop のセッションからしか届かない（素の CLI からは `No agent named ... is reachable`。
@@ -3346,7 +3486,7 @@ def issue_in_scope(config: dict, hub_config: dict, issue: str, milestone: str | 
     """
     kind = tracker_kind(config)
     tracker = config.get("tracker")
-    # Issue ID の形が tracker と合わなければ、その PJ の Issue ではないと決まる
+    # Issue ID の形が tracker と合わなければ、範囲の外とする（set-issue-dir の ID も同じ。project_issue_token を参照）
     if not isinstance(tracker, dict) or issue_token(kind, issue) is None:
         return False
     if kind == "local":
@@ -3425,7 +3565,7 @@ def route(sid: str, cwd: Path, args, issue) -> tuple[str, list[str], dict | None
                             "（ほかの PJ の登録は hub の status に二重登録として出る）")
         if fixed == hub.name and inside:
             warnings.append(f"Issue は PJ「{'」「'.join(inside)}」の範囲に入るが、登録に合わせて repo hub に置いた")
-        elif fixed != hub.name and verdicts.get(fixed) is False:
+        elif fixed != hub.name and verdicts.get(fixed) is False and not is_extra_issue(project_dir(fixed), sid, issue):
             warnings.append(f"Issue は PJ「{fixed}」の範囲に入らないが、登録に合わせてこの PJ に置いた")
         return fixed, warnings, configs[hub] if fixed == hub.name else None
     if args.project:
@@ -3560,15 +3700,18 @@ def cmd_report(args) -> int:
                                                   + "; ".join(problems)})
         return 2
 
-    kind = tracker_kind(config)
     report = {"schema": REPORT_SCHEMA, "session_id": sid, "name": my_name, "project": project,
               "issue": body.get("issue"), "state": body.get("state"), "pr": body.get("pr"),
               "needs_lead": body.get("needs_lead", []), "questions": body.get("questions", []),
               "follow_ups": body.get("follow_ups", []), "claims": body.get("claims", []),
               "decisions": body.get("decisions", []), "waiting_prs": body.get("waiting_prs", [])}
-    errs = validate_report(report, project, kind, strict=True)
+    issue_ids = accepted_issues(pdir, sid)
+    issue = report["issue"].strip() if isinstance(report["issue"], str) else ""
+    errs = validate_report(report, project, config, issue in issue_ids, strict=True)
     if errs:
         raise HubError(2, "report の形が不正: " + "; ".join(errs))
+    if issue and issue_token(tracker_kind(config), issue) is None:
+        issue_ids.add(issue)
     hub_json = read_obj(pdir / "hub.json")
     hub_name = hub_json.get("name")
 
@@ -3585,6 +3728,7 @@ def cmd_report(args) -> int:
         "branch": git(cwd, "rev-parse", "--abbrev-ref", "HEAD"),
         "worktree": git(cwd, "rev-parse", "--show-toplevel"),
         "updated": stamp(),
+        **({"issue_ids": sorted(issue_ids)} if issue_ids else {}),
     })
     name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + f"-{sid}.json"
     (pdir / "inbox").mkdir(exist_ok=True)
@@ -3604,7 +3748,7 @@ def cmd_report(args) -> int:
     # sub は default_name が true の hub_name と一致した送り手も hub と見なさない（hub-name と同じ）
     out = {"file": name, "project": project, "hub_name": hub_name, "default_name": hub_default, "notify": notify}
     warnings = [*route_warnings, *([branch_warning] if branch_warning else [])]
-    if is_default_name(my_name, issue_token(kind, report["issue"])):
+    if is_default_name(my_name, project_issue_token(config, report["issue"], known=True)):
         warnings.append("既定名で登録した。hub は既定名では宛先を引かないので、"
                         "会話の題に Issue ID を入れてから report し直すよう利用者に頼む")
     if any(a["name"] == my_name for a in agents):
@@ -3712,7 +3856,7 @@ def inbox_reports(pdir: Path, config: dict) -> list[tuple[str, dict | None]]:
             continue  # 読む間に取り込まれた
         except (OSError, ValueError):
             data = None
-        out.append((path.name, None if validate_report(data, pdir.name, tracker_kind(config)) else data))
+        out.append((path.name, None if validate_report(data, pdir.name, config, known=True) else data))
     return out
 
 
@@ -4250,6 +4394,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("set-tracker-write", cmd_set_tracker_write, "hub がトラッカーに書いてよいかを切り替える（config の tracker_write）")
     p.add_argument("--mode", choices=TRACKER_WRITE_MODES, required=True)
 
+    p = add("set-issue-dir", cmd_set_issue_dir,
+            "tracker github の PJ で、GitHub の issue が無い作業の Issue ファイルを置く dir（config の tracker.issue_dir）")
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--dir", help="issue-workflow の {DATA_DIR}/<slug>（issues/ を持つ dir）")
+    group.add_argument("--off", action="store_true", help="設定を外す")
+
     p = add("set-sidebar-group", cmd_set_sidebar_group,
             "hub と後から sub にしたセッションを、Desktop のサイドバーのグループにまとめるかを切り替える"
             "（config の sidebar_group。on は Desktop の hub だけ）")
@@ -4354,7 +4504,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from-local", action="store_true",
                    help="tracker local: stdin を読まず、Issue ファイルの frontmatter から完了・取り下げ以外を集める")
 
-    p = add("issue", cmd_issue, "tracker local: Issue ファイル 1 件の frontmatter・本文・絶対パス",
+    p = add("issue", cmd_issue, "tracker local と、set-issue-dir を設定した PJ: Issue ファイル 1 件の frontmatter・本文・絶対パス",
             session=False)  # mutation-ok: facts の注記と同じ
     p.add_argument("--issue", required=True, help="Issue ID（ABC-12）")
 
