@@ -130,6 +130,17 @@ npm run lint && npm run typecheck && npm test
 
 設計判断と撤回条件: `.claude/adr/20260817170000-machine-layer-before-self-review-agents.md` / 運用の正本: `references/machine-layer.md`
 
+## 解説する対象の決め方（review-guide）
+
+| 渡した引数 | 対象 |
+|---|---|
+| PR の番号・URL・ブランチ名 | その PR。取れなければ、`gh` が出した理由を示して止まる |
+| 別のリポジトリの PR の URL | 解説せずに止まり、そのリポジトリで開き直すよう案内する |
+| `--base <ref>` | 分岐点から今の作業ツリーまでの差分 |
+| なし | 今のブランチの PR。PR が無ければ、base branch との差分 |
+
+引数なしの回に認証切れなどで `gh` が失敗したら、PR があるかを確かめられなかったことをレポートの冒頭に書き、base branch との差分を解説する。GitHub 以外の remote だけのリポジトリでは書かない（`gh` がログインしていない GitHub Enterprise も、見分けられないので同じ）。対象は `scripts/guide-target.sh` が決める（GitHub issue #834）。
+
 ## 読み合わせの進み方（review-guide）
 
 `--walkthrough` は、読み順ガイドに続けて精読の解説を番号順に出す。止まるのは次の 2 つだけにしている（GitHub issue #826）。
