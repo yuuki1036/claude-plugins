@@ -9,7 +9,7 @@ bash .claude-plugin/scripts/plugin-eval.sh <plugin>            # 既定: --no-pu
 bash .claude-plugin/scripts/plugin-eval.sh <plugin> --runs 1   # 追加引数はそのまま渡る
 ```
 
-- **pre-commit が鮮度を強制する**: ケースを持つプラグインで `skills/ commands/ agents/ references/ evals/` に staged 変更があると、起動口が残した `.last-eval` の指紋（入力ファイル内容の cksum）と現在の指紋が一致し、かつ exit 0 でなければ commit を止める。**pre-commit 自身は eval を回さない**（paid。1 ケース 2 アーム × 3 runs で実測 $1 前後 / 2〜3 分）。迂回は `PLUGIN_EVAL_SKIP=1 git commit ...`
+- **pre-commit が鮮度を強制する**: ケースを持つプラグインで `skills/ commands/ agents/ references/ evals/` に staged 変更があると、起動口が残した `.last-eval` を見る。その指紋（eval が読んだ作業ツリーの入力ファイルの cksum）がステージした内容の指紋と一致しないか、exit 0 でなければコミットを止める。1 回の eval で測った変更を分けてコミットする途中は、作業ツリーが測ったときのままで、ステージしたファイルの内容が作業ツリーと同じなら通る（コミットに入らない入力が残っていれば、名前を知らせる）。**pre-commit 自身は eval を回さない**（paid。1 ケース 2 アーム × 3 runs で実測 $1 前後 / 2〜3 分）。迂回は `PLUGIN_EVAL_SKIP=1 git commit ...`。ファイルの一部だけをステージすると（`git add -p`）、測った内容と違うので止まる。eval の実行中に入力を編集した回は、測定に数えない
 - **取り込みのコミットでは、取り込み元と同じ内容のプラグインに eval を求めない**（#790）。`git merge origin/main` の衝突を直して `git commit` するとき、上の 5 つのディレクトリでステージした内容が `MERGE_HEAD` と同じプラグインは、鮮度を検査しない。ブランチの変更が残って `MERGE_HEAD` と違う内容になったプラグインは、変えたファイルが main と別でも、上のとおり検査する（合わせた内容はどちらでも測っていない）。`git merge --squash` は `MERGE_HEAD` を残さないので、いつもどおり検査する
 - **結果はスコアより evidence を読む**。with が 1.00 に張り付くのは「壊れていない」の意味しかなく、改善点はケースが落ちたときの judge 向け本文にしか出ない。grader は **1 基準 1 ファイル**に分ける（どの基準で落ちたかが見えないと直せない）。スキル固有の作法（採否フロー等）を基準に入れると baseline が構造的に負けて Δ が質の差を隠すので、質を測りたいケースからは外す
 - **ケースを書くときの実測済みの落とし穴**（bdd-spec / harness-keeper（旧 claude-meta）のケース作成で約 $19 使って分かった分）:

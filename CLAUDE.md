@@ -58,7 +58,8 @@ pip install jsonschema pyyaml
 - Conventional Commits: `<type>(<scope>): <日本語description>`。scope はプラグイン名で、複数プラグインにまたがるなら省く
 - プラグインの内容を変えたら plugin.json の version を上げ、CHANGELOG.md（Keep a Changelog 形式。`feat` → Added / `fix` → Fixed / `refactor` → Changed / `chore` は原則省く）も同時に書く。上げないと使う側で更新が検知されない。pre-commit が止める
 - 主な経路は、CHANGELOG のエントリを `## [vNEXT]` の見出しで書いてから `bash .claude-plugin/scripts/bump-version.sh {plugin-name} --sync`（plugin.json / marketplace.json / INDEX.md / CHANGELOG.md を同時に更新し、vNEXT を patch の次版へ解決する。minor / major は level を指定）
-- 版の上げ幅は変更したファイルの種類で決める。commit type が `docs` で、変更が `*.md` と version / CHANGELOG だけなら PATCH。MINOR を当てると `plugin-manager:update-all` の利用者に「機能追加が入った」と誤った合図を送る（pre-commit は bump の有無しか見ない）
+- 版の上げ幅は変更したファイルの種類で決める。commit type が `docs` で、変更が `*.md` と version / CHANGELOG だけなら PATCH。MINOR を当てると `plugin-manager:update-all` の利用者に「機能追加が入った」と誤った合図を送る（pre-commit は上げ幅を見ない）
+- main を取り込むコミットでは、pre-commit は版を HEAD でなく取り込み元の main と比べる（main 以外の取り込みは、いつもどおり HEAD と比べる）。ブランチの変更が残るプラグインは、版が main より上なら上げ直さなくてよく、同じか低ければコミットが止まる。main と同じ内容になったプラグインは見ない。衝突しない `git merge` は pre-commit を通らず、CI の `check-version-bump`（版が main と違うかだけを見る）が拾う
 - プラグイン配下の md / sh / py に書く版ラベルは `vNEXT` と書き、具体的な版番号を手書きしない（書く時点では値が確定しておらず、実測で 3 回再発した）。`bump-version.sh` がそのプラグイン配下だけを実版へ置き換え、`validate_plugin_quality.py` が bump 済みなのに残っている `vNEXT` を止める。行内コード・フェンスの中は置き換えも検出もされないので、`references/prompts/focus/*.md` のようにフェンスで丸ごと囲った doc では版ラベルを使わず issue 番号で参照する。repo 直下の共通スクリプトと docs はプラグインの版に属さないので、版ラベルを持たせず issue 番号か設計ノートへのパスで参照する（経緯: `code-review/references/design-notes/pending-optimizations.md ## 9`）
 - plugin.json の version / description を変えたら marketplace.json も同期し、依存先が変わったら `_requirements` と `check-deps.sh` の両方を直す。どちらも `validate-ssot.sh` が止める
 
