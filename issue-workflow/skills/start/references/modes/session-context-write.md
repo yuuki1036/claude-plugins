@@ -10,7 +10,7 @@
 ### Phase CTX: session-context.md 書き出し
 
 Feature ブランチモードで Issue ファイルの読み込みに成功した場合に実行する（F4 で issue-create が Issue ファイルを作って戻った回を含む）。
-ダッシュボードモード・Quick Pick モード・親 Issue 軽量サマリーモード、および Issue ファイルが存在しない場合はスキップする。
+ダッシュボードモード・Quick Pick モード・親 Issue 軽量サマリーモードで Issue を選ばずに終えた回（選んだ回は SKILL.md の Phase 1.7 で Feature ブランチモードに合流するので書く）、および Issue ファイルが存在しない場合はスキップする。
 F2.5 の `WORK_STATE`（F7 で決め直した回は決め直した後の値）が `detached` / `closed` / `prunable` の回もスキップする（session-context を書かない）。
 `branch` で作業のあるブランチへ移らなかった回（F7 か F4 の issue-create でのブランチ作成の「スキップ」）もスキップする。作業はそのブランチにあり、今のチェックアウトには無い。
 `none` と、選んだ候補がブランチだけの `fresh` で、feature-dev・軽量フローを選んだのに F7 か F4 の issue-create でブランチ作成を「スキップ」した回もスキップする（2026-11-28 決定 / GitHub issue #580）。ブランチは利用者が後で自分で作るので、今のチェックアウトに書くと `branch:` が後で作るブランチと合わない。ブランチを作らずに調べ始めた調査の回（F7 の「軽量フロー」）も、ブランチを作るまでは書かない。「自分で進める」・`continue` の回（進め方の指定か「はい」で feature-dev・軽量フローを起動する回を除く）・`feature_dev_plan:` で選択を省いた回はブランチを作る手順を通らないが、書く（利用者が今のチェックアウトで作業することがあり、Claude アプリが作る detached HEAD の worktree では、session-context がその worktree を Issue に結び付ける唯一の手がかりになる。`scripts/branch-setup.sh` の `sc_has_id`）。

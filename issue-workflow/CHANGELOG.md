@@ -2,6 +2,15 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.25.4] - 2027-01-01
+
+### Fixed
+
+- start の一覧（Quick Pick）から Issue を選んだ回にも、`work_mode` と session-context を残すようにした。issue-create へ移ったまま start に戻らなかったのを、ID を渡した start と同じ流れに合流させた。start が出す親 Issue のサマリーとダッシュボードから選んだ回も同じ
+- Linear の一覧から選んだ Issue のファイルが無い回は、作るかを聞かずに issue-create へ進むようにした。書き込む内容の承認は、これまでどおり issue-create が取る
+- start から issue-create へ進む回に、プロジェクト（Linear では Issue ID も）を渡すようにした。選んだ直後に聞き直すことを防ぐ
+- 親 Issue のサマリーとダッシュボードの放置 Issue の案内を、ブランチ名の提示から `/start {ID}` に変えた。作業のあるブランチが既にあるのに、別のブランチを新しく作ることを防ぐ
+
 ## [1.25.3] - 2026-12-31
 
 ### Fixed
