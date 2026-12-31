@@ -36,6 +36,8 @@ TESTS_DIR = Path(__file__).resolve().parent
 #: git を直接叩くファイル → その経路を通す代表テスト
 #: （`hook_harness` は基底なので、それを使うテストモジュール側で代表する）
 REPRESENTATIVES = {
+    "test_code_review_guide_target.py":
+        "test_code_review_guide_target.GuideTargetTest.test_no_argument_without_a_pr_enters_base_mode_quietly",
     "test_guide_display.py":
         "test_guide_display.GuideDisplayTest.test_worktree_falls_back_to_the_main_checkout",
     "test_failure_journal_memory_feedback.py":
@@ -54,6 +56,9 @@ REPRESENTATIVES = {
         "test_bump_version.VnextResolutionTest.test_bare_placeholder_is_replaced",
     "test_pre_commit.py":
         "test_pre_commit.PreCommitTest.test_a_clean_change_passes",
+    "test_plugin_eval.py":
+        "test_plugin_eval.PluginEvalTest."
+        "test_the_staged_fingerprint_matches_the_same_content_in_the_working_tree",
     "test_auto_quality_check.py":
         "test_auto_quality_check.AutoQualityCheckTest.test_a_cached_detection_is_replayed_without_rerunning",
     "test_code_review_detection.py":
