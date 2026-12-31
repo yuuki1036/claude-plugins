@@ -980,6 +980,59 @@ class PostReviewChangeTest(unittest.TestCase):
             self.assertIn(option, p)
 
 
+class SpecHandoffTest(unittest.TestCase):
+    """渡された spec を確認なしに書き換えず、残った指摘を Phase 3 で伝える."""
+
+    PHASES = REPO / "feature-dev" / "skills" / "feature-dev" / "references"
+
+    def read(self, name: str) -> str:
+        return (self.PHASES / name).read_text(encoding="utf-8")
+
+    def test_a_given_spec_is_not_rewritten_before_the_user_decides(self):
+        handoffs = (REPO / "feature-dev" / "references" / "plugin-handoffs.md").read_text(encoding="utf-8")
+        gate = handoffs[handoffs.index("### Step 3: Gate on findings"):handoffs.index("## Phase 1.6")]
+        given = next(l for l in gate.splitlines() if "`spec=<path>` で渡した spec" in l)
+        self.assertIn("**書き換えない**", given)
+        self.assertIn("`BDD_SPEC_FINDINGS`", given)
+        generated = next(l for l in gate.splitlines() if "この回の Phase 1.3 で生成した spec" in l)
+        self.assertIn("聞かずに spec.md を直す", generated)
+        self.assertIn("`BDD_SPEC_FINDINGS`", generated)
+
+    def test_remaining_findings_reach_the_user_and_the_architects(self):
+        phase3 = self.read("phase-3.md")
+        self.assertLess(phase3.index("`BDD_SPEC_FINDINGS` non-empty"), phase3.index("### Step 2"))
+        self.assertIn("`BDD_SPEC_FINDINGS` are not self-resolvable", phase3)
+        block = "`BDD spec open findings:`"
+        architect = (REPO / "feature-dev" / "agents" / "code-architect.md").read_text(encoding="utf-8")
+        loop = (REPO / "feature-dev" / "references" / "review-loop.md").read_text(encoding="utf-8")
+        for text in (self.read("phase-4.md"), self.read("phase-5.md"), loop, architect):
+            self.assertIn(block, text)
+        self.assertIn("`BDD_SPEC_FINDINGS`", self.read("phase-7.md"))
+
+    def test_phase_6_does_not_undo_the_users_answers(self):
+        loop = (REPO / "feature-dev" / "references" / "review-loop.md").read_text(encoding="utf-8")
+        skipped = next(l for l in self.read("phase-6.md").splitlines() if "**直さないもの**" in l)
+        guard = next((l for l in loop.splitlines() if "を書き換える修正と" in l), "")
+        for text in (skipped, guard):
+            self.assertIn("Phase 3 での利用者の回答", text)
+            self.assertIn("`spec=<path>` で渡した spec", text)
+        # Phase 7 の 2 回目の self-review と doc-sync も、聞かずに直す経路になる
+        phase7 = self.read("phase-7.md").splitlines()
+        again = next(l for l in phase7 if "引数は base だけ" in l)
+        self.assertIn("Phase 3 の回答に反する指摘", again)
+        self.assertIn("直さないもの", again)
+        sync = next(l for l in phase7 if "`issue-workflow:doc-sync` を" in l)
+        self.assertIn("渡された spec", sync)
+
+    def test_a_given_spec_does_not_skip_to_phase_4(self):
+        command = (REPO / "feature-dev" / "commands" / "feature-dev.md").read_text(encoding="utf-8")
+        handoffs = (REPO / "feature-dev" / "references" / "plugin-handoffs.md").read_text(encoding="utf-8")
+        for text in (command, handoffs, self.read("phase-1.3.md")):
+            line = next(l for l in text.splitlines() if "`spec=<path>`" in l and "採用" in l)
+            self.assertIn("Phase 1.4", line)
+            self.assertNotRegex(line, "Phase 4 へ(そのまま)?渡")
+
+
 SNAPSHOT = REPO / "feature-dev" / "scripts" / "review-snapshot.sh"
 
 
@@ -1062,6 +1115,16 @@ class ReviewSnapshotTest(unittest.TestCase):
         os.utime(spec, ns=(before.st_atime_ns, before.st_mtime_ns))
         os.utime(self.root / ".git" / "index", ns=(before.st_atime_ns, before.st_mtime_ns))
         self.assertEqual(self.run_snap("check")["changed_files"], "1")
+
+    def test_untracked_names_are_counted_in_a_utf8_locale(self):
+        """UTF-8 のロケールの照合順序は、日本語の別々の名前を同じとみなすことがある（macOS の en_US.UTF-8）。
+        このロケールが無い環境では C で動くので、スクリプトの LC_ALL=C を外してもこのテストは失敗しない."""
+        self.env = {**self.env, "LC_ALL": "en_US.UTF-8"}
+        self.run_snap("save")
+        for name in ("あ", "い", "漢", "a-b", "ab", "A_b", "B"):
+            (self.root / name).write_text("x\n", encoding="utf-8")
+        got = self.run_snap("check")
+        self.assertEqual((got["changed_files"], got["untracked_files"]), ("7", "7"))
 
     def test_untracked_files_is_zero_without_changes(self):
         (self.root / "draft.md").write_text("untracked before save\n", encoding="utf-8")
@@ -2223,7 +2286,8 @@ class GvLoopProcedureTest(unittest.TestCase):
         bulk = step4[step4.index("6. **ループの対象外の指摘をまとめて直す**"):]
         for needle in ("`CRITICAL && confidence < 90`・`MAJOR`・`MINOR`", "聞かずに全部直す",
                        "付録", "`[persisting]` / `[deferred]` の行", "FINDINGS_JSON に足す",
-                       "`一括修正: N 件（CRITICAL a / MAJOR b / MINOR c）・見送り M 件`"):
+                       "`一括修正: N 件（CRITICAL a / MAJOR b / MINOR c）・一部だけ L 件・見送り M 件`",
+                       "一部だけ直した指摘は、直した件数に入れない"):
             self.assertIn(needle, bulk)
         # 一括修正は 0. の記録の後に入るので、Phase 6.9 が差として拾う
         self.assertIn("6. の一括修正", step4[:step4.index("1. **集約**")])
