@@ -21,6 +21,9 @@ F7 が既定で軽量フローに決めた回（方針の無い小さな変更�
 利用者の判断が要る設計が残っていた・見えていなかったレイヤーへ広がった・調査の結果で設計が要ると確かめられた、など。
 複数レイヤーにまたがる・規模が大きい・新しい部品を作るといった、進め方を決めたときに分かっていたことだけを理由には
 勧め直さない（聞かずに決めた直後に聞くことになる / GitHub issue #816）。
+勧めるのは feature-dev が有効な回（下の「前提」の `FD=1`）だけにする。`FD=0` の回と、この /start の issue-create で
+feature-dev に「いいえ」と答えた回は、勧めずに軽量フローのまま進み、
+利用者の判断が要る設計は、選択肢とおすすめを示して聞く。
 勧め直して feature-dev に変えたら、起動する前に `${CLAUDE_PLUGIN_ROOT}/skills/start/references/work-mode.md` の「記録」で `進め方を変えた` の行を残す。
 
 ## 前提: 委譲先プラグインが有効かの判定
@@ -30,7 +33,7 @@ F7 が既定で軽量フローに決めた回（方針の無い小さな変更�
 
 ```bash
 P="${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh"
-echo "DW=$(bash "$P" dev-workflow) CR=$(bash "$P" code-review)"
+echo "DW=$(bash "$P" dev-workflow) CR=$(bash "$P" code-review) FD=$(bash "$P" feature-dev)"
 ```
 
 ## 手順
@@ -241,6 +244,10 @@ doc-sync は文書とコメントの側を承認を取らずに直してから�
 二重に回すのを省く）。
 
 ### Step 6: コミット
+
+コミットの前に今のブランチを確かめる。既定ブランチのままなら（ブランチ作成を「スキップ」した回を含む）、`modes/feature-branch.md` の F7
+「ブランチ未作成のとき」の手順で、ブランチを作るかを改めて聞く。もう自分で作ったと言われたら、そのブランチへ移ってからコミットする。
+既定ブランチへ直接コミットする運用のリポジトリでは聞かない。
 
 - `DW=1`: `Skill` tool で `dev-workflow:git-commit-helper` を起動する（command の `dev-workflow:commit` を経由せず、skill を
   直接呼ぶ）。self-review の Step 7 の後や review-guide の `次の一手: コミットへ` に

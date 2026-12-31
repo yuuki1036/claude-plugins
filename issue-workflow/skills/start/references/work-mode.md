@@ -1,10 +1,22 @@
 <!-- 正本依存（SSoT pin）。「判断基準」の F は feature-dev の SKILL.md「適用範囲」の最後まで回す条件、L は軽量フローの「対象」を要約したもの（プラグイン間依存禁止のため要約で持つ）。正本が変わったら「判断基準」を確認して pin を打ち直す -->
 <!-- SSOT: feature-dev/skills/feature-dev/SKILL.md#適用範囲 @4f3a3ac8 -->
-<!-- SSOT: issue-workflow/skills/start/references/lightweight-flow.md#対象 @224ab352 -->
+<!-- SSOT: issue-workflow/skills/start/references/lightweight-flow.md#対象 @53eacac4 -->
 
 # 進め方の判断と記録（Phase F7）
 
-Phase F7 で、`TASK_INTENT` が `new` か `auto` の回と、`continue` でも利用者が進め方を指定した回のうち、既存の作業が無い回（`WORK_STATE` が `none` / `fresh`）に Read する。進め方（feature-dev / 軽量フロー）を Issue ファイルとこのセッションの会話から決め、決めきれない回だけ利用者に聞く（聞き方は「決めた後」。2026-11-28 決定 / GitHub issue #587）。聞く回は絞る（2026-12-20 決定 / GitHub issue #816）。聞くのは、判断の材料が無い回・作業の中で戻せない操作を実行する回・決めた進め方が使えない回だけで、基準の答えが割れただけの回は既定で決める。決めた進め方と根拠は、後で振り返れるよう「記録」の形で残す（retrospective の「進め方」の指標が数える）。
+Phase F7 で、`TASK_INTENT` が `new` か `auto` で既存の作業が無い回（`WORK_STATE` が `none` / `fresh`）と、利用者が進め方を指定した回（`TASK_INTENT` と既存の作業の有無によらない）に Read する。issue-create が Issue ファイルを作って戻った回は、下の「issue-create から戻った回」に従う。進め方（feature-dev / 軽量フロー）を Issue ファイルとこのセッションの会話から決め、決めきれない回だけ利用者に聞く（聞き方は「決めた後」。2026-11-28 決定 / GitHub issue #587）。聞く回は絞る（2026-12-20 決定 / GitHub issue #816）。聞くのは、判断の材料が無い回・作業の中で戻せない操作を実行する回・決めた進め方が使えない回だけで、基準の答えが割れただけの回は既定で決める。決めた進め方と根拠は、後で振り返れるよう「記録」の形で残す（retrospective の「進め方」の指標が数える）。
+
+## issue-create から戻った回
+
+Phase F4 で issue-create が Issue ファイルを作って戻った回は、次の 3 つを F7 まで控える。F7 は同じことを聞き直さない（2026-12-31 決定）。
+
+- **ブランチの答え**（issue-create の Phase 7 の 2）: 作った・移った回は、もうこの Issue のブランチにいるものとして扱う（worktree に移った回は `{WORK_DIR}` をその worktree にする）。「スキップ」は、この /start の終わりまで有効とする。F7 の「ブランチ未作成のとき」と「`WORK_STATE = branch` のとき」では聞かずに、そこで「スキップ」を選んだ回と同じに扱う。軽量フローへ移った後に、調査の回（`type: investigation`）が実装へ進むときと、既定ブランチのままコミットするとき（`type` によらない）は、lightweight-flow.md の手順で改めて聞く（「スキップ」と答えたまま、既定ブランチにコミットするのを防ぐ）
+- **feature-dev の答え**（同 3）: 「はい」の回は、F7 の冒頭で黙る回を除き、`TASK_INTENT` と `WORK_STATE` によらず進め方は feature-dev に決まっている。聞き直さずに、「記録」で `work_mode: feature-dev`・`work_mode_by: asked` を残し、F7 の「feature-dev」→ の手順（Phase CTX の書き出しと起動）へ進む。「いいえ」の回は F7 で決めるが、feature-dev は選ばない: 判断が feature-dev になる回は軽量フローにし（根拠に「feature-dev は断られた」と添える）、進め方を聞く回は選択肢から feature-dev を外す。移った先の軽量フローも feature-dev を勧め直さない。聞かれなかった回は、ふだんどおり F7 で決める
+- **作った Issue ファイル**: F7 と Phase CTX では、読み込めた Issue ファイルとして扱う。以後の `{ISSUE-ID}` は作った Issue の ID にする。start に渡された ID と違う回（BACKEND=local の issue-create は `counter.txt` から採番する）は、そのことを 1 行で伝え、F2.5 の `WORK_STATE` で分ける。`none` / `fresh` なら `none` として扱う。既存の作業が見つかった回（`here` / `moved` / `branch` / `detached` / `prunable`）は `WORK_STATE` を変えず、その作業を作った Issue の続きとして扱う（番号が違うだけで、作業を無視して新しく始めない）。F7 で feature-dev を起動するときは、`{ISSUE-ID}` だけでなく、issue-create の Phase 7 の 3 にある引き継ぎの prompt を渡す（調査の結果を feature-dev に調べ直させない）
+
+## 既存の作業がある回の指定
+
+利用者が引数か会話で進め方を指定した回は、`TASK_INTENT` によらず、既存の作業（`here` / `moved` / `branch`）があっても、続きの作業を指定の進め方で進め、「記録」にも残す。`branch` は、先に F7 の「`WORK_STATE = branch` のとき」でそのブランチへ移り、記録は移った先の Issue ファイルに書く。「スキップ」で移らなかった回は、作業の無いチェックアウトなので始めず、記録もしない（移った後の /start を案内する）。前の `work_mode` と違う指定なら、更新履歴の行は `変えた` にする（残りの作業の進め方を変えただけで、着手時の判断が外れたとは限らない）。
 
 ## 判断基準
 
@@ -77,9 +89,9 @@ Phase F7 で、`TASK_INTENT` が `new` か `auto` の回と、`continue` でも�
 - 更新履歴に 1 行足す（表のテンプレートなら表の 1 行、箇条書きなら箇条の 1 行。根拠に `|` を書かない）:
   `YYYY-MM-DD: 進め方を<決めた|覆した|変えた>: [<前の work_mode>（<前の work_mode_by>）→ ]<work_mode>（<work_mode_by>）— <根拠（F / L / U の記号つき）>`
   - `決めた`: F7 で初めて決めた回
-  - `覆した`: `work_mode_by: auto` で決めた後に、利用者が別の進め方を指示した回（どの時点でも）。`work_mode_by` を `user` にする
+  - `覆した`: `work_mode_by: auto` で決めた後に、利用者が別の進め方を指示した回（どの時点でも。「既存の作業がある回の指定」は `変えた`）。`work_mode_by` を `user` にする
   - `変えた`: それ以外で途中から進め方を変えた回（軽量フローから feature-dev へ勧め直して変えた回を含む）。`work_mode_by` は変えた理由に合わせる（勧め直しなら `auto`、聞いて決めたなら `asked`、利用者の指示なら `user`）
 - session-context（Phase CTX）を書いた後に `覆した`・`変えた` の行を残した回は、`.claude/session-context.md` の `work_mode` も同じ値に書き換え（キーが無ければ足し）、`last_updated` も更新する
-- **書く時機**: 決めた直後、F7 の「ブランチ未作成のとき」より前に書く。書く Issue ファイルは Phase F3.2 の 1 と同じ決め方で選ぶ（今のチェックアウト。F2.5 で移った回は移り先）。`{DATA_DIR}` を git で追跡している repo で `none` から worktree へ移る回は、`branch-setup.md` の 5 の「この skill がメイン側で書き換えたファイル」として扱う。F7 の「Phase F3.2 の後回しの回」は、その締めと同じ時点・同じファイルに同じ Edit で書く
+- **書く時機**: 決めた直後、F7 の「ブランチ未作成のとき」より前に書く。書く Issue ファイルは Phase F3.2 の 1 と同じ決め方で選ぶ（今のチェックアウト。F2.5 で移った回は移り先。F4 の issue-create で worktree へ移った回は `branch-setup.md` の 5 に従う）。`branch` で進め方を指定した回は、そのブランチへ移った後に、移った先の Issue ファイルへ書く（先に書くと、未コミットの変更が `git switch` を止める）。`{DATA_DIR}` を git で追跡している repo で `none` から worktree へ移る回は、`branch-setup.md` の 5 の「この skill がメイン側で書き換えたファイル」として扱う。F7 の「Phase F3.2 の後回しの回」は、その締めと同じ時点・同じファイルに同じ Edit で書く
 - **止められた回**（SKILL.md の Phase 0 の 2。隔離された worktree のセッションが、メインのチェックアウトの Issue ファイルを書く回）: 回り込まずに、書くはずだったキーと値・更新履歴の行を最終報告の「DATA_DIR に未反映」に並べて進む
-- **記録しない回**: 見る順の 1 で前回の値をそのまま使った回、会話の指定が前の記録と同じ値だった回、`TASK_INTENT = continue` で進め方の指定が無い回、`feature_dev_plan:` で選択を省いた回、既存の作業がある続きの回（`here` / `moved` / `branch`）。Event Bus には publish しない（`.claude/events.jsonl` は worktree ごとに別のファイルで、worktree で publish したイベントは main で回す retrospective から見えない）
+- **記録しない回**: 見る順の 1 で前回の値をそのまま使った回、会話の指定が前の記録と同じ値だった回、`TASK_INTENT = continue` で進め方の指定が無い回（issue-create で feature-dev に「はい」と答えた回は除く）、`feature_dev_plan:` で選択を省いた回、既存の作業がある続きの回（`here` / `moved` / `branch`。利用者が進め方を指定した回と、issue-create で feature-dev に「はい」と答えた回は除く）。Event Bus には publish しない（`.claude/events.jsonl` は worktree ごとに別のファイルで、worktree で publish したイベントは main で回す retrospective から見えない）

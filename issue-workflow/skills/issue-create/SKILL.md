@@ -20,6 +20,9 @@ allowed-tools:
   - EnterWorktree
 ---
 
+<!-- 正本依存（SSoT pin）。Phase 7 の 3 と末尾の、start から呼ばれた回の答えの引き継ぎは work-mode.md「issue-create から戻った回」を要約したもの。正本が変わったら確認して pin を打ち直す -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @247c7aac -->
+
 # Issue Create
 
 ユーザーからタスク情報をヒアリングし、テンプレートに基づいて Issue ファイルを新規作成する。
@@ -237,12 +240,20 @@ Phase 6 ステップ3 で本文を生成した後、ステップ4（ユーザー
 1. 作成したファイルの絶対パスを報告する（採番は Phase 3 で確定済みのため、ここでは `counter.txt` を触らない）
    - **`--create-only` のときはここで終える**: 2〜4 と Phase 8 に進まず、`## 引数` の終わりの 1 行目（`起票だけで終えた: …`）を最後に出す
 2. **ブランチ作成（両 backend）**: 今のブランチ名に Issue ID が含まれていなければ、`${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。今のチェックアウトで切るか、worktree に分けてセッションごと移るか（移動は CLI なら `EnterWorktree`。未コミットの変更があれば worktree を推奨）を AskUserQuestion で 1 回聞く。ブランチ名の規則・worktree の作成・作業ディレクトリの移動・移動後の DATA_DIR の扱い・「スキップ」を選んだ回の案内は同 doc が正本
-3. **feature-dev 連携確認**: **AskUserQuestion** で確認する:
+3. **feature-dev 連携確認**: 次のどれかに当たれば聞かずに 4 へ進む。どれにも当たらなければ **AskUserQuestion** で確認する
+   - feature-dev が有効でない（`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" feature-dev` が `0`）
+   - start の Phase F4 から呼ばれ、利用者が引数か会話で進め方を指定している（start の F7 がその指定で進む）
+   - start の Phase F4 から呼ばれ、`WORK_STATE` が `detached` / `prunable`（扱いは start の F7）
+   - start の Phase F4 から呼ばれ、`WORK_STATE` が `branch` で、2 で「スキップ」と答えた（作業のあるブランチへ移っていないので、「はい」でも始められない）
+
+   質問:
    - question: "feature-dev で実装計画を立てますか？（ブランチを切った直後が最もコンテキストがそろっています）"
    - header: "feature-dev"
    - options:
      1. label: "はい" / description: "feature-dev で実装計画を立てる"
      2. label: "いいえ" / description: "後で自分でやる"
+
+   **start の Phase F4 から呼ばれた回の「はい」**: ここでは feature-dev を起動しない。4 と Phase 8 を飛ばし、同じターンのまま start の Phase F5 へ進む。start の F7 が、進め方の記録（`work_mode`）と session-context を書いてから、下の prompt で起動する（ここで起動すると start に戻らず、どちらも残らない）。
 
    **「はい」選択時の upfront 引き継ぎ**（Phase 5.4-5.5 の調査結果を feature-dev 側で再走査させないため、以下を必ず prompt に含めて呼び出す）:
 
@@ -280,7 +291,7 @@ Phase 6 ステップ3 で本文を生成した後、ステップ4（ユーザー
 
 ### Phase 8: spec 選択（着手前の仕様化ルーティング）
 
-実装に入る前に「どの仕様 (spec) を先に書くか」を判定する。`--create-only` の回はこの Phase に入らない（Phase 7 の 1 で終えている）。仕様系プラグイン（bdd-spec / design-doc / adr-keeper）が 1 つも有効でなければ完全に skip（dormant・後方互換 100%）。feature-dev に引き継ぐ場合（Phase 7 で「はい」）は WHAT/HOW を feature-dev が内部 Phase で生成するため、この Phase には実質到達しない（自分で実装する経路でのみ働く）。
+実装に入る前に「どの仕様 (spec) を先に書くか」を判定する。`--create-only` の回はこの Phase に入らない（Phase 7 の 1 で終えている）。仕様系プラグイン（bdd-spec / design-doc / adr-keeper）が 1 つも有効でなければ skip（dormant・後方互換 100%）。feature-dev に引き継ぐ場合（Phase 7 で「はい」、または start の Phase F4 から呼ばれて利用者が feature-dev を指定し、feature-dev が有効な回）は、WHAT/HOW を feature-dev が内部 Phase で生成するため、この Phase を飛ばす（feature-dev を使わない経路でのみ働く）。
 
 1. **dormant 判定**（有効なものだけを見る判定。`${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh` が user → project → local の settings の明示値で `1` / `0` を出す）:
    ```bash
@@ -327,4 +338,4 @@ Phase 6 ステップ3 で本文を生成した後、ステップ4（ユーザー
    - 「不要」→ 起動せず完了
    - fallback: 起動失敗時は warning を出し、Issue ファイルのまま完了する（spec 化は任意機能・フローを止めない）
 
-**start の Phase F4 から呼ばれた回は、この Phase を終えた後（skip した回も）、同じターンのまま start の Phase F5 へ進む**。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、ここで止まると作業準備の報告（F6）と進め方の決定（F7）が実行されない（GitHub issue #715）。進め方は、Phase 7 の 3 で「いいえ」と答えた回も F7 が決める。Issue ファイルを書かずに終えた回（Phase 0.7 の「中断」・Phase 2 の中止・入力の確認や Phase 6 の承認でやめた回など。Phase 2 の中止では init の案内も残す）は、起票しなかったことを 1 行で伝え、同じターンのまま start の Phase F6 へ進む。書き込みを止められて起票できなかった回は、start の F4 の 2 のとおり、先へ進まない。Phase 7 の 3 で feature-dev に引き継いだ回は、feature-dev の手順をそのまま続け、start には戻らない。単独で起動した回は、ここで終える。
+**start の Phase F4 から呼ばれた回は、この Phase を終えた後（skip した回も）、同じターンのまま start の Phase F5 へ進む**。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、ここで止まると作業準備の報告（F6）と進め方の決定（F7）が実行されない（GitHub issue #715）。Phase 7 の 2 と 3 の答えは start の F7 へ引き継ぎ、F7 は聞き直さない。Phase 7 の 3 で「いいえ」と答えた回と聞かなかった回は F7 が進め方を決め（「いいえ」の回は feature-dev を選ばない）、「はい」の回は F7 が feature-dev を起動する。Issue ファイルを書かずに終えた回（Phase 0.7 の「中断」・Phase 2 の中止・入力の確認や Phase 6 の承認でやめた回など。Phase 2 の中止では init の案内も残す）は、起票しなかったことを 1 行で伝え、同じターンのまま start の Phase F6 へ進む。書き込みを止められて起票できなかった回は、start の F4 の 2 のとおり、先へ進まない。単独で起動した回は、ここで終える（Phase 7 の 3 で feature-dev に引き継いだ回は、feature-dev の手順をそのまま続ける）。
