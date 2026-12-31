@@ -72,11 +72,6 @@ architect は常に最低 1 体必要。複数観点を起動する条件:
 | **pragmatic-balance** | high effort 以上、かつ minimal vs clean のトレードオフが顕著 |
 | **migration-strategy** | migration タイプ専用（段階移行・ロールバック戦略） |
 
-### React/Next.js 判定
-
-`package.json` に `react` / `next` が含まれる場合:
-- architect に **vercel-best-practices** 観点を追加する
-
 ### 外部ライブラリ最新仕様の参照
 
 新規・変更で外部ライブラリ（React, Next.js, Prisma, Vue, FastAPI 等）の利用が含まれる場合、
@@ -112,7 +107,7 @@ Phase 4 で architect を起動する前に、メインコンテキストが con
 
 | effort | explorer 上限 | architect 上限 | 備考 |
 |---|---|---|---|
-| `low` | **0**（Phase 2 skip） | 1 | 速度優先。clarifying questions も最小化 |
+| `low` | **0**（Phase 2 skip） | 1 | 速度優先。clarifying questions も最小化（`BDD_SPEC_FINDINGS` は必ず聞く） |
 | `medium` | 2 | 1 | 軽量だが explorer は許可 |
 | `high` | 3 | 2 | 標準構成 |
 | `xhigh` | 5 | 3 | 多角的検証 |
@@ -140,7 +135,6 @@ Phase 1.7 の出力はエージェント構成テーブルとして表示する�
 - 種別: {bugfix|extension|new-feature|refactor|migration|cross-cutting}
 - リスク因子: [auth, migration, ...]
 - Issue context: [available|absent|partial]
-- React/Next.js: [yes|no]
 
 ### エージェント構成
 
