@@ -1196,6 +1196,19 @@ class ZshTrapGuardTest(HookTestCase):
         res = self.run_cmd('git show "$h:code/x"', shell="/bin/bash", CLAUDE_CODE_SHELL="/bin/zsh")
         self.assertBlocked(res, "修飾子")
 
+    def test_pipestatus_is_allowed_only_where_the_shell_was_tested(self):
+        for cmd in ("echo $ZSH_VERSION; a | b; rc=${PIPESTATUS[0]}",     # 表示しただけで、調べていない
+                    "if a; then [[ -n $BASH_VERSION ]] && b; c; d; e | f; rc=${PIPESTATUS[0]}; fi",
+                    # `\$` の後ろの展開も読む
+                    "a | b\nbash <<EOF\necho \\$HOME ${PIPESTATUS[0]}\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.run_cmd(cmd), "PIPESTATUS は無く")
+        self.assertPassedQuietly(self.run_cmd(
+            "if a; then b; elif [[ -n $BASH_VERSION ]]; then c; d; e | f; rc=${PIPESTATUS[0]}; fi"))
+
+    def test_a_pipe_from_a_bare_passthrough_command_is_not_a_case_pattern(self):
+        self.assertFired(self.run_cmd("cat | tail -3; echo $?"), "パイプの直後の `$?`")
+
     def test_silent_for_forms_zsh_reads_literally(self):
         """zsh で実測して字面どおりに動く形."""
         for cmd in ('echo "${h}:code"', 'git show "$ref":code/x', 'echo "$h:8080"', 'echo "$h:b"',
