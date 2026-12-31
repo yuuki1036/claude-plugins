@@ -4101,6 +4101,7 @@ class SplitSkillTest(unittest.TestCase):
         base = "skills/ui-verify/references/modes/"
         expected = [
             ("verify モード", base + "verify.md"),
+            ("backend モード", base + "backend.md"),
             ("tune モード", base + "tune.md"),
             ("snap モード", base + "snap.md"),
         ]

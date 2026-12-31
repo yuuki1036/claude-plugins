@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ui-impact.sh — 未コミットの変更が画面に影響するかを判定する（ui-verify の事前判定。commit 前の gate hook と
-# 動作確認の帯も、別のブランチの印が残っている回に --ext-only で使う）。
+# 動作確認の帯も、記録の内容と比べられず、別のブランチの印が残っている回に --ext-only で使う）。
 #
 # なぜ要るか:
 #   feature-dev の Phase 5.5 と issue-workflow の軽量フローは、動作確認を ui-verify に

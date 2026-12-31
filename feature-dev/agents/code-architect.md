@@ -52,6 +52,13 @@ features/common_spec.md # 横断 Background / 共通閾値 / エラーメッセ�
 3. **同値分割表をカバレッジ基準にする**: 各同値クラスがテストでカバーされる前提で設計する
 4. **共通仕様の上書きは明示**: `common_spec.md` のデフォルトを spec.md 側で上書きしている場合、その意図を設計に反映
 
+### Open findings
+
+If the prompt includes a `BDD spec open findings:` block, the spec still has those holes (each entry has its location, content, and the user's answer or 未決). The listed spots are **not** authoritative:
+
+- Entry whose answer settles the behavior → follow the answer, even where the spec says otherwise
+- 未決, or an answer that does not settle the behavior (e.g. only "leave the spec as is") → do not fill the hole with a guess. Design so that either outcome fits where possible, and list the entry in "Critical Details" with the parts of the design that depend on it
+
 ### Conflict resolution
 
 - spec.md と既存実装パターンが矛盾 → spec.md を優先（spec が要件の真実）

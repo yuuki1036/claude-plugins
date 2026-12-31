@@ -17,6 +17,8 @@ Phase 4.8 の手順（`skills/feature-dev/references/phase-4.8.md`）は「3 状
 
 移動したら `bash "${CLAUDE_PLUGIN_ROOT}/scripts/session-context.sh"` をもう一度実行する（SKILL.md の「作業モードの記録」。帯が読むのは作業しているチェックアウトの session-context なので、worktree 側にも書く）。
 
+設計の間に書いたファイルは未コミットなので、worktree には入っていない。`BDD_SPEC_PATH` の spec（epic.md など、同じ story のファイルも）と `DESIGN_DOC_PATH` の doc のうち、元のチェックアウトで未コミットのもの（`git -C <元のルート> status --porcelain -- <path>` に出るもの。gitignore 済みのものも）を、worktree の同じ相対パスへ `cp` で写し、2 つの変数を worktree 側のパスに直す。元のファイルは消さず、残っていることをユーザーに 1 行伝える。
+
 作成に失敗した場合（git repo でない / すでに worktree セッション中）は**分離を諦めて現ディレクトリで続行**し、理由を 1 行添える（実装自体を止めない）。
 
 ## Step 2: worktree 環境のセットアップ（DB / port 分離が要るプロジェクトのみ）

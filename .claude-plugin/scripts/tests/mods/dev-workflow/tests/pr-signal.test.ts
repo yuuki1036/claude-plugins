@@ -93,10 +93,10 @@ test('prState: 色は、無い・出してある・draft か手元に続きが�
 const MINE = 'a'.repeat(40)
 const FROM = 'b'.repeat(40)
 
-type World = { branch: string; base: string; remote: string; pushed: string; upstream: string; upstreamRemote: string; log: string; tracked: string; list: string; listExit: number; prHead: string; range: string; ahead: string; status: string; hasFlag: boolean; calls: string[] }
+type World = { branch: string; base: string; remote: string; pushed: string; upstream: string; upstreamRemote: string; log: string; tracked: string; list: string; listExit: number; prHead: string; range: string; ahead: string; status: string; hasFlag: boolean; need: string; calls: string[] }
 
 function newWorld(over: Partial<World> = {}): World {
-  return { branch: 'feat/x', base: 'origin/main', remote: 'origin', pushed: 'refs/remotes/origin/feat/x', upstream: '', upstreamRemote: 'fork', log: `${MINE} commit: x\n${FROM} branch: Created from origin/main`, tracked: `${MINE}\n`, list: JSON.stringify([pull()]), listExit: 0, prHead: 'feat/x', range: `${HEAD}..HEAD`, ahead: '0', status: '', hasFlag: false, calls: [], ...over }
+  return { branch: 'feat/x', base: 'origin/main', remote: 'origin', pushed: 'refs/remotes/origin/feat/x', upstream: '', upstreamRemote: 'fork', log: `${MINE} commit: x\n${FROM} branch: Created from origin/main`, tracked: `${MINE}\n`, list: JSON.stringify([pull()]), listExit: 0, prHead: 'feat/x', range: `${HEAD}..HEAD`, ahead: '0', status: '', hasFlag: false, need: 'none', calls: [], ...over }
 }
 
 function stub(on: On, w: World) {
@@ -112,6 +112,7 @@ function stub(on: On, w: World) {
       expect(a.slice(1, 7)).toEqual(['pr', 'list', '--head', w.prHead, '--state', 'all'])
       return out(w.list, w.listExit)
     }
+    if (a[1]?.endsWith('/scripts/verify-scope.sh')) return out(`NEED=${w.hasFlag ? 'ui' : w.need}\nAPP=yes\n`)
     const cmd = a.slice(2).join(' ')
     if (cmd === 'rev-parse --show-toplevel --abbrev-ref HEAD') return out(`${ROOT}\n${w.branch}\n`)
     if (cmd === 'rev-parse --show-toplevel --symbolic-full-name HEAD') return out(`${ROOT}\nrefs/heads/${w.branch}\n`)
@@ -150,6 +151,8 @@ test('PR の状態を信号に出し、PR が無いだけの回は帯を出さ�
     ['出してある', {}, 'done PR'],
     ['続きがある', { ahead: '1' }, 'stale PR'],
     ['PR が無いだけなら帯を出さない', { list: '[]' }, undefined],
+    ['動作確認の記録も PR も無いだけなら帯を出さない', { list: '[]', need: 'ui' }, undefined],
+    ['PR はあるが、動作確認がまだ', { need: 'backend' }, 'todo 動作確認 done PR'],
     ['PR が無く、動作確認の記録はある', { list: '[]', hasFlag: true }, 'todo 動作確認 todo PR'],
     ['答えが読めない', { list: 'x' }, undefined],
     ['gh が失敗', { listExit: 1 }, undefined],

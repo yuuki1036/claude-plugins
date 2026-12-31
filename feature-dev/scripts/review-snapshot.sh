@@ -92,9 +92,10 @@ case "$mode" in
     untracked=0
     if [ -n "$stat" ]; then
       # numstat のパスは rename の表記と引用符を含みうるので、名前は -z で取り直して突き合わせる
-      untracked=$(comm -12 \
-        <(git diff --no-renames --name-only -z "$old" "$new" 2>/dev/null | tr '\0' '\n' | sort -u) \
-        <(git ls-files --others --exclude-standard -z 2>/dev/null | tr '\0' '\n' | sort -u) | grep -c . || true)
+      # LC_ALL=C: UTF-8 のロケールの照合順序では、日本語の別々の名前が同じとみなされ、sort -u で落ちることがある
+      untracked=$(LC_ALL=C comm -12 \
+        <(git diff --no-renames --name-only -z "$old" "$new" 2>/dev/null | tr '\0' '\n' | LC_ALL=C sort -u) \
+        <(git ls-files --others --exclude-standard -z 2>/dev/null | tr '\0' '\n' | LC_ALL=C sort -u) | grep -c . || true)
     fi
     echo "snapshot=$old"
     echo "changed_files=$files"

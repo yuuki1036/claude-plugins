@@ -79,7 +79,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/session-context.sh"
 Use the runtime effort recorded at startup (「実行時の effort を控える」). The exact agent count for each phase is determined at **Phase 1.7 (Triage)** based on feature characteristics × effort. See `${CLAUDE_PLUGIN_ROOT}/references/triage-guide.md` Section 5 for the upper-bound table.
 
 Summary:
-- `low`: 4-phase compressed flow (Discovery → Design → Implementation → Smoke test). Explorer skipped, single architect.
+- `low`: 4-phase compressed flow (Discovery → Design → Implementation → Smoke test). Explorer skipped, single architect. When Phase 1.4 leaves `BDD_SPEC_FINDINGS`, still run Phase 3 for those items.
 - `medium`: Light explorer (≤2), single architect.
 - `high`: Standard 8-phase flow with triage-driven counts (explorer ≤3, architect ≤2).
 - `xhigh`: Multi-explorer (≤5), multi-architect (≤3).
@@ -107,7 +107,7 @@ Of the 10 cost×precision principles, this workflow **adopts: 1 (funnel = Phase 
 
 ## Phase 1.4: BDD Spec Evaluation (bdd-spec:evaluate-spec handoff)
 
-入口の条件: `BDD_SPEC_PATH` が空（未生成 / 未インストール / skip）なら Read せず Phase 1.5 へ。
+入口の条件: `BDD_SPEC_PATH` が空（`spec=<path>` が無く、生成もしなかった）なら Read せず Phase 1.5 へ。
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/feature-dev/references/phase-1.4.md` を Read する（手順・分岐・次の phase はそのファイルにある。見出しだけで進めない）。
 

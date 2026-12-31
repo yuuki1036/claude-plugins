@@ -3,7 +3,7 @@
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
 <!-- SSOT: docs/shared-state.md#frontmatter @1743b1a0 -->
-<!-- SSOT: docs/shared-state.md#type @6476ed77 -->
+<!-- SSOT: docs/shared-state.md#type @ca0fdcac -->
 
 ## セッションコンテキスト書き出し（Feature ブランチモード共通）
 

@@ -1,11 +1,11 @@
 ---
 name: ui-verify
 description: |
-  Web UI の動作確認（実機 E2E）・スタイル調整・スクリーンショット取得を自動化する。
+  Web UI の動作確認（実機 E2E）・画面を使わないバックエンドと DB の確認・スタイル調整・スクリーンショット取得を行う。
   verify は正常・準正常・異常系を実機ブラウザで通し、合否と証跡を .claude/verification/ に残す。
   認証あり画面は開いたブラウザで利用者にログインしてもらう（パスワード入力はしない）。
-  トリガー: 「動作確認」「UIチェック」「E2E」「スクリーンショット」「スタイル調整」「見た目確認」「レスポンシブ確認」「/ui-verify」「visual check」「screenshot」「UI verification」「responsive check」
-  引数: [verify|tune|snap] [target-url-or-path] [--screenshot=need|none] [--caller=<feature-dev|lightweight-flow>]
+  トリガー: 「動作確認」「UIチェック」「E2E」「スクリーンショット」「スタイル調整」「見た目確認」「レスポンシブ確認」「/ui-verify」「visual check」「screenshot」「UI verification」「responsive check」「バックエンドの動作確認」「API の動作確認」
+  引数: [verify|backend|tune|snap] [target-url-or-path] [--screenshot=need|none] [--caller=<feature-dev|lightweight-flow>]
 allowed-tools:
   - Bash
   - Read
@@ -42,17 +42,18 @@ allowed-tools:
 
 Web UI の動作確認（実機 E2E）・スタイル調整・スクリーンショット取得を自動化するスキル。
 
-> **Step 3 のモードごとの本文は、モードごとのファイルにある**（`skills/ui-verify/references/modes/<モード>.md`）。この SKILL.md に残すのは、Step 3 の外の節（事前判定（`verify --caller` のときだけ）・Step 0〜2・Step 4・MCP Tool の使い方・絶対厳守ルール）と、Step 3 の各モードの見出しと Read の行だけ。Step 3 で呼ばれたモードの見出しに来たら、Read の行が指すファイルを最初に読む。見出しだけを見て、本文を読まずに進めない（1 本のままだと Read 1 回で読み切れず、後ろの節を読まないまま進めうる / GitHub issue #447）。本文で (a)〜(f) と書いた箇所は verify モードのファイル（`references/modes/verify.md`）の節を指す。Step 3 より前にそれを使う回（`--caller` で Step 1・2 から (f) を返して ui-verify の手順を終える回など）も、先にそのファイルのその節を読んでから従う。(f) を使う回は、同じファイルで (f) の直後にある「5 行の後: ターンを終えない」の節も読む。モードのファイルの中の `${CLAUDE_PLUGIN_ROOT}` は、この SKILL.md を Read したパスのプラグインのルートに読み替える
+> **Step 3 のモードごとの本文は、モードごとのファイルにある**（`skills/ui-verify/references/modes/<モード>.md`）。この SKILL.md に残すのは、Step 3 の外の節（事前判定・Step 0〜2・Step 4・MCP Tool の使い方・絶対厳守ルール）と、Step 3 の各モードの見出しと Read の行だけ。Step 3 で呼ばれたモードの見出しに来たら、Read の行が指すファイルを最初に読む。見出しだけを見て、本文を読まずに進めない。本文で (a)〜(f) と書いた箇所は verify モードのファイル（`references/modes/verify.md`）の節を指す。Step 3 より前にそれを使う回（`--caller` で Step 1・2 から (f) を返して ui-verify の手順を終える回など）も、先にそのファイルのその節を読んでから従う。(f) を使う回は、同じファイルで (f) の直後にある「5 行の後: ターンを終えない」の節も読む。モードのファイルの中の `${CLAUDE_PLUGIN_ROOT}` は、この SKILL.md を Read したパスのプラグインのルートに読み替える
 
-## 3つのモード
+## 4つのモード
 
 | モード | 用途 | 出力 |
 |--------|------|------|
 | `verify` | 実機ブラウザで正常・準正常・異常系を通し、合否と証跡を残す | `.claude/verification/<branch>.md` + 証跡 |
+| `backend` | 画面を使わず、バックエンドと DB を起動して確かめる | `.claude/verification/<branch>.md` |
 | `tune`   | スタイル調整ループ（撮影→編集→リロード→再撮影） | 調整前後の screenshot |
 | `snap`   | スクリーンショット収集（複数 viewport × 状態） | `.claude/screenshots/{timestamp}/*.png` |
 
-引数が無ければ対話的にモードを確認する。URL/path 省略時は後述の自動検出ロジックで決める。
+引数が無ければ対話的にモードを確認する。`backend` では Step 1・2・4 を行わず、Step 0 の判定とモードのファイルの手順だけで進める。URL/path 省略時は後述の自動検出ロジックで決める。
 
 ### 呼び出し元のワークフローから呼ぶとき（`verify --caller=<…>`）
 
@@ -89,7 +90,7 @@ feature-dev の Phase 5.5 と issue-workflow の軽量フロー（Step 3）は�
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-impact.sh"
 ```
 
-command 本文の早期終了で実行済みなら、その結果を使う（引き直さない）。見る範囲は未コミットの変更（HEAD と作業ツリー・index の差）と未追跡のファイル。拡張子の式は ui-change-reminder.sh（hook）と共通で、画面の層のディレクトリ配下の `.ts` / `.js` / `.mts` / `.mjs` は ui-impact.sh だけが数える（式の中身は `scripts/lib/ui-paths.sh`。ここに書き写さない）。
+command 本文の早期終了で実行済みなら、その結果を使う（引き直さない）。見る範囲は未コミットの変更（HEAD と作業ツリー・index の差）と未追跡のファイル。拡張子の式は ui-change-reminder.sh（hook）と共通で、画面の層のディレクトリ配下の `.ts` / `.js` / `.mts` / `.mjs` は hook では数えない（式の中身は `scripts/lib/ui-paths.sh`。ここに書き写さない）。
 
 | `UI_IMPACT` | `--require` / `--targets` | 対応 |
 |---|---|---|
@@ -160,7 +161,7 @@ port と起動中判定は Step 0 の `DEV_PORT` / `SERVER_MATCH` を使う（�
 
 #### dev server ライフサイクル（セッション中は保持する）
 
-dev server はセッション開始時に **1 回だけ** 起動し、以後は **保持** する。タスク完了ごとに停止・再起動しない。再起動を繰り返すと HMR WebSocket 断（`ERR_CONNECTION_REFUSED`）、認証セッションの再ハンドシェイク、ユーザーが並行で開いている server との二重起動衝突、port 競合解消ループ（1 サイクル ~10s）が発生する。1 セッション内で 4 回の再起動が観測された実例あり。
+dev server はセッション開始時に **1 回だけ** 起動し、以後は **保持** する。タスク完了ごとに停止・再起動しない。再起動を繰り返すと HMR WebSocket 断（`ERR_CONNECTION_REFUSED`）、認証セッションの再ハンドシェイク、ユーザーが並行で開いている server との二重起動衝突、port 競合解消ループ（1 サイクル ~10s）が発生する。
 
 - セッション開始時に **1 回だけ** 起動。以後は **保持** する
 - 保持して使い回すのは `SERVER_MATCH=ours` の server だけ。`foreign`（別 checkout の server）は使わず、止めもしない
@@ -186,6 +187,10 @@ E2E への昇格（`webapp-testing` / Playwright）時も、Playwright の `webS
 #### verify モード（実機 E2E）
 
 入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/ui-verify/references/modes/verify.md` を Read する（手順・分岐はそのファイルにある。見出しだけで進めない）。
+
+#### backend モード
+
+入ったら最初に `${CLAUDE_PLUGIN_ROOT}/skills/ui-verify/references/modes/backend.md` を Read する（手順・分岐はそのファイルにある。見出しだけで進めない）。
 
 #### tune モード
 
@@ -213,8 +218,8 @@ E2E への昇格（`webapp-testing` / Playwright）時も、Playwright の `webS
   | `verified-snap` | snap 撮影済み。gate hook は黙る | ui-verify（verify / tune / snap の完了時。verify は pass か fail が 1 件以上の回だけ） |
 
   印には状態のほかに、ブランチと書いた時点の HEAD も入る。ファイルへ直接書かず、必ずスクリプトで書く（ブランチの抜けた印は、確認済みとして扱われない）。読む側（gate hook と動作確認の帯）の扱い:
-  - 別のブランチの印と、ブランチの無い古い形の印は「未」とする。verify の記録がある回の帯は記録を出し、未コミットの UI の変更があれば「後で画面の変更がある」とする。gate hook は、これらの印では未コミットの UI の変更が無ければ黙る（今のブランチの `unverified` では、変更の有無を見ずに知らせる）
-  - 確認の後に UI ファイルを変えても、コミットが進んでも「未」には戻さない。UI の変更があれば帯の信号を黄にし、コミットだけなら色を変えずに説明へ添える。失敗の記録は赤のままにする
+  - 別のブランチの印と、ブランチの無い古い形の印は「未」とする。記録がある回の帯は記録を出す（未コミットの UI の変更は、`tree` を比べられない回だけ見る）。gate hook は、これらの印では未コミットの UI の変更が無ければ黙る（今のブランチの `unverified` では、変更の有無を見ずに知らせる）
+  - 確認の後に UI ファイルを変えても、コミットが進んでも「未」には戻さない。帯の信号は、記録の `tree` から動作に関わる変更があれば黄（比べられない回は UI の変更だけを見る）。失敗の記録は赤のまま
   - 印は作業ツリーに 1 つなので、別のブランチで UI を変えると、先のブランチの印は上書きされる。確認の直後にブランチを切った・改名したときも「未」になるので、同じ値をスクリプトで書き直す
   - detached HEAD で付けた印は、同じコミットにいる間だけ有効
 
@@ -278,7 +283,7 @@ DEV_WORKFLOW_BROWSER_CONNECT='<browser_connect の値>' bash "${CLAUDE_PLUGIN_RO
 - 認証情報やシークレットを screenshot に含めないよう、撮影前にログアウト状態 or masked 状態を確認
 - 本番環境 URL に対する `verify` 実行時は書き込み系操作（フォーム送信等）を行わない
 - `.claude/screenshots/` 以外への screenshot 保存禁止（プロジェクトに不要ファイルを残さない）
-- Web プロジェクトでない場合はスキップ（このプラグイン自体のような marketplace リポでは実行しない）
+- Web プロジェクトでない場合はスキップ（`backend` は除く。marketplace リポなどでは実行しない）
 
 ## Additional Resources
 

@@ -41,7 +41,7 @@ check_mcp() {
 # --- チェック実行 ---
 # 未導入・無効時の影響は連携先ごとに異なる（fail-fast は code-review のみ）
 check_plugin "code-review" "false" "code-review プラグイン（Phase 6 品質レビュー委譲先）" "Phase 6 (Quality Review) は fail-fast します。"
-check_plugin "bdd-spec" "false" "bdd-spec プラグイン（Phase 1.3 BDD spec 入力契約）" "Phase 1.3 は skip され、既存の Issue 解釈フローに fallback します。"
+check_plugin "bdd-spec" "false" "bdd-spec プラグイン（Phase 1.3 BDD spec 入力契約）" "spec の生成と評価は skip され、既存の Issue 解釈フローに fallback します（spec=<path> で渡した spec は評価せずに使います）。"
 check_plugin "design-doc" "false" "design-doc プラグイン（Phase 4.5 design doc export）" "Phase 4.5 (Design Doc Export) は skip されます。"
 # kvault は Phase 1.6 Vault Recall で使う任意の外部 CLI（未導入時は skip）
 check_cli "kvault" "false" "knowledge vault CLI（Phase 1.6 Vault Recall。未導入時は skip）"
