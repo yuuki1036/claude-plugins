@@ -11,6 +11,8 @@
 
 Review the Phase 2 codebase findings + original request. List every underspecified aspect: edge cases, error handling, integration points, scope boundaries, design preferences, backward compatibility, performance needs.
 
+If Phase 1.4 left `BDD_SPEC_FINDINGS` non-empty, **add every item as a candidate**. Say whether the spec was passed by the user or generated in this run: this is the first time the user is asked about the findings.
+
 Always add these **premise checks** as candidates too (full rules: grill-protocol.md「採用する決定の前提を問う」):
 
 - **設計システムとの対応**（UI を含むタスク）: 各 UI 要素が設計システム / `REQUIRED_DOCS` のどのコンポーネントに当たり、設計がそれに一致するか
@@ -29,6 +31,8 @@ Split each candidate into a **fact** (how things are now) or a **decision** (how
 
 **Exception — conflicts are not self-resolvable**: when a premise check finds that an inherited decision's premise no longer holds, or that it conflicts with `REQUIRED_DOCS`, do not pick a side yourself. Keep it as a question for Step 4 (recommend the option that follows the standard convention unless the decision explicitly overrides it for a stated reason).
 
+**Exception — `BDD_SPEC_FINDINGS` are not self-resolvable**: the spec itself has the hole, so it cannot answer the question. Ask every item in Step 4, even when the codebase or the spec suggests an answer (use that as the recommendation). This holds at every effort: a `low` run that compresses the other questions still asks these.
+
 ### Step 3: Order by design-tree dependency
 
 Sort the remaining questions so that **upstream decisions come first** — those that constrain or eliminate downstream questions (e.g. "replace vs augment existing auth?" gates a dozen follow-ups).
@@ -41,6 +45,13 @@ For each remaining question, in dependency order:
 2. After the answer, re-evaluate the remaining questions: a prior answer may resolve, reshape, or reveal a downstream branch. Collapse resolved ones; insert newly-revealed ones.
 3. If the user says "whatever you think is best", take the recommended option and continue. An answer that auto-continued on idle (`askUserQuestionTimeout`) is **not** that — keep the question open instead of settling it.
 4. If the user says they don't know or someone else decides, do not fill it with your recommendation. Keep it open and record when / where / by whom it gets settled; list it in Step 5 as an open decision the architects must not assume.
+
+**For a `BDD_SPEC_FINDINGS` item**, show its location and content, and offer evaluate-spec's fix as the recommendation, with "leave the spec as is" as another option. That option must also say how the implementation behaves at that spot (out of scope, keep the current behavior, …), because the spec does not settle it. If one fix settles several items, combine them into one question. An item marked 直したが再評価できていない is different: the spec already has the fix, so show the edited spot and ask only whether it is right. If it is, drop the item; if not, treat the correction as the chosen fix. After the answer:
+
+- The user chose a fix → edit the spec as answered, and nothing else in it (a spec the user passed is edited only on the user's answer). Drop the item from `BDD_SPEC_FINDINGS`
+- The user chose to leave the spec as is, or the question stays open (3. / 4.) → do not touch the spec. Keep the item in `BDD_SPEC_FINDINGS` with the answer. If the answer does not settle the behavior, mark the item as open
+
+If you edited the spec and `BDD_SPEC_AVAILABLE=1`, run `bdd-spec:evaluate-spec` once with `spec=<BDD_SPEC_PATH>` and `--embed` after the last answer. Do not edit the spec again: add each 🔴 not already in `BDD_SPEC_FINDINGS` as open, and list it in Step 5. If that run fails, or bdd-spec is not enabled, say in Step 5 that the edit was not re-evaluated.
 
 Stop when no open branch remains. **Proportionality**: if only 1-2 questions remain and the direction is obvious, batch them into a single `AskUserQuestion` rather than grilling serially (avoid over-questioning).
 

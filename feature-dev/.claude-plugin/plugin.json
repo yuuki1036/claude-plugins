@@ -1,6 +1,6 @@
 {
   "name": "feature-dev",
-  "version": "2.35.1",
+  "version": "2.35.2",
   "description": "コードベース理解・アーキテクチャ設計・runtime smoke test・品質レビューを 8 phase で進める機能開発ワークフロー。code-explorer / code-architect の 2 agent を内包し、型・テスト・lint の決定的オラクルゲートを高コストレビューの前に置く。Phase 6 は code-review:self-review へ --embed 委譲する。",
   "_requirements": [
     {
@@ -13,7 +13,7 @@
       "name": "bdd-spec",
       "type": "plugin",
       "required": false,
-      "description": "Phase 1.3 BDD spec 入力契約。インストール時のみ create-spec を呼び spec.md を architect 入力に使用、未インストール時は既存 Issue 解釈フローに fallback"
+      "description": "Phase 1.3 BDD spec 入力契約。インストール時のみ create-spec を呼び spec.md を architect 入力に使用、未インストール時は既存 Issue 解釈フローに fallback（spec=<path> で渡した spec は評価せずに使う）"
     },
     {
       "name": "design-doc",

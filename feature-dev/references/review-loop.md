@@ -89,7 +89,8 @@ Repeat the following until `action=stop`:
 4. **Fix** (Phase 5 Fix Mode): `target` の行だけを直す
    - 各 target の file:line を読み、JSON findings の `suggested_fix`（無ければ markdown の影響説明から推定）を Edit で適用
    - `deferred` の行と、対象外の指摘（MAJOR / MINOR・CRITICAL < 90）は、同じファイルの近くにあっても直さない（対象外の指摘はループの後に Phase 6 Step 4 の 6. で直す）
-   - 設計レベル変更が必要なら `code-architect` を `delta-proposal` focus で起動（1 iteration 消費。`effort` は phase-4.md の Effort per spawn と同じ値を spawn ごとに渡し、`LIBRARY_DOCS` が非空なら Phase 4 と同じ `Library Docs:` ブロックも渡す。足りない仕様と未確認の仕様の扱いは phase-5.md の Fix Mode の 3.）
+   - 設計レベル変更が必要なら `code-architect` を `delta-proposal` focus で起動（1 iteration 消費。`effort` は phase-4.md の Effort per spawn と同じ値を spawn ごとに渡し、`BDD_SPEC_PATH` があれば `BDD spec path:`、`LIBRARY_DOCS` が非空なら `Library Docs:`、`BDD_SPEC_FINDINGS` が非空なら `BDD spec open findings:` を Phase 4 と同じ中身で渡す。足りない仕様と未確認の仕様の扱いは phase-5.md の Fix Mode の 3.）
+   - 利用者が `spec=<path>` で渡した spec（epic.md など、同じ story のほかのファイルも）を書き換える修正と、Phase 3 での利用者の回答（`BDD_SPEC_FINDINGS` に残したものを含む）に反する修正は、ここでは入れない。その target だけを外し、残りの target は直して 5. へ進む。外した target は、Step 4 の提示でその旨を添える。全部の target が当たる回は、次の行の修正不能と同じに終える
    - 修正不能と判断したら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" finish --reason manual` を実行して Step 4 へ
 5. **Re-review**: `Skill code-review:self-review` を再呼び出し。引数:
    - `--since=<since>`（`review` が出した `since=` の値。直前の修正の前の tree で、self-review はその後の変更（delta）を主に見る / GitHub issue #313）

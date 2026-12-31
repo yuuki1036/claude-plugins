@@ -5,6 +5,23 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.35.2] - 2026-12-31
+
+### Changed
+
+- トリアージの観点から `vercel-best-practices` を外した。architect に渡す中身がどこにも定義されておらず、指定しても効いていなかった。React / Next.js の最新の仕様は、これまでどおり Phase 4 の `Library Docs:` で渡す
+
+### Fixed
+
+- 利用者が `spec=<path>` で渡した spec を、Phase 1.4 で確認なしに書き換えないようにした。重大な指摘は Phase 3 で利用者に聞き、直し方を選んでもらってから spec を直す。feature-dev がその回に生成した spec は、これまでどおり聞かずに直す
+- spec に残った重大な指摘を、最後の Phase 7 ではなく Phase 3 で利用者に伝えるようにした。その後も spec に残るものは、architect が推測で埋めないように Phase 4 で別のブロックとして渡す
+- Phase 6 の自動修正と一括修正、Phase 7 の 2 回目の self-review と doc-sync が、Phase 3 での利用者の回答に反する修正や、渡された spec の書き換えを、確認なしに入れないようにした
+- worktree を使う回に、設計の間に書いた spec と design doc を worktree へ写すようにした。写さないと、Phase 3 で利用者が選んだ spec の修正が実装とコミットに入らなかった
+- Phase 6 の一括修正で、一部だけ直した指摘を「直した」に数えず、残した所と理由を添えて出すようにした
+- `spec=<path>` を渡した回に Phase 1.4〜3 を飛ばすように読める箇所を直した。bdd-spec が無効でも、渡された spec は採用する（評価できなかったことを伝える）
+- README の code-architect のセクションと出力の一覧を、実際の定義に合わせた
+- `review-snapshot.sh check` が、macOS の en_US.UTF-8 で日本語名の未追跡ファイルを少なく数えていたのを直した
+
 ## [2.35.1] - 2026-12-30
 
 ### Changed
