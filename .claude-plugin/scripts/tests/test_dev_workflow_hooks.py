@@ -1015,6 +1015,12 @@ class CommandMatchTest(HookTestCase):
                 with self.subTest(script=script, cmd=cmd):
                     self.assertFalse(fired(script, cmd))
 
+    def test_a_case_branch_inside_a_substitution_starts_a_command(self):
+        """分岐の `)` を `$( )` の閉じ括弧に数えると、続く git が外側の echo の引数に見える."""
+        for script, git, fired in self._cases():
+            with self.subTest(script=script):
+                self.assertTrue(fired(script, f"echo $(case $a in y) {git};; esac)"))
+
     def test_directory_with_a_newline_is_undecidable(self):
         """1 行 1 件で出すので、改行を含む dir は出さない."""
         lib = self.plugin_root / "hooks" / "lib" / "command-match.sh"
@@ -1265,6 +1271,16 @@ class PrCreateCheckTest(HookTestCase):
             with self.subTest(entries=entries):
                 self.entries = entries
                 self.assertFired(self._run("gh pr create"), "pr-creator")
+
+    def test_a_call_before_the_created_pr_does_not_reopen_the_route(self):
+        """transcript は後ろから読む。PR の作成を見つけた後に、それより前の呼び出しで判定を戻さない."""
+        def call(tid, command, result):
+            return [{"message": {"content": [{"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": command}}]}},
+                    {"message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": result}]}}]
+        self.entries = [self.human("PR 作って"), self.skill("pr-creator"), self.human("短くして"), self.human("もう少し"),
+                        self.human("OK"), *call("t1", "ls", "a"),
+                        *call("t2", "gh pr create", "https://github.com/o/r/pull/3"), self.human("もう 1 本 PR 作って")]
+        self.assertFired(self._run("gh pr create"), "pr-creator")
 
     def test_many_past_calls_do_not_exhaust_the_timeout(self):
         """判定は過去の呼び出しごとに bash を起動しうる。hook の timeout に届くと、Ready の確かめまで動かない."""

@@ -209,6 +209,19 @@ class WatchTest(WatchBase):
                 self.ok(*argv, stdin=json.dumps({"session_id": SID_B, **extra}), env_extra=env)
                 self.assertEqual(path.read_text(), before, "付け替えたという知らせは 1 回しか出ない")
 
+    def test_a_resumed_hub_session_does_not_take_over_from_the_watch(self):
+        """付け替えの条件（Desktop の記録）がそろっていても、見張りと仕分けは hub.json を書き換えない."""
+        records = self.tmp / "desktop" / "claude-code-sessions" / "acct" / "org"
+        records.mkdir(parents=True)
+        (records / f"{HOST_A}.json").write_text(json.dumps({"sessionId": HOST_A, "cliSessionId": SID_B}), encoding="utf-8")
+        path = self.pdir / "hub.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "host_session_id": HOST_A}), encoding="utf-8")
+        before = path.read_text()
+        for argv, extra in ((("watch",), {}), (("sort-note",), {"text": note()})):
+            with self.subTest(argv=argv):
+                self.ok(*argv, stdin=json.dumps({"session_id": SID_B, **extra}), env_extra={"CLAUDE_CODE_HOST_SESSION_ID": HOST_A})
+                self.assertEqual(path.read_text(), before)
+
     def test_a_ci_failure_is_told_once_per_commit(self):
         self.put(pr=40)
         self.pr(40, "OPEN", check_run("test <b>", "FAILURE"), check_run("lint", "SUCCESS", 2))
@@ -222,6 +235,22 @@ class WatchTest(WatchBase):
         self.assertNotIn("「test", again["prompt"], "知らせた失敗は、別の失敗が増えても並べ直さない")
         self.pr(40, "OPEN", check_run("test <b>", "FAILURE"), head=HEAD_2)
         self.assertIn("「test", self.watch()["prompt"], "push し直した後の失敗は別に知らせる")
+
+    def test_a_told_failure_is_not_told_again_when_only_its_url_changes(self):
+        """ほかのジョブを 1 つ回し直すと、失敗したままのジョブの URL も変わる."""
+        self.put(pr=40)
+        started = {"startedAt": "2026-12-26T01:00:00Z"}
+        self.pr(40, "OPEN", {**check_run("test", "FAILURE", 1), **started})
+        self.told(self.watch()["told"])
+        self.pr(40, "OPEN", {**check_run("test", "FAILURE", 2), **started})
+        self.assertIsNone(self.watch()["prompt"])
+
+    def test_two_runs_started_in_the_same_second_do_not_hide_each_other(self):
+        """push と pull_request の実行は同時に始まる。互いを後の実行とみなすと、どちらの失敗も知らせない."""
+        self.put(pr=40)
+        self.pr(40, "OPEN", *({**check_run("test", "FAILURE"), "startedAt": "2026-12-26T01:00:00Z",
+                               "detailsUrl": f"https://github.com/o/r/actions/runs/{n}/job/{n}"} for n in (1, 2)))
+        self.assertIn("「test」", self.watch()["prompt"] or "")
 
     def test_a_failure_of_someone_elses_pr_is_not_told(self):
         self.put(waiting_prs=["#12"])
@@ -264,6 +293,56 @@ class WatchTest(WatchBase):
         self.put(state="done", pr=40)
         self.watch()
         self.assertEqual(json.loads((self.pdir / "watch.json").read_text())["told"], [])
+
+
+class WatchLookupTest(WatchBase):
+    def lose_worktree(self) -> None:
+        path = self.pdir / "sessions" / f"{SID_A}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "worktree": str(self.tmp / "gone")}), encoding="utf-8")
+
+    def test_a_lost_worktree_falls_back_to_the_only_repo(self):
+        self.put(waiting_prs=["#12"])
+        self.lose_worktree()
+        self.pr(12, "MERGED")
+        out = self.watch()
+        self.assertIn("#12 がマージされた", out["prompt"] or "", out)
+        self.assertEqual(os.path.realpath(self.calls()[0][0]), os.path.realpath(self.repo))
+
+    def test_a_lost_worktree_with_two_repos_is_not_guessed(self):
+        """違う repo の同じ番号の PR を引かない。決まらない PR があっても、ほかの PR は見る."""
+        self.put(waiting_prs=["#12", "o/x#3"])
+        self.lose_worktree()
+        other = self.tmp / "other"
+        TempGitRepo.create_at(other)
+        config = self.pdir / "config.json"
+        data = json.loads(config.read_text())
+        data["repos"].append({**data["repos"][0], "path": str(other)})
+        config.write_text(json.dumps(data), encoding="utf-8")
+        self.pr(12, "MERGED")
+        self.pr(3, "MERGED")
+        out = self.watch()
+        self.assertEqual(out["warning"], "引けなかった PR: #12（worker-a）")
+        self.assertIn("o/x#3 がマージされた", out["prompt"])
+        self.assertNotIn("#12", out["prompt"])
+
+    def test_an_unreadable_report_in_the_inbox_does_not_stop_the_watch(self):
+        self.put(pr=40)
+        self.pr(40, "MERGED")
+        (self.pdir / "inbox" / "x.json").write_text("{", encoding="utf-8")
+        out = self.watch()
+        self.assertIn("#40", out["prompt"] or "", out)
+
+    def test_an_ingested_report_left_in_the_inbox_is_not_read_again(self):
+        """読み直すと、後から届いた done より新しい report として、終わった作業の PR をまた見張る."""
+        self.put(ingest=False, waiting_prs=["#12"])
+        (left,) = (self.pdir / "inbox").glob("*.json")
+        text = left.read_text(encoding="utf-8")
+        self.ok("ingest", "--project", "pj")
+        self.put(state="done")
+        left.write_text(text, encoding="utf-8")
+        self.pr(12, "MERGED")
+        self.assertIsNone(self.watch()["prompt"])
+        self.assertEqual(self.calls(), [])
 
 
 class QuietReportTest(WatchBase):

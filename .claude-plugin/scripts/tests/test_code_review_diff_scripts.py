@@ -2385,6 +2385,10 @@ class RuleLinksTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(self.paths("rule", body + "\n"), ["docs/rules/a.md"])
 
+    def test_an_ellipsis_in_prose_does_not_stop_the_reading(self):
+        self.write("docs/rules/a.md")
+        self.assertEqual(self.paths("rule", "まず調べる ... 次に直す\n`docs/rules/a.md`\n"), ["docs/rules/a.md"])
+
     def test_names_decide_rule_or_unknown(self):
         for rel in ("CONTRIBUTING.md", "docs/coding-conventions.md", "docs/STYLE_GUIDE.md", "docs/命名規約.md",
                     "docs/standards/a.md", "docs/guideline.md"):
@@ -2953,6 +2957,10 @@ class RulesForPathsTest(unittest.TestCase):
         self.rule("body.md", "# 規約\npaths: src/*.ts\n---\n")
         self.rule("empty.md", "")
         self.assertEqual(self.run_rules("docs/a.md"), [".claude/rules/body.md", ".claude/rules/empty.md"])
+
+    def test_a_rule_whose_frontmatter_has_no_paths_is_always_listed(self):
+        self.rule("desc.md", "---\ndescription: 規約\n---\n# 規約\n")
+        self.assertEqual(self.run_rules("docs/a.md"), [".claude/rules/desc.md"])
 
     def test_paths_are_read_as_yaml(self):
         """GitHub issue #756."""

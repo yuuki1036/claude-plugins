@@ -1365,6 +1365,26 @@ class PushCheckMergedMainTest(FixBaseFixture):
                 self.commit("fix")
                 self.assertBlocked(1, 1)
 
+    def test_a_cherry_picked_fix_that_only_removes_own_lines_is_blocked(self):
+        """消した行は main にも直した後にも無く、持ち越したかの手がかりにならない."""
+        self.write("src/a.ts", self.BODY.replace("l19\n", "KEPT\n") + "OWN\n")
+        self.commit("own lines")
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY.replace("l19\n", "KEPT\n"))
+        self.prior("after-fix")
+        self.commit("fix")
+        self.git("switch", "-q", "-c", "b", "main")
+        self.git("cherry-pick", "feat~1", "feat")
+        self.assertEqual(self.check()["push_check"], "block")
+
+    def test_the_default_branch_is_found_when_only_origin_master_exists(self):
+        self.fix()
+        self.git("switch", "-q", "main")
+        self.start_next()
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.publish_main("refs/remotes/origin/master")
+        self.assertPassed("other-branch")
+
     def test_a_fix_made_on_a_detached_head_is_blocked(self):
         self.git("switch", "-q", "--detach")
         self.fix()
@@ -1963,6 +1983,34 @@ class PushTargetHeredocWordTest(unittest.TestCase):
         for first in ("echo $[1<<2]", "a[1<<2]=x"):
             with self.subTest(first=first):
                 self.assertEqual(self.target(f"{first}\n{self.PUSH}"), "/w")
+
+
+class PushTargetScopeTest(unittest.TestCase):
+    SCRIPT = PushTargetTest.SCRIPT
+
+    def found(self, command: str, sub: str) -> str:
+        r = subprocess.run([sys.executable, str(self.SCRIPT), "/w", sub], input=command,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return r.stdout.strip()
+
+    def test_a_heredoc_closed_by_the_parenthesis_of_an_unquoted_substitution(self):
+        self.assertEqual(self.found(f"x=$(cat <<EOF\nbody\nEOF) && {PushTargetTest.PUSH}", "push"), "push\t/w")
+
+    def test_an_exported_git_dir_lasts_until_it_is_unset(self):
+        commit = "git " + "commit -m x"
+        self.assertEqual(self.found(f"export GIT_DIR=/x; ls; {commit}", "commit"), "", "別の repo へのコミットかもしれない")
+        self.assertEqual(self.found(f"export GIT_DIR=/x; unset GIT_DIR; {commit}", "commit"), "commit\t/w")
+
+
+class FixCarriedCliTest(FixBaseFixture):
+    def test_a_git_failure_prints_no_verdict(self):
+        """`carried=no` を出すと、呼び出し側が見直していない修正の push を通す."""
+        r = subprocess.run([sys.executable, str(PLUGIN / "scripts/lib/fix_carried.py"), *["0" * 40] * 5],
+                           cwd=self.root, capture_output=True, text=True, env=self._env(), timeout=60)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("CalledProcessError", r.stderr, "git まで届かずに終わった")
+        self.assertEqual(r.stdout, "")
 
 
 if __name__ == "__main__":

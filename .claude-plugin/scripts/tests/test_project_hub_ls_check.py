@@ -174,6 +174,10 @@ class TestStage1(LsCheckBase):
             (1, "Critical", "schema.dec_line", line_of(text, "#### 補足")),
         })
 
+    def test_a_bullet_before_the_first_decision_does_not_stop_the_check(self):
+        text = doc(decisions="- 残: 見出しより前\n\n" + dec(1))
+        self.assertFindings(self.check(text), {(1, "Critical", "schema.dec_line", line_of(text, "- 残: 見出しより前"))})
+
     def test_child_bullets_belong_to_their_parent(self):
         text = doc(decisions=dec(1, children="  - 内訳", extra="  - 関連 OQ の補足\n- 関連 Issue: #1"))
         self.assertEqual(self.check(text)["findings"], [])
@@ -227,6 +231,11 @@ class TestStage3And5(LsCheckBase):
             (5, "Warning", "oq.open_with_d", line_of(text, "| OQ1 |")),
         })
 
+    def test_another_decision_naming_the_question_does_not_hide_the_missing_side(self):
+        text = doc(oq="| OQ1 | a | closed | D1 | 2026-12-01 |", decisions=dec(1) + "\n\n" + dec(2, rel_oq="OQ1"))
+        self.assertFindings(self.check(text), {(3, "Critical", "xref.oneway", line_of(text, "| OQ1 |")),
+                                               (3, "Critical", "xref.oneway", line_of(text, "### D2:"))})
+
     def test_child_bullet_references_are_not_cross_references(self):
         text = doc(decisions=dec(1, children="  - 関連 OQ: OQ5"))
         self.assertEqual(self.check(text)["findings"], [])
@@ -261,6 +270,11 @@ class TestStage6(LsCheckBase):
         out = self.check(text)
         self.assertFindings(out, {(6, "Warning", "stale.label", line_of(text, "| A |"))})
         self.assertEqual(out["stale_days"]["value"], 15)
+
+    def test_a_row_with_an_impossible_date_does_not_stop_the_check(self):
+        text = doc(spec=self.rows(("A", "未定", "-", "2026-02-30"), ("B", "未定", "-", "2026-12-05")))
+        self.assertFindings(self.check(text), {(1, "Critical", "schema.date", line_of(text, "| A |")),
+                                               (6, "Warning", "stale.label", line_of(text, "| B |"))})
 
     def test_threshold_comes_from_the_repo_of_the_file(self):
         text = doc(spec=self.rows(("A", "未定", "-", "2026-12-05")))
@@ -338,6 +352,9 @@ class TestStage8(LsCheckBase):
         self.assertEqual(self.review_cited(text), [])
         text = self.chain("D2 の見直し: 枝分かれ")
         self.assertEqual(self.review_cited(text), [line_of(text, "- 根拠: D2 を引く")])
+
+    def test_heading_that_names_only_the_prior_review_is_excluded(self):
+        self.assertEqual(self.review_cited(self.chain("D5 の見直し: 再見直し")), [])
 
     def test_citation_boundaries(self):
         for basis in ("D20 を引く", "ADR-D2", "path/D2", "#D2"):
