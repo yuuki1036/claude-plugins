@@ -32,6 +32,8 @@ RETRO = IW / "skills" / "retrospective" / "SKILL.md"
 RETRO_TEMPLATE = IW / "skills" / "retrospective" / "references" / "retrospective-template.md"
 CLEANUP = IW / "skills" / "issue-maintain" / "references" / "cleanup-criteria.md"
 CHECKLIST = IW / "skills" / "issue-maintain" / "references" / "quality-checklist.md"
+ISSUE_CREATE = IW / "skills" / "issue-create" / "SKILL.md"
+START_COMMAND = IW / "commands" / "start.md"
 FEATURE_DEV = REPO / "feature-dev" / "skills" / "feature-dev" / "SKILL.md"
 
 
@@ -263,6 +265,68 @@ class WiringTest(unittest.TestCase):
         self.assertIn("「自分で進める」（自動では選ばない）", fb)
         later = section(fb, "**Phase F3.2 の後回しの回**", "\n")
         self.assertIn("「記録」も同じ時点・同じファイルで行う", later)
+
+    def test_named_mode_also_works_on_existing_work(self):
+        """既存の作業があると指定が無視されていた（中身も書いた `continue` に限らない）."""
+        cont = section(read(FEATURE_BRANCH), "**`TASK_INTENT = continue` のとき**", "\n")
+        self.assertIn("`new` と `auto` も含め、既存の作業があっても", cont)
+        rule = section(WM, "## 既存の作業がある回の指定", "## 判断基準")
+        self.assertIn("`TASK_INTENT` によらず", rule)
+        self.assertRegex(rule, r"既存の作業（`here` / `moved` / `branch`）があっても、続きの作業を指定の進め方で進め")
+        self.assertIn("「スキップ」で移らなかった回は、作業の無いチェックアウトなので始めず", rule)
+        head = WM[:WM.index("## 判断基準")]
+        self.assertIn("利用者が進め方を指定した回（`TASK_INTENT` と既存の作業の有無によらない）", head)
+        silent = section(WM, "**記録しない回**", None)
+        self.assertRegex(silent, r"利用者が進め方を指定した回と、[^）]*「はい」と答えた回は除く")
+        self.assertRegex(silent, r"`TASK_INTENT = continue` で進め方の指定が無い回（[^）]*「はい」と答えた回は除く）")
+        self.assertRegex(section(WM, "**書く時機**", "\n"), r"`branch` で進め方を指定した回は、そのブランチへ移った後に")
+        self.assertIn("進め方を指定した回（「軽量フローで」など）は、既存の作業があってもその指定で進む", read(START_COMMAND))
+
+    def test_issue_create_answers_are_carried_to_f7(self):
+        """F4 の issue-create で答えた質問を F7 が聞き直さず、feature-dev へ引き継ぐ回にも記録が残る."""
+        fb = read(FEATURE_BRANCH)
+        self.assertIn("work-mode.md の「issue-create から戻った回」を Read して従う", section(fb, "### Phase F4", "### Phase F5"))
+        back = section(WM, "## issue-create から戻った回", "## 既存の作業がある回の指定")
+        self.assertIn("F7 は同じことを聞き直さない", back)
+        rows = {m.group(1): m.group(2) for m in re.finditer(r"(?m)^- \*\*(.+?)\*\*(.+)$", back)}
+        self.assertRegex(rows["ブランチの答え"], r"「スキップ」は、この /start の終わりまで有効.*聞かずに")
+        for word in ("`TASK_INTENT` と `WORK_STATE` によらず", "聞き直さずに", "`work_mode_by: asked`", "Phase CTX の書き出しと起動"):
+            with self.subTest(word=word):
+                self.assertIn(word, rows["feature-dev の答え"])
+        self.assertRegex(rows["ブランチの答え"], r"既定ブランチのままコミットするとき（`type` によらない）は.*改めて聞く", "ブランチの無いままコミットへ進む")
+        self.assertRegex(rows["ブランチの答え"], r"feature-dev を起動する回は、引数に「ブランチは未作成。")
+        self.assertRegex(rows["feature-dev の答え"], r"移った先の軽量フローも feature-dev を勧め直さない")
+        self.assertRegex(rows["feature-dev の答え"], r"「いいえ」の回は.*feature-dev は選ばない")
+        self.assertRegex(rows["作った Issue ファイル"], r"`\{ISSUE-ID\}` は作った Issue の ID.*`none` / `fresh` なら `none` として扱う.*`WORK_STATE` を変えず")
+        self.assertIn("Phase 7 の 3 にある引き継ぎの prompt を渡す", rows["作った Issue ファイル"])
+        self.assertIn("F4 の issue-create で答えを受けた回は聞かない", section(fb, "**ブランチ未作成のとき**（", "\n"))
+        self.assertIn("issue-create が Issue ファイルを作って戻った回を含む", read(SESSION_CTX))
+
+    def test_issue_create_hands_feature_dev_back_to_start(self):
+        ic = read(ISSUE_CREATE)
+        ask = section(ic, "3. **feature-dev 連携確認**", "4. 次のアクション")
+        skip = ask[:ask.index("   質問:")]
+        for word in ("聞かずに 4 へ進む", "plugin-enabled.sh", "進め方を指定している", "`detached` / `prunable`"):
+            with self.subTest(word=word):
+                self.assertIn(word, skip)
+        back = section(ask, "**start の Phase F4 から呼ばれた回の「はい」**", "\n")
+        self.assertIn("ここでは feature-dev を起動しない", back)
+        self.assertIn("同じターンのまま start の Phase F5 へ進む", back)
+        self.assertRegex(ic, r"start に渡された ID と違う回は.*`none` / `fresh` は、作った ID で新しいブランチ名を作る.*`here` / `moved` は.*聞かずに 3 へ進む")
+        self.assertNotIn("start には戻らない", ic)
+        self.assertIn("feature-dev を指定し、feature-dev が有効な回）は", section(ic, "### Phase 8", "1. **dormant 判定**"))
+
+    def test_lightweight_flow_checks_feature_dev_before_recommending(self):
+        lw = read(LIGHTWEIGHT)
+        self.assertIn('FD=$(bash "$P" feature-dev)', section(lw, "## 前提", "## 手順"))
+        self.assertRegex(section(lw, "## 対象", "## 前提"), r"`FD=1`）だけにする。`FD=0` の回と、この /start の issue-create で\s*feature-dev に「いいえ」と答えた回は、勧めずに")
+
+    def test_lightweight_flow_checks_the_branch_before_committing(self):
+        """「スキップ」が /start の間ずっと有効なので、コミットの前に確かめないと既定ブランチへ入る."""
+        step6 = section(read(LIGHTWEIGHT), "### Step 6", "### Step 7")
+        self.assertRegex(step6.split("- `DW=1`")[0], r"detached HEAD・\s*既定ブランチのままなら[^。]*改めて聞く")
+        self.assertRegex(step6, r"「このチェックアウトで切る」を推奨にし、\s*worktree の選択肢は出さない", "未コミットの実装が元の checkout に残る")
+        self.assertRegex(step6, r"もう一度「スキップ」 → コミットせず、Step 7 にも進まない")
 
     def test_lightweight_flow_records_changes(self):
         lw = read(LIGHTWEIGHT)

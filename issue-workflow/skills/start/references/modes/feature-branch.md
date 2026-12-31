@@ -4,6 +4,8 @@
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#3 @9d4a088e -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#4 @3ddb48fe -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#5 @39d5a687 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
 
 ## Feature ブランチモード
 
@@ -129,6 +131,7 @@ Issue ファイルが存在しない場合:
    - 「Issue ファイルが見つかりません。`/issue-create` で新規作成しますか？」と確認
 2. ユーザーの承認を得てから **Skill ツール**で `issue-create` スキルを実行する。issue-create が起票できずに終えた回（Phase 0 の 2。メイン側への書き込みを止められた）は F5 以降へ進まず、その報告を伝えて終える
 3. ユーザーが不要と判断した場合はスキップして Phase F6 へ
+4. issue-create が Issue ファイルを作って戻った回は、work-mode.md の「issue-create から戻った回」を Read して従う
 
 ### Phase F5: 放置 Issue 検知 + Follow-up 通知
 
@@ -167,7 +170,7 @@ Phase F3〜F5 で収集した全情報を統合し、ユーザーに報告する
 Phase 1 で分類した `TASK_INTENT` と F2.5 の `WORK_STATE` で分岐する。`WORK_STATE = closed` と `detached` と `prunable` なら、`TASK_INTENT` に関わらず進め方の確認もテキスト案内も出さず、ブランチも作らない（判定行で報告・案内だけし、Phase CTX も書かない。`detached` でここで新しく始めると言われたら、existing-work.md の 2 のとおり決め直し（決め直した結果が worktree を持つ `fresh` なら、先に同 doc の 3 でそこへ移る）、Issue が `status: backlog` なら Phase F3.2 の 1 を決め直した `WORK_STATE` で行ってから（書き換えたら進め方の確認の前に 1 行で伝える）この Phase を通す。`prunable` は利用者が `git worktree prune` を打った後の /start で決め直す）。
 
 **`TASK_INTENT = new` のとき（`start {ISSUE-ID} 新規タスク` 等）: F2.5 で既存の作業が見つからなければ（`none` / `fresh`）、`${CLAUDE_PLUGIN_ROOT}/skills/start/references/work-mode.md` を Read し、その「判断基準」で進め方を決める。決めきれない回だけ、同 doc の「決めた後」に従って聞く。**
-`feature_dev_plan:` は見ない（省く判定を足した結果この導線が実質死んでいたのが元の設計）。決めた回も決めきれない回も、同 doc の「決めた後」と「記録」に従う（書く時機も「記録」にある）。上の `closed` / `detached` / `prunable` のほかに黙るのは、この Issue の作業（既定ブランチに無いコミットか未コミットの変更）が F2.5 で見つかった回（`here` / `moved` / `branch`）だけで、そのときは選択 UI を出さずブランチも作らず、続きとして扱う — 下の `auto` の 2・3 と同じく、進捗が未記入なら `/issue-maintain` をテキストで案内するだけにする（GitHub issue #305 の完了条件「既存のコミットがあるのに、新規として着手の選択 UI とブランチ作成に進まない」。食い違いは判定行に「続き（引数は新規）」と書いてある）。利用者が既存は捨てて新しく始めたいと言ったら、existing-work.md の 2 のとおりこちらでは消さずに手順を案内し、その後の /start で決め直す。進め方を選んでもらう回の選択:
+`feature_dev_plan:` は見ない（省く判定を足した結果この導線が実質死んでいたのが元の設計）。決めた回も決めきれない回も、同 doc の「決めた後」と「記録」に従う（書く時機も「記録」にある）。上の `closed` / `detached` / `prunable` のほかに黙るのは、この Issue の作業（既定ブランチに無いコミットか未コミットの変更）が F2.5 で見つかった回（`here` / `moved` / `branch`）だけで、そのときは選択 UI を出さずブランチも作らず、続きとして扱う（進め方の指定がある回は下の `continue` の項）。下の `auto` の 2・3 と同じく、進捗が未記入なら `/issue-maintain` をテキストで案内するだけにする（GitHub issue #305 の完了条件「既存のコミットがあるのに、新規として着手の選択 UI とブランチ作成に進まない」。食い違いは判定行に「続き（引数は新規）」と書いてある）。利用者が既存は捨てて新しく始めたいと言ったら、existing-work.md の 2 のとおりこちらでは消さずに手順を案内し、その後の /start で決め直す。進め方を選んでもらう回の選択:
 
 ```
 AskUserQuestion(
@@ -187,18 +190,18 @@ AskUserQuestion(
 - 「自分で進める」（自動では選ばない）→ 何も起動せず通常の作業に入る。同一セッションで再提案しない
 - feature-dev 起動後は、`feature_dev_plan:` frontmatter への記載をユーザーに案内する（手動更新、または `/issue-maintain` で反映）
 
-**ブランチ未作成のとき**（`WORK_STATE` が `none`、または `fresh` で選んだ候補がブランチだけ）: `${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。`fresh` なら `{BRANCH}` は候補の `branch`（`origin/` は外す）で、新しい名前を作らない。今のチェックアウトで切るか、worktree に分けてセッションごと移るか（移動は CLI なら `EnterWorktree`。未コミットの変更があれば worktree を推奨）を AskUserQuestion で 1 回聞く。worktree に移した回は、feature-dev の引数に worktree のパスを添え、Phase CTX の書き出し先を worktree 側にする（同 doc の 5）
+**ブランチ未作成のとき**（`WORK_STATE` が `none`、または `fresh` で選んだ候補がブランチだけ）: `${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。`fresh` なら `{BRANCH}` は候補の `branch`（`origin/` は外す）で、新しい名前を作らない。今のチェックアウトで切るか、worktree に分けてセッションごと移るか（移動は CLI なら `EnterWorktree`。未コミットの変更があれば worktree を推奨）を AskUserQuestion で 1 回聞く。worktree に移した回は、feature-dev の引数に worktree のパスを添え、Phase CTX の書き出し先を worktree 側にする（同 doc の 5）。F4 の issue-create で答えを受けた回は聞かない（例外は work-mode.md）
 
 **`WORK_STATE = branch` のとき**（作業のあるブランチを checkout している worktree が無い）: `TASK_INTENT` に関わらず、F6 の後に同じ手順でそのブランチへ移る（`{BRANCH}` は候補の `branch`。`origin/` は外す）。`new` でも進め方の選択は出さない（上の `new` の項）。`here` / `moved` と、今のチェックアウトか移り先に残った `fresh` では何もしない（もうそこにいる）
 
-**Phase F3.2 の後回しの回**（F3.2 の 1 で書き換えを後回しにした回だけ）: F7 の締めで 1 回だけ F3.2 の 1 を行う（work-mode.md の「記録」も同じ時点・同じファイルで行う）。締めは、feature-dev・軽量フローを起動する回はその直前、どちらも起動しない回（「自分で進める」・`continue`・`feature_dev_plan:` で選択を省いた回）は F7 を終える時点。どれも start に戻らないので、起動した後には置かない。書き換える Issue ファイルは次で決める:
+**Phase F3.2 の後回しの回**（F3.2 の 1 で書き換えを後回しにした回だけ）: F7 の締めで 1 回だけ F3.2 の 1 を行う（work-mode.md の「記録」も同じ時点・同じファイルで行う）。締めは、feature-dev・軽量フローを起動する回はその直前、どちらも起動しない回（「自分で進める」・指定の無い `continue`・`feature_dev_plan:` で選択を省いた回）は F7 を終える時点。どれも start に戻らないので、起動した後には置かない。書き換える Issue ファイルは次で決める:
 - ブランチへ移った回 → 移った先の Issue ファイル（まだ `status: backlog` なら書き換え、そのことを 1 行で伝える）。移った先に Issue ファイルが無い（メイン側にしか無い）ときは、今のチェックアウトの Issue ファイルを書き換え、`branch-setup.md` の 5 の DATA_DIR の項どおり移った先へ写す
 - 選んだ候補がブランチだけの `fresh` で、移らなかった回（「自分で進める」・ブランチ作成の「スキップ」・`continue`・選択を省いた回）→ 今のチェックアウトの Issue ファイル（作業の無いブランチなので、後で移るときも衝突しにくい）
 - `branch` で移らなかった回（ブランチ作成の「スキップ」）→ 書き換えず、「そのブランチへ移った後に `/start {ISSUE-ID}` し直すと in-progress に移る」と 1 行で案内する（Phase CTX も書かない。下の「Phase CTX の書き出し」）。今のチェックアウトを書き換えると、利用者がそのブランチへ移るときに未コミットの変更が `git switch` を止める
 
 **Phase CTX の書き出し**（F7 の冒頭で黙る `closed` / `detached` / `prunable` の回と、`branch` で移らなかった回（上の「`WORK_STATE = branch` のとき」でブランチ作成を「スキップ」した回）と、`none` か、選んだ候補がブランチだけの `fresh` で、feature-dev・軽量フローの前の「ブランチ未作成のとき」でブランチ作成を「スキップ」した回と、ブランチを作らずに調べ始めた調査の回（作った時点で書く）を除く。`detached` を決め直した回は、決め直した後の `WORK_STATE` で判断する）: 上の F3.2 の後回しの回と同じ F7 の締めで 1 回だけ、「セッションコンテキスト書き出し」の Phase CTX を行う（`session-context-write.md`。時機と理由もそこにある）。feature-dev・軽量フローを起動する回はその直前、どちらも起動しない回は F7 を終える時点。後回しの回の書き換えと重なるときは、その後に書く。F6 の後、ブランチを作る・移る前には書かない（`branch:` が移る前のブランチになり、読む側が session-context を使わない）
 
-**`TASK_INTENT = continue` のとき**: feature-dev の案内は出さない（やることが決まっているので選択 UI で止めるのは邪魔）。Phase F6 で「今回のセッションでやること」として意図を再掲するに留める。ただし利用者が引数か会話で進め方を指定し（「軽量フローで」など）、`WORK_STATE` が `none` / `fresh` なら、上の `new` と同じく work-mode.md を Read してその指定で進む（GitHub issue #816）。
+**`TASK_INTENT = continue` のとき**: feature-dev の案内は出さない（やることが決まっているので選択 UI で止めるのは邪魔）。Phase F6 で「今回のセッションでやること」として意図を再掲するに留める。ただし利用者が引数か会話で進め方を指定した回は、`new` と `auto` も含め、既存の作業があっても work-mode.md を Read してその指定で進む（GitHub issue #816）。
 
 **`TASK_INTENT = auto` のとき**: F2.5 の `WORK_STATE` で判定する（今のチェックアウトの HEAD ではなく、別の worktree とブランチまで見た結果）。判定に使うのは **既定ブランチに無いコミットと未コミットの変更**であり、Issue ファイルに計画が書かれているかではない。`issue-create` は起票時に計画・タスクを埋めるので、「計画が書いてあるか」で切ると未着手の Issue でも案内が出なくなる。
 
