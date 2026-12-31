@@ -17,6 +17,9 @@ allowed-tools:
 argument-hint: "[Issue ID] [今回の意図（「新規タスク」or やること）]（すべて省略可）"
 ---
 
+<!-- 正本依存（SSoT pin）。進め方を指定した回の扱いは work-mode.md の「既存の作業がある回の指定」を要約したもの -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
+
 **まず `${CLAUDE_PLUGIN_ROOT}/skills/start/SKILL.md` を Read し、その手順に従う**（同名の command と skill は `Skill` tool で呼んでもこの本文が返り、SKILL.md には到達しない。`${CLAUDE_PLUGIN_ROOT}` が展開されていなければ `~/.claude/plugins/installed_plugins.json` の `issue-workflow@…` の `installPath` を使う — cache を `ls` して選ばない（辞書順で旧版を掴む）。記憶から手順を再現しない / GitHub issue #219）。
 
 start スキルを使って、セッション開始時の作業準備をしてください。

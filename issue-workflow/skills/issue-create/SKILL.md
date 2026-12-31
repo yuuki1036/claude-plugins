@@ -21,7 +21,8 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。Phase 7 の 3 と末尾の、start から呼ばれた回の答えの引き継ぎは work-mode.md「issue-create から戻った回」を要約したもの。正本が変わったら確認して pin を打ち直す -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @247c7aac -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
 
 # Issue Create
 
@@ -240,6 +241,7 @@ Phase 6 ステップ3 で本文を生成した後、ステップ4（ユーザー
 1. 作成したファイルの絶対パスを報告する（採番は Phase 3 で確定済みのため、ここでは `counter.txt` を触らない）
    - **`--create-only` のときはここで終える**: 2〜4 と Phase 8 に進まず、`## 引数` の終わりの 1 行目（`起票だけで終えた: …`）を最後に出す
 2. **ブランチ作成（両 backend）**: 今のブランチ名に Issue ID が含まれていなければ、`${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。今のチェックアウトで切るか、worktree に分けてセッションごと移るか（移動は CLI なら `EnterWorktree`。未コミットの変更があれば worktree を推奨）を AskUserQuestion で 1 回聞く。ブランチ名の規則・worktree の作成・作業ディレクトリの移動・移動後の DATA_DIR の扱い・「スキップ」を選んだ回の案内は同 doc が正本
+   - start の Phase F4 から呼ばれ、作った Issue の ID が start に渡された ID と違う回は、同 doc の 0 の前に F2.5 の `WORK_STATE` で分ける。`none` / `fresh` は、作った ID で新しいブランチ名を作る（`fresh` の候補は渡された ID のブランチなので使わない）。`here` / `moved` は、もう作業のあるブランチにいるので聞かずに 3 へ進む
 3. **feature-dev 連携確認**: 次のどれかに当たれば聞かずに 4 へ進む。どれにも当たらなければ **AskUserQuestion** で確認する
    - feature-dev が有効でない（`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" feature-dev` が `0`）
    - start の Phase F4 から呼ばれ、利用者が引数か会話で進め方を指定している（start の F7 がその指定で進む）

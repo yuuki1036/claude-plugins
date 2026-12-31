@@ -2,12 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.25.3] - 2026-12-31
+
+### Fixed
+
+- 軽量フローのコミット前のブランチの確認を、「スキップ」した時のブランチと detached HEAD のままの回にも広げた。未コミットの実装が元のチェックアウトに残らないよう、ここでは worktree に分ける選択肢を出さない。もう一度「スキップ」ならコミットせずに終える
+- ブランチ作成を「スキップ」したまま feature-dev を起動する回は、コミットの前にブランチを作るかを聞くよう引数に添えるようにした
+- start に渡した ID と issue-create が採番した ID が違う回は、作った ID でブランチ名を作り、既存の作業のブランチがあれば名前の変更を案内するようにした
+
 ## [1.25.2] - 2026-12-31
 
 ### Fixed
 
 - start の途中で issue-create を通った回に、ブランチの作り方と feature-dev を使うかを聞き直さないようにした。ブランチ作成の「スキップ」は、その /start の終わりまで有効とする（2026-12-31 決定）。軽量フローで調査の後に実装へ進むときと、既定ブランチのままコミットするときは改めて聞く
-- start から issue-create を経て feature-dev へ引き継ぐ回にも、`work_mode` と session-context を残すようにした。issue-create が直接起動していたのを、start の F7 が記録を書いてから起動する順に変えた
+- start に渡した ID の Issue ファイルが無く、issue-create を経て feature-dev へ引き継ぐ回にも、`work_mode` と session-context を残すようにした。issue-create が直接起動していたのを、start の F7 が記録を書いてから起動する順に変えた
 - issue-create は、feature-dev が有効でない回と、start で進め方を指定済みの回に、feature-dev を使うかを聞かないようにした
 - 軽量フローから feature-dev を勧めるのは、feature-dev が有効な回だけにした
 - issue-create で feature-dev に「いいえ」と答えた回は、その後の start と軽量フローが feature-dev を選ばず、勧め直さないようにした

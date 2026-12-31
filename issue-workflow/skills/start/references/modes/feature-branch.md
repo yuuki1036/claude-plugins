@@ -4,7 +4,7 @@
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#3 @9d4a088e -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#4 @3ddb48fe -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#5 @39d5a687 -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @247c7aac -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
 
 ## Feature ブランチモード

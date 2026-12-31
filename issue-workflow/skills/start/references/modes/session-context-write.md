@@ -1,5 +1,7 @@
 <!-- 正本依存（SSoT pin）。このモードの本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#2 @de800e2d -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
 <!-- SSOT: docs/shared-state.md#frontmatter @1743b1a0 -->
 <!-- SSOT: docs/shared-state.md#type @6476ed77 -->
 
@@ -11,12 +13,12 @@ Feature ブランチモードで Issue ファイルの読み込みに成功し�
 ダッシュボードモード・Quick Pick モード・親 Issue 軽量サマリーモード、および Issue ファイルが存在しない場合はスキップする。
 F2.5 の `WORK_STATE`（F7 で決め直した回は決め直した後の値）が `detached` / `closed` / `prunable` の回もスキップする（session-context を書かない）。
 `branch` で作業のあるブランチへ移らなかった回（F7 か F4 の issue-create でのブランチ作成の「スキップ」）もスキップする。作業はそのブランチにあり、今のチェックアウトには無い。
-`none` と、選んだ候補がブランチだけの `fresh` で、feature-dev・軽量フローを選んだのに F7 か F4 の issue-create でブランチ作成を「スキップ」した回もスキップする（2026-11-28 決定 / GitHub issue #580）。ブランチは利用者が後で自分で作るので、今のチェックアウトに書くと `branch:` が後で作るブランチと合わない。ブランチを作らずに調べ始めた調査の回（F7 の「軽量フロー」）も、ブランチを作るまでは書かない。「自分で進める」・`continue` の回・`feature_dev_plan:` で選択を省いた回はブランチを作る手順を通らないが、書く（利用者が今のチェックアウトで作業することがあり、Claude アプリが作る detached HEAD の worktree では、session-context がその worktree を Issue に結び付ける唯一の手がかりになる。`scripts/branch-setup.sh` の `sc_has_id`）。
+`none` と、選んだ候補がブランチだけの `fresh` で、feature-dev・軽量フローを選んだのに F7 か F4 の issue-create でブランチ作成を「スキップ」した回もスキップする（2026-11-28 決定 / GitHub issue #580）。ブランチは利用者が後で自分で作るので、今のチェックアウトに書くと `branch:` が後で作るブランチと合わない。ブランチを作らずに調べ始めた調査の回（F7 の「軽量フロー」）も、ブランチを作るまでは書かない。「自分で進める」・`continue` の回（進め方の指定か「はい」で feature-dev・軽量フローを起動する回を除く）・`feature_dev_plan:` で選択を省いた回はブランチを作る手順を通らないが、書く（利用者が今のチェックアウトで作業することがあり、Claude アプリが作る detached HEAD の worktree では、session-context がその worktree を Issue に結び付ける唯一の手がかりになる。`scripts/branch-setup.sh` の `sc_has_id`）。
 この Issue の作業が無い今のチェックアウトに `issue_id` を書くと、そこが detached HEAD の worktree なら、同じチェックアウトでの次の /start でここが session-context の候補（`current=1`）になって `fresh` に決まり、`detached` の歯止めが判定行の注記だけに弱まる（`closed` の status を戻した後・`prunable` を prune した後の /start も、作業のある候補より先にここへ決まる）。
 
 **書く時機は F7 の締め**（2026-11-28 決定 / GitHub issue #566）。Phase F3.2 の後回しの回と同じ時点で 1 回だけ書く:
 - feature-dev・軽量フローを起動する回 → 起動の直前（F7 でブランチを作った・worktree やブランチへ移った後）。どちらも start に戻らないので、起動した後には書かない
-- どちらも起動しない回（「自分で進める」・`continue` の回・`feature_dev_plan:` で選択を省いた回・既存の作業がある続きの回（`auto` の続きと、既存の作業がある `new`）など。進め方の指定か、issue-create で feature-dev に「はい」と答えて起動する回は、上の「起動する回」に当たる）→ F7 を終える時点（`branch` でそのブランチへ移る回は、移った後）
+- どちらも起動しない回（「自分で進める」・`continue` の回・`feature_dev_plan:` で選択を省いた回・既存の作業がある続きの回（`auto` の続きと、既存の作業がある `new`）など。進め方の指定で起動する回と、issue-create で feature-dev に「はい」と答えて起動する回は、上の「起動する回」に当たる）→ F7 を終える時点（`branch` でそのブランチへ移る回は、移った後）
 - F3.2 の後回しの回と重なるときは、F3.2 の書き換えの後に書く（Issue サマリーの status を書き換えた後の値にする）
 
 F6 の後・F7 の前には書かない。F7 で `WORK_STATE` を決め直さなかった回も同じで、`none` / `fresh` / `branch` は F7 でブランチを作るかブランチへ移ることがある。先に書くと `branch:` が移る前のブランチになる。読む側（code-review・issue-band）は `branch:` が今のブランチと一致するときだけ session-context を使うので、書かなかったのと同じになる。

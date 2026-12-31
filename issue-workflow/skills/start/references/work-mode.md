@@ -10,9 +10,9 @@ Phase F7 で、`TASK_INTENT` が `new` か `auto` で既存の作業が無い回
 
 Phase F4 で issue-create が Issue ファイルを作って戻った回は、次の 3 つを F7 まで控える。F7 は同じことを聞き直さない（2026-12-31 決定）。
 
-- **ブランチの答え**（issue-create の Phase 7 の 2）: 作った・移った回は、もうこの Issue のブランチにいるものとして扱う（worktree に移った回は `{WORK_DIR}` をその worktree にする）。「スキップ」は、この /start の終わりまで有効とする。F7 の「ブランチ未作成のとき」と「`WORK_STATE = branch` のとき」では聞かずに、そこで「スキップ」を選んだ回と同じに扱う。軽量フローへ移った後に、調査の回（`type: investigation`）が実装へ進むときと、既定ブランチのままコミットするとき（`type` によらない）は、lightweight-flow.md の手順で改めて聞く（「スキップ」と答えたまま、既定ブランチにコミットするのを防ぐ）
+- **ブランチの答え**（issue-create の Phase 7 の 2）: 作った・移った回は、もうこの Issue のブランチにいるものとして扱う（worktree に移った回は `{WORK_DIR}` をその worktree にする）。「スキップ」は、この /start の終わりまで有効とする。F7 の「ブランチ未作成のとき」と「`WORK_STATE = branch` のとき」では聞かずに、そこで「スキップ」を選んだ回と同じに扱う。軽量フローへ移った後に、調査の回（`type: investigation`）が実装へ進むときと、「スキップ」した時のブランチ・detached HEAD・既定ブランチのままコミットするとき（`type` によらない）は、lightweight-flow.md の手順で改めて聞く（「スキップ」と答えたまま、この Issue のものでないブランチにコミットするのを防ぐ）。「スキップ」のまま feature-dev を起動する回は、引数に「ブランチは未作成。コミットの前に、ブランチを作るかを利用者に聞く」と添える
 - **feature-dev の答え**（同 3）: 「はい」の回は、F7 の冒頭で黙る回を除き、`TASK_INTENT` と `WORK_STATE` によらず進め方は feature-dev に決まっている。聞き直さずに、「記録」で `work_mode: feature-dev`・`work_mode_by: asked` を残し、F7 の「feature-dev」→ の手順（Phase CTX の書き出しと起動）へ進む。「いいえ」の回は F7 で決めるが、feature-dev は選ばない: 判断が feature-dev になる回は軽量フローにし（根拠に「feature-dev は断られた」と添える）、進め方を聞く回は選択肢から feature-dev を外す。移った先の軽量フローも feature-dev を勧め直さない。聞かれなかった回は、ふだんどおり F7 で決める
-- **作った Issue ファイル**: F7 と Phase CTX では、読み込めた Issue ファイルとして扱う。以後の `{ISSUE-ID}` は作った Issue の ID にする。start に渡された ID と違う回（BACKEND=local の issue-create は `counter.txt` から採番する）は、そのことを 1 行で伝え、F2.5 の `WORK_STATE` で分ける。`none` / `fresh` なら `none` として扱う。既存の作業が見つかった回（`here` / `moved` / `branch` / `detached` / `prunable`）は `WORK_STATE` を変えず、その作業を作った Issue の続きとして扱う（番号が違うだけで、作業を無視して新しく始めない）。F7 で feature-dev を起動するときは、`{ISSUE-ID}` だけでなく、issue-create の Phase 7 の 3 にある引き継ぎの prompt を渡す（調査の結果を feature-dev に調べ直させない）
+- **作った Issue ファイル**: F7 と Phase CTX では、読み込めた Issue ファイルとして扱う。以後の `{ISSUE-ID}` は作った Issue の ID にする。start に渡された ID と違う回（BACKEND=local の issue-create は `counter.txt` から採番する）は、そのことを 1 行で伝え、F2.5 の `WORK_STATE` で分ける。`none` / `fresh` なら `none` として扱う。既存の作業が見つかった回（`here` / `moved` / `branch` / `detached` / `prunable`）は `WORK_STATE` を変えず、その作業を作った Issue の続きとして扱う（番号が違うことを理由に、作業を無視して新しく始めない）。その作業のブランチ名に渡された ID が残っていると、次に作った ID で /start しても見つからないので、作った ID を含む名前へ変える（`git branch -m`）よう案内する。F7 で feature-dev を起動するときは、`{ISSUE-ID}` だけでなく、issue-create の Phase 7 の 3 にある引き継ぎの prompt を渡す（調査の結果を feature-dev に調べ直させない）
 
 ## 既存の作業がある回の指定
 
@@ -24,7 +24,7 @@ Phase F4 で issue-create が Issue ファイルを作って戻った回は、�
 - Issue ファイル（frontmatter の `type` / `scope_size`、概要・調査結果・計画・対応方針・根本原因・スコープ外・備考の本文）
 - このセッションの会話（起動の引数と、ここまでの依頼・決定）。方針・変更箇所・未決の判断の答えが会話にあれば、Issue に書いてあるのと同じに扱う。食い違えば、利用者の新しい発言を採る
 
-利用者が会話で進め方を指定していれば、下の見る順によらずその値で決め（`work_mode_by: user`。「自分で進める」も含む）、「記録」に残す。前の記録（`work_mode`）がある回は、値が違うときだけ `覆した`（前の `work_mode_by` が `auto`）か `変えた` の行を残し、同じ値なら記録を変えない。feature-dev の指定で feature-dev が有効でなければ U4 として聞く。指定で決まるのは進め方だけなので、U5 に当たる回は作業の中身を、U6 に当たる回は操作の承認を、それぞれ「決めた後」のとおり聞く（進め方は聞き直さない。「自分で進める」の指定では、U5 も聞かない）。別のセッションや文書から届いた見立ては利用者の指定ではないので、判断の材料として使う。
+利用者が会話で進め方を指定していれば、下の見る順によらずその値で決め（`work_mode_by: user`。「自分で進める」も含む）、「記録」に残す。前の記録（`work_mode`）がある回は、値が違うときだけ `覆した`（前の `work_mode_by` が `auto`。上の「既存の作業がある回の指定」は `変えた`）か `変えた` の行を残し、同じ値なら記録を変えない。feature-dev の指定で feature-dev が有効でなければ U4 として聞く。指定で決まるのは進め方だけなので、U5 に当たる回は作業の中身を、U6 に当たる回は操作の承認を、それぞれ「決めた後」のとおり聞く（進め方は聞き直さない。「自分で進める」の指定では、U5 も聞かない）。別のセッションや文書から届いた見立ては利用者の指定ではないので、判断の材料として使う。
 
 先に `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" feature-dev` で feature-dev が有効か（`1` / `0`）を確かめておく。
 
