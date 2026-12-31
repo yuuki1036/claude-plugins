@@ -844,6 +844,99 @@ class FalseStopTest(CommandTableTest):
             'gh api graphql -f query="{ x } $Q" --input body.json')
 
 
+class ArrayArgumentTest(CommandTableTest):
+    """`gh … "${ARGS[@]}"` のように、配列でまとめて渡した引数."""
+
+    CREATE = 'gh issue create "${A[@]}"'
+    #: 中身の分からない配列
+    UNREAD = "mapfile -t A < list; "
+
+    def test_elements_are_checked_like_written_arguments(self):
+        body = "A=(--title t --body AcmeCorp); "
+        self.blocked(
+            body + self.CREATE, body + "U=$(%s)" % self.CREATE, body + "timeout 5 " + self.CREATE,
+            "A=(issue create -t t -b AcmeCorp); gh \"${A[@]}\"",
+            "A=(create -t t -b AcmeCorp); gh issue \"${A[@]}\"",
+            "A=(-f body=AcmeCorp); gh api repos/%s/issues \"${A[@]}\"" % PUB_SLUG,
+            "A=(--title t); A+=(--body AcmeCorp); " + self.CREATE,
+            "B=(--body AcmeCorp); A=(-t t \"${B[@]}\"); " + self.CREATE,
+            "declare -a A=(-t t -b AcmeCorp); " + self.CREATE,
+            "f() { local A=(-t t); A+=(-b AcmeCorp); %s; }; f" % self.CREATE,
+            "A=(\n  -t t  # c (\n  -b \"$(cat <<'EOF'\n(AcmeCorp)\nEOF\n)\"\n)\n" + self.CREATE)
+        self.passed(
+            "A=(--title t --body ok); " + self.CREATE,
+            "A=(-t t); unset A; A+=(-t t -b ok); " + self.CREATE,
+            "A=(\n  -t t  # c (\n  -b \"$(cat <<'EOF'\n(ok)\nEOF\n)\"\n)\n" + self.CREATE,
+            "A=(--state open); gh issue list \"${A[@]}\"",
+            "A=(--paginate); gh api \"${A[@]}\" repos/%s/issues" % PUB_SLUG,
+            "A=(origin main); git push \"${A[@]}\"")
+        self.passed(body + self.CREATE, cwd=self.priv)
+
+    def test_spellings_of_the_expansion(self):
+        for ref in ('${A[@]}', '${A[*]}', '${A[@]+"${A[@]}"}', '"${A[@]:0}"', '$A', '${A}', '"$A[@]"', '"${(@)A}"'):
+            self.blocked("A=(-b AcmeCorp); gh pr comment 1 " + ref)
+        self.passed('A=(-b ok); gh pr comment 1 ${A[@]+"${A[@]}"}', 'A=(x); gh pr comment "${#A[@]}" -b ok')
+
+    def test_elements_keep_the_value_at_the_assignment(self):
+        self.blocked('X=AcmeCorp; A=(-b "$X"); X=ok; gh pr comment 1 "${A[@]}"',
+                     'A=(-b "$X"); X=ok; gh pr comment 1 "${A[@]}"')
+        self.passed('X=ok; A=(-b "$X"); X=AcmeCorp; gh pr comment 1 "${A[@]}"')
+
+    def test_the_destination_inside_the_array(self):
+        self.blocked("A=(%s -t t -b AcmeCorp); %s" % (PUB, self.CREATE), cwd=self.priv)
+        self.passed("A=(-R %s -t t -b AcmeCorp); %s" % (PRIV_SLUG, self.CREATE),
+                    "cd . && A=(-R %s -t t -b AcmeCorp)\n%s" % (PRIV_SLUG, self.CREATE))
+
+    def test_arguments_added_under_a_condition(self):
+        add = "A=(-t t -b %s); if test -f x; then A+=(%s); fi; " + self.CREATE
+        self.blocked(add % ("ok", "-b AcmeCorp"),
+                     "if x; then A=(-b ok); else A=(-b AcmeCorp); fi; gh pr comment 1 \"${A[@]}\"")
+        self.passed(add % ("ok", '--label "$L"'))
+        self.passed(add % ("AcmeCorp", '--label "$L"'), cwd=self.priv)
+        self.blocked(add % ("AcmeCorp", PUB), cwd=self.priv)
+        self.blocked(add % ("AcmeCorp", "-R " + PRIV_SLUG))
+
+    def test_conditional_flags_that_would_hide_the_write(self):
+        self.commit(self.repo, "fix: AcmeCorp")
+        self.blocked(
+            "A=(origin main); test -f x && A+=(--dry-run)\ngit push \"${A[@]}\"",
+            "A=(-f body=AcmeCorp); test -f x && A+=(-X GET)\ngh api repos/%s/issues \"${A[@]}\"" % PUB_SLUG,
+            "A=(-d AcmeCorp); test -f x && A+=(--private)\ngh repo create foo \"${A[@]}\"",
+            "if x; then A=(status); else A=(push); fi; git \"${A[@]}\"")
+        self.passed("A=(-d AcmeCorp --private); gh repo create foo \"${A[@]}\"")
+
+    def test_a_conditional_endpoint_or_host(self):
+        send = 'gh api "${A[@]}" -f body=AcmeCorp'
+        self.blocked(
+            "if x; then A=(repos/%s/issues); else A=(repos/%s/issues); fi; %s" % (PRIV_SLUG, PUB_SLUG, send),
+            "A=(repos/%s/issues); if x; then A+=(--hostname ghe.other.com); fi; %s" % (PRIV_SLUG, send), cwd=self.priv)
+        self.passed("A=(repos/%s/issues); if x; then A+=(-X POST -f body=AcmeCorp); fi; gh api \"${A[@]}\"" % PRIV_SLUG,
+                    cwd=self.priv)
+        self.passed("if x; then A=(repos/a/b); else A=(repos/c/d); fi; gh api \"${A[@]}\"")
+
+    def test_arrays_grown_in_a_loop(self):
+        self.blocked("for i in 1 2; do gh pr comment 1 \"${A[@]}\"; A+=(-b AcmeCorp); done",
+                     "for i in 1 2; do A+=(-b AcmeCorp); done; gh pr comment 1 \"${A[@]}\"",
+                     "A=(-b ok); for i in 1 2; do read -ra A; A+=(-l x); done; gh pr comment 1 \"${A[@]}\"")
+        self.passed('A=(-t t -b ok); for l in a b; do A+=(--label "$l"); done; ' + self.CREATE)
+
+    def test_unknown_contents_stop_writes(self):
+        self.blocked(*(self.UNREAD + c for c in (
+            self.CREATE, 'gh "${A[@]}"', 'gh pr "${A[@]}"', 'git "${A[@]}"', 'gh project item-create 1 "${A[@]}"',
+            'gh api repos/%s/issues "${A[@]}"' % PUB_SLUG)),
+            "declare -A A=([a]=-b [b]=AcmeCorp); gh pr comment 1 \"${A[@]}\"",
+            "A=(-b ok); bash -c 'gh pr comment 1 \"${A[@]}\"'")
+        # 配列の中の --repo で宛先が変わりうる
+        self.blocked(self.UNREAD + self.CREATE, cwd=self.priv)
+        self.passed(self.UNREAD + "gh issue create -R %s \"${A[@]}\"" % PRIV_SLUG,
+                    self.UNREAD + "gh api repos/%s/issues \"${A[@]}\"" % PRIV_SLUG)
+
+    def test_unknown_contents_do_not_stop_reads(self):
+        self.passed(*(self.UNREAD + c for c in (
+            '"${A[@]}"', 'gh pr list "${A[@]}"', 'git add "${A[@]}"', 'git "${A[@]}" status',
+            'gh api -X GET repos/a/b "${A[@]}"')))
+
+
 class ExecutionFormTest(PublicLeakBase):
     """gh / git の呼び方を変えてもすり抜けない."""
 

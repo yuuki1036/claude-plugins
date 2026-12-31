@@ -62,6 +62,9 @@ class Word:
         # `NAME+=値` の代入か
         self.append = False       # mutation-ok: 読むのは代入の語だけで、代入の語は parse_word が必ず入れ直す
         self.array = False        # `NAME=(…)` の代入か
+        self.elements = None      # `NAME=(…)` の要素（Word の列）。読めないか、読んでいなければ None
+        self.maybe = False        # 条件つきで配列に入った要素で、実行時に渡るとは限らないか
+        self.fixed = False        # 配列に入れた時点の値で固めた要素か（後の代入で読み直さない）
 
     def add_lit(self, text, quoted=False):
         if self.parts and self.parts[-1].kind == "lit" and self.parts[-1].quoted == quoted:
@@ -189,7 +192,8 @@ class Block:
 
 
 class Parser:
-    def __init__(self, src: str):
+    def __init__(self, src: str, arrays: bool = False):
+        self.arrays = arrays
         self.s = src
         self.n = len(src)
         self.i = 0
@@ -344,6 +348,8 @@ class Parser:
             # `declare NAME=(…)` は代入の語にならない
             if ASSIGN_RE.fullmatch(w.raw) and self.i < self.n and s[self.i] == "(":
                 w.array = True
+            if w.array and self.arrays:
+                w.elements = self.parse_elements(stop)
             if at_start and getattr(w, "assign_name", None):
                 cur.assigns.append((w.assign_name, w))
             else:
@@ -352,6 +358,31 @@ class Parser:
             raise ParseError("unterminated %s" % stop)
         finish()
         return cmds
+
+    # ---- 配列 ----------------------------------------------------------------
+    def parse_elements(self, stop):
+        """`NAME=` の直後の `(…)` の要素を読む. 要素を並べただけの形でなければ、読まずに None を返す."""
+        start, pending = self.i, list(self.pending)
+        self.i += 1
+        out = []
+        while self.i < self.n:
+            c = self.s[self.i]
+            if c == ")":
+                self.i += 1
+                return out
+            if c in " \t\n":
+                self.i += 1
+            elif c == "#":
+                while self.i < self.n and self.s[self.i] != "\n":
+                    self.i += 1
+            elif self.s.startswith("\\\n", self.i):
+                self.i += 2
+            elif c in ";&|([" or c == stop or (c in "<>" and self.s[self.i + 1:self.i + 2] != "("):
+                break              # 添え字つきの要素（連想配列）や、zsh のグロブの修飾子
+            else:
+                out.append(self.parse_word(stop, allow_assign=False))
+        self.i, self.pending = start, pending
+        return None
 
     # ---- heredoc -------------------------------------------------------------
     def read_heredocs(self, stop):
@@ -576,6 +607,9 @@ class Parser:
         self.i += 1
 
 
-def parse(src: str):
-    """コマンド文字列を解析して Command の列を返す. 解析できなければ ParseError."""
-    return Parser(src).parse()
+def parse(src: str, arrays: bool = False):
+    """コマンド文字列を解析して Command の列を返す. 解析できなければ ParseError.
+
+    `arrays`: `NAME=(…)` の要素を `Word.elements` に入れる。False なら、括弧の中を別のコマンドとして並べる
+    """
+    return Parser(src, arrays).parse()

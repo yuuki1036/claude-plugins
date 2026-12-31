@@ -652,6 +652,8 @@ class PushSpec:
 
 UNKNOWN = object()
 UNSET = object()
+#: 追う配列の要素数の上限（枝ごとに両方の要素を残すので、代入を繰り返すと増える）
+MAX_ELEMENTS = 1000
 
 
 class Ctx:
@@ -662,6 +664,8 @@ class Ctx:
         self.exports = {}              # 名前 → export 済みか（無い名前は hook の環境にあるかで決まる）
         self.scope = ()                # 今のコマンドを囲むブロック（Command.scope）
         self.pending = {}              # (scope, 名前) → そのブロックで代入する前の (値, export 済みか)
+        self.arrays = {}               # 名前 → 配列の要素（Word の列）。無い名前は中身が分からない
+        self.pending_arrays = {}       # (scope, 名前) → そのブロックで代入する前の要素
         self.vfs = {}                  # 同じコマンド内で書かれたファイル → 内容（UNKNOWN = 不明）
         self.opaque = False            # 前段に内容を変えうるコマンドがあった
         self.opaque_reason = ""
@@ -672,6 +676,7 @@ class Ctx:
     def child(self):
         c = Ctx(self.cwd, self.session_cwd, self.env)
         c.exports = dict(self.exports)
+        c.arrays = dict(self.arrays)
         c.vfs = self.vfs
         c.opaque = self.opaque
         c.opaque_reason = self.opaque_reason
@@ -690,10 +695,27 @@ class Ctx:
         for k in range(1, len(self.scope) + 1):
             kept = unset and sh.in_and_or_list(self.scope[:k])
             self.pending.setdefault((self.scope[:k], name), (UNSET if kept else value, self.reaches_children(name)))
+            self.pending_arrays.setdefault((self.scope[:k], name), UNSET if kept else self.elements(name))
 
     def assign(self, name, value):
         self._remember(name)
         self.env[name] = value
+        self.arrays.pop(name, None)
+
+    def elements(self, name):
+        """`"${NAME[@]}"` が展開される語の列. 静的に決まらなければ None."""
+        if name in self.arrays:
+            return self.arrays[name]
+        if name in self.env:
+            value = self.env[name]
+            return None if value is None else [sh_lit_word(value)] if value else []
+        return None if name in os.environ else []
+
+    def assign_array(self, name, words, append=False):
+        before = self.elements(name) if append else []
+        self.assign(name, None)
+        if words is not None and before is not None and len(before) + len(words) <= MAX_ELEMENTS:
+            self.arrays[name] = before + words
 
     def export(self, name, on=True):
         self._remember(name)
@@ -709,22 +731,38 @@ class Ctx:
                 self.env[name] = None
             if self.reaches_children(name) != exported:
                 self.exports[name] = False
+        for (at, name), before in reversed(list(self.pending_arrays.items())):
+            if scope[:len(at)] == at:
+                continue
+            del self.pending_arrays[(at, name)]
+            now = self.arrays.pop(name, None)
+            if before is UNSET and now is not None:
+                self.arrays[name] = now
+            elif before is not None and now is not None:
+                # どちらの枝を通ったか分からないので、両方の要素を残す
+                kept = before if now[:len(before)] == before else []
+                added = now[len(before):] if kept or not before else before + now
+                for w in added:
+                    w.maybe = True
+                if len(kept) + len(added) <= MAX_ELEMENTS:
+                    self.arrays[name] = kept + added
         self.scope = scope
 
     def run_child(self, walk_child):
         """子のシェルの中身を解析する. 届くのは export 済みの変数と command_env で、子の中の代入は戻らない."""
-        saved = self.env, self.exports, self.pending, self.scope
+        saved = self.env, self.exports, self.pending, self.scope, self.arrays, self.pending_arrays
         # GH_REPO / GH_HOST は、届かないことを gh_env が見分けるので残す
         inherited = {n: v for n, v in self.env.items() if n in GH_ENVS or self.reaches_children(n)}
         self.env = {**inherited, **self.command_env}
         self.exports = {**self.exports, **{n: True for n in self.command_env}}
-        self.pending, self.scope = {}, ()
+        self.pending, self.scope, self.arrays, self.pending_arrays = {}, (), {}, {}
         walk_child()
-        self.env, self.exports, self.pending, self.scope = saved
+        self.env, self.exports, self.pending, self.scope, self.arrays, self.pending_arrays = saved
 
     def forget(self, names):
         for name in names:
             self.env[name] = None
+            self.arrays.pop(name, None)
 
     def abspath(self, path):
         if path.startswith("~/") or path == "~":
@@ -764,6 +802,66 @@ def word_value(w, ctx, env):
     if w.tilde and (value == "~" or value.startswith("~/")):
         value = HOME + value[1:]
     return value
+
+
+_NAME = r"([A-Za-z_][A-Za-z0-9_]*)"
+#: 配列の要素がそのまま並ぶ展開。`${A[@]+"${A[@]}"}` は、空の配列を `set -u` の下で渡す書き方。
+#: `$A[@]` と `${(@)A}` は zsh の書き方
+SPREAD_RES = [re.compile(p % _NAME) for p in (
+    r"\$\{%s\[([@*])\]\}", r"\$\{%s\[([@*])\]:?[-+](?:\"?\$\{\1\[[@*]\]\}\"?)?\}", r"\$%s\[([@*])\]", r"\$\{\((@)\)%s\}")]
+SPREAD_PART_RE = re.compile(r"\$\{(?!#).*(?:\[@\]|\(@\))|\$\{(?!#).*\[\*\]", re.S)
+
+
+def spread_name(w):
+    """何個の引数になるか決まらない配列の展開なら、配列の名前（決まらなければ空文字）. 違えば None."""
+    quoted = len(w.raw) > 2 and w.raw[0] == w.raw[-1] == '"'
+    for r in SPREAD_RES:
+        m = r.fullmatch(w.raw[1:-1] if quoted else w.raw)
+        if m:
+            name, mark = sorted(m.groups(), key=lambda g: g in ("@", "*"))
+            if quoted and mark == "*":
+                return None               # 1 つの引数につながる
+            return "" if w.fixed else name
+    for p in w.parts:
+        m = SPREAD_PART_RE.match(p.text) if p.kind == "param" else None
+        if m and not (p.quoted and m.group(0).endswith("[*]")):
+            return ""
+    return None
+
+
+def has_spread(words):
+    return any(spread_name(w) is not None for w in words)
+
+
+def expand_arrays(words, ctx):
+    """中身の分かる配列の展開を、要素に置き換える."""
+    out = []
+    for w in words:
+        name = spread_name(w)
+        if name is None and not w.quoted and len(w.parts) == 1 and w.parts[0].name in ctx.arrays:
+            name = w.parts[0].name        # zsh の `$ARGS` は全部の要素になる
+        elements = ctx.elements(name) if name and (name in ctx.arrays or name in ctx.env) else None
+        out += [w] if elements is None else elements
+    return out
+
+
+def array_words(w, ctx, env):
+    """`NAME=(…)` の要素を、今の変数の値で固める. 読めなければ None."""
+    if w.elements is None:
+        return None
+    out = []
+    for e in expand_arrays(w.elements, ctx):
+        if e.fixed:
+            out.append(e)
+            continue
+        value = word_value(e, ctx, env)
+        fixed = sh_lit_word(value or "")
+        if value is None:
+            fixed.parts = [p if p.kind == "lit" else sh.Part("param", p.text, quoted=p.quoted) for p in e.parts]
+            fixed.raw = e.raw
+        fixed.quoted, fixed.glob, fixed.fixed = e.quoted, e.glob, True
+        out.append(fixed)
+    return out
 
 
 def read_file(path_word, ctx, env, stdin=None):
@@ -1037,10 +1135,36 @@ def assigned_names(cmds, ctx, env):
         elif base == "eval":
             vals = static_words(words[1:], ctx, env)
             try:
-                names += list(ctx.env) if None in vals else assigned_names(sh.parse(" ".join(vals)), ctx, env)
+                names += list(ctx.env) if None in vals else assigned_names(sh.parse(" ".join(vals), arrays=True), ctx, env)
             except sh.ParseError:
                 names += list(ctx.env)
     return names
+
+
+def array_assigns(cmd):
+    """コマンドの中の `NAME=(…)` → [(名前, Word)]（`declare NAME=(…)` も）."""
+    return [(n, w) for n, w in cmd.assigns if w.array] + \
+        [(w.raw.rstrip("(=+"), w) for w in cmd.words if w.array]
+
+
+def enter_loop(cmds, ctx):
+    """ループの中で代入される変数を忘れる. 2 周目には、ループの後ろの代入も先頭から効いている."""
+    names = assigned_names(cmds, ctx, ctx.env)
+    before = {n: ctx.elements(n) for n in names if n}
+    ctx.forget(n for n in names if n in ctx.env or n in GH_ENVS)
+    grown = {}
+    for name, w in [a for c in cmds for a in array_assigns(c)]:
+        grown.setdefault(name, []).append(w)
+    for name, words in grown.items():
+        added = [array_words(w, ctx, ctx.env) for w in words]
+        # 配列の代入のほかにも値を入れるもの（`read -a` など）があれば、中身は分からない
+        if None in added or before.get(name) is None or names.count(name) != len(words):
+            continue
+        added = [w for a in added for w in a]
+        for w in added:
+            w.maybe = True
+        ctx.env[name] = None
+        ctx.arrays[name] = before[name] + added
 
 
 def walk(cmds, ctx, depth=0):
@@ -1051,11 +1175,11 @@ def walk(cmds, ctx, depth=0):
     for idx, cmd in enumerate(cmds):
         ctx.enter(outer + cmd.scope)
         if cmd.loop is not None:
-            # 2 周目には、ループの後ろの代入も先頭から効いている
-            names = assigned_names(loop_commands(cmds, idx), ctx, ctx.env)
-            ctx.forget(n for n in names if n in ctx.env or n in GH_ENVS)
+            enter_loop(loop_commands(cmds, idx), ctx)
         # 置換の中のコマンドも実行される（`$(gh issue create …)`）
-        for w in [x for _, x in cmd.assigns] + cmd.words + [r.target for r in cmd.redirs if r.target]:
+        arrays = [w for _, w in array_assigns(cmd)]
+        for w in [x for _, x in cmd.assigns] + cmd.words + [r.target for r in cmd.redirs if r.target] + \
+                [e for a in arrays for e in a.elements or ()]:
             for p in w.substitutions():
                 walk(p.script, ctx.child(), depth + 1)
         for r in cmd.redirs:
@@ -1063,6 +1187,11 @@ def walk(cmds, ctx, depth=0):
             if hd is not None and not hd.quoted and hd.body and ("$(" in hd.body or "`" in hd.body) \
                     and MENTIONS_PUBLISH_RE.search(hd.body):
                 ctx.ops.append(_unresolved_op("heredoc 内のコマンド置換", "heredoc の中で gh / git push を実行している"))
+        for a in arrays:
+            # `CMD=(gh issue create …)` は、どこで実行されるか追えなくても、代入したところで検査する
+            words = array_words(a, ctx, env_for_resolution(ctx, {}))
+            if words:
+                analyze_command(sh.Command(), words, env_for_resolution(ctx, {}), ctx.child(), depth)
         local = {}
         for name, w in cmd.assigns:
             check_guard_assign(name, ctx, "前置きで設定")
@@ -1073,8 +1202,12 @@ def walk(cmds, ctx, depth=0):
             local[name] = value
         prefix_only = not cmd.simple_words()
         if prefix_only:
-            for name, value in local.items():
-                ctx.assign(name, value)
+            before = env_for_resolution(ctx, {})
+            for name, w in cmd.assigns:
+                if w.array:
+                    ctx.assign_array(name, array_words(w, ctx, before), w.append)
+                else:
+                    ctx.assign(name, local[name])
         # 前置きの代入はそのコマンドの環境に入るだけで、同じ行の `$NAME` は前の値に展開される
         env = env_for_resolution(ctx, {})
         check_redirect_targets(cmd, ctx, env)
@@ -1315,7 +1448,7 @@ def unexport(names, ctx):
 
 def analyze_command(cmd, words, env, ctx, depth, prefix=None):
     ctx.command_env = dict(prefix or {})
-    words, extra = strip_wrappers(words, ctx, env)
+    words, extra = strip_wrappers(expand_arrays(words, ctx), ctx, env)
     if not words:
         return
     name = word_value(words[0], ctx, env)
@@ -1357,7 +1490,10 @@ def analyze_command(cmd, words, env, ctx, depth, prefix=None):
             check_guard_assign(nm, ctx, "%s で設定" % base)
             if not nm:
                 continue
-            if op == "=":
+            if w.array:
+                # 連想配列は、展開したときの並びが決まらない
+                ctx.assign_array(nm, None if "A" in options else array_words(w, ctx, env), op == "+=")
+            elif op == "=":
                 ctx.assign(nm, value)
             elif op or base in ("declare", "typeset", "local"):
                 ctx.forget([nm])
@@ -1429,7 +1565,7 @@ def analyze_command(cmd, words, env, ctx, depth, prefix=None):
 
 def _walk_source(src, ctx, depth):
     try:
-        cmds = sh.parse(src)
+        cmds = sh.parse(src, arrays=True)
     except sh.ParseError:
         if MENTIONS_PUBLISH_RE.search(src):
             ctx.ops.append(_unresolved_op("入れ子のスクリプト", "入れ子のスクリプトを構文解析できない"))
@@ -1748,11 +1884,26 @@ def gh_shows_help(vals):
             and all(v is not None and not v.startswith("-") for v in vals[:-1]))
 
 
+SPREAD_REASON = ("引数にまとめて渡す配列の中身を静的に決められない。引数を直書きするか、"
+                 "同じコマンドの中で直書きの値を配列に入れて渡す")
+
+
+def maybe_flag(args, *names):
+    """条件つきで配列に入った引数に、`names` のフラグがあるか."""
+    pattern = "|".join(re.escape(n) + (r"(?:=|$)" if n.startswith("--") else "") for n in names)
+    return any(w.maybe and re.match(pattern, leading_literal(w)) for w in args)
+
+
 def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
     vals = static_words(args, ctx, env)
     if not args:
         return
     group = vals[0]
+    # `gh "${ARGS[@]}"` / `gh issue "${ARGS[@]}"`: サブコマンドが配列の中にあって決まらない
+    head = args[:2] if group in {g for g, _ in GH_SPECS} | {"project"} else args[:1]
+    if has_spread(head) or any(w.maybe for w in head):
+        ctx.ops.append(_unresolved_op("gh", SPREAD_REASON))
+        return
     if group is None:
         if MENTIONS_PUBLISH_RE.search("gh " + " ".join(a.literal_text() for a in args)):
             ctx.ops.append(_unresolved_op("gh", "gh のサブコマンドに展開がある"))
@@ -1795,6 +1946,8 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
         if any(v in ("--body", "-b", "--title", "-t", "--message", "-m") for v in vals) and \
                 any(v is None for v in vals):
             op.unresolved.append("未知のサブコマンドの本文に展開がある")
+        if has_spread(args):
+            op.unresolved.append(SPREAD_REASON)
         ctx.ops.append(op)
         return
     sub = vals[1] if len(vals) > 1 else None
@@ -1844,6 +1997,8 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
             vis = "internal"
         elif "--public" in names:
             vis = "public"
+        if maybe_flag(args, "--private", "--internal"):
+            vis = None
         name = word_value(pos[0], ctx, env) if pos else None
         dest = Dest("newrepo", [], reason="新規リポジトリ", vis=vis)
         op = Op("gh repo create", dest)
@@ -1866,7 +2021,13 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
         if pos:
             if key != ("repo", "rename") or len(pos) > 1:
                 dest = repo_dest(word_value(pos[0], ctx, env), ctx, "対象リポジトリを静的に決められない")
-    if dest is None:
+    spread = has_spread(args)
+    if maybe_flag(args, "-R", "--repo") or any(
+            p.maybe and (group == "repo" or leading_literal(p).startswith("http")) for p in pos):
+        dest = Dest("unknown", reason="宛先が、条件つきで配列に入る引数で変わる")
+    elif dest is None and spread:
+        dest = dest_from_env(ctx) or Dest("unknown", reason="配列の中に --repo がありうる")
+    elif dest is None:
         dest = implicit_dest(ctx)
 
     op = Op("gh %s %s" % (group, sub), dest)
@@ -1909,6 +2070,8 @@ def analyze_gh(cmd, args, env, ctx, extra, depth, alias_depth=0):
 def collect_gh(cmd, op, rest, rest_vals, spec, env, ctx, extra, flags=None, pos=None):
     if flags is None:
         flags, pos = parse_flags(rest, rest_vals, spec)
+    if has_spread(rest):
+        op.unresolved.append(SPREAD_REASON)
     replace = extra.get("replace")
     stdin = None
     stdin_done = False
@@ -2070,13 +2233,23 @@ def analyze_gh_api(cmd, args, env, ctx):
         method = method.upper() if method else None
     else:
         method = "POST" if (fields or input_w is not None) else "GET"
-    if method in ("GET", "HEAD", "DELETE"):
+    spread = has_spread(args)
+    if maybe_flag(args, "--hostname"):
+        host = None
+    # `-X GET` が条件つきなら、渡らないときはフィールドの有無で POST になる
+    reads = method_w is not None and not maybe_flag(args, "-X", "--method")
+    if method in ("GET", "HEAD", "DELETE") and (reads or not (spread or fields or input_w is not None)):
         return
+    pos = [p for p in pos if spread_name(p) is None]
     endpoint = word_value(pos[0], ctx, env) if pos else None
     # 位置引数が余っていれば、`"${ARGS[@]}"` のような展開がフィールドを足しうる
-    if endpoint == "graphql" and len(pos) == 1 and input_w is None and reads_graphql(fields):
+    if endpoint == "graphql" and len(pos) == 1 and not spread and input_w is None and reads_graphql(fields):
         return
     op = Op("gh api %s" % (method or "?"), Dest("unknown", reason="API の宛先"))
+    if spread:
+        op.unresolved.append(SPREAD_REASON)
+    if pos and pos[0].maybe:
+        pos, endpoint = [], None
     stdin = stdin_of(cmd, ctx, env)
     parsed = {}
     for kind, w in fields:
@@ -2163,7 +2336,8 @@ def analyze_git(cmd, args, env, ctx, depth, alias_depth=0):
     while i < len(vals):
         v = vals[i]
         if v is None:
-            if any(x == "push" for x in vals):
+            if any(x == "push" for x in vals) or (
+                    spread_name(args[i]) is not None and all(x is None or x.startswith("-") for x in vals[i:])):
                 ctx.ops.append(_unresolved_op("git push", "git の引数に展開がある"))
             return
         if v == "-C":
@@ -2195,6 +2369,9 @@ def analyze_git(cmd, args, env, ctx, depth, alias_depth=0):
     if i >= len(vals):
         return
     sub = vals[i]
+    if args[i].maybe and "push" in vals:
+        ctx.ops.append(_unresolved_op("git push", SPREAD_REASON))
+        return
     rest, rest_vals = args[i + 1:], vals[i + 1:]
     if sub == "push":
         analyze_push(cmd, rest, rest_vals, repo_dir, env, ctx, has_config)
@@ -2248,6 +2425,9 @@ def analyze_push(cmd, args, vals, repo_dir, env, ctx, has_config):
         if v in PUSH_VALUE_OPTS:
             i += 2
             continue
+        if args[i].maybe and re.fullmatch(r"--dry-run|--delete|-[A-Za-z]*[nd][A-Za-z]*", v):
+            i += 1                        # 渡らなければ push される
+            continue
         if v.startswith("--"):
             flags.add(v.split("=", 1)[0])
             i += 1
@@ -2257,7 +2437,8 @@ def analyze_push(cmd, args, vals, repo_dir, env, ctx, has_config):
                 flags.add("-" + ch)
             i += 1
             continue
-        pos.append(v)
+        # 条件つきで配列に入った remote / refspec は、渡るとは限らない
+        pos.append(None if args[i].maybe else v)
         i += 1
     if "--dry-run" in flags or "-n" in flags:
         return
@@ -2726,7 +2907,7 @@ def mcp_github_op(tool, tool_input):
 def analyze_bash(command, cwd, session_cwd):
     ctx = Ctx(cwd, session_cwd)
     try:
-        cmds = sh.parse(command)
+        cmds = sh.parse(command, arrays=True)
     except sh.ParseError:
         if MENTIONS_PUBLISH_RE.search(command) or GUARD_VAR_TEXT_RE.search(command):
             ctx.ops.append(_unresolved_op("構文解析できないコマンド",
