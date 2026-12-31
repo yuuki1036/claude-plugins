@@ -3,19 +3,22 @@
 #
 # 使い方:
 #   bash .claude-plugin/scripts/plugin-eval.sh <plugin> [claude plugin eval の追加引数...]
-#   bash .claude-plugin/scripts/plugin-eval.sh --fingerprint <plugin>   # 指紋だけ出す
+#   bash .claude-plugin/scripts/plugin-eval.sh --fingerprint <plugin>          # 作業ツリーの指紋だけ出す
+#   bash .claude-plugin/scripts/plugin-eval.sh --fingerprint-staged <plugin>   # ステージした内容の指紋だけ出す
 #
 # なぜ素の `claude plugin eval` を直接叩かないか:
 #   pre-commit は「スキル本文を変えたのに eval を回していない」を止めたいが、eval の
 #   実行ログ（`<plugin>/evals/results/`）は gitignore なので、mtime や存在では判定できない。
 #   ここで eval を回した時点の**入力の指紋**を `<plugin>/evals/results/.last-eval` に残し、
-#   pre-commit が同じ関数で指紋を取り直して突合する（指紋の算法はこのファイルだけが持つ）。
+#   pre-commit がステージした内容の指紋と突合する（指紋の算法はこのファイルだけが持つ）。
 #
 # 指紋の入力: `<plugin>/{skills,commands,agents,references,evals}` 配下の全ファイル内容
 #   （`evals/results/` は除く）。eval の結果に効く入力だけを見る — hooks / scripts /
-#   CHANGELOG を変えても eval は要求しない。**作業ツリーの内容**で取る（index ではない）。
-#   eval が実際に読んだのは作業ツリーなので、eval 後に 1 文字でも直せば指紋がずれて
-#   pre-commit が止める（= 直した後の状態を測り直させる）
+#   CHANGELOG を変えても eval は要求しない。gitignore されたファイル（`.DS_Store` など）は
+#   コミットに入らず、ステージした内容と合わなくなるので数えない。
+#   記録するのは eval が読んだ作業ツリーの指紋、pre-commit が比べるのはコミットに入るステージした内容の指紋。
+#   測った後に直してステージすれば、ずれて止まる。1 回の eval を分けてコミットする途中だけは、pre-commit は
+#   作業ツリーの指紋（--fingerprint）とも比べる（条件は .githooks/pre-commit）
 #
 # 既定フラグ:
 #   --no-publish   … レポートを claude.ai に上げない（結果は手元の HTML で読む）
@@ -38,42 +41,52 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 usage() {
   echo "usage: $0 PLUGIN [claude plugin eval args...]" >&2
-  echo "       $0 --fingerprint PLUGIN" >&2
+  echo "       $0 --fingerprint|--fingerprint-staged PLUGIN" >&2
   exit 2
 }
 
 # 指紋: 対象パス配下の（results/ を除く）全ファイルを**パス順**に cksum し、その一覧を
-# さらに cksum する。`find` の出力順は FS 依存なので sort を挟む。ファイルが 1 つも無い
-# ディレクトリ（agents/ が無い等）は find が非ゼロを返すので 2>/dev/null で握る
+# さらに cksum する。第 2 引数が `staged` なら index、それ以外なら作業ツリーの内容を読む。
+# `git ls-files` の出力順は追跡中と未追跡で分かれるので sort を挟む（`-u` は衝突中の重複を除く）
 fingerprint() {
-  local plugin="$1" dir
-  local dirs=()
-  for dir in skills commands agents references evals; do
-    if [ -d "$REPO_ROOT/$plugin/$dir" ]; then dirs+=("$REPO_ROOT/$plugin/$dir"); fi
-  done
-  if [ ${#dirs[@]} -eq 0 ]; then
-    echo "none"
-    return 0
-  fi
-  (
-    cd "$REPO_ROOT" &&
-    find "${dirs[@]}" -type f -not -path "*/evals/results/*" 2>/dev/null \
-      | LC_ALL=C sort \
+  local plugin="$1" source="$2" list=(--cached) out tree=""
+  if [ "$source" != staged ]; then list+=(--others --exclude-standard); fi
+  out="$(
+    set -o pipefail
+    cd "$REPO_ROOT" || exit 1
+    if [ "$source" = staged ]; then tree=$(git write-tree) || exit 1; fi
+    git ls-files -z "${list[@]}" -- "$plugin"/{skills,commands,agents,references,evals} \
+        ":(exclude)$plugin/evals/results" \
+      | tr '\0' '\n' \
+      | LC_ALL=C sort -u \
       | while IFS= read -r f; do
-          printf '%s ' "${f#"$REPO_ROOT"/}"
-          cksum < "$f"
-        done \
-      | cksum | cut -d' ' -f1
-  )
+          if [ "$source" = staged ]; then
+            # `git add -N` しただけのファイルは一覧に出るが、コミットには入らない
+            git cat-file -e "$tree:$f" 2>/dev/null || continue
+            printf '%s ' "$f"
+            git cat-file blob "$tree:$f" | cksum
+          elif [ -L "$f" ]; then   # git と同じく、リンク先の中身でなくパスを数える
+            printf '%s ' "$f"
+            printf '%s' "$(readlink "$f")" | cksum
+          elif [ -f "$f" ]; then   # 作業ツリーで消しただけのファイルも --cached に出る
+            printf '%s ' "$f"
+            cksum < "$f"
+          fi
+        done
+  )" || return 1
+  if [ -z "$out" ]; then
+    echo "none"
+  else
+    printf '%s\n' "$out" | cksum | cut -d' ' -f1
+  fi
 }
 
 if [ $# -lt 1 ]; then usage; fi
 
-if [ "$1" = "--fingerprint" ]; then
-  [ $# -eq 2 ] || usage
-  fingerprint "$2"
-  exit 0
-fi
+case "$1" in
+  --fingerprint)        [ $# -eq 2 ] || usage; fingerprint "$2" worktree; exit ;;
+  --fingerprint-staged) [ $# -eq 2 ] || usage; fingerprint "$2" staged; exit ;;
+esac
 
 PLUGIN="$1"; shift
 if [ ! -f "$REPO_ROOT/$PLUGIN/.claude-plugin/plugin.json" ]; then
@@ -89,9 +102,8 @@ if ! command -v claude >/dev/null 2>&1; then
   exit 2
 fi
 
-# eval が読むのは実行時点の作業ツリーなので、指紋は**実行前**に取る（実行中に編集されたら
-# 次の pre-commit でずれて止まる。それが望ましい）
-FP="$(fingerprint "$PLUGIN")"
+# eval が読むのは実行時点の作業ツリーなので、指紋は実行前に取る
+FP="$(fingerprint "$PLUGIN" worktree)" || { echo "plugin-eval: 指紋を取れない（git の作業ツリーの中で実行する）" >&2; exit 2; }
 
 THRESHOLD_ARGS=(--threshold 0.8)
 RUNS=3
@@ -126,6 +138,12 @@ echo "  claude.ai のログインならプラン枠の消費、API キーなら�
 # `${arr[@]+"${arr[@]}"}`: bash 3.2（macOS 既定）は `set -u` 下で空配列の展開を unbound 扱いする
 (cd "$REPO_ROOT/$PLUGIN" && claude plugin eval . --no-publish --trust-plugin \
    ${THRESHOLD_ARGS[@]+"${THRESHOLD_ARGS[@]}"} "$@") && RC=0 || RC=$?
+
+# どの内容を測ったか決められないので、どの指紋とも合わない値を残して pre-commit に止めさせる
+if [ "$(fingerprint "$PLUGIN" worktree)" != "$FP" ]; then
+  echo "plugin-eval: 実行中に入力が編集された。どの内容の測定にも数えないので、回し直しが要る" >&2
+  FP="edited-during-run"
+fi
 
 mkdir -p "$REPO_ROOT/$PLUGIN/evals/results"
 {

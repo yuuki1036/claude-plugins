@@ -15,6 +15,7 @@ macOS で回す）。`run-tests.py` の stub は呼ばれた回数を数える�
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
@@ -28,7 +29,9 @@ HOOK = ROOT / ".githooks" / "pre-commit"
 PLUGIN_EVAL = ROOT / ".claude-plugin" / "scripts" / "plugin-eval.sh"
 
 
-class PreCommitTest(unittest.TestCase):
+class RepoCase(unittest.TestCase):
+    """使い捨てのリポジトリと、検査本体の stub."""
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name).resolve()
@@ -121,7 +124,8 @@ class PreCommitTest(unittest.TestCase):
 
     def fingerprint(self, plugin: str = "demo") -> str:
         res = subprocess.run(["bash", str(self.scripts / "plugin-eval.sh"), "--fingerprint", plugin],
-                             cwd=str(self.root), capture_output=True, text=True, check=True)
+                             cwd=str(self.root), capture_output=True, text=True, check=True,
+                             env=self.env())
         return res.stdout.strip()
 
     def record_eval(self, fingerprint: str, code: int = 0) -> None:
@@ -163,6 +167,10 @@ class PreCommitTest(unittest.TestCase):
         self.git("merge", "-q", "--no-commit", "--no-ff", "main")
         self.assertTrue((self.root / ".git" / "MERGE_HEAD").exists(), "取り込みの途中になっていない")
 
+    def resolve_version(self) -> None:
+        """取り込みの途中で demo の版を main（1.1.0）より上げる（eval の検査まで進ませる）."""
+        self.bump("demo", "1.2.0")
+
     def assert_eval_required(self, *plugins: str) -> None:
         res = self.run_hook()
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
@@ -171,6 +179,8 @@ class PreCommitTest(unittest.TestCase):
             check = self.assertIn if plugin in plugins else self.assertNotIn
             check(f"plugin-eval.sh {plugin}", res.stdout)
 
+
+class PreCommitTest(RepoCase):
     # ---- 通す側 -------------------------------------------------------------
     def test_nothing_staged_is_a_no_op(self):
         res = self.run_hook()
@@ -366,6 +376,7 @@ class PreCommitTest(unittest.TestCase):
         self.commit_on_main("demo/skills/s/SKILL.md", "other/skills/s/SKILL.md")
         self.commit_on_work("demo/references/r.md")
         self.merge_main()
+        self.resolve_version()
         self.assert_eval_required("demo")
 
     def test_a_merge_gates_a_file_the_branch_deleted(self):
@@ -374,6 +385,7 @@ class PreCommitTest(unittest.TestCase):
         self.git("rm", "-q", "demo/references/r.md")
         self.git("commit", "-qm", "work 側")
         self.merge_main()
+        self.resolve_version()
         self.assert_eval_required("demo")
 
     def test_a_merge_gates_every_kind_of_eval_input(self):
@@ -382,6 +394,7 @@ class PreCommitTest(unittest.TestCase):
         self.commit_on_main("demo/skills/s/SKILL.md")
         self.commit_on_work("src/note.txt")
         self.merge_main()
+        self.resolve_version()
         for name in ("skills", "commands", "agents", "references", "evals"):
             with self.subTest(name):
                 self.stage(f"demo/{name}/added.md")
@@ -394,6 +407,7 @@ class PreCommitTest(unittest.TestCase):
         self.commit_on_main("demo/skills/s/SKILL.md")
         self.commit_on_work("src/note.txt")
         self.merge_main()
+        self.resolve_version()
         self.stage("demo/skills/s/SKILL.md", "取り込み中の変更\n")
         self.write("demo/skills/s/SKILL.md", "main の変更\n")
         self.assert_eval_required("demo")
@@ -413,6 +427,216 @@ class PreCommitTest(unittest.TestCase):
         self.merge_main()
         self.write(".git/MERGE_HEAD", "1" * 40 + "\n")
         self.assert_eval_required("demo")
+
+    # ---- 取り込みのコミットでの版の検査 -----------------------------------------
+    def merge_with_versions(self, main: str, work: str, merged: str) -> subprocess.CompletedProcess[str]:
+        """main と work がそれぞれ demo の別のファイルを変えて版を上げ、`merged` の版で衝突を解いた状態で hook を走らせる."""
+        self.start_branches()
+        self.git("switch", "-q", "main")
+        self.stage("demo/hooks/main.sh", "main の変更\n")
+        self.bump("demo", main)
+        self.git("commit", "-qm", "main 側")
+        self.git("switch", "-q", "work")
+        self.stage("demo/hooks/work.sh", "work の変更\n")
+        self.bump("demo", work)
+        self.git("commit", "-qm", "work 側")
+        subprocess.run(["git", "merge", "-q", "--no-commit", "--no-ff", "main"], cwd=str(self.root),
+                       capture_output=True, env=self.env())
+        self.assertTrue((self.root / ".git" / "MERGE_HEAD").exists(), "取り込みの途中になっていない")
+        self.stage("demo/.claude-plugin/plugin.json", '{"name":"demo","version":"%s"}' % merged)
+        self.stage("demo/CHANGELOG.md", f"# Changelog\n\n## {work}\n\n## {main}\n")
+        return self.run_hook()
+
+    def test_a_merge_passes_when_the_branch_version_is_already_ahead(self):
+        """plugin.json が HEAD と同じままでも、取り込み元より版が上がっていれば上げ直しを求めない."""
+        res = self.merge_with_versions(main="1.0.1", work="1.1.0", merged="1.1.0")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_a_merge_compares_versions_as_numbers(self):
+        res = self.merge_with_versions(main="1.0.9", work="1.0.10", merged="1.0.10")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_a_merge_blocks_when_the_version_is_not_ahead(self):
+        for name, main, work, merged in (("同じ", "1.1.0", "1.1.0", "1.1.0"),
+                                         ("低い", "1.2.0", "1.1.0", "1.1.0"),
+                                         ("取り込み元に合わせた", "1.2.0", "1.1.0", "1.2.0")):
+            with self.subTest(name):
+                self.setUp()
+                res = self.merge_with_versions(main=main, work=work, merged=merged)
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertIn("Version bump required", res.stdout)
+
+    def test_a_merge_blocks_when_the_version_cannot_be_read(self):
+        res = self.merge_with_versions(main="1.0.1", work="1.1.0", merged="next")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("Version bump required", res.stdout)
+
+    def merge_other_branch(self, work: str, other: str, merged: str) -> subprocess.CompletedProcess[str]:
+        """main（1.0.0）から切った work と other が版を上げ、other を work へ取り込む."""
+        self.start_branches()
+        for branch, version in (("other", other), ("work", work)):
+            self.git("switch", "-q", "-C", branch, "main")
+            self.stage(f"demo/hooks/{branch}.sh", "変更\n")
+            self.bump("demo", version)
+            self.git("commit", "-qm", branch)
+        subprocess.run(["git", "merge", "-q", "--no-commit", "--no-ff", "other"], cwd=str(self.root),
+                       capture_output=True, env=self.env())
+        self.assertTrue((self.root / ".git" / "MERGE_HEAD").exists(), "取り込みの途中になっていない")
+        self.stage("demo/.claude-plugin/plugin.json", '{"name":"demo","version":"%s"}' % merged)
+        self.stage("demo/CHANGELOG.md", f"# Changelog\n\n## {work}\n\n## {other}\n")
+        return self.run_hook()
+
+    def test_merging_another_branch_still_requires_a_bump(self):
+        """相手の版が低いだけでは、版を上げたことにならない."""
+        res = self.merge_other_branch(work="1.1.0", other="1.0.1", merged="1.1.0")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("Version bump required", res.stdout)
+
+    def test_a_branch_already_in_main_is_not_main(self):
+        """マージ済みのブランチの版は main の今の版より低いことがあり、それより上でも足りない."""
+        self.start_branches()
+        for branch, version in (("other", "1.1.0"), ("work", "1.2.0")):
+            self.git("switch", "-q", "-C", branch, "main")
+            self.stage(f"demo/hooks/{branch}.sh", "変更\n")
+            self.bump("demo", version)
+            self.git("commit", "-qm", branch)
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "other を入れる", "other")
+        self.git("switch", "-q", "work")
+        subprocess.run(["git", "merge", "-q", "--no-commit", "--no-ff", "other"], cwd=str(self.root),
+                       capture_output=True, env=self.env())
+        self.stage("demo/.claude-plugin/plugin.json", '{"name":"demo","version":"1.2.0"}')
+        self.stage("demo/CHANGELOG.md", "# Changelog\n\n## 1.2.0\n\n## 1.1.0\n")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("Version bump required", res.stdout)
+
+    def test_resolving_everything_to_our_side_is_still_checked(self):
+        """HEAD と同じ内容に解いても、main より低い版は止める."""
+        self.start_branches()
+        for branch, version in (("work", "1.1.0"), ("main", "1.2.0")):
+            self.git("switch", "-q", *(["-C", branch, "main"] if branch == "work" else [branch]))
+            self.stage(f"demo/hooks/{branch}.sh", "変更\n")
+            self.bump("demo", version)
+            self.git("commit", "-qm", branch)
+        self.git("switch", "-q", "work")
+        self.git("merge", "-q", "--no-commit", "--no-ff", "-s", "ours", "main")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("main の版より上げること", res.stdout)
+
+    def test_merging_another_branch_may_take_its_version(self):
+        """同じブランチを別のマシンで進めた分の取り込み。相手の新しい版に合わせてよい."""
+        res = self.merge_other_branch(work="1.0.1", other="1.0.2", merged="1.0.2")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_a_merge_does_not_require_a_bump_for_a_plugin_main_does_not_have(self):
+        self.start_branches()
+        self.commit_on_main("other/hooks/h.sh")
+        self.stage("fresh/hooks/h.sh")
+        self.bump("fresh", "0.1.0")
+        self.git("commit", "-qm", "work 側")
+        self.merge_main()
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    # ---- 引用符付きで出る名前と、外への改名 ----------------------------------------
+    def commit_eval_plugin(self) -> None:
+        self.write("demo/evals/c/prompt.md", "do it\n")
+        self.write("demo/skills/s/SKILL.md", "本文\n" * 20)
+        self.bump("demo", "1.0.0")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "baseline")
+
+    def test_unusual_file_names_still_require_a_bump(self):
+        """git は既定でこれらの名前を引用符で囲んで出す."""
+        self.commit_eval_plugin()
+        for name in ("日本語.md", 'quo"te.md', "tab\there.md"):
+            with self.subTest(name):
+                self.stage(f"demo/hooks/{name}")
+                res = self.run_hook()
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertIn("Version bump required", res.stdout)
+                self.git("rm", "-qf", f"demo/hooks/{name}")
+
+    def test_the_block_message_shows_a_japanese_name_as_is(self):
+        self.commit_eval_plugin()
+        self.stage("demo/hooks/日本語.md")
+        self.assertIn("demo/hooks/日本語.md", self.run_hook().stdout)
+
+    def test_an_eval_input_with_a_japanese_name_is_gated(self):
+        self.commit_eval_plugin()
+        self.stage("demo/references/日本語.md")
+        self.bump("demo", "1.0.1")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("plugin eval required", res.stdout)
+
+    def test_moving_a_file_out_of_the_plugin_requires_a_bump(self):
+        self.commit_eval_plugin()
+        self.git("mv", "demo/skills/s/SKILL.md", "moved.md")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("Version bump required", res.stdout)
+
+    def test_moving_a_file_out_of_the_eval_inputs_is_gated(self):
+        self.commit_eval_plugin()
+        self.git("mv", "demo/skills/s/SKILL.md", "demo/moved.md")
+        self.bump("demo", "1.0.1")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("plugin eval required", res.stdout)
+
+    # ---- eval の指紋はステージした内容から取る -------------------------------------
+    def test_a_staged_edit_hidden_by_the_working_tree_is_gated(self):
+        """測った内容へ作業ツリーだけ戻しても、commit に入るのは測っていない内容."""
+        self.stage_eval_plugin_change()
+        self.record_eval(self.fingerprint())
+        self.stage("demo/skills/s/SKILL.md", "測っていない変更\n")
+        self.write("demo/skills/s/SKILL.md", "変更\n")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("demo/skills/s/SKILL.md", res.stdout)
+        self.assertNotIn("plugin eval required", res.stdout, "回し直しても通らないのに paid な実行を勧めている")
+
+    def test_one_eval_covers_the_commits_split_from_it(self):
+        self.stage_eval_plugin_change()
+        self.write("demo/references/日本語.md", "同じ eval で測った、次のコミットの分\n")
+        self.record_eval(self.fingerprint())
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("demo/references/日本語.md", res.stdout, "ステージし忘れでも気づけない")
+
+    def test_an_input_removed_only_from_the_index_is_gated(self):
+        self.commit_eval_plugin()
+        self.stage_eval_plugin_change()
+        self.stage("demo/references/r.md", "参照\n")
+        self.git("commit", "-qm", "参照を足す")
+        self.stage("demo/skills/s/SKILL.md", "直した本文\n")
+        self.bump("demo", "1.3.0")
+        self.record_eval(self.fingerprint())
+        self.git("rm", "-q", "--cached", "demo/references/r.md")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("demo/references/r.md", res.stdout)
+
+    def test_an_unstaged_edit_after_the_eval_does_not_block(self):
+        self.stage_eval_plugin_change()
+        self.record_eval(self.fingerprint())
+        self.write("demo/skills/s/SKILL.md", "次のコミットの分\n")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_an_old_plugin_eval_script_still_works(self):
+        """hook だけが新しく、作業中のブランチの plugin-eval.sh に `--fingerprint-staged` が無い."""
+        self.stage_eval_plugin_change()
+        self.record_eval(self.fingerprint())
+        real = self.scripts / "plugin-eval.sh"
+        old = real.read_text(encoding="utf-8").replace("  --fingerprint-staged)", "  --unknown)")
+        self.assertNotEqual(old, real.read_text(encoding="utf-8"), "古い版を作る置換が当たっていない")
+        real.write_text(old, encoding="utf-8")
+        res = self.run_hook()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     # ---- ゲート自体の欠落（GitHub issue #176）--------------------------------
     def test_a_missing_ssot_gate_blocks(self):
@@ -435,6 +659,64 @@ class PreCommitTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1, "ゲートの欠落が素通りしている")
         self.assertIn("validate_plugin_quality.py", res.stdout)
 
+
+class CiVersionBumpTest(RepoCase):
+    """`validate.yml` の check-version-bump。step の本文を取り出し、GitHub と同じ `bash -e` で走らせる."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        text = (ROOT / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
+        match = re.search(r"- name: check-version-bump\n.*?run: \|\n(.*?)\n(?=\S|  \S)", text, re.S)
+        assert match, "check-version-bump の step が見つからない"
+        self.step = re.sub(r"(?m)^ {10}", "", match.group(1))
+        self.git("branch", "-M", "main")
+        self.write("demo/skills/s/SKILL.md", "本文\n" * 20)
+        self.bump("demo", "1.0.0")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "baseline")
+        self.git("switch", "-q", "-c", "work")
+
+    def run_step(self, base: str = "main") -> subprocess.CompletedProcess[str]:
+        self.git("commit", "-qm", "work 側")
+        return subprocess.run(["bash", "-e", "-c", self.step], cwd=str(self.root), capture_output=True,
+                              text=True, timeout=60,
+                              env=self.env() | {"DIFF_BASE": base, "EVENT_NAME": "pull_request"})
+
+    def assert_blocked(self) -> None:
+        res = self.run_step()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("demo: プラグイン内容が変更されているのに", res.stdout)
+
+    def test_ci_passes_a_bumped_change(self):
+        self.stage("demo/hooks/日本語.md")
+        self.bump("demo", "1.0.1")
+        res = self.run_step()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_ci_blocks_a_missing_bump(self):
+        self.stage("demo/hooks/h.sh")
+        self.assert_blocked()
+
+    def test_ci_blocks_a_missing_changelog(self):
+        self.stage("demo/hooks/h.sh")
+        self.stage("demo/.claude-plugin/plugin.json", '{"name":"demo","version":"1.0.1"}')
+        res = self.run_step()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("CHANGELOG.md の更新も必要", res.stdout)
+
+    def test_ci_blocks_a_japanese_name_without_a_bump(self):
+        self.stage("demo/hooks/日本語.md")
+        self.assert_blocked()
+
+    def test_ci_blocks_a_file_moved_out_of_the_plugin(self):
+        self.git("mv", "demo/skills/s/SKILL.md", "moved.md")
+        self.assert_blocked()
+
+    def test_ci_fails_when_the_range_cannot_be_resolved(self):
+        self.stage("src/note.txt")
+        res = self.run_step(base="no-such-ref")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertNotIn("::error::", res.stdout)
 
 
 if __name__ == "__main__":

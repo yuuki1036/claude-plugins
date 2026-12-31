@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from git_env import scrub
+
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / ".claude-plugin" / "scripts" / "plugin-eval.sh"
 
@@ -34,6 +36,7 @@ class PluginEvalTest(unittest.TestCase):
         self.script = scripts / "plugin-eval.sh"
         shutil.copy(SCRIPT, self.script)
         self.script.chmod(0o755)
+        self.git("init", "-q", ".")   # 指紋の対象は git に聞く
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.set_claude(0)
@@ -41,6 +44,9 @@ class PluginEvalTest(unittest.TestCase):
         self.write("demo/skills/s/SKILL.md", "# s\n")
         self.write("demo/evals/c/prompt.md", "do it\n")
         self.write("demo/evals/c/graders/g.md", "good\n")
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", *args], cwd=str(self.root), capture_output=True, env=scrub(), check=True)
 
     def write(self, rel: str, body: str) -> Path:
         path = self.root / rel
@@ -57,14 +63,15 @@ class PluginEvalTest(unittest.TestCase):
         stub.chmod(0o755)
 
     def run_script(self, *args: str) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ)
+        env = scrub()
+        env["GIT_CEILING_DIRECTORIES"] = str(self.root.parent)   # 上位のリポジトリを拾わない
         env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "")
         env["CLAUDE_STUB_LOG"] = str(self.root / "claude.log")
         return subprocess.run(["bash", str(self.script), *args], cwd=str(self.root),
                               capture_output=True, text=True, env=env, timeout=60)
 
-    def fingerprint(self, plugin: str = "demo") -> str:
-        res = self.run_script("--fingerprint", plugin)
+    def fingerprint(self, plugin: str = "demo", option: str = "--fingerprint") -> str:
+        res = self.run_script(option, plugin)
         self.assertEqual(res.returncode, 0, res.stderr)
         return res.stdout.strip()
 
@@ -104,6 +111,59 @@ class PluginEvalTest(unittest.TestCase):
     def test_fingerprint_is_none_for_a_plugin_without_inputs(self):
         self.write("bare/.claude-plugin/plugin.json", "{}")
         self.assertEqual(self.fingerprint("bare"), "none")
+
+    def test_the_staged_fingerprint_matches_the_same_content_in_the_working_tree(self):
+        """食い違うと、測った内容をそのままコミットしても pre-commit が止まる."""
+        self.write("demo/references/日本語.md", "参照\n")
+        self.write("demo/skills/s/no-newline.md", "末尾に改行なし")
+        measured = self.fingerprint()
+        self.git("add", "-A")
+        self.assertEqual(self.fingerprint(option="--fingerprint-staged"), measured)
+        self.assertEqual(self.fingerprint(), measured, "ステージしただけで記録の側が動く")
+
+    def test_a_symlink_gives_the_same_fingerprint_on_both_sides(self):
+        (self.root / "demo/skills/s/link.md").symlink_to("SKILL.md")
+        measured = self.fingerprint()
+        self.git("add", "-A")
+        self.assertEqual(self.fingerprint(option="--fingerprint-staged"), measured)
+
+    def test_a_file_only_marked_for_adding_is_not_staged_content(self):
+        self.git("add", "-A")
+        staged = self.fingerprint(option="--fingerprint-staged")
+        (self.root / "demo/skills/s/next.md").write_text("次のコミットの分\n", encoding="utf-8")
+        self.git("add", "-N", "demo/skills/s/next.md")
+        self.assertEqual(self.fingerprint(option="--fingerprint-staged"), staged)
+
+    def test_the_staged_fingerprint_reads_the_index(self):
+        self.git("add", "-A")
+        before = self.fingerprint(option="--fingerprint-staged")
+        self.write("demo/skills/s/SKILL.md", "未ステージの変更\n")
+        self.write("demo/skills/s/untracked.md", "x\n")
+        self.assertEqual(self.fingerprint(option="--fingerprint-staged"), before)
+        self.git("add", "-A")
+        self.assertNotEqual(self.fingerprint(option="--fingerprint-staged"), before)
+
+    def test_a_deleted_file_is_not_counted_before_it_is_staged(self):
+        self.write("demo/references/r.md", "x\n")
+        self.git("add", "-A")
+        (self.root / "demo/references/r.md").unlink()
+        measured = self.fingerprint()
+        self.git("add", "-A")
+        self.assertEqual(self.fingerprint(option="--fingerprint-staged"), measured)
+
+    def test_fingerprint_ignores_gitignored_files(self):
+        """コミットに入らないファイルを数えると、ステージした内容の指紋と永久に合わない."""
+        self.write(".gitignore", ".DS_Store\n")
+        before = self.fingerprint()
+        self.write("demo/skills/.DS_Store", "x")
+        self.assertEqual(self.fingerprint(), before)
+
+    def test_the_fingerprint_fails_loudly_outside_a_repository(self):
+        shutil.rmtree(self.root / ".git")
+        for option in ("--fingerprint", "--fingerprint-staged"):
+            self.assertNotEqual(self.run_script(option, "demo").returncode, 0)
+        self.assertEqual(self.run_script("demo").returncode, 2)
+        self.assertFalse((self.root / "claude.log").exists(), "指紋を取れないのに eval を始めている")
 
     # ---- 実行と記録 -----------------------------------------------------------
     def test_a_run_records_the_fingerprint_and_exit_code(self):
@@ -166,20 +226,16 @@ class PluginEvalTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertEqual(self.marker["exit"], "1")
 
-    def test_the_fingerprint_is_taken_before_the_run(self):
-        """eval 実行後の内容ではなく、eval が読んだ内容の指紋を残す.
-
-        stub の claude が SKILL.md を書き換える（＝実行中の編集を模す）。記録される指紋は
-        書き換え前のものでなければ、その後の pre-commit が「測った」と誤認する。
-        """
+    def test_an_edit_during_the_run_is_not_recorded_as_measured(self):
+        """編集の前と後のどちらの内容も「測った」とは言えない（stub の claude が実行中に SKILL.md を書き換える）."""
         before = self.fingerprint()
         stub = self.bin / "claude"
         stub.write_text("#!/usr/bin/env bash\n"
                         "echo edited > \"%s\"\nexit 0\n" % (self.root / "demo/skills/s/SKILL.md"))
         stub.chmod(0o755)
-        self.run_script("demo")
-        self.assertEqual(self.marker["fingerprint"], before)
-        self.assertNotEqual(self.fingerprint(), before)
+        res = self.run_script("demo")
+        self.assertIn("実行中に入力が編集された", res.stderr)
+        self.assertNotIn(self.marker["fingerprint"], (before, self.fingerprint()))
 
     # ---- 入口の検査 -----------------------------------------------------------
     def test_a_non_plugin_target_is_refused(self):

@@ -1,9 +1,9 @@
 #!/bin/bash
 # Pre-commit hook: プラグイン変更時のバージョンバンプ必須チェック
 
-staged_files=$(git diff --cached --name-only)
-
-if [ -z "$staged_files" ]; then
+# 0 = 変更なし / 1 = あり / 128 = 失敗。失敗も「あり」に数え、検査する側に倒す。
+# 取り込みの途中は、衝突をすべて自分側に解いて HEAD と同じになっても、取り込み元との比較が要る
+if git diff --cached --quiet && ! git rev-parse --quiet --verify MERGE_HEAD >/dev/null 2>&1; then
   exit 0
 fi
 
@@ -19,6 +19,42 @@ if [ -f .mutation-test-journal.json ]; then
   exit 1
 fi
 
+# 版と CHANGELOG の検査が比べる相手。main を取り込むコミットでは取り込み元（`MERGE_HEAD`）と比べる。
+# HEAD と比べると、取り込んだ変更までこのコミットの変更に見え、main より版が上がっているブランチにも
+# 上げ直しを求めて欠番が出る。比べる起点は CI の check-version-bump（merge base 起点）とそろうが、
+# 版の大小まで見るのはここだけ。
+# main の系列（first-parent）でない取り込み（別の作業ブランチ・同じブランチのリモート）は、main に
+# マージ済みでも HEAD と比べる。相手の版が main より低いことも、相手の版に合わせて解くこともあり、
+# 大小からは上げ忘れを決められない
+against=()
+main_merge=""
+if merge_head=$(git rev-parse --quiet --verify 'MERGE_HEAD^{commit}' 2>/dev/null); then
+  for ref in origin/main main; do
+    if git rev-list --first-parent "$ref" 2>/dev/null | grep -qx "$merge_head"; then
+      main_merge="$merge_head"
+      against=("$merge_head")
+      break
+    fi
+  done
+fi
+
+# 変更の有無は、一覧を grep せずに pathspec で git に聞く。一覧だと、日本語名などが引用符付き
+# （`"demo/\346...`）で出て行頭一致から漏れ、改名は移動先しか出ないので外へ移したファイルが漏れる
+changed() {
+  ! git diff --cached --quiet ${against[@]+"${against[@]}"} -- "$@"
+}
+
+# ステージした版が取り込み元より上がっているか。取り込み元に無いプラグインは真、版を読めなければ偽
+ahead_of_main() {
+  local manifest="$1/.claude-plugin/plugin.json"
+  git cat-file -e "${main_merge}:${manifest}" 2>/dev/null || return 0
+  python3 -c '
+import json, sys
+theirs, ours = (tuple(int(n) for n in json.loads(a)["version"].split(".")) for a in sys.argv[1:])
+sys.exit(0 if ours > theirs else 1)
+' "$(git show "${main_merge}:${manifest}")" "$(git show ":${manifest}")" 2>/dev/null
+}
+
 errors=()
 
 for plugin_json in */.claude-plugin/plugin.json; do
@@ -26,15 +62,11 @@ for plugin_json in */.claude-plugin/plugin.json; do
   plugin_dir=$(echo "$plugin_json" | cut -d'/' -f1)
 
   # プラグイン内の変更（plugin.json 自体は除外）
-  content_changes=$(echo "$staged_files" | grep "^${plugin_dir}/" | grep -v "^${plugin_dir}/.claude-plugin/plugin.json$")
-
-  if [ -n "$content_changes" ]; then
-    # plugin.json もステージされているか（= バージョンバンプされたか）
-    version_bumped=$(echo "$staged_files" | grep "^${plugin_dir}/.claude-plugin/plugin.json$")
-
-    if [ -z "$version_bumped" ]; then
-      errors+=("${plugin_dir}")
-    fi
+  changed "$plugin_dir" ":(exclude)${plugin_json}" || continue
+  if [ -n "$main_merge" ]; then
+    ahead_of_main "$plugin_dir" || errors+=("${plugin_dir}")
+  else
+    changed "$plugin_json" || errors+=("${plugin_dir}")
   fi
 done
 
@@ -44,9 +76,13 @@ if [ ${#errors[@]} -gt 0 ]; then
   for plugin in "${errors[@]}"; do
     echo "  ${plugin}/.claude-plugin/plugin.json"
     echo "  changed files:"
-    echo "$staged_files" | grep "^${plugin}/" | grep -v ".claude-plugin/plugin.json" | sed 's/^/    /'
+    git -c core.quotePath=false diff --cached --name-only ${against[@]+"${against[@]}"} \
+      -- "$plugin" ":(exclude)${plugin}/.claude-plugin/plugin.json" | sed 's/^/    /'
     echo ""
   done
+  if [ -n "$main_merge" ]; then
+    echo "  main を取り込むコミットでは、main の版より上げること"
+  fi
   echo "  .claude-plugin/marketplace.json も同期すること"
   echo ""
   echo "  MAJOR: 破壊的変更（スキル/コマンドの削除・リネーム）"
@@ -62,16 +98,9 @@ for plugin_json in */.claude-plugin/plugin.json; do
   [ -f "$plugin_json" ] || continue
   plugin_dir=$(echo "$plugin_json" | cut -d'/' -f1)
 
-  # plugin.json がステージされている（= バージョンバンプあり）
-  version_bumped=$(echo "$staged_files" | grep "^${plugin_dir}/.claude-plugin/plugin.json$")
-
-  if [ -n "$version_bumped" ]; then
-    # CHANGELOG.md もステージされているか
-    changelog_updated=$(echo "$staged_files" | grep "^${plugin_dir}/CHANGELOG.md$")
-
-    if [ -z "$changelog_updated" ]; then
-      changelog_errors+=("${plugin_dir}")
-    fi
+  # plugin.json の変更をバージョンバンプとみなす
+  if changed "$plugin_json" && ! changed "${plugin_dir}/CHANGELOG.md"; then
+    changelog_errors+=("${plugin_dir}")
   fi
 done
 
@@ -108,7 +137,9 @@ done
 # **その内容に対して `claude plugin eval` を回して閾値を満たした記録**が要る。
 #
 # 判定は `plugin-eval.sh` が eval 実行時に残す `.last-eval` の指紋（入力ファイル内容の
-# cksum）と、いま同じ関数で取り直した指紋の一致。mtime や results/ の存在は見ない
+# cksum）と、いまステージした内容から同じ算法で取った指紋の一致。一致しなくても、作業ツリーの指紋が
+# 記録と一致し、ステージしたファイルがどれも作業ツリーと同じ内容なら通す（1 回の eval で測った変更を
+# 分けてコミットする途中。ステージし忘れとは区別できないので、残りを知らせる）。mtime や results/ の存在は見ない
 # （results/ は gitignore で、別マシンには無い。指紋なら「この内容を測った」と言える）。
 # 実行は paid（子 claude が自分の認証で走る）なので **ここでは回さない**。止めて、
 # 回すコマンドを示すだけ。`PLUGIN_EVAL_SKIP=1` で 1 回だけ迂回できる
@@ -121,6 +152,7 @@ done
 eval_dirs=(skills commands agents references evals)
 if [ "${PLUGIN_EVAL_SKIP:-}" != "1" ]; then
   eval_errors=()
+  half_staged=()
   for plugin_json in */.claude-plugin/plugin.json; do
     [ -f "$plugin_json" ] || continue
     plugin_dir=$(echo "$plugin_json" | cut -d'/' -f1)
@@ -130,27 +162,53 @@ if [ "${PLUGIN_EVAL_SKIP:-}" != "1" ]; then
          -not -path "*/evals/results/*" 2>/dev/null | grep -q .; then
       continue
     fi
-    eval_inputs=$(echo "$staged_files" \
-      | grep -E "^${plugin_dir}/($(IFS='|'; echo "${eval_dirs[*]}"))/" || true)
-    [ -n "$eval_inputs" ] || continue
+    if git diff --cached --quiet -- "${eval_dirs[@]/#/${plugin_dir}/}"; then
+      continue
+    fi
     # 取り込みでない（MERGE_HEAD が無い）ときも比較の失敗も exit 128 で、下の検査へ進む
     if git diff --cached --quiet MERGE_HEAD -- "${eval_dirs[@]/#/${plugin_dir}/}" 2>/dev/null; then
       continue
     fi
 
     marker="${plugin_dir}/evals/results/.last-eval"
-    current_fp=$(bash .claude-plugin/scripts/plugin-eval.sh --fingerprint "$plugin_dir")
+    # `core.hooksPath` が絶対パスの機では、この hook と作業中のブランチの plugin-eval.sh の版がずれ、
+    # `--fingerprint-staged` が無いことがある。そのとき staged_fp は空で、作業ツリーの指紋だけで決まる
+    staged_fp=$(bash .claude-plugin/scripts/plugin-eval.sh --fingerprint-staged "$plugin_dir" 2>/dev/null)
+    worktree_fp=$(bash .claude-plugin/scripts/plugin-eval.sh --fingerprint "$plugin_dir")
+    # 状態の 1 文字目が index、2 文字目が作業ツリー。`git rm --cached` で作業ツリーに残したファイルは
+    # `D ` と `??` に分かれるので、実体の有無で見る
+    differs=(); left=()
+    while IFS= read -r -d '' entry; do
+      path="${entry:3}"
+      case "$entry" in
+        [MTA][MTD]\ *) differs+=("$path") ;;
+        D\ \ *) if [ -e "$path" ] || [ -L "$path" ]; then differs+=("$path"); fi ;;
+        *) if [ "${entry:0:1}" = " " ] || [ "${entry:0:1}" = "?" ]; then left+=("$path"); fi ;;
+      esac
+    done < <(git status --porcelain -z --no-renames --untracked-files=all -- \
+               "${eval_dirs[@]/#/${plugin_dir}/}" ":(exclude)${plugin_dir}/evals/results")
     recorded_fp=""; recorded_rc=""
     if [ -f "$marker" ]; then
       recorded_fp=$(sed -n 's/^fingerprint=//p' "$marker")
       recorded_rc=$(sed -n 's/^exit=//p' "$marker")
     fi
-    if [ "$recorded_fp" != "$current_fp" ]; then
-      eval_errors+=("${plugin_dir}: この内容で eval を回していない（記録 ${recorded_fp:-なし} / 現在 ${current_fp}）")
+    if [ -z "$recorded_fp" ] || { [ "$recorded_fp" != "$staged_fp" ] && [ "$recorded_fp" != "$worktree_fp" ]; }; then
+      eval_errors+=("${plugin_dir}: この内容で eval を回していない（記録 ${recorded_fp:-なし} / ステージ ${staged_fp:-不明} / 作業ツリー ${worktree_fp}）")
+    elif [ "$recorded_fp" != "$staged_fp" ] && [ ${#differs[@]} -gt 0 ]; then
+      half_staged+=("${differs[@]}")
     elif [ "$recorded_rc" != "0" ]; then
       eval_errors+=("${plugin_dir}: 直近の eval が閾値未満で終わっている（exit ${recorded_rc}）")
+    elif [ "$recorded_fp" != "$staged_fp" ] && [ ${#left[@]} -gt 0 ]; then
+      echo "${plugin_dir}: eval で測った入力のうち、このコミットに入らないもの（ステージし忘れでなければ、このままでよい）:"
+      printf '  %s\n' "${left[@]}"
     fi
   done
+  if [ ${#half_staged[@]} -gt 0 ]; then
+    echo "eval で測った作業ツリーと、ステージした内容が違います:"
+    printf '  %s\n' "${half_staged[@]}"
+    echo "  ファイルごとステージし直してください（eval を回し直しても通りません）。迂回は PLUGIN_EVAL_SKIP=1 git commit ..."
+    echo ""
+  fi
   if [ ${#eval_errors[@]} -gt 0 ]; then
     echo "plugin eval required:"
     echo ""
@@ -164,6 +222,8 @@ if [ "${PLUGIN_EVAL_SKIP:-}" != "1" ]; then
     done
     echo "  これは paid な実行（目安: 1 ケースあたり 1.5〜3 USD / 約 3〜5 分。起動口が実行前に概算を出す）"
     echo "  結果は <plugin>/evals/results/<timestamp>/report.html（gitignore）。迂回は PLUGIN_EVAL_SKIP=1 git commit ..."
+  fi
+  if [ $((${#half_staged[@]} + ${#eval_errors[@]})) -gt 0 ]; then
     exit 1
   fi
 fi
