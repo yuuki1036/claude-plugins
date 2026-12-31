@@ -63,7 +63,8 @@ class Word:
         self.append = False       # mutation-ok: 読むのは代入の語だけで、代入の語は parse_word が必ず入れ直す
         self.array = False        # `NAME=(…)` の代入か
         self.elements = None      # `NAME=(…)` の要素（Word の列）。読めないか、読んでいなければ None
-        self.maybe = False        # 条件つきで配列に入った要素で、実行時に渡るとは限らないか
+        self.line_start = False   # 配列の要素のうち、行の先頭にあるものか
+        self.no_repo = False      # 中身を追うのをやめた配列のうち、`--repo` が入らないと分かっているものか
         self.fixed = False        # 配列に入れた時点の値で固めた要素か（後の代入で読み直さない）
 
     def add_lit(self, text, quoted=False):
@@ -133,6 +134,8 @@ class Command:
         # 囲むブロック（if の枝・ループ・関数・サブシェル・`&&` の後ろ）の識別子を外側から並べたもの。
         # 先に書かれた A の scope が B の scope の前方一致なら、B が動くときは A も動いている
         self.scope: tuple[int, ...] = ()
+        self.function = None       # このコマンドから関数の本体が始まるなら、(関数の名前, 外側の scope の長さ)
+        self.body = None           # 関数の本体の中の scope の共通部分
         self.loop = None           # このコマンドがループを開くなら、ループの中の scope の共通部分
 
     def empty(self):
@@ -229,6 +232,7 @@ class Parser:
         def finish(own_shell=False):
             """読んだ語を 1 つのコマンドとして閉じる. `own_shell`: 後ろに `|` か `&` が続き、別のシェルで動く."""
             nonlocal cur, pipe_next
+            function = cur.function if cur.empty() else None      # `f()` と `{` の間の改行
             if not cur.empty():
                 for k in cur.keywords():
                     if k in BLOCK_CLOSE:
@@ -239,12 +243,15 @@ class Parser:
                         blocks[-1].next_arm()
                     elif k in BLOCK_CLOSE.values():
                         close({o for o, c in BLOCK_CLOSE.items() if c == k})
+                if cur.function and len(scope()) > cur.function[1]:
+                    cur.body = scope()
                 cur.scope = scope() + ((next(_IDS),) if own_shell or pipe_next else ())
                 if pipe_next and cmds:
                     cur.piped = True
                     cur.prev = cmds[-1]
                 cmds.append(cur)
             cur = Command()
+            cur.function = function
             pipe_next = False
 
         def scope():
@@ -330,8 +337,13 @@ class Parser:
                         blocks[-1].pattern = False
                         blocks[-1].next_arm()
                     continue
+                defined = re.compile(r"[ \t]*\)").match(s, self.i) if c == "(" else None
+                name = cur.words[-1].raw if defined and len(cur.simple_words()) == 1 else None
                 finish()
-                if c == "(":
+                if name:
+                    self.i = defined.end()
+                    cur.function = name, len(scope())
+                elif c == "(":
                     blocks.append(Block("("))
                 elif any(b.kind == "(" for b in blocks):
                     while blocks.pop().kind != "(":
@@ -341,6 +353,7 @@ class Parser:
             m = FUNCTION_RE.match(s, self.i) if at_start else None
             if m:
                 self.i = m.end()
+                cur.function = m.group(0).split()[1].split("(")[0], len(scope())
                 continue
             w = self.parse_word(stop, at_command_start=at_start)
             if w is None:
@@ -365,6 +378,7 @@ class Parser:
         start, pending = self.i, list(self.pending)
         self.i += 1
         out = []
+        line_start = False
         while self.i < self.n:
             c = self.s[self.i]
             if c == ")":
@@ -372,6 +386,9 @@ class Parser:
                 return out
             if c in " \t\n":
                 self.i += 1
+                if c == "\n":
+                    line_start = True
+                    self.read_heredocs(stop)      # 同じ行で開いた heredoc の本文が、要素の間に挟まる
             elif c == "#":
                 while self.i < self.n and self.s[self.i] != "\n":
                     self.i += 1
@@ -381,6 +398,7 @@ class Parser:
                 break              # 添え字つきの要素（連想配列）や、zsh のグロブの修飾子
             else:
                 out.append(self.parse_word(stop, allow_assign=False))
+                out[-1].line_start, line_start = line_start, False
         self.i, self.pending = start, pending
         return None
 
