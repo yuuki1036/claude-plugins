@@ -478,6 +478,16 @@ auto-merge を有効にした PR は、CI が失敗すると open のまま止�
 - **status では全員の状態を引く**: 許可のプロンプトで止まった sub は、知らせも来ず report に質問も無いので、質問のある sub だけを見ても見つからない。登録がまだ無い sub は、起動の記録の id で引く。引けなかった sub を黙って省くと「止まっていない」と読めるので、未確認として並べる
 - **`hub.py` には入れない**: 会話の状態は Desktop のツールでしか取れず、いつ聞くかは文面の判断になる
 
+## 実装で決めたこと（GitHub の issue が無い作業・2026-12-31 / GitHub issue #835）
+
+tracker が github の PJ では、report の `issue` を `#<番号>` に限っていた。GitHub の issue を立てない作業（調べものなど）を任せた担当は、report を置けなかった。
+
+- **`ABC-12` の形を無条件には通さない**: 通すと別の PJ の担当が紛れ込む。`issue-dir`（`hub.py set-issue-dir`）で issue-workflow の local の dir を結んだ PJ で、そこに Issue ファイルのある ID だけを通す。結んでいない PJ の動きは変わらない
+- **init では聞かず、設定するコマンドを 1 つだけ置く**: 新しい PJ にも既にある PJ にも同じ手順で足せる
+- **Issue ファイルを確かめるのは、その ID で最初に置く report のときだけ**: issue-workflow は完了した Issue ファイルを片付けるので、毎回確かめると done を取り込めなくなる。一度通った ID は登録の `issue_ids` に残し、以後は ID の形だけで受ける。置けた report の取り込みでも見直さない
+- **宛先の PJ を決める判定には使わない**: 判定は ID の形が tracker と合わないことを「その PJ の Issue ではない」根拠にしている。同じ repo に repo hub があるときは、最初の report に `--project` を付ける
+- **PJ の repo で git に載る dir と、その worktree の中の dir は結ばせない**: repo hub の tracker local と同じ検査（`local_dir_problem`）を通す
+
 ## 未解決事項 (open)
 
 - **3 回目の self-review（2026-10-21・security / bug-detection）で残した指摘**（G-V ループの上限に達し、BLOCKER だけ直す方針にしたため未修正）。確定タイミング: 段階 ① を 1 PJ で使う前
