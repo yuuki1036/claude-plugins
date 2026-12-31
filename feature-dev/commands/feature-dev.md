@@ -24,6 +24,6 @@ feature-dev スキルを使用して、機能開発ワークフローを実行�
 
 - 引数が Issue ID（`[A-Z]+-\d+` 形式）なら Phase 1.5 の Issue Context Detection で該当 Issue ファイルを読み、そこを要件の出発点にしてください。
 - 引数が空なら Phase 1 でユーザーに何を作るのかをヒアリングしてください。
-- 引数に `spec=<path>` が含まれていれば Phase 1.3 の BDD spec 作成を skip し、そのパスを spec として Phase 4 へ渡してください。
-- 引数に `design=<path>` が含まれていれば Phase 1.5 でその design doc を baseline として読み、Phase 3 は前提確認だけ、Phase 4 は delta 提案にしてください。
+- 引数に `spec=<path>` が含まれていれば Phase 1.3 で spec を作らず、そのパスを `BDD_SPEC_PATH` に採用して Phase 1.4 へ進んでください（Phase 1.4〜3 は飛ばさない）。SKILL.md の「適用範囲」で足切りした回だけは設計までの phase を通らないので、パスを `BDD_SPEC_PATH` に採用して Phase 6 の `--spec` に渡し、「足切りしたこと」に「渡された spec は評価していない」と添えてください。渡された spec は、利用者が Phase 3 か Phase 6 以降の質問で直し方を選ぶまで書き換えないでください。
+- 引数に `design=<path>` が含まれていれば Phase 1.5 でその design doc を baseline として読み、Phase 3 は前提確認（と、Phase 1.4 で spec に残った指摘）だけ、Phase 4 は delta 提案にしてください。
 - 引数や会話で `worktree` が明示されていれば Phase 4.8 で worktree を作成し、実装以降をその中で進めてください（明示がなければ worktree は作らない）。

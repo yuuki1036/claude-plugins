@@ -150,7 +150,8 @@ jobs:
       # 直接入れる運用で、スモークは着地を止めず早く知らせるだけだった。PR 必須にした後も PR の CI に
       # 戻していない（マージ前に止められる回が検出 0 回のスモークではほぼ無いため）
 
-      # pre-commit と同等のバージョンバンプ検査。
+      # pre-commit と同等のバージョンバンプ検査。ただし main の取り込みでも版の大小は見ず、
+      # plugin.json に差分があるかだけを見る。
       # ローカル hook は --no-verify で迂回できるため CI 側でも検査する。
       # PR で検査したうえで、マージ後の main への push でも走らせる（CI が赤のままマージされた PR を
       # main 側でも拾う保険。ルールセットの必須チェックは 2026-11-08 に足されたが、外したときや
@@ -170,18 +171,20 @@ jobs:
             range="${DIFF_BASE}..HEAD"
           fi
           echo "比較範囲: $range"
-          changed=$(git diff --name-only "$range")
+          # 範囲を解決できないときは、下の判定に入る前に落とす（下では失敗も「変更あり」に数える）
+          git diff --name-only "$range" >/dev/null
+          # 一覧を grep すると、引用符付きの名前と改名の移動元が漏れる（詳細は .githooks/pre-commit の changed()）
+          changed() { ! git diff --quiet "$range" -- "$@"; }
           errors=0
           for plugin_json in */.claude-plugin/plugin.json; do
             [ -f "$plugin_json" ] || continue
             plugin_dir=${plugin_json%%/*}
-            content_changes=$(echo "$changed" | grep "^${plugin_dir}/" | grep -v "^${plugin_dir}/.claude-plugin/plugin.json$" || true)
-            if [ -n "$content_changes" ]; then
-              if ! echo "$changed" | grep -q "^${plugin_dir}/.claude-plugin/plugin.json$"; then
+            if changed "$plugin_dir" ":(exclude)${plugin_json}"; then
+              if ! changed "$plugin_json"; then
                 echo "::error::${plugin_dir}: プラグイン内容が変更されているのに plugin.json のバージョンバンプがありません"
                 errors=1
               fi
-              if ! echo "$changed" | grep -q "^${plugin_dir}/CHANGELOG.md$"; then
+              if ! changed "${plugin_dir}/CHANGELOG.md"; then
                 echo "::error::${plugin_dir}: バージョンバンプ時は CHANGELOG.md の更新も必要です"
                 errors=1
               fi

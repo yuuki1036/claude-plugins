@@ -603,6 +603,11 @@ class FeatureRefsTest(_RepoBase):
         self.assertEqual(d["items"][0]["plugins"][0]["files"], [os.path.join("hubby", "skills", "s", "SKILL.md")])
         self.assertEqual((d["depends"], d["covered_to"]), (1, "2.1.12"))
 
+    def test_a_file_outside_any_plugin_is_listed_before_the_plugins(self):
+        self.put("skills/s/SKILL.md", "`ListAgents` を引く\n")
+        self.plugin("a", "`ListAgents` を引く\n")
+        self.assertEqual(self.rows(self.refs()), [("2.1.12", ["ListAgents"], [None, "a"])])
+
     def test_only_list_lines_under_a_version_are_items(self):
         self.plugin("p", "`ListAgents` を引く\n")
         log = ("- ListAgents before any version\n## 2.1.12\n\nListAgents in a paragraph\n- Fixed `ListAgents`\n"

@@ -110,7 +110,9 @@ CLAUDE_PROJECT_DIR=/tmp/scratch-repo bash path/to/hooks/scripts/x.sh < payload.j
 | 渡し方 | 扱い |
 |---|---|
 | `-R` / `--repo`、issue / PR の URL 引数、`GH_REPO`（コマンドの前置き・hook の環境） | その宛先の visibility |
-| 暗黙の解決（`gh repo set-default`、remote の優先順で upstream が origin に勝つ、`{owner}/{repo}` プレースホルダ） | cwd の repo の **GitHub remote 全部**（と `gh-resolved` の値）を候補にし、全部 private のときだけ素通し |
+| 暗黙の解決（`gh repo set-default`、remote の優先順で upstream が origin に勝つ、`gh api` の `{owner}` と `{repo}` が両方プレースホルダのとき） | cwd の repo の **GitHub remote 全部**（と `gh-resolved` の値）を候補にし、全部 private のときだけ素通し |
+| 送り先のホスト | `gh api` は URL、`--hostname`、`GH_HOST` の順に決める。ほかの gh は `HOST/OWNER/REPO` の指定、`GH_HOST` の順。どれも無ければ、gh にログインしているホストが 1 つだけならそのホスト、それ以外は github.com。リポジトリを `OWNER/REPO` で指定したときは、決まったホストにあるリポジトリの visibility で判定し、決まらなければ公開先として検査。cwd から決まる宛先は、`GH_HOST` が github.com 以外なら公開先として検査 |
+| 変数で書いた宛先（`-R $R`・`repos/$R/…`） | 同じコマンド内の代入の値が決まれば、その値で判定。決まらなければ公開先として検査。値の決まらない変数がほかにもあるエンドポイント（`repos/$R/issues/$n`）は、`$R` の値が決まっていても検査 |
 | gist（secret も URL で読める）、`gh api graphql` の mutation（node ID）、`/repositories/<id>`、Project、git リポジトリ外の cwd、visibility を取得できない（404・未認証・時間切れ） | 公開先として検査 |
 | ssh の Host 別名（`git@github-work:org/repo`） | `ssh -G` で実ホストを引いて github.com なら visibility を見る |
 | ローカルパスの remote | 検査しない |
@@ -147,12 +149,21 @@ CLAUDE_PROJECT_DIR=/tmp/scratch-repo bash path/to/hooks/scripts/x.sh < payload.j
   ディスクではなくコマンドの heredoc を読む（TOCTOU を避ける）。前段に中身を変えうるコマンド
   （読むだけのコマンド・`tee` / `cp` / `mv`・git の読み取り系と `merge-tree` 以外。一覧の正本は `detect-public-leak.py` の
   `SAFE_COMMANDS` / `SAFE_GIT`）があれば解決できない扱い
-- 同じコマンド内の変数代入（`B='…'; gh … --body "$B"`）は追う
+- 同じコマンド内の変数代入（`B='…'; gh … --body "$B"`）は追う。次の変数は、前の代入の値を使わず、値が分からないものとして扱う:
+  `for` / `select` / `read` / `mapfile` / `printf -v` / `getopts` / `${NAME:=…}` / 中身の決まらない `eval` で入れ直されたもの、
+  `if` / `case` / ループ / 関数 / `{ … }` / サブシェルの中か `&&` / `||` の後ろで代入され、そこを抜けたもの（抜けるまでは代入した値を使う）、
+  ループの中の後ろのほうで代入されるもの（2 周目には先頭から効く）、配列として代入されたもの。export していない `GH_REPO=…; gh …` と `GH_HOST=…; gh …` も、gh に届かないので宛先が分からないものとして扱う
 - **解決できない本文**（変数展開・任意のコマンド置換・何もつながっていない標準入力・インライン
   スクリプトからの gh 呼び出し）は、公開先なら止めて「Write ツールで本文をファイルに書き出し、
   別の Bash 呼び出しで `--body-file <絶対パス>` を渡す」よう案内する
 - `git commit … && git push` のように **push の前段で履歴が変わりうる**なら止める（push を別の
   Bash 呼び出しに分ける）
+
+**止めない呼び出し**（本文を送らないと分かるもの）: `gh --version` / `gh --help` / `gh -h`、最後の引数が `--help` で、その前にフラグの無い
+`gh <group> <sub> --help`、`gh event listen`（送るのは PR の URL とイベントの種類だけ）、`{` か `query` で始まり mutation を含まない graphql
+（文の中に変数があってもよい。その場合、`operationName`・`--input`・名前の決まらないフィールド（`-f "$F"`）・
+引数を足しうる展開（`"${ARGS[@]}"`）を渡すものは検査する。`-F n="$N"` のように値だけが決まらないものは通す）。
+`gh api repos/<o>/<r>/…/$id/…` のように、リポジトリ名までが直書きで後ろだけに変数があるときは、そのリポジトリの visibility で判定する。
 
 **照合**:
 
@@ -260,7 +271,7 @@ echo のエスケープは 3 回・実害を確認できなかったので止め
 - パイプの後に `[ ]` か `[[ ]]` でシェルを調べてから読む形は、知らせずに通す。`[ ]` は zsh でも bash でも、`[[ ]]` は bash 3.2 で、
   実行した時点で終了コードの配列を上書きする
 - サブシェルの中で `pipefail` を付けると、サブシェルを出た後のパイプを見逃す。中で `pipefail` を外すと、出た後のパイプに余分に警告する
-- 行末の `|` で折り返したパイプと、末尾を `( )` で囲んだパイプ（`make | (tail -3)`）は見逃す
+- 末尾を `( )` で囲んだパイプ（`make | (tail -3)`）は見逃す
 - 関数の定義（`f() { make | tail; }`）の直後の `$?` に余分に警告し、関数を呼んだ後の `$?` は見逃す
 - 算術式の `|`（`(( a | cat ))`）をパイプと読む。単独の `> f` が `$?` を 0 に戻すことは見ない。どちらも、後ろの `$?` に余分に警告する
 
@@ -515,7 +526,10 @@ git commit -m "fix" && git log -n 5            → PASS（他コマンドの -n 
 - **見出し参照の検証はバッククォートで囲まれた ``` `<file>.md ## <見出し>` ``` だけが対象**。散文中の参照・URL の fragment・`.md` 以外のファイルは見ない。また**数値主張（「N 件」「X%」）の検算は行わない** — 数値を含むだけで鳴らすと偽陽性が常態化するため、規約側の領分として分けている
 - **意図的に判定しないもの**（黙って通す）: 複数節をまとめて指す参照（`` `f.md ## 6 / ## 8` ``）／ファイル名が repo 内の複数ファイルに一致する／repo 内に見つからない／閉じないコードフェンスを含む doc（見出し一覧が壊れるため判定不能とする）／git 管理下でない／`git ls-files` が空
 - **検査されない渡し方**（見出し参照の検証 = 機能 3 のみ）: コマンド置換（`--body "$(cat x.md)"`）・変数展開・`-F -`（stdin）。`gh api` / `gh release` / `gh gist` も対象外。公開先ガード（機能 5）はこれらも解析する
-- **公開先ガード（機能 5）で塞げないもの**: スクリプトファイルの中から呼ぶ gh（`bash post.sh`。中身は読まない）、
+- **公開先ガード（機能 5）で塞げないもの**: 関数の定義の後で入れ直された変数（`f() { gh … -R $R; }; R=…; f`）と `source` したファイルが入れ直す変数、
+  別の名前や zsh の組み込みで入れ直された変数（`typeset -n` の参照・`set -A`・`vared`・`sysread`）、
+  `&&` / `||` の後ろで初めて代入された変数（`GH_REPO` / `GH_HOST` を除き、代入した値とみなす）、中身の決まらない `eval` や
+  展開で決まる名前（`export "$V=…"`）による `GH_REPO` / `GH_HOST` の変更、`gh api` のエンドポイントに入れた変数の中の `..`、スクリプトファイルの中から呼ぶ gh（`bash post.sh`。中身は読まない）、
   plugin の hook スクリプト自身が呼ぶ gh、ユーザーのシェル alias / 関数、画像・動画の中身（確認として止める）、
   バイナリファイルの中身（push ではファイル名だけ見る）、人が Web UI・モバイル・GUI クライアントで投稿するもの、
   hook が入っていない機械・cloud session・scheduled agent・Actions の中の gh、`curl` などで GitHub API を

@@ -27,8 +27,8 @@ stdin にコマンド文字列を、引数に transcript のパス（省略可�
 - パイプの直後の `$?`（`$status` も同じ） — 最後のコマンドの終了コードになり、前のコマンドの失敗が 0 に見える。bash でも同じだが、
   直し方（`pipestatus`）が zsh で違うのでここで知らせる。対象は末尾が `PASSTHROUGH` のパイプだけで、`grep` や
   `python3` で終わるパイプは、その終了コードを見たいことが多いので外す。`pipefail` を付けた後も対象外（同 #819）。
-  パーサが `( )` を捨て、`|` の直後の改行でパイプを切るので、次は正しく判定できない: サブシェルの中で `pipefail` を
-  付け外しした後の、外のパイプ / 行末の `|` で折り返したパイプ / `make | (tail)` / 関数の定義（`f() { … }` は本体を
+  パーサが `( )` を捨てるので、次は正しく判定できない: サブシェルの中で `pipefail` を
+  付け外しした後の、外のパイプ / `make | (tail)` / 関数の定義（`f() { … }` は本体を
   その場で実行したと読むので、定義の直後の `$?` に警告し、呼んだ後の `$?` は見逃す） / `(( a | cat ))`（算術式の `|` を
   パイプと読む） / 単独の `> f`（`$?` を 0 に戻すが、`( … ) > f` と見分けられない）
 
@@ -165,10 +165,6 @@ def _check_command(cmd, out, check_equals):
         return
     head = rest_vals[0]
 
-    # 予約語の後ろの代入（`then path=x`）はパーサが語として読む
-    if i and rest[0].static() and re.match(r"(path|status)\+?=", rest_vals[0] or ""):
-        name = rest_vals[0].split("=")[0].rstrip("+")
-        out.append("special-var\t%s= — zsh の `%s` は、%s。別の名前にする" % (name, name, SPECIAL_VARS[name]))
     if head in LOOP_WORDS and len(rest) > 1 and rest_vals[1] in SPECIAL_VARS:
         name = rest_vals[1]
         out.append("special-var\t%s %s — zsh の `%s` は、%s。別の名前にする" % (head, name, name, SPECIAL_VARS[name]))
@@ -274,12 +270,6 @@ def _after_reserved(cmd):
 
 def _is_assignment(word):
     return sh.ASSIGN_RE.match(word.raw) is not None
-
-
-def _only_assigns(cmd):
-    """代入だけのコマンドか（予約語の後ろの代入は、パーサが語として読む）."""
-    words = _after_reserved(cmd)
-    return bool(cmd.assigns or words) and all(_is_assignment(w) for w in words)
 
 
 def _command_vals(cmd):
@@ -480,8 +470,8 @@ def _check_pipe_status(cmds, out, pipefail=False, masking=None, readable=False):
             if len(script) == 1 and not (script[0].words or script[0].assigns):
                 assigned = None     # `$(<f)` はファイルを読むだけで、前の `$?` を引き継がない
         pipefail = _pipefail_after(cmd, pipefail)
-        if _only_assigns(cmd):
-            if _all_words(cmd)[-1].raw.endswith("="):
+        if cmd.assigns and not cmd.simple_words():
+            if cmd.assigns[-1][1].array:
                 before_array = masking
             masking = assigned     # 代入だけのコマンドの `$?` は、最後のコマンド置換の値
         elif not all(v in RESERVED | CLOSERS for v in vals):     # 語の無いコマンド（`( … ) > log` の `> log`）は `$?` を変えない

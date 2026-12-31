@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。この Step が言い換えている ui-verify の節。正本が変わったら本ファイルへの伝播を確認して pin を書き換える -->
-<!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(e) @4ea9aea9 -->
+<!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(e) @806c7a01 -->
 
 ### 4. PR情報を生成
 
@@ -19,7 +19,7 @@
 
 本文の書き方は `${CLAUDE_PLUGIN_ROOT}/skills/pr-creator/references/description-guide.md` に従う。
 
-**動作確認セクションは `.claude/verification/<branch>.md` から生成する**（ui-verify の verify モードが残す実機 E2E の結果）。あれば差分から想像で書かず、記録を材料にする:
+**動作確認セクションは `.claude/verification/<branch>.md` から生成する**（ui-verify の verify モードと backend モードが残す結果）。あれば差分から想像で書かず、記録を材料にする:
 
 ```bash
 VERI=".claude/verification/$(git rev-parse --abbrev-ref HEAD).md"
@@ -31,6 +31,7 @@ VERI=".claude/verification/$(git rev-parse --abbrev-ref HEAD).md"
    - `git merge-base --is-ancestor <head> HEAD` が真 → 同一線上で後方。「(<sha> 時点)」を添えて転記
    - 非祖先 / sha が解決できない（`git cat-file -e <head>^{commit}` が偽）→ 記録を信用せず「動作確認の記録が現ブランチと乖離（再実行推奨）」と書く。黙ってフレッシュ扱いしない（鮮度 ≠ 内容一致）
 3. ケース表を「動作確認」セクションに転記する（**`## 動作確認` の大セクションとして**。チェックリスト 1 行へ潰さない。列: 種別 / 内容 / 結果）。手順の詳細は `<details>` に畳む。`fail` / `blocked` が残っていれば本文に残し隠さない
+   表の前に、どこまで起動して確かめたかを frontmatter の `scope` から 1 行で書く: `full` は「画面から DB まで」、`backend` は「バックエンドと DB（画面は使っていない）」、`screen` は「画面のみ（バックエンドと DB までは確かめていない）」。記録で DB が対象外か、DB を持たないアプリなら「DB」を書かない（`full` は「画面から通して」、`backend` は「バックエンド」）。`scope` の無い古い記録では書かない。`pass` と `fail` が 0 件の記録（`result: blocked`）では範囲を書かず、「実行できたケースは無い」と書く
 4. 記録の `## カバレッジ` の `未カバー` 行が `なし` 以外なら、動作確認セクションに 1 行で転記する（例: `未カバー: 準正常・異常（理由）`）。隠さない
 5. 証跡（verify-* のスクショ / 動画）は Step 4.5 の `ATTACH` に渡し、機密チェックを通す。`browser` が `chrome-devtools(autoConnect)` / 実 Chrome の証跡は実ユーザー情報を含みやすいので既定で添付対象外、添付は dev アカウント画面に限りユーザー承認で opt-in
 

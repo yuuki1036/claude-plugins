@@ -1,11 +1,12 @@
-<!-- 正本依存（SSoT pin）。Step 5 の変異テストの分岐（承認の取り方・回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。Step 3 の `UI_VERIFY_*` の値ごとの分岐は dev-workflow の ui-verify の verify.md の (f) を要約したもの。「対象」と Step 1 の既定は work-mode.md「判断基準」を、Step 1 の戻せない操作の承認と、Issue ファイルに本文が入らない回の扱いは同「決めた後」を要約したもの。正本が変わったら、変わった方の箇所（Step 5 と「報告」/ Step 3 と「報告」/ 「対象」と Step 1）を確認して pin を打ち直す -->
+<!-- 正本依存（SSoT pin）。Step 5 の変異テストの分岐（承認の取り方・回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。Step 3 の `UI_VERIFY_*` の値ごとの分岐は dev-workflow の ui-verify の verify.md の (f) を要約したもの。「対象」と Step 1 の既定は work-mode.md「判断基準」を、Step 1 の戻せない操作の承認と、Issue ファイルに本文が入らない回の扱いは同「決めた後」を、「対象」の「いいえ」の回と Step 6 の聞き直しは同「issue-create から戻った回」を要約したもの。正本が変わったら、変わった方の箇所（Step 5 と「報告」/ Step 3 と「報告」/ 「対象」と Step 1・6）を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。Step 5 の表示の質問の選択肢（読み合わせの進み方）は code-review の review-guide-format.md「精読の解説」を要約したもの -->
 <!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。Step 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Step 7 を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @7977d1da -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @04b57a92 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#決めた後 @c7331b0e -->
 
 # 軽量フロー（feature-dev を使わない一連のワークフロー）
@@ -21,6 +22,9 @@ F7 が既定で軽量フローに決めた回（方針の無い小さな変更�
 利用者の判断が要る設計が残っていた・見えていなかったレイヤーへ広がった・調査の結果で設計が要ると確かめられた、など。
 複数レイヤーにまたがる・規模が大きい・新しい部品を作るといった、進め方を決めたときに分かっていたことだけを理由には
 勧め直さない（聞かずに決めた直後に聞くことになる / GitHub issue #816）。
+勧めるのは feature-dev が有効な回（下の「前提」の `FD=1`）だけにする。`FD=0` の回と、この /start の issue-create で
+feature-dev に「いいえ」と答えた回は、勧めずに軽量フローのまま進み、
+利用者の判断が要る設計は、選択肢とおすすめを示して聞く。
 勧め直して feature-dev に変えたら、起動する前に `${CLAUDE_PLUGIN_ROOT}/skills/start/references/work-mode.md` の「記録」で `進め方を変えた` の行を残す。
 
 ## 前提: 委譲先プラグインが有効かの判定
@@ -30,7 +34,7 @@ F7 が既定で軽量フローに決めた回（方針の無い小さな変更�
 
 ```bash
 P="${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh"
-echo "DW=$(bash "$P" dev-workflow) CR=$(bash "$P" code-review)"
+echo "DW=$(bash "$P" dev-workflow) CR=$(bash "$P" code-review) FD=$(bash "$P" feature-dev)"
 ```
 
 ## 手順
@@ -241,6 +245,14 @@ doc-sync は文書とコメントの側を承認を取らずに直してから�
 二重に回すのを省く）。
 
 ### Step 6: コミット
+
+コミットの前に今のブランチを確かめる。ブランチ作成を「スキップ」した時のブランチ・detached HEAD・
+既定ブランチのままなら、`modes/feature-branch.md` の F7「ブランチ未作成のとき」の手順で、ブランチを作るかを改めて聞く。
+既定ブランチへ直接コミットする運用のリポジトリでは聞かない。答えは次のとおり扱う:
+- この時点の未コミットの変更はこの Issue の実装なので、`dirty` によらず「このチェックアウトで切る」を推奨にし、
+  worktree の選択肢は出さない（worktree には未コミットの変更が移らず、コミットするものが無くなる）
+- ブランチを作った・もう自分で作ったと言われてそのブランチへ移った → Phase CTX（`modes/session-context-write.md`）を書いてからコミットする
+- もう一度「スキップ」 → コミットせず、Step 7 にも進まない。変更が未コミットで残っていることを「報告」に書いて終える
 
 - `DW=1`: `Skill` tool で `dev-workflow:git-commit-helper` を起動する（command の `dev-workflow:commit` を経由せず、skill を
   直接呼ぶ）。self-review の Step 7 の後や review-guide の `次の一手: コミットへ` に

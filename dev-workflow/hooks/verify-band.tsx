@@ -1,9 +1,9 @@
 // verify-band: ui-verify の動作確認を済ませたかと PR の状態を、プロンプトの上の帯に信号で出す mod（GitHub issue #574 / #831）
 //
-// 画面の確認の記録は 2 つで、ここは読むだけ。verify が書く `.claude/verification/<branch>.md`（合否・head・環境）と、
-// UI ファイルの変更で立つ印 `.claude/.ui-verify-pending`（unverified / verified-local / verified-snap）。印は作業ツリーに
-// 1 つなので、別のブランチのものは「未」と扱う。verify の記録がある回は記録を優先し、別のブランチの印は、未コミットの UI の
-// 変更が残っているかを調べるきっかけにだけ使う（GitHub issue #685）。
+// 確認の記録は 2 つで、ここは読むだけ。ui-verify の verify と backend が書く `.claude/verification/<branch>.md`（合否・範囲・
+// 確かめたときの内容・head・環境）と、UI ファイルの変更で立つ印 `.claude/.ui-verify-pending`（unverified / verified-local / verified-snap）。印は作業ツリーに
+// 1 つなので、別のブランチのものは「未」と扱う。記録がある回は記録を優先する。変更に要る範囲と、確かめた後の変更は
+// scripts/verify-scope.sh で判定し、内容を比べられない回だけ、印と head から見る（GitHub issue #685 / #831）。
 //
 // PR は gh で読む（hooks/pr-signal-lib.ts）。gh の答えを読めない回は、前に読めた PR があればそれを使い、無ければ PR の信号だけを
 // 出さない。push した跡の無いブランチでは gh を呼ばないので、gh が無い環境でも「まだ無い」を出す。
@@ -19,7 +19,7 @@ import type { EngineInterface, On } from 'claude-code'
 import type { PrState, PullRequest, VerifyBand } from '../types'
 import { PR_FIELDS, ownerOf, parsePrList, prSignal, prState } from './pr-signal-lib'
 import { signalRow } from './status-signal'
-import { flagState, parseFlag, parseVerification, sameHead, verificationPath, verifySignal } from './verify-band-lib'
+import { flagState, parseFlag, parseScope, parseVerification, sameHead, scopeGap, verificationPath, verifySignal } from './verify-band-lib'
 
 const state = atom({ plugin: 'dev-workflow', key: 'verifyBand' } as const, null)
 const pr = atom({ plugin: 'dev-workflow', key: 'pr' } as const, null)
@@ -41,8 +41,8 @@ async function text($: EngineInterface, path: string): Promise<string | null> {
   }
 }
 
-/** 今の帯の中身。記録も flag も無い・git でない・detached HEAD なら null */
-async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
+/** 今の帯の中身。確かめるものが無い（文書だけの変更・起動するものが無く、記録も今のブランチの印も無い repo）・git でない・detached HEAD なら null */
+async function loadVerifyBand($: EngineInterface, prevKey: string): Promise<VerifyBand | null> {
   const cwd = await $.session.cwd()
   const r = await git($, ['rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD'], cwd)
   if (r.exitCode !== 0) return null
@@ -65,25 +65,35 @@ async function loadVerifyBand($: EngineInterface): Promise<VerifyBand | null> {
     if (found !== null && flagState(found, branch) !== 'other-branch') current ??= found
   }
   const mark = current ?? nearest
-  if (record === null && mark === null) return null
   const flag = mark === null ? '' : flagState(mark, branch)
+  const argv = ['bash', `${$.plugin.root}/scripts/verify-scope.sh`, ...(record !== null && record.tree !== '' ? ['--since', record.tree] : [])]
+  // 時間切れは reject で来る。失敗の記録まで消えないよう、判定できなかった回として続ける
+  const scopeText = await $.process.run(argv, { cwd: root, timeoutMs: 10_000 }).then(p => p.stdout, () => '')
+  const { need, hasApp, changedAfter } = parseScope(scopeText)
+  // 記録か今のブランチの印がある回の APP=no は、起動するものの見落としなので、帯を出す
+  if (need === 'none' || (!hasApp && record === null && current === null)) return null
   const isVerified = flag.startsWith('verified-')
-  let isUiChangedAfter = isVerified && mark?.changedAt !== ''
+  const isMarkChanged = isVerified && mark?.changedAt !== ''
+  let isUiChangedAfter = isMarkChanged
   // 別のブランチで UI を編集し、コミットせずに戻ってきた回。そのブランチで確認済みでも、このブランチの記録では
   // 確認していない。判定できない回は、gate hook と同じく変更ありに倒す
-  if (record !== null && nearest !== null && flagState(nearest, branch) === 'other-branch') {
-    const impact = await $.process.run(['bash', `${$.plugin.root}/scripts/ui-impact.sh`, '--ext-only'], { cwd: root, timeoutMs: 10_000 })
-    isUiChangedAfter ||= !/^UI_IMPACT=no$/m.test(impact.stdout)
+  if (record !== null && changedAfter === 'unknown' && nearest !== null && flagState(nearest, branch) === 'other-branch') {
+    const impact = await $.process.run(['bash', `${$.plugin.root}/scripts/ui-impact.sh`, '--ext-only'], { cwd: root, timeoutMs: 10_000 }).then(p => p.stdout, () => '')
+    isUiChangedAfter ||= !/^UI_IMPACT=no$/m.test(impact)
   }
   const verifiedHead = record !== null ? record.head : isVerified ? (mark?.head ?? '') : ''
   // 最初のコミットより前に付けた印は head が空。ここに来た時点で HEAD はあるので、後にコミットがある
   let isCommittedAfter = record === null && isVerified && verifiedHead === ''
-  if (verifiedHead !== '') {
+  if (verifiedHead !== '' && changedAfter === 'unknown') {
     const h = await git($, ['rev-parse', '-q', '--verify', 'HEAD'], root)
     isCommittedAfter = h.exitCode === 0 && !sameHead(verifiedHead, h.stdout.trim())
   }
-  const key = [branch, record?.at ?? '', flag, mark?.at ?? '', isUiChangedAfter].join('|')
-  return { record, flag, isCommittedAfter, isUiChangedAfter, key }
+  const isEnough = record !== null && scopeGap(record.scope, need) === ''
+  const seen = `${[branch, record?.at ?? '', flag, mark?.at ?? '', isMarkChanged].join('|')}|`
+  // 範囲の判定が時間切れになった回は、前の回の印を引き継ぐ（1 回の時間切れで、隠した帯をまた出さない）
+  const isCarried = scopeText === '' && prevKey.startsWith(seen)
+  const key = record === null && mark === null ? '' : isCarried ? prevKey : seen + [isUiChangedAfter, changedAfter, isEnough].join('|')
+  return { record, need, changedAfter, flag, isCommittedAfter, isUiChangedAfter, key }
 }
 
 /** 隠した帯をまた出す。つないだ帯の印も消さないと、CI が直った後の次の失敗のように、記録が隠したときと同じ印に戻った回に出ない */
@@ -94,15 +104,15 @@ async function showAgain($: EngineInterface) {
 
 /** 記録を読み直して帯を更新する。失敗しても帯を消すだけで、呼んだ handler を止めない */
 async function refreshVerifyBand($: EngineInterface) {
+  const prev = await read($, state)
   let v: VerifyBand | null = null
   try {
-    v = await loadVerifyBand($)
+    v = await loadVerifyBand($, prev?.key ?? '')
   } catch {
     v = null
   }
-  const prev = await read($, state)
-  // 動作確認を回し直す・UI を変える・ブランチを移ると、隠していた帯をまた出す
-  if (v !== null && prev?.key !== v.key) await showAgain($)
+  // 動作確認を回し直す・動作に関わる変更をする・要る範囲に足りなくなる・ブランチを移ると、隠していた帯をまた出す
+  if (v !== null && v.key !== '' && prev?.key !== v.key) await showAgain($)
   await update($, state, () => v)
 }
 
@@ -245,7 +255,7 @@ export function registerVerifyBand(on: On) {
     if (signals.length === 0 || e.props.hasSurvey || (await read($, isHidden))) return below
     return signalRow(e.surface, $.ui.resolve(e), signals, {
       recordKey: `${b?.key ?? ''}|${p?.key ?? ''}`,
-      isIdle: verify === null && (p === null || p.key === ''),
+      isIdle: (b === null || b.key === '') && (p === null || p.key === ''),
       isOpen: await read($, isOpen),
       below,
       onToggle: () => update($, isOpen, v => !v),

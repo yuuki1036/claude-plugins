@@ -80,6 +80,7 @@ PR を**読む人間**を支援する skill。指摘を出す（review / self-re
 
 ## Additional Resources
 
+- `${CLAUDE_PLUGIN_ROOT}/scripts/guide-target.sh` — 解説する対象（PR か base との差分か）の決定（Step 0。渡された PR を取れなければ止まる）
 - `${CLAUDE_PLUGIN_ROOT}/scripts/triage-signals.sh` — diff 収集と分類・リスク信号（`--pr` / `--base`）
 - `${CLAUDE_PLUGIN_ROOT}/scripts/fetch-pr-context.sh` — PR 本文・コメントの取得（`--save`）
 - `${CLAUDE_PLUGIN_ROOT}/scripts/diff-slice.sh` — 精読ファイルの hunk 切り出し

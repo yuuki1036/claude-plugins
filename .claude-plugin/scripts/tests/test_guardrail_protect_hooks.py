@@ -1057,7 +1057,7 @@ class ZshTrapGuardTest(HookTestCase):
     def test_exit_status_after_a_formatting_pipe_only_warns(self):
         for cmd in ('make | tail -3; echo "rc=$?"', "make 2>&1 | head; rc=$?", "make |& cut -c1-9; exit ${?}",
                     "make | tail -3\nprintf %s $?", "b | /usr/bin/sed s/x/y/; [ $? -eq 0 ]",
-                    "make | tail || printf %s $?", "(make | tail); x=$(( $? + 1 ))",
+                    "make | tail || printf %s $?", "make |\n tail -3; echo $?", "(make | tail); x=$(( $? + 1 ))",
                     "v=$(make | tail; printf %s $?)", "if make | tail; then printf %s $?; fi",
                     "set +o pipefail; make | tail; rc=$?",
                     "set -o pipefail; set +o pipefail; make | tail; rc=$?",
@@ -1136,7 +1136,8 @@ class ZshTrapGuardTest(HookTestCase):
                     "a | $CMD; echo $?", "a | while read -r l; do b; done; echo $?",
                     # `$?` の直前がパイプではない
                     "make; echo $?", "a | tail; make; echo $?", "tail f; echo $? | cat", "a | tail; echo ok",
-                    "a | tail; x=1; echo $?", "x=$(a | tail) make; echo $?", "out=$(a | tail; b); echo $?",
+                    "a | tail; x=1; echo $?", "if a | tail; then x=$(b); echo $?; fi", "a | tail; { x=1; echo $?; }",
+                    "x=$(a | tail) make; echo $?", "out=$(a | tail; b); echo $?",
                     "a | tail; x=$(<f); echo $?", "a | tail; x=; echo $?", "a | tail; rcs=(1); echo $?",
                     # `case` の選択肢の `|`
                     "case $1 in head|tail) echo $? ;; esac", "case $1 in a) b ;; head|tail) echo $? ;; esac",
@@ -1194,6 +1195,19 @@ class ZshTrapGuardTest(HookTestCase):
         self.assertPassedQuietly(res)
         res = self.run_cmd('git show "$h:code/x"', shell="/bin/bash", CLAUDE_CODE_SHELL="/bin/zsh")
         self.assertBlocked(res, "修飾子")
+
+    def test_pipestatus_is_allowed_only_where_the_shell_was_tested(self):
+        for cmd in ("echo $ZSH_VERSION; a | b; rc=${PIPESTATUS[0]}",     # 表示しただけで、調べていない
+                    "if a; then [[ -n $BASH_VERSION ]] && b; c; d; e | f; rc=${PIPESTATUS[0]}; fi",
+                    # `\$` の後ろの展開も読む
+                    "a | b\nbash <<EOF\necho \\$HOME ${PIPESTATUS[0]}\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.run_cmd(cmd), "PIPESTATUS は無く")
+        self.assertPassedQuietly(self.run_cmd(
+            "if a; then b; elif [[ -n $BASH_VERSION ]]; then c; d; e | f; rc=${PIPESTATUS[0]}; fi"))
+
+    def test_a_pipe_from_a_bare_passthrough_command_is_not_a_case_pattern(self):
+        self.assertFired(self.run_cmd("cat | tail -3; echo $?"), "パイプの直後の `$?`")
 
     def test_silent_for_forms_zsh_reads_literally(self):
         """zsh で実測して字面どおりに動く形."""

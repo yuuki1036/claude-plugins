@@ -1260,6 +1260,15 @@ class HookFailuresMerge(Base):
         self.assertNotIn("skill_routes", stderr)
         self.assertEqual(s["hook_failures"]["cancelled_timeout"], {"(unattributed)": {"PreToolUse": 1}})
 
+    def test_a_machine_that_lacks_one_usage_field_is_named(self):
+        new, _ = self.machines()
+        data = json.loads(new.read_text(encoding="utf-8"))
+        del data["procedures"]
+        old = Path(self.tmp.name) / "no-procedures.json"
+        old.write_text(json.dumps(data), encoding="utf-8")
+        stderr, _ = self.merge(new, old)
+        self.assertRegex(stderr, r"WARN: 2 番目の summary に .*\bprocedures\b.* が無い")
+
     def test_no_machine_counted_failures_leaves_the_section_out(self):
         _, old = self.machines()
         stderr, s = self.merge(old, old)

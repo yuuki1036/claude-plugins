@@ -15,6 +15,7 @@
    **BDD spec injection**: Phase 1.3 で `BDD_SPEC_PATH` が設定された場合、各 architect の prompt に以下を追加する:
    - `BDD spec path: <BDD_SPEC_PATH>` — architect は冒頭でこのファイルを Read し、Feature / Scenario / Examples / 同値分割表を **authoritative requirements** として扱う
    - 設計は spec.md の AC ↔ Scenario マッピングを保つこと（架空の Scenario を増やさない、削らない）
+   - Phase 3 の後も `BDD_SPEC_FINDINGS` が非空なら、`BDD spec open findings:` ブロックとして**全件**（位置 / 内容 / Phase 3 での利用者の回答か「未決」）を続ける。spec のこの箇所は穴が残ったままなので、architect が推測で埋めないようにする。4. の案の作り直しと Phase 5 の `delta-proposal` にも同じブロックを渡す
    - 詳細は `agents/code-architect.md` の "BDD Spec Injection" セクション
 
    **Exploration results injection**: Phase 2 で `EXPLORATION_PATH` を書いた回は、各 architect の prompt に `Exploration results: <EXPLORATION_PATH>` の 1 行を追加する。本文は prompt に貼らず、architect 自身に Read させる（BDD spec と同じ渡し方）。explorer が 0 体の回（Phase 2 を skip した回）は何も渡さない — 前の run のファイルが残っていても渡さない。詳細は `agents/code-architect.md` の "Exploration Results Injection" セクション
@@ -37,7 +38,7 @@
 
 2. Review all approaches and form your opinion on which fits best for this specific task。案の Critical Details に未確認のライブラリの仕様があれば、上の Library docs injection の決まりに従ってメインコンテキストが確かめ、結果を `LIBRARY_DOCS` に足す。結果で案が成り立たなくなれば、3. の提示にそう書いて推奨から外す。確かめられなければ、3. の提示に未確認として出す（Phase 7 の申し送りにも出す）
 3. Present to user: brief summary of each approach, trade-offs comparison (include **depth / locality / seam placement** per approach — the axes in `${CLAUDE_PLUGIN_ROOT}/references/module-design.md`), **your recommendation with reasoning**, concrete implementation differences
-4. **Ask user which approach they prefer**。案の作り直しを求められて architect を起動し直すときも、1. と同じ注入（`Exploration results:` と `Library Docs:` を含む）で起動する
+4. **Ask user which approach they prefer**。案の作り直しを求められて architect を起動し直すときも、1. と同じ注入（`BDD spec open findings:`・`Exploration results:`・`Library Docs:` を含む）で起動する
 
 **Partial failure tolerance**: If individual architects fail and at least 1 succeeded, continue with the successful results. If all architects failed, fall back to a single architect invocation with `minimal-changes` focus before surfacing the issue.
 

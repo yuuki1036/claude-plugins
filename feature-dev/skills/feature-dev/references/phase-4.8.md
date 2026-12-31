@@ -1,6 +1,6 @@
 ## Phase 4.8: 実装環境の分離（worktree・opt-in）
 
-**Goal**: 並列開発・メインツリーを汚さない実装のために、実装フェーズ以降を worktree 内で回す。設計（Phase 1〜4）は読み取りのみなので、書き込みが始まる Phase 5 の手前で環境を確定させる。
+**Goal**: 並列開発・メインツリーを汚さない実装のために、実装フェーズ以降を worktree 内で回す。設計の間に書くのは BDD spec と design doc だけなので、コードの書き込みが始まる Phase 5 の手前で環境を確定させる（書いた分は worktree-flow.md の Step 1 で写す）。
 
 **起動条件**: ユーザーが「worktree」を明示した（引数・会話）か、プロジェクト指示（CLAUDE.md / memory）が worktree 作業を指示している場合のみ。**自分の判断では作らない**（`EnterWorktree` の利用条件）。
 
