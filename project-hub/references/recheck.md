@@ -56,7 +56,7 @@ hub の文で述べるとき（引用でないとき）と、それを根拠に 
 
 - GitHub の Issue: `gh issue view <番号> --repo <owner/name> --json title,state,body,comments`（tracker が `local` の PJ でも、GitHub の番号で述べるときはこれ）
 - linear: `mcp__linear__get_issue` と `mcp__linear__list_comments`
-- local: `hub.py issue --project '<PJ>' --issue '<Issue ID>'` の `path` を Read する（コメントは無い。更新履歴まで読む）
+- local と、`issue-dir` を設定した github の PJ の `ABC-12`: `hub.py issue --project '<PJ>' --issue '<Issue ID>'` の `path` を Read する（コメントは無い。更新履歴まで読む）。`issue-dir` の Issue ファイルが片付いていて exit 2 なら、sub の最新の report を根拠にし、Issue の状態は未確認と書く
 
 本文とコメントに書いてあるコードや版の状態（「X は未対応」「今の版は Y」）は、Issue を読み直しても今の状態とは限らない。今の状態として述べるなら、base にあるそのファイル（config の repos の該当する repo の dir で、`git fetch` の後の `git show '<config の repos の base>:<path>'`。`base` は `origin/main` の形）か、マージ済みの PR で確かめる。確かめないなら「Issue の <日付> の記述では」と書く。
 

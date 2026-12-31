@@ -2,6 +2,18 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.28.0] - 2026-12-31
+
+### Added
+
+- tracker が GitHub の PJ で、GitHub の issue が無い作業の sub も report を置けるようにした（GitHub issue #835）
+  - `hub issue-dir <path>`（`hub.py set-issue-dir`）で issue-workflow の local の dir を結ぶと、そこに Issue ファイルのある `ABC-12` の形の ID を受け付ける。既にある PJ にも後から足せる
+  - 結んでいない PJ と Issue ファイルの無い ID は、これまでどおり断る。断るときの文面に、report を置けるようにする方法を足した
+  - Issue ファイルを確かめるのは、sub がその ID で最初に置く report のときだけ。作業の途中で Issue ファイルが片付いても、登録済みの sub は done まで report を置ける
+  - PJ の repo で git に載る dir と、その worktree の中の dir は結べない
+  - 結んだ PJ の `ABC-12` は、`tracker_write` が `with_approval` でも `record --kind tracker` で記録できない（Issue ファイルの起票と本文は issue-workflow の持ち物）
+  - report の宛先の PJ を Issue の範囲で決める判定は変えていない
+
 ## [0.27.0] - 2026-12-29
 
 ### Added

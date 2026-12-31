@@ -12,4 +12,4 @@ Desktop のサイドバーでは、hub から起動した sub は hub の下に�
 5. `hub.py sidebar --project '<PJ>' --record` に `{"group_id": "<id>", "filed": [...], "nested": [...], "declined": [...], "failed": [{"host": "<会話の ID>", "error": "<理由>"}]}` を stdin で渡す（hub 自身は `"self"` ではなく 1 の `hub.host` を入れる。nested だけの回は `group_id` を省いてよい）。filed・nested・declined の会話は次から `pending` に出ない（declined を出し直すと、断った確認を status のたびに出すことになる）。failed は次の回にやり直す
 6. lead に 1 行で伝える（動かした sub の名前とグループ名・断られた・失敗した）。nested だけの回は書かない
 
-PJ を `close` してもグループは残る。グループを消すのは lead が頼んだときだけ（下の `sidebar-group`）。
+PJ を `close` してもグループは残る。グループを消すのは lead が頼んだときだけ（`sidebar-group`）。

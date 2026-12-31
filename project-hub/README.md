@@ -25,6 +25,7 @@
 /project-hub:hub close-sub <Issue> # done を報告した sub を閉じる（Desktop の archive。自分の PR のマージを知らせたのに done が来ない sub も lead が決めれば閉じる）
 /project-hub:hub mode <方式>      # 送る前の承認の方式を切り替える（auto / number / phrase）
 /project-hub:hub tracker-write <never|with_approval> # hub がトラッカーに書いてよいか（既定は with_approval、tracker local と config に値が無い・読めない PJ は never。書くときは毎回 lead の承認を取る。sub の follow-up は起票の候補として出す）
+/project-hub:hub issue-dir <path|off> # GitHub の issue を立てない作業の Issue ファイルの置き場所を結ぶ（tracker が GitHub の PJ だけ。結ぶと、そこに Issue ファイルのある `ABC-12` の ID でも report を置ける）
 /project-hub:hub sidebar-group <on|off> # 後から sub にしたセッションを、hub と一緒にサイドバーのグループにまとめる（Desktop だけ。既定は off で、まとめたい PJ だけ on にする）
 /project-hub:hub living-spec <path> # PJ の living spec を結ぶ（state.md にパスが出る）
 /project-hub:hub takeover         # 別のセッションを hub にする（Desktop で同じ会話を開き直しただけなら、確かめられれば自動で引き継ぐ）
@@ -64,7 +65,7 @@ brief を経ずに始めた sub（issue-workflow の `start` など）も、cwd 
 - **起動**: 決めるのは tracker だけ（github は `gh repo view`、local は slug、linear は team / project）。PJ 名は `repo-<メインのチェックアウトの名前>` になり、worktree から起動しても repo はメインのチェックアウトになる。milestone は付けない。fork の clone では `gh repo view` が upstream を返すことがあるので、origin と食い違えば聞く
 - **範囲**: repo の open Issue のうち、同じ repo の PJ の範囲（milestone）に入らないもの。github では `status` が、同じ repo の active な PJ の milestone の Issue を表から除く（linear の project での除外はまだ無い）
 - **1 つの repo に 1 つ**: 同じ repo の repo hub があれば作らない（active なら takeover、closed なら reopen を案内する）。範囲を切らない通常の PJ（github は同じ repo で milestone なし、linear は同じ team で project なしか同じ project、local は同じ slug）とは同じ repo に並べられない。どちらを後から作っても止まる。config が読めない PJ があるときも、同じ repo の repo hub かを確かめられないので作らない
-- **report の宛先は report が決める**: repo hub がある repo では、sub は `--project` を付けずに report を置く。1 つのセッションは同じ repo の PJ のうち 1 つにだけ登録し、登録があればその PJ に固定する（作業の途中で Issue に milestone が付いても付け替えない）。初めての登録は Issue の範囲で決める（local は Issue ファイルの slug、github は sub が渡す milestone、linear は sub が渡す project）。決められなければ `needs_project` で利用者に聞き、別の PJ に登録済みなら `registered_elsewhere` で止める。repo hub の無い repo では今までどおり（PJ が 1 つならそれ、2 つ以上なら `--project`）
+- **report の宛先は report が決める**: repo hub がある repo では、sub は `--project` を付けずに report を置く（`issue-dir` の `ABC-12` は Issue の範囲で宛先を決めないので、最初の report に `--project` を付ける）。1 つのセッションは同じ repo の PJ のうち 1 つにだけ登録し、登録があればその PJ に固定する（作業の途中で Issue に milestone が付いても付け替えない）。初めての登録は Issue の範囲で決める（local は Issue ファイルの slug、github は sub が渡す milestone、linear は sub が渡す project）。決められなければ `needs_project` で利用者に聞き、別の PJ に登録済みなら `registered_elsewhere` で止める。repo hub の無い repo では今までどおり（PJ が 1 つならそれ、2 つ以上なら `--project`）
 - **ブランチの上で作業する運用になる**: repo hub に置く report は、base のブランチか detached HEAD の上に未コミットの変更（gitignore されていない untracked のファイルを含む）か base より先のコミットがあれば `needs_branch` で止まる（base をローカルのブランチ名にした repo では、その upstream と比べる。hello・質問・blocked・マージ後の done のように作業ツリーがきれいなら通る）。そのため、**main に直接コミットする規約の repo とは両立しない**。main へのコミットそのものは止めない（guardrail-protect と repo の規約の領分）ので、そうした repo では repo hub を使わない
 - **更新後は作業中のセッションを開き直す**: sub の report は sub 側の `hub.py` で動く。project-hub を更新しても、作業中のセッションは古い版のまま動き、振り分け・二重登録の禁止・ブランチの強制が掛からない。漏れた二重登録は hub の status が lead に出し、lead が残す PJ を決めると、外す側の PJ の hub が `unregister` で外す
 - **起票と Issue の保守は hub が受け持つ**: repo hub の repo では、どの tracker でも起票を hub のセッションに集め、sub は起票しない（候補は report の `follow_ups`）。tracker local では、lead が hub の会話に貼る `issue-create --create-only` の 1 行を hub が出す（Issue ファイルは hub.py ではなく issue-workflow が書く）。Issue の保守は issue-maintain を Issue ごとに回すだけで、作業中の sub がいる Issue は外す
@@ -291,7 +292,7 @@ Mac のスリープ中とアプリの終了中は見張りも止まり、その�
 
 ## 入っている範囲
 
-入っているもの: 状態ファイル・`hub` と `report` と `hub-living-spec` の skill・living spec（`living-spec` と `living-spec-maintain` の skill。旧 living-spec-workflow）・注入 hook・未取り込みの知らせ（UserPromptSubmit）・sub への紐付けの案内（段階 ①）、自動の連絡・`start`・`mode`・report の `questions`（段階 ②a）、report の `decisions` と `waiting_prs`・待っている PR のマージの知らせ・hub の残作業（`todo`）・sub を閉じる（`close-sub`）・トラッカーへの承認つきの書き込み（`tracker-write`）・待っている PR の見張りと知らせの仕分け（mod）・ListAgents の生の出力の受け取り・後から sub にしたセッションのサイドバーのグループ（`sidebar-group`）。
+入っているもの: 状態ファイル・`hub` と `report` と `hub-living-spec` の skill・living spec（`living-spec` と `living-spec-maintain` の skill。旧 living-spec-workflow）・注入 hook・未取り込みの知らせ（UserPromptSubmit）・sub への紐付けの案内（段階 ①）、自動の連絡・`start`・`mode`・report の `questions`（段階 ②a）、report の `decisions` と `waiting_prs`・待っている PR のマージの知らせ・hub の残作業（`todo`）・sub を閉じる（`close-sub`）・トラッカーへの承認つきの書き込み（`tracker-write`）・GitHub の issue が無い作業の report（`issue-dir`）・待っている PR の見張りと知らせの仕分け（mod）・ListAgents の生の出力の受け取り・後から sub にしたセッションのサイドバーのグループ（`sidebar-group`）。
 
 まだ無いもの（段階 ② の残りと ③。使ってから設計する）: マージの連鎖（待っている PR の知らせを除く）、判断の波及と living spec への受け渡しの機械化（いまは `hub-living-spec` の決まりに沿って hub が手で行う）、status への living spec の数字の機械表示（いまは status の手順で hub が `/project-hub:living-spec status` を見る）、決定と経緯（journal・facts）の ID による機械的な紐付け、意見の台帳、送る前の文面の検査。
 
@@ -312,7 +313,7 @@ claude plugin install /path/to/claude-plugins/project-hub
 - `python3`（必須）: 状態ファイルの読み書きと宛先の照合（`scripts/hub.py`）・living spec の機械判定（`scripts/ls_check.py`）
 - `gh`（任意）: tracker が GitHub のときの Issue と PR の取得と、待っている PR の見張り。`tracker_write: with_approval` の PJ では Issue の起票・本文の直しにも使う
 - Linear MCP（任意）: tracker が Linear のときの Issue の取得。`tracker_write: with_approval` の PJ では Issue の保存（`save_issue`）にも使う
-- issue-workflow の local backend（任意）: tracker が local のときの Issue ファイル（`hub.py` が直接読む。プラグインとしての依存は無い）。repo hub の tracker local では、起票に issue-create の `--create-only`、Issue の保守に issue-maintain を lead が hub の会話で呼ぶ（`--create-only` を持たない版では、hub が更新を勧める）
+- issue-workflow の local backend（任意）: tracker が local の PJ と、`issue-dir` を結んだ PJ の Issue ファイル（`hub.py` が直接読む。プラグインとしての依存は無い）。repo hub の tracker local では、起票に issue-create の `--create-only`、Issue の保守に issue-maintain を lead が hub の会話で呼ぶ（`--create-only` を持たない版では、hub が更新を勧める）
 
 - doc-freshness（任意・0.4.0 以降）: living spec のファイル単位の鮮度 lint を委譲する。未導入でも living spec は動く
 ## テスト

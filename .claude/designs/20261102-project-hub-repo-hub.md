@@ -311,7 +311,7 @@ skill に `repo` サブコマンドを足す。引数なしの `init` を repo h
 
 - 二重登録の欄に出た登録は `hub.py unregister --project <PJ> --session <id> --keep <残す PJ>` で外す。書くのは外す側の PJ の journal だけ（`close_sub` の `result: moved` に `by: "unregister"` を付ける）で、残す PJ の journal には書かない（2026-11-07 決定）。外した登録は route・二重登録の欄・working から外れる。上の Issue 1b の「登録を外す CLI はまだ無い」は、この CLI で解消した
 - Issue の保守で外す作業中の Issue は、`worktrees` と `cross` の出力の `busy_issues`（github は `#12` に揃え、ほかは前後の空白を除いた ID）で照合する
-- init / reopen / set-tracker-write / set-sidebar-group の設定値を理由にした exit 3 は、stdout にも理由のコード（`status`）と文面（`reason`）を出す。分岐はコードで決める
+- init / reopen / set-tracker-write / set-sidebar-group / set-issue-dir の設定値を理由にした exit 3 は、stdout にも理由のコード（`status`）と文面（`reason`）を出す。分岐はコードで決める
 - 送る前に `refresh-hub` で hub.json の名前を今の題に直し、受ける側は受けるたびに `hub-name` で今の名前を引いて照合する。既定名（`default_name: true`）の名前は照合に使わない
 - `resolve --hub` は外した（通知先は report が決めており、使い道が無かった）
 

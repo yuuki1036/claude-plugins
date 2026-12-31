@@ -3555,6 +3555,7 @@ class RequiredArgumentsTest(HubTestBase):
             ("--project", ["hub-name"]),
             ("--mode", ["set-mode", "--project", "pj"]),
             ("--mode", ["set-tracker-write", "--project", "pj"]),
+            ("--dir", ["set-issue-dir", "--project", "pj"]),
             ("--path", ["set-living-spec", "--project", "pj"]),
             ("--issue", ["issue", "--project", "pj"]),
             ("--session", ["close-sub", "--project", "pj"]),
@@ -4830,6 +4831,253 @@ class CrossProjectTextTest(unittest.TestCase):
                       "auto の PJ の start で別の PJ の重なりが lead に見えないまま新しい sub に届く")
 
 
+class IssueDirTest(HubTestBase):
+    """tracker github の PJ で、GitHub の issue が無い作業の sub が report を置く（GitHub issue #835）."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.pdir = self.init()
+        self.data = self.tmp / "indie" / "abc"
+        (self.data / "issues").mkdir(parents=True)
+        self.issue_file = self.data / "issues" / "ABC-12.md"
+        self.issue_file.write_text("---\ntitle: 調べもの\nstatus: in-progress\n---\n本文\n", encoding="utf-8")
+
+    def link(self) -> dict:
+        return self.ok("set-issue-dir", "--project", "pj", "--dir", "indie/abc", cwd=self.tmp)
+
+    def tracker(self) -> dict:
+        return json.loads((self.pdir / "config.json").read_text(encoding="utf-8"))["tracker"]
+
+    def inbox(self) -> int:
+        return len(list((self.pdir / "inbox").glob("*.json")))
+
+    def put(self, issue: str = "ABC-12", state: str = "in_progress", name: str = "ABC-12: 調べもの"):
+        return self.report(name=name, body=report_body(issue=issue, state=state))
+
+    def test_the_setting_is_absolute_recorded_and_removable(self):
+        self.assertEqual(self.link(), {"project": "pj", "issue_dir": str(self.data.resolve()), "previous": None})
+        self.assertEqual(self.tracker(), {"kind": "github", "repo": "o/r", "issue_dir": str(self.data.resolve())})
+        out = self.ok("set-issue-dir", "--project", "pj", "--off")
+        self.assertEqual((out["issue_dir"], out["previous"]), (None, str(self.data.resolve())))
+        self.assertEqual(self.tracker(), {"kind": "github", "repo": "o/r"})
+        rows = [r for r in self.journal(self.pdir) if r["kind"] == "issue_dir"]
+        self.assertEqual([r["subject"] for r in rows], [str(self.data.resolve()), "off"])
+
+    def test_the_setting_is_refused_where_it_cannot_work(self):
+        res = self.run_hub("set-issue-dir", "--project", "pj", "--dir", str(self.tmp / "indie"))
+        self.assertEqual(res.returncode, 2, res)
+        self.assertIn("issues/", res.stderr)
+        self.assertNotIn("issue_dir", self.tracker())
+        self.init("lin", tracker="linear")
+        res = self.run_hub("set-issue-dir", "--project", "lin", "--dir", str(self.data))
+        self.assert_refused(res, "issue_dir_not_github")
+        res = self.run_hub("set-issue-dir", "--project", "pj", "--dir", str(self.data),
+                           env_extra={"CLAUDE_CODE_SESSION_ID": SID_A})
+        self.assertEqual(res.returncode, 3, "hub でないセッションは設定を変えられない")
+        self.assertEqual(self.run_hub("set-issue-dir", "--project", "pj").returncode, 2, "--dir も --off も無い")
+        res = self.run_hub("set-issue-dir", "--project", "pj", "--dir", " ", cwd=self.data)
+        self.assertEqual(res.returncode, 2, "空の --dir は今いる dir と読まない")
+        self.assertNotIn("issue_dir", self.tracker())
+        self.assertNotIn("issue_dir", self.tracker())
+
+    def test_without_the_setting_the_id_is_refused_with_the_way_out(self):
+        res = self.put()
+        self.assertEqual(res.returncode, 2, res)
+        self.assertIn("`issue-dir`", res.stderr)
+        self.assertIn("GitHub の issue を先に立て", res.stderr)
+        self.assertEqual(self.inbox(), 0)
+        self.assertFalse((self.pdir / "sessions" / f"{SID_A}.json").exists())
+
+    def test_a_broken_setting_counts_as_no_setting(self):
+        config_path = self.pdir / "config.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        # os.listdir(None) は今いる dir を一覧するので、ID が通ってしまわないかをこのファイルで見る
+        (self.repo / "ABC-12.md").write_text("x", encoding="utf-8")
+        for value in (None, "", 7):
+            with self.subTest(value):
+                config["tracker"]["issue_dir"] = value
+                config_path.write_text(json.dumps(config), encoding="utf-8")
+                res = self.report(name="ABC-12: 調べもの", body=report_body(issue="ABC-12"), cwd=self.repo)
+                self.assertEqual(res.returncode, 2, res)
+                self.assertIn("`issue-dir`", res.stderr)
+
+    def test_the_way_out_is_only_for_ids_of_that_form(self):
+        res = self.put("メモ")
+        self.assertEqual(res.returncode, 2, res)
+        self.assertNotIn("`issue-dir`", res.stderr)
+
+    def test_a_linked_dir_that_is_gone_accepts_nothing(self):
+        self.link()
+        self.issue_file.unlink()
+        (self.data / "issues").rmdir()
+        self.assertEqual(self.put().returncode, 2)
+
+    def test_a_broken_registration_of_another_session_does_not_stop_a_report(self):
+        self.link()
+        (self.pdir / "sessions").mkdir(exist_ok=True)
+        (self.pdir / "sessions" / f"{SID_B}.json").write_text("{", encoding="utf-8")
+        res = self.put()
+        self.assertEqual(res.returncode, 0, res)
+
+    def test_only_an_id_with_an_issue_file_is_accepted(self):
+        self.link()
+        (self.data / "issues" / "メモ.md").write_text("x", encoding="utf-8")
+        (self.data / "ABC-13.md").write_text("x", encoding="utf-8")
+        for issue in ("ABC-1", "ABC-13", "XYZ-12", "abc-12", "メモ", "../ABC-13", "ABC-12.md", "ABC-12 の続き"):
+            with self.subTest(issue):
+                self.assertEqual(self.put(issue).returncode, 2)
+        self.assertIn(str(self.data.resolve() / "issues" / "ABC-1.md"), self.put("ABC-1").stderr)
+        self.assertEqual(self.inbox(), 0)
+        self.assertEqual(self.put("#308").returncode, 0, "GitHub の番号は設定の後も通る")
+        reg = json.loads((self.pdir / "sessions" / f"{SID_A}.json").read_text(encoding="utf-8"))
+        self.assertNotIn("issue_ids", reg, "番号の Issue は覚えない")
+        self.assertEqual(self.put().returncode, 0)
+
+    def test_the_report_is_ingested_listed_resolved_and_closed(self):
+        self.link()
+        self.assertEqual(self.put(state="done").returncode, 0)
+        out = self.ok("ingest", "--project", "pj")
+        self.assertEqual(([r["issue"] for r in out["reports"]], out["invalid"]), (["ABC-12"], []))
+        self.ok("render", "--project", "pj")
+        self.assertRegex((self.pdir / "state.md").read_text(encoding="utf-8"), r"(?m)^\|.*ABC-12: 調べもの.*\| ABC-12 \|")
+        rows = self.ok("worktrees", "--project", "pj")["sessions"]
+        self.assertEqual([r["issue"] for r in rows], ["ABC-12"])
+        # 登録名で引けないときは、名前の中の Issue ID で引く
+        code, got = self.resolve("--session", SID_A, agents=[agent("ABC-12: 続き", "z1"), agent("ABC-123: 別", "z2")])
+        self.assertEqual((code, got["rule"], got["ref"]), (0, "issue_token", "z1"))
+        self.ok("close-sub", "--project", "pj", "--session", SID_A, "--result", "accepted")
+        self.assertEqual(self.journal(self.pdir)[-1]["kind"], "close_sub")
+
+    def test_a_name_ending_with_the_id_is_not_a_default_name(self):
+        self.link()
+        out = json.loads(self.put(name="fix-ABC-12").stdout)
+        self.assertNotIn("warning", out)
+        res = self.run_hub("presence", "--project", "pj", "--peer-count", "1", stdin=json.dumps([agent("fix-ABC-12", "n1")]))
+        self.assertEqual(json.loads(res.stdout)["present"], ["fix-ABC-12"])
+
+    def test_a_registered_worker_can_finish_after_the_issue_file_is_put_away(self):
+        self.link()
+        self.assertEqual(self.put(name="fix-ABC-12").returncode, 0)
+        self.issue_file.unlink()
+        for off in (False, True):
+            with self.subTest(off=off):
+                if off:
+                    self.ok("set-issue-dir", "--project", "pj", "--off")
+                res = self.put(name="fix-ABC-12", state="done")
+                self.assertEqual(res.returncode, 0, res)
+                self.assertNotIn("warning", json.loads(res.stdout), "Issue ID で終わる名前は既定名ではない")
+                watching = self.ok("ingest", "--project", "pj")
+                self.assertEqual((len(watching["ingested"]), watching["invalid"]), (1 if off else 2, []))
+                got = self.ok("presence", "--project", "pj", "--peer-count", "1",
+                              stdin=json.dumps([agent("fix-ABC-12", "n1")]))
+                self.assertEqual(got["present"], ["fix-ABC-12"])
+                code, got = self.resolve("--session", SID_A, agents=[agent("fix-ABC-12", "n1")])
+                self.assertEqual((code, got["rule"]), (0, "registered_name"))
+                code, got = self.resolve("--session", SID_A, "--issue", "ABC-99", agents=[agent("ABC-99: 別", "z1")])
+                self.assertNotEqual(code, 0, got)
+        # 登録済みなのは SID_A の ABC-12 だけ
+        self.assertEqual(self.put("ABC-13").returncode, 2)
+        res = self.report(name="ABC-12: 別", sid=SID_B, body=report_body(issue="ABC-12"))
+        self.assertEqual(res.returncode, 2)
+        self.ok("close-sub", "--project", "pj", "--session", SID_A, "--result", "accepted")
+
+    def test_a_waiting_report_survives_a_change_of_issue(self):
+        self.link()
+        self.assertEqual(self.put().returncode, 0)
+        self.assertEqual(self.put("#308", name="#308 続き").returncode, 0)
+        self.issue_file.unlink()
+        self.ok("set-issue-dir", "--project", "pj", "--off")
+        out = self.ok("ingest", "--project", "pj")
+        self.assertEqual(([r["issue"] for r in out["reports"]], out["invalid"]), (["ABC-12", "#308"], []))
+        code, got = self.resolve("--session", SID_A, "--issue", "ABC-12", agents=[agent("ABC-12: 続き", "z1")])
+        self.assertEqual((code, got["ref"]), (0, "z1"))
+        self.assertEqual(self.put(state="done").returncode, 0, "別の Issue を挟んでも、通った ID は覚えている")
+
+    def test_a_write_to_an_issue_file_is_not_recorded(self):
+        self.link()
+        self.ok("set-tracker-write", "--project", "pj", "--mode", "with_approval")
+        for subject, want in (("ABC-12", 3), ("#308", 0)):
+            with self.subTest(subject):
+                res = self.run_hub("record", "--project", "pj", "--kind", "tracker", "--result", "accepted",
+                                   stdin=json.dumps({"subject": subject, "text": "本文"}))
+                self.assertEqual(res.returncode, want, res)
+
+    def test_spaces_around_the_id_do_not_make_it_another_id(self):
+        self.link()
+        self.assertEqual(self.put("ABC-12 ").returncode, 0)
+        self.issue_file.unlink()
+        self.assertEqual(self.put(state="done").returncode, 0)
+
+    def test_a_rewound_conversation_is_still_registered(self):
+        host = "local_0f3c1d52-7a4e-4b8e-9c55-2f1f6f0f7a11"
+        record = self.tmp / "desktop" / "claude-code-sessions" / "acct" / "org" / f"{host}.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        self.link()
+        for sid, issue_file in ((SID_A, True), (SID_B, False)):
+            record.write_text(json.dumps({"sessionId": host, "cliSessionId": sid}), encoding="utf-8")
+            if not issue_file:
+                self.issue_file.unlink()
+            res = self.report(sid=sid, name="ABC-12: 調べもの", body=report_body(issue="ABC-12"),
+                              env_extra={"CLAUDE_CODE_HOST_SESSION_ID": host})
+            self.assertEqual(res.returncode, 0, res)
+
+    def test_an_id_that_differs_only_in_case_is_told_the_real_id(self):
+        self.link()
+        res = self.put("abc-12")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("Issue ファイルの ID は ABC-12", res.stderr)
+        self.assertNotIn("起票してもらう", res.stderr)
+        self.assertEqual(self.run_hub("issue", "--project", "pj", "--issue", "abc-12").returncode, 2)
+
+    def test_a_dir_that_git_or_a_worktree_would_take_away_is_refused(self):
+        inside = self.repo / "indie" / "abc"
+        (inside / "issues").mkdir(parents=True)
+        self.assert_refused(self.run_hub("set-issue-dir", "--project", "pj", "--dir", str(inside)), "local_dir_tracked")
+        in_git_dir = self.repo / ".git" / "abc"
+        (in_git_dir / "issues").mkdir(parents=True)
+        self.assert_refused(self.run_hub("set-issue-dir", "--project", "pj", "--dir", str(in_git_dir)), "local_dir_tracked")
+        self.assertNotIn("issue_dir", self.tracker())
+        (self.repo / ".gitignore").write_text("/indie/\n", encoding="utf-8")
+        self.assertEqual(self.ok("set-issue-dir", "--project", "pj", "--dir", str(inside))["issue_dir"],
+                         str(inside.resolve()))
+        wt = self.git_repo.worktree("wt")
+        (wt / "indie" / "abc" / "issues").mkdir(parents=True)
+        res = self.run_hub("set-issue-dir", "--project", "pj", "--dir", str(wt / "indie" / "abc"))
+        self.assert_refused(res, "local_dir_tracked")
+        self.assertIn("worktree の中の dir", res.stderr)
+
+    def test_a_repo_whose_git_dir_is_elsewhere_can_be_linked(self):
+        other = self.tmp / "other"
+        other_repo = TempGitRepo.create_at(other)
+        other_repo.git("init", "-q", "--separate-git-dir", str(self.tmp / "other.git"))
+        other_repo.commit("init")
+        other_repo.branch("base")
+        (other / "pkg").mkdir()
+        pdir = self.init("sep", repos=[other / "pkg"])
+        self.ok("set-issue-dir", "--project", "sep", "--dir", str(self.data))
+        self.assertIn("issue_dir", json.loads((pdir / "config.json").read_text(encoding="utf-8"))["tracker"])
+        inside = other / "abc"
+        (inside / "issues").mkdir(parents=True)
+        self.assert_refused(self.run_hub("set-issue-dir", "--project", "sep", "--dir", str(inside)), "local_dir_tracked")
+        (other / ".gitignore").write_text("/abc/\n", encoding="utf-8")
+        self.ok("set-issue-dir", "--project", "sep", "--dir", str(inside))
+        in_worktree = other_repo.worktree("wt") / "abc"
+        (in_worktree / "issues").mkdir(parents=True)
+        res = self.run_hub("set-issue-dir", "--project", "sep", "--dir", str(in_worktree))
+        self.assert_refused(res, "local_dir_tracked")
+        self.assertIn("worktree の中の dir", res.stderr)
+
+    def test_the_issue_is_read_from_the_file(self):
+        res = self.run_hub("issue", "--project", "pj", "--issue", "ABC-12")
+        self.assertEqual(res.returncode, 2, "設定の無い PJ はこれまでどおり")
+        self.assertIn("set-issue-dir", res.stderr)
+        self.link()
+        out = self.ok("issue", "--project", "pj", "--issue", "ABC-12")
+        self.assertEqual((out["title"], out["state"], out["path"]),
+                         ("調べもの", "in-progress", str(self.issue_file.resolve())))
+        self.assertEqual(self.run_hub("issue", "--project", "pj", "--issue", "ABC-13").returncode, 2)
+
+
 class RepoHubTestBase(HubTestBase):
     """PJ を定義せずに 1 つの repo を束ねる repo hub（ADR-20261102144843 / GitHub issue #356）."""
 
@@ -5374,6 +5622,34 @@ class RepoHubRouteTest(RepoHubTestBase):
         self.assertEqual(sorted(out["candidates"]), sorted(["auth", self.hub_name]))
         self.assertEqual(self.placed(), {self.hub_name: 0, "auth": 0}, "決まらなければ何も置かない")
         self.assertFalse((self.root / self.hub_name / "sessions" / f"{SID_A}.json").exists())
+
+    def test_an_issue_dir_does_not_change_where_reports_go(self):
+        data = self.tmp / "indie" / "abc"
+        (data / "issues").mkdir(parents=True)
+        (data / "issues" / "ABC-12.md").write_text("---\nstatus: backlog\n---\n", encoding="utf-8")
+        self.ok("set-issue-dir", "--project", "auth", "--dir", str(data), env_extra={"CLAUDE_CODE_SESSION_ID": SID_HUB_2})
+        res = self.route("--no-milestone", issue="ABC-12")
+        self.assertEqual(res.returncode, 1, res)
+        self.assertEqual(json.loads(res.stdout)["status"], "needs_project", "Issue の範囲からは宛先を決めない")
+        self.assertEqual(self.placed(), {self.hub_name: 0, "auth": 0})
+        self.assertEqual(self.route(issue="ABC-13", project="auth").returncode, 2, "Issue ファイルの無い ID")
+        self.assertEqual(self.route(issue="ABC-12", project=self.hub_name).returncode, 2, "設定の無い repo hub")
+        self.assertEqual(self.route(issue="ABC-12", project="auth").returncode, 0)
+        again = json.loads(self.route(issue="ABC-12").stdout)
+        self.assertEqual((again["project"], again.get("warning")), ("auth", None), "登録した後は範囲の外と言わない")
+        (data / "issues" / "ABC-12.md").unlink()
+        again = json.loads(self.route(issue="ABC-12").stdout)
+        self.assertEqual((again["project"], again.get("warning")), ("auth", None), "Issue ファイルが片付いた後も言わない")
+        moved = json.loads(self.route("--milestone", "v9", issue="#308").stdout)
+        self.assertIn("範囲に入らない", moved["warning"], "GitHub の番号の警告は残す")
+
+    def test_a_local_project_still_gets_its_issue(self):
+        data = self.tmp / "indie" / "abc"
+        (data / "issues").mkdir(parents=True)
+        (data / "issues" / "ABC-12.md").write_text("---\nstatus: backlog\n---\n", encoding="utf-8")
+        self.assertEqual(self.plain("loc", tracker=("--tracker", "local", "--tracker-dir", str(data))).returncode, 0)
+        self.ok("set-issue-dir", "--project", "auth", "--dir", str(data), env_extra={"CLAUDE_CODE_SESSION_ID": SID_HUB_2})
+        self.assertEqual(json.loads(self.route(issue="ABC-12").stdout)["project"], "loc")
 
     def test_a_project_on_another_tracker_repo_is_unknown(self):
         self.assertEqual(self.plain("other", "--milestone", "x",
@@ -6035,7 +6311,7 @@ class RepoHubTextTest(unittest.TestCase):
 
     def test_exit_3_branches_on_the_status_code(self):
         s = self.skill()
-        for code in ("tracker_write_local", "sidebar_not_desktop", "already_initialized", "already_closed",
+        for code in ("tracker_write_local", "sidebar_not_desktop", "issue_dir_not_github", "already_initialized", "already_closed",
                      "scope_conflict", "name_taken", "repo_hub_active", "repo_hub_closed", "local_dir_tracked",
                      "config_unreadable", "not_closed", "not_initialized"):
             with self.subTest(code):

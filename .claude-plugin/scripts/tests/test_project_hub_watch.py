@@ -295,6 +295,19 @@ class WatchTest(WatchBase):
         self.assertEqual(json.loads((self.pdir / "watch.json").read_text())["told"], [])
 
 
+class IssueDirWatchTest(WatchBase):
+    def test_a_pr_is_watched_after_the_issue_file_is_put_away(self):
+        issues = self.tmp / "indie" / "abc" / "issues"
+        issues.mkdir(parents=True)
+        (issues / "ABC-12.md").write_text("---\ntitle: 調べもの\n---\n", encoding="utf-8")
+        self.ok("set-issue-dir", "--project", "pj", "--dir", str(issues.parent))
+        self.put(ingest=False, issue="ABC-12", pr=40)
+        (issues / "ABC-12.md").unlink()
+        self.pr(40)
+        self.watch()
+        self.assertEqual(len(self.calls()), 1)
+
+
 class WatchLookupTest(WatchBase):
     def lose_worktree(self) -> None:
         path = self.pdir / "sessions" / f"{SID_A}.json"

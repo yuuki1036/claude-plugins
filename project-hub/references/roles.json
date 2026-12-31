@@ -43,7 +43,7 @@
           "why": "実装"
         },
         {
-          "path": "tracker local の Issue ファイル（hub.py issue の path）の frontmatter の status と pr、issue-workflow の start が書く進め方の欄（work_mode・work_mode_by）と更新履歴の 1 行",
+          "path": "tracker local と、issue-dir を設定した PJ の Issue ファイル（hub.py issue の path）の frontmatter の status と pr、issue-workflow の start が書く進め方の欄（work_mode・work_mode_by）と更新履歴の 1 行",
           "why": "brief の指示と、brief が起動させる issue-workflow の start の手順"
         },
         {
@@ -87,6 +87,10 @@
       "guard": "require_hub"
     },
     "set-tracker-write": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
+    "set-issue-dir": {
       "by": "hub",
       "guard": "require_hub"
     },
