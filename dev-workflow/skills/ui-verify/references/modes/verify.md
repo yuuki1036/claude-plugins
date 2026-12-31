@@ -65,6 +65,12 @@
 
 ##### (c) 実行と判定
 
+最初のケースの直前に、今の内容の tree を控える（(e) の `tree`）。途中でコードを直したら、控え直して、直した内容で全ケースをやり直す（帯は、この tree の後で動作に関わる変更があるかを見る）:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/verify-scope.sh" --snapshot
+```
+
 - ケースごとに `navigate → 操作 → 期待結果の確認 → console/network のエラー収集 → 撮影` を回す
 - 合否は 3 値: `pass` / `fail`（期待と実際の差分を 1 行）/ `blocked`（認証・環境で実行できなかった）
 - 列挙元が「呼び出し元」のケースは、console error か network 4xx/5xx が 1 件でもあれば `fail`
@@ -91,12 +97,14 @@
 shared_state_type: verification
 producer: dev-workflow:ui-verify
 consumers: [dev-workflow:pr-creator, dev-workflow:verify-band]
-schema_version: 2
+schema_version: 3
 last_updated: <ISO8601>
 branch: <branch>
 base: <base-branch>
 head: <commit sha>
+tree: <(c) で控えた tree。控えられなければ null。head など別の hash を代わりに書かない>
 result: pass | fail | blocked（ケース全体。fail が 1 件でもあれば fail、pass も fail も 0 件なら blocked）
+scope: full | screen（backend モードの記録は backend）
 checkout: main | worktree
 toplevel: <Step 0 の TOPLEVEL>
 dev_port: <Step 0 の DEV_PORT>
@@ -128,6 +136,10 @@ backend_isolation: confirmed | unconfirmed
 - <ケース id と理由>
 ```
 
+- `scope` は、どこまで起動して確かめたか。帯は、変更に要る範囲より狭ければ黄にする:
+  - `full`: 画面の操作が、実際に動いているバックエンドと DB まで届いた。変更にバックエンドのファイルがある回は、この checkout のバックエンドを動かしたときだけ `full` とする（共有の開発環境につないだ画面では、変更したバックエンドを確かめていない）。バックエンドも DB も持たないアプリは、画面を操作すれば `full`
+  - `screen`: 画面は操作したが、バックエンドを mock で置き換えた・動いていなかった・変更したバックエンドとは別のものにつながっていた
+  - 届いたかは、network に出たリクエストの宛先と応答で確かめる。確かめられなければ `screen` と書く
 - 2 回目実行は上書きする（最新の head が正）。ただし `expected_user` は消さず引き継ぐ
 - `browser` の値は (a) の写し方で決める。前の版が書いた `browser-pane` は読み手がそのまま表示するので、書き換えない
 - 出力先を作る: `mkdir -p .claude/verification` し、`.claude/verification/.gitignore` に `*` を書く（初回のみ）

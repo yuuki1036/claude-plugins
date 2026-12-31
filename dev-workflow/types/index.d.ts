@@ -33,14 +33,18 @@ export type GcView = {
 /** verify-band の帯の中身（hooks/verify-band.tsx） */
 export type VerifyBand = {
   /** `.claude/verification/<branch>.md`。無い・別ブランチなら null */
-  record: { result: string; head: string; env: string; at: string } | null
+  record: { result: string; scope: string; head: string; tree: string; env: string; at: string } | null
   /** 今のブランチから見た `.claude/.ui-verify-pending`（unverified / verified-local / verified-snap / other-branch）。無ければ '' */
   flag: string
-  /** 記録（無ければ印）の head の後にコミットが進んだか */
+  /** 変更に要る確認の範囲（scripts/verify-scope.sh の NEED）。none の回は帯の中身ごと null にする */
+  need: 'ui' | 'backend' | 'unknown'
+  /** 確認した内容（記録の tree）の後に、動作に関わる変更があるか。tree が無い・比べられない記録は unknown で、印と head から見る */
+  changedAfter: 'yes' | 'no' | 'unknown'
+  /** 記録（無ければ印）の head の後にコミットが進んだか。changedAfter が yes / no の回は見ずに false */
   isCommittedAfter: boolean
-  /** 印が確認済みになった後に UI ファイルを変えたか。記録のある回は、別のブランチから持ち込んだ未コミットの UI の変更も含む */
+  /** 印が確認済みになった後に UI ファイルを変えたか。記録があって changedAfter が unknown の回は、別のブランチから持ち込んだ未コミットの UI の変更も含む */
   isUiChangedAfter: boolean
-  /** ブランチ・記録・flag・後で画面の変更があるか のどれかが変わったら、隠した帯をまた出す */
+  /** 記録・印・後で変更があるか・範囲が足りているか のどれかが変わったら、隠した帯をまた出す。記録も印も無ければ '' */
   key: string
 }
 

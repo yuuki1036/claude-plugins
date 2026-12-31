@@ -1,5 +1,5 @@
 ---
-description: "Web UI の動作確認（実機 E2E）・スタイル調整・スクリーンショット取得を自動化する。verify は正常・準正常・異常系を実機ブラウザで通し合否と証跡を残す トリガー: 「動作確認」「UIチェック」「E2E」「スクリーンショット」「スタイル調整」「見た目確認」「レスポンシブ確認」「/ui-verify」「visual check」「screenshot」「UI verification」「responsive check」 引数: [verify|tune|snap] [target-url-or-path] [--screenshot=need|none] [--caller=<feature-dev|lightweight-flow>]"
+description: "Web UI の動作確認（実機 E2E）・画面を使わないバックエンドと DB の確認・スタイル調整・スクリーンショット取得を行う。verify は正常・準正常・異常系を実機ブラウザで通し合否と証跡を残す トリガー: 「動作確認」「UIチェック」「E2E」「スクリーンショット」「スタイル調整」「見た目確認」「レスポンシブ確認」「/ui-verify」「visual check」「screenshot」「UI verification」「responsive check」「バックエンドの動作確認」「API の動作確認」 引数: [verify|backend|tune|snap] [target-url-or-path] [--screenshot=need|none] [--caller=<feature-dev|lightweight-flow>]"
 allowed-tools:
   - Bash
   - Read
@@ -34,9 +34,9 @@ allowed-tools:
 
 **モードが `verify` で引数に `--caller=` もあるときは、SKILL.md を Read する前に下の「呼び出し元からの早期終了」を先に見る**（verify 以外のモードの `--caller` は SKILL.md の定義どおり無視し、早期終了しない）。それ以外は（早期終了しなかった回も）**まず `${CLAUDE_PLUGIN_ROOT}/skills/ui-verify/SKILL.md` を Read し、その手順に従う**（同名の command と skill は `Skill` tool で呼んでもこの本文が返り、SKILL.md には到達しない。`${CLAUDE_PLUGIN_ROOT}` が展開されていなければ `~/.claude/plugins/installed_plugins.json` の `dev-workflow@…` の `installPath` を使う — cache を `ls` して選ばない（辞書順で旧版を掴む）。記憶から手順を再現しない / GitHub issue #219）。**SKILL.md が持つのは、どのモードでも通る節と、Step 3 の各モードの見出しと Read の行だけで、モードごとの手順は `${CLAUDE_PLUGIN_ROOT}/skills/ui-verify/references/modes/<モード>.md` にある。Step 3 で呼ばれたモードの見出しに来たら、その下の Read の行のファイルを読んでから進む**（1 本のままだと Read 1 回で読み切れず、後ろの節を読まないまま進めうる / GitHub issue #447）。
 
-ui-verify スキルを使用して、Web UI の動作確認・スタイル調整・スクリーンショット取得を実行してください。
+ui-verify スキルを使用して、Web UI の動作確認・バックエンドの確認・スタイル調整・スクリーンショット取得を実行してください。
 
-引数が渡されていればそれも考慮してください（例: `verify`, `tune`, `snap`, 対象 URL やパス、`--screenshot=need|none`、呼び出し元のワークフローからの `--caller=<feature-dev|lightweight-flow>`。`--caller` は確認を省く意味を持たない — 他スキルの `--embed` と違う）。
+引数が渡されていればそれも考慮してください（例: `verify`, `backend`, `tune`, `snap`, 対象 URL やパス、`--screenshot=need|none`、呼び出し元のワークフローからの `--caller=<feature-dev|lightweight-flow>`。`--caller` は確認を省く意味を持たない — 他スキルの `--embed` と違う）。
 引数がなければユーザーに使用モードを確認してください。
 
 ## 接続方式（`chrome-profile-lock.sh` に渡す値）
