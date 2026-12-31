@@ -294,6 +294,7 @@ class WiringTest(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIn(word, rows["feature-dev の答え"])
         self.assertRegex(rows["ブランチの答え"], r"既定ブランチのままコミットするとき（`type` によらない）は.*改めて聞く", "ブランチの無いままコミットへ進む")
+        self.assertRegex(rows["ブランチの答え"], r"feature-dev を起動する回は、引数に「ブランチは未作成。")
         self.assertRegex(rows["feature-dev の答え"], r"移った先の軽量フローも feature-dev を勧め直さない")
         self.assertRegex(rows["feature-dev の答え"], r"「いいえ」の回は.*feature-dev は選ばない")
         self.assertRegex(rows["作った Issue ファイル"], r"`\{ISSUE-ID\}` は作った Issue の ID.*`none` / `fresh` なら `none` として扱う.*`WORK_STATE` を変えず")
@@ -311,6 +312,7 @@ class WiringTest(unittest.TestCase):
         back = section(ask, "**start の Phase F4 から呼ばれた回の「はい」**", "\n")
         self.assertIn("ここでは feature-dev を起動しない", back)
         self.assertIn("同じターンのまま start の Phase F5 へ進む", back)
+        self.assertRegex(ic, r"start に渡された ID と違う回は.*`none` / `fresh` は、作った ID で新しいブランチ名を作る.*`here` / `moved` は.*聞かずに 3 へ進む")
         self.assertNotIn("start には戻らない", ic)
         self.assertIn("feature-dev を指定し、feature-dev が有効な回）は", section(ic, "### Phase 8", "1. **dormant 判定**"))
 
@@ -322,7 +324,9 @@ class WiringTest(unittest.TestCase):
     def test_lightweight_flow_checks_the_branch_before_committing(self):
         """「スキップ」が /start の間ずっと有効なので、コミットの前に確かめないと既定ブランチへ入る."""
         step6 = section(read(LIGHTWEIGHT), "### Step 6", "### Step 7")
-        self.assertRegex(step6.split("- `DW=1`")[0], r"既定ブランチのままなら[^。]*改めて聞く")
+        self.assertRegex(step6.split("- `DW=1`")[0], r"detached HEAD・\s*既定ブランチのままなら[^。]*改めて聞く")
+        self.assertRegex(step6, r"「このチェックアウトで切る」を推奨にし、\s*worktree の選択肢は出さない", "未コミットの実装が元の checkout に残る")
+        self.assertRegex(step6, r"もう一度「スキップ」 → コミットせず、Step 7 にも進まない")
 
     def test_lightweight_flow_records_changes(self):
         lw = read(LIGHTWEIGHT)
