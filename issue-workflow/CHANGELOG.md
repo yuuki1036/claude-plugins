@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.25.2] - 2026-12-31
+
+### Fixed
+
+- `start` が参照する共有ファイルの一覧の変更に、SSoT pin を合わせた（GitHub issue #831）
+
 ## [1.25.1] - 2026-12-30
 
 ### Changed
