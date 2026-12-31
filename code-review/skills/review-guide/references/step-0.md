@@ -3,25 +3,21 @@
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 ### 0. 入力確定と diff 収集
 
-引数を解析する。**`--base <ref>` の値を `BASE_REF`、`--top N` の値を精読の上限 N（省略時 5）、`--walkthrough` の有無を `WALKTHROUGH`、`--hide-guide` の有無を `HIDE_GUIDE`（1 なら `WALKTHROUGH` も 1 にする）、残りの非オプション引数（PR 番号・URL・ブランチ名）を `PR_ARG` に入れる**。「1 件ずつ」のような進め方の指示は `PR_ARG` に入れず、下の `ONE_BY_ONE` で受ける。`--base` があれば base モード、無ければ PR モードに入る。N は 1〜5 に収める（範囲の外なら近い方の端に寄せ、数でなければ 5 に戻す。寄せたときはレポート冒頭に 1 行で書く）。
+引数を解析する。**`--base <ref>` の値を `BASE_REF`、`--top N` の値を精読の上限 N（省略時 5）、`--walkthrough` の有無を `WALKTHROUGH`、`--hide-guide` の有無を `HIDE_GUIDE`（1 なら `WALKTHROUGH` も 1 にする）、残りの非オプション引数（PR 番号・URL・ブランチ名）を `PR_ARG` に入れる**。「1 件ずつ」のような進め方の指示は `PR_ARG` に入れず、下の `ONE_BY_ONE` で受ける。説明の文も入れない（PR を指さない値を渡すと、下の `guide-target.sh` が止まる）。PR モードと base モードのどちらで進むかは、下の `guide-target.sh` の出力で決まる。N は 1〜5 に収める（範囲の外なら近い方の端に寄せ、数でなければ 5 に戻す。寄せたときはレポート冒頭に 1 行で書く）。
+
+対象は `guide-target.sh` が決める。両方あれば `--base` だけを渡し、`PR_ARG` も `--base` も無ければ引数を付けない（変数は Bash 呼び出し間で消えるので、値はそのまま書く）:
 
 ```bash
-# PR モード（既定）: PR_ARG（省略時は現ブランチの PR）を解決する。--base 指定時は PR モードに入らない
-if [ -z "$BASE_REF" ]; then
-  META=$(gh pr view ${PR_ARG:+"$PR_ARG"} --json number,title,url,headRefName,headRefOid,baseRefName,body 2>/dev/null) \
-    && PR_NUMBER=$(printf '%s' "$META" | jq -r '.number') || PR_NUMBER=""
-fi
-# base モード（--base 指定 / PR が特定できない）: base branch を決め、origin から取り直す。
-# 決め方は 引数 → このブランチを作ったときの reflog（統合ブランチから切ったなら統合ブランチ）→ default branch
-# （正本: scripts/lib/base-branch.sh / GitHub issue #274）。ローカルの base は早送りできるときだけ進める
-if [ -z "$PR_NUMBER" ]; then
-  BASE_OUT=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/lib/base-branch.sh" --refresh ${BASE_REF:+"$BASE_REF"})
-  printf '%s\n' "$BASE_OUT"
-  BASE_REF=$(printf '%s\n' "$BASE_OUT" | sed -n 's/^base_branch=//p')
-fi
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/guide-target.sh" [--pr '<PR_ARG>' | --base '<BASE_REF>']
 ```
 
-- `base-branch.sh` が `FATAL:` を出したら（PR も base も決まらない）、base branch を指定して呼び直すよう案内して終了する。呼び出し元のフローの途中なら、同じターンのまま呼び出し元の「review-guide が失敗した回」の手順へ進む（GitHub issue #715）
+- **0 以外で終わったら、解説を始めずに止まる**（GitHub issue #834）。stderr の `FATAL:` の理由をそのまま伝えて終了する。base モードで続けない・引数を外して呼び直さない・番号だけにして呼び直さない（頼まれた PR と違うコードを解説し、読み合わせでは今の作業ツリーに修正を入れてしまう）。終了コードで案内を分ける:
+  - 1（渡された PR を対象にできない）→ 理由に「そのリポジトリで開き直す」とあれば、そのリポジトリで開き直すよう案内する。それ以外は、番号・ブランチ名か `gh` の認証を確かめて呼び直すよう案内する
+  - 2（引数の誤り・base を決められない・一時ファイルを作れない）→ 理由が「base branch を決められない」なら、base branch を指定して呼び直すよう案内する。続けて「PR があるかも確かめられなかった」と出ていれば、先に `gh` の認証を確かめるよう案内する。`値が必要` と `未知の引数` は渡し方の誤りなので、頼まれた `PR_ARG` / `BASE_REF` の値で引数を直して 1 回だけ呼び直す
+- 止まるのが呼び出し元のフローの途中なら、理由を伝えたあと同じターンのまま呼び出し元の「review-guide が失敗した回」の手順へ進む（GitHub issue #715）
+- `mode=pr` なら PR モード。以降の `PR_NUMBER` は `pr_number=` の値、題と URL は `pr_title=` / `pr_url=` の値を使う。この出力を `META` と呼び、`pr_base=` が `baseRefName`、`pr_head_oid=` が `headRefOid` に当たる
+- `mode=base` なら base モード。以降の `BASE_REF` は `base_branch=` の値を使う
+- `pr_lookup_error=` の行が出たら（引数なしの回に `gh` か `jq` が失敗した）、base モードのまま続け、レポート冒頭に「今のブランチに PR があるかを確かめられなかった（<行の値>）」と 1 行で書く
 - 出力の `base_branch=` / `base_source=`（`arg` 引数指定 / `reflog` このブランチを作った起点 / `default` default branch へのフォールバック）/ `base_refresh=` は Step 5 のレポート冒頭の「base」行と読み順の記録にそのまま使う
 
 - **PR モード**（`PR_NUMBER` あり）: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-signals.sh" --pr "$PR_NUMBER"` で diff 収集とシグナル出力を得る

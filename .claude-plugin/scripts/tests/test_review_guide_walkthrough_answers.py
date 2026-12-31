@@ -341,13 +341,10 @@ class ClosingTest(unittest.TestCase):
         self.assertIn("merge-base が失敗する", bullet, "手元に PR head のコミットが無い回の扱いが無い")
         self.assertIn("`HEAD` で代えない", bullet, "式が失敗した回に手元の HEAD へ戻る余地が残っている")
         skill = flow_text(SKILL)
-        meta = next((l for l in skill.splitlines() if "gh pr view" in l and "--json" in l), None)
-        self.assertIsNotNone(meta, "Step 0 に META を取る行が無い")
-        fields = meta.split("--json", 1)[1].split()[0].split(",")
-        for field in ("baseRefName", "headRefOid"):
-            with self.subTest(field=field):
-                self.assertIn(field, fields, "式に埋める値を META が取っていない")
         step0 = between(skill, "### 0. 入力確定と diff 収集", "### 1. PR コンテキスト")
+        # 値を実際に出すかは test_code_review_guide_target.py が見る
+        self.assertIn("`pr_base=` が `baseRefName`、`pr_head_oid=` が `headRefOid` に当たる", step0,
+                      "式に埋める値を、対象を決めるスクリプトの出力のどの行から取るかが分からない")
         self.assertIn("`baseRefName` と `headRefOid` の実値を控えている", step0,
                       "Step 7 まで値が残らない（シェル変数は Bash 呼び出し間で消える）")
 
