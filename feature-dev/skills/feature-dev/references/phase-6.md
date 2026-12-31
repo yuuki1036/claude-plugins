@@ -3,6 +3,8 @@
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
 <!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @c4991b8f -->
+<!-- 正本依存（SSoT pin）。Phase 6 Step 4 の 6. の直す範囲・聞く指摘・見送ってよい理由は、self-review の Step 7（`skills/self-review/references/step-7.md`）「7.」を要約したもの。正本が変わったら Step 4 の 6. を確認して pin を打ち直す -->
+<!-- SSOT: code-review/skills/self-review/references/step-7.md#7 @2efdfdb1 -->
 ## Phase 6: Quality Review
 
 **Goal**: `code-review:self-review` skill に委譲して品質ゲートを通し、致命指摘を Generator-Verifier ループで自動 fix する。ループの対象外の指摘は Step 4 でまとめて直す
@@ -101,11 +103,12 @@ self-review の出力を severity × confidence で auto-fix トリガーに変�
    - self-review が失敗: warning を提示し、ユーザー判断（リトライ / skip / abandon）
 5. ユーザー判断に従って対応する（abandon なら 6. へ進まずに終える）。直すと決めた指摘は、Phase 6.9 で前回の対象として渡すので、FINDINGS_JSON の形（`{"findings": [...]}`。self-review の出力の該当行をそのまま）で控える
 6. **ループの対象外の指摘をまとめて直す**（GitHub issue #658）: 1. で列挙した指摘のうち、Step 3 の表でループに入れない行（`CRITICAL && confidence < 90`・`MAJOR`・`MINOR`）を、聞かずに全部直す。self-review を直接起動した回の Step 7 と同じ扱いにする（GitHub issue #589）。self-review が失敗した回は直すものが無いので、何もせずに Phase 6.7 へ進む
-   - **直さないもの**: 付録（閾値未満の記録など、件数に入らないもの）・`## コメント推敲提案`（Phase 6.7 が適用する）・`[persisting]` / `[deferred]` の行（`[deferred・regression の候補]` を含む）と、4. でユーザーに提示した指摘（4. と 5. のユーザー判断に任せる）
+   - **直さないもの**: 付録（閾値未満の記録など、件数に入らないもの）・`## コメント推敲提案`（Phase 6.7 が適用する）・`[persisting]` / `[deferred]` の行（`[deferred・regression の候補]` を含む）と、4. でユーザーに提示した指摘（4. と 5. のユーザー判断に任せる）・Phase 3 での利用者の回答に反する指摘（見送り、理由に「利用者の回答」と書く）。利用者が `spec=<path>` で渡した spec（epic.md など、同じ story のほかのファイルも）の書き換えを求める指摘は、ほかを直し終えた後に 1 問ずつ聞き、選ばれた直し方だけを入れる
    - **直す前に事実を確かめる**: 修正が依拠する事実の主張（外部仕様・既定値・他のファイルの挙動など）は、一次ソースで確かめてから直す。覆った指摘は直さず、典拠（file:line か資料の節）を添えて見送る
-   - **聞くのは直し方が 1 つに決まらない指摘だけ**: 次の 3 つがそろう指摘は、ほかを直し終えた後で `AskUserQuestion` で 1 問ずつ聞く（Recommended は付けない）。直し方の候補が 2 つ以上ある / どれを選ぶかで挙動か契約（引数・出力の形・ファイルの置き場所など）が変わる / diff・spec・Issue・ADR・既存のコードのどれからも選べない。回答が無いまま自動で続行した回は直さずに見送る
+   - **ほかに聞くのは、直し方が 1 つに決まらない指摘だけ**: 次の 3 つがそろう指摘は、ほかを直し終えた後で `AskUserQuestion` で 1 問ずつ聞く（Recommended は付けない）。直し方の候補が 2 つ以上ある / どれを選ぶかで挙動か契約（引数・出力の形・ファイルの置き場所など）が変わる / diff・spec・Issue・ADR・既存のコードのどれからも選べない。回答が無いまま自動で続行した回は直さずに見送る
    - md ファイルへの指摘もコードと同じに直す。ファイルごとにまとめて直す
-   - 直した指摘も 5. と同じ FINDINGS_JSON に足す（Phase 6.9 で前回の対象として渡す）。ここで入れた修正は self-review を通らないので、Phase 6.9 が 0. の記録との差として拾う
-   - 直し終えたら、次の 1 行を出す（Phase 7 の申し送りでも使う）: `一括修正: N 件（CRITICAL a / MAJOR b / MINOR c）・見送り M 件`。見送った指摘は fingerprint と理由（典拠・ユーザーの回答・回答なし）を続けて並べる。対象が 0 件なら `一括修正: 対象なし`
+   - **一部だけ直した指摘は、直した件数に入れない**: 1 つの指摘が複数の箇所や問題を挙げていて、その中に見送ったものがあれば「一部だけ直した」と数える。見送ってよい理由は、指摘を丸ごと見送るときと同じ（事実が覆った・Phase 3 か 6. での利用者の回答・回答なし）で、理由の無い残りは直す
+   - 直した指摘（一部だけ直したものを含む）も 5. と同じ FINDINGS_JSON に足す（Phase 6.9 で前回の対象として渡す）。ここで入れた修正は self-review を通らないので、Phase 6.9 が 0. の記録との差として拾う
+   - 直し終えたら、次の 1 行を出す（Phase 7 の申し送りでも使う）: `一括修正: N 件（CRITICAL a / MAJOR b / MINOR c）・一部だけ L 件・見送り M 件`。一部だけ直した指摘は fingerprint・直した所・残した所と理由を、見送った指摘は fingerprint と理由（典拠・ユーザーの回答・回答なし）を続けて並べる。元が CRITICAL の指摘を先に置き、severity を添える。対象が 0 件なら `一括修正: 対象なし`
 
 **次は Phase 6.7**（SKILL.md に戻り、その見出しの入口の条件を見る）

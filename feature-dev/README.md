@@ -65,7 +65,7 @@
 | 6 | Quality Review | code-review:self-review に委譲 + 致命指摘を自動 fix |
 | 7 | Summary | 申し送り + 読み合わせ（review-guide）+ 読み合わせの修正の self-review + イベント発行 |
 
-> Phase 1.3 / 1.4 / 1.6 / 4.5 は連携先プラグイン（または外部 CLI）が無ければ完全に skip される dormant な連携。後方互換を壊さない。
+> Phase 1.3 / 1.4 / 1.6 / 4.5 は連携先プラグイン（または外部 CLI）が無ければ完全に skip される dormant な連携（利用者が `spec=<path>` で渡した spec は、bdd-spec が無くても使う）。後方互換を壊さない。
 
 ### Phase 1: Discovery
 
@@ -73,11 +73,11 @@
 
 ### Phase 1.3: BDD Spec Creation（bdd-spec 連携 / dormant）
 
-`bdd-spec` プラグインが有効な場合のみ、Phase 1 直後に BDD `spec.md`（Feature / Scenario / Examples / 同値分割表）を生成し、Phase 4 architect の **authoritative requirements** として使う。`bdd-spec:create-spec` を非対話 API（`role` / `want` / `why` / `shortPath`）で呼ぶ。未導入・無効時は skip し、既存の Issue 解釈フローに fallback する。
+`bdd-spec` プラグインが有効な場合のみ、Phase 1 直後に BDD `spec.md`（Feature / Scenario / Examples / 同値分割表）を生成し、Phase 4 architect の **authoritative requirements** として使う。`bdd-spec:create-spec` を非対話 API（`role` / `want` / `why` / `shortPath`）で呼ぶ。未導入・無効時は生成せず、既存の Issue 解釈フローに fallback する。利用者が `spec=<path>` を渡した回は、有効・無効によらず生成せずにそれを使う。
 
 ### Phase 1.4: BDD Spec Evaluation（bdd-spec 連携 / dormant）
 
-Phase 1.3 で spec を生成したときだけ、`bdd-spec:evaluate-spec` に `spec=<path>` + `--embed` で品質ゲートを委譲する（5 観点の静的レビュー）。Phase 1.3 が skip された（bdd-spec 未導入・無効 / spec 未生成）場合は Phase 1.5 へ進む。
+Phase 1.3 で spec を生成したか、利用者が `spec=<path>` で渡したときに、`bdd-spec:evaluate-spec` に `spec=<path>` + `--embed` で品質ゲートを委譲する（5 観点の静的レビュー）。重大な指摘が出たら、この回に生成した spec は聞かずに直して 1 回だけ再評価する。利用者が渡した spec は書き換えない。残った指摘は Phase 3 で利用者に聞き、その後も spec に残るものは Phase 4 の architect に渡す。spec が無い回は Phase 1.5 へ進む。bdd-spec が無効で評価できない回は、その旨を伝えて進む。
 
 ### Phase 1.5: Issue Context Detection（issue-workflow 連携）
 
@@ -113,13 +113,13 @@ Phase 1.7 が指定した N 体の `code-explorer` agent を並列起動する�
 4. `AskUserQuestion` で 1 問ずつ確認。各問いに推奨案を先頭に `(Recommended)` 付きで提示
 5. 確定した前提 + ユーザー決定 + 引き継いだ決定の前提確認結果を design contract として集約
 
-候補には常に前提確認の 4 分岐（設計システムとの対応 / 引き継いだ決定の前提が今も成り立つか / 必読 doc との衝突 / ユーザーの説明とコードの食い違い）を含める。前提の崩れや衝突は自己解決せずユーザーに聞く。自分で解決してよいのは事実と、明示的な決定記録が直接答えている決定だけで、コードの前例は推奨の根拠にとどめる。
+候補には常に前提確認（設計システムとの対応 / 引き継いだ決定の前提が今も成り立つか / 必読 doc との衝突 / ユーザーの説明とコードの食い違い / 既存 ADR との矛盾 / 用語の別名）を含める。前提の崩れや衝突は自己解決せずユーザーに聞く。自分で解決してよいのは事実と、明示的な決定記録が直接答えている決定だけで、コードの前例は推奨の根拠にとどめる。Phase 1.4 で spec に残った重大な指摘も候補に入れ、自己解決せずに聞く。
 
 残り 1-2 問で方向が明らかな場合は 1 回の質問にまとめる（過剰質問の抑制）。
 
 ### Phase 4: Architecture Design
 
-Phase 1.7 が指定した N 体の `code-architect` agent を並列起動する。各 agent は focus（minimal-changes / clean-architecture / pragmatic-balance / migration-strategy / delta-proposal）を受け取る。Phase 1.3 の `BDD_SPEC_PATH` があれば各 architect に注入し、spec を真実として読ませる。Phase 2 がこの run で探索結果を書いた回はそのパスを `Exploration results:` として渡す（explorer 0 体の回は渡さない）。architect には最初にこれを読ませ、載っていない範囲だけを追加で探させる。Phase 1.8 の `REQUIRED_DOCS` があれば全件を渡し、設計前に読ませる。Phase 1.6 の `VAULT_KNOWLEDGE` があれば advisory として注入する。外部ライブラリの利用が含まれる回は、起動の前にメインコンテキストが context7 で最新の仕様をまとめて引き、要点を渡す（architect は自分では引けない。context7 が無ければ飛ばす）。
+Phase 1.7 が指定した N 体の `code-architect` agent を並列起動する。各 agent は focus（minimal-changes / clean-architecture / pragmatic-balance / migration-strategy / delta-proposal）を受け取る。Phase 1.3 の `BDD_SPEC_PATH` があれば各 architect に注入し、spec を真実として読ませる。Phase 3 の後も spec に残った重大な指摘は、推測で埋めさせないように別のブロックで渡す。Phase 2 がこの run で探索結果を書いた回はそのパスを `Exploration results:` として渡す（explorer 0 体の回は渡さない）。architect には最初にこれを読ませ、載っていない範囲だけを追加で探させる。Phase 1.8 の `REQUIRED_DOCS` があれば全件を渡し、設計前に読ませる。Phase 1.6 の `VAULT_KNOWLEDGE` があれば advisory として注入する。外部ライブラリの利用が含まれる回は、起動の前にメインコンテキストが context7 で最新の仕様をまとめて引き、要点を渡す（architect は自分では引けない。context7 が無ければ飛ばす）。
 
 全案をレビューして推奨案を形成し、各案のトレードオフ比較 + 推奨理由をユーザーに提示し、どの案で進めるかを聞く。全 architect 失敗時は `minimal-changes` focus で単体起動して fallback する。
 
@@ -158,7 +158,7 @@ tsc / lint / build では検知できない runtime 初期化バグ（DB client 
 - Step 1: 実装 diff を記録する。レビューの構成は選ばない（組み込みを包む agent が必須で、仕様整合・コメント整合・規約整合・コメント推敲・Markdown 推敲は条件を満たしたときだけ。Markdown 推敲は `--embed` では起動しない。self-review が決める）
 - Step 2: `Skill code-review:self-review --embed` を 1 回呼ぶ（`--embed` で self-review 終端の Step 7（指摘の修正と報告）を skip）。`--focus` は付けない — 組み込みには効かず、付けると `--focus` に含めなかった仕様整合・コメント整合・規約整合・コメント推敲が外れる（GitHub issue #283・#691・#701）。BDD spec があれば `--spec=<path>` で照合元として渡す（Issue context / session-context は self-review が自分で読む）。`--focus` はどこでも付けない（再レビューは `--since` / `--prior-findings` で範囲を絞る / GitHub issue #313）。出力は構造化 findings JSON ブロックを優先パース、無ければ markdown フォールバック（dual format）
 - Step 3: Generator-Verifier ループ。`BLOCKER`（any confidence）/ `CRITICAL && confidence ≥ 90` を auto-fix 対象とし、effort 別 max_iterations で fix → 再 review を反復。判断は `scripts/gv-loop.py` が持つ: 2 回目以降はループの起点からの差分（delta）の近くの対象だけで続け、delta の外の対象（行番号の無い対象は初回から）は `deferred` に回して回をまたいで残す。再レビューには直前の修正の前の tree（`--since`）と全回の対象（`--prior-findings`）を渡し、self-review が delta を主に見る（GitHub issue #313）。regression 検知（同一 fingerprint）/ budget で終了し、組み込みのレビューが失敗した回（FINDINGS_JSON の `missing_coverage` に `builtin-review`）は対象 0 件でも成功と読まずに `builtin-failed` で止める（GitHub issue #691）。2 回目以降で上限の回は続けるかを聞く（GitHub issue #310）
-- Step 4: 初回と各回の再レビューのレポートを合わせて集約し、`[auto-fixed]` / `[persisting]` / `[deferred]` タグと範囲外の変更の場所つきで提示する。persisting / deferred はユーザー判断に任せる。ループに入れなかった指摘（`CRITICAL && confidence < 90`・`MAJOR`・`MINOR`）は、self-review を直接起動した回の Step 7 と同じく聞かずにまとめて直し、直した件数を出す。行番号の無い deferred はファイル・観点ごとにまとめ、前の回に直した対象とファイル・観点が同じもの（直す前から同じ要旨で deferred に出ていた指摘は除く）は `[deferred・regression の候補]` として直した対象と並べる（止めはしない / GitHub issue #708）。付録とコメント推敲提案は直さない。この修正は Phase 6.9 で確かめる（`low` effort では self-review を回し直さない / GitHub issue #658）
+- Step 4: 初回と各回の再レビューのレポートを合わせて集約し、`[auto-fixed]` / `[persisting]` / `[deferred]` タグと範囲外の変更の場所つきで提示する。persisting / deferred はユーザー判断に任せる。ループに入れなかった指摘（`CRITICAL && confidence < 90`・`MAJOR`・`MINOR`）は、self-review を直接起動した回の Step 7 と同じく聞かずにまとめて直す。直した件数・一部だけ直した件数・見送った件数を、残した所と理由を添えて出す。行番号の無い deferred はファイル・観点ごとにまとめる。前の回に直した対象とファイル・観点が同じもの（直す前から同じ要旨で deferred に出ていた指摘は除く）は `[deferred・regression の候補]` として直した対象と並べる（止めはしない / GitHub issue #708）。付録とコメント推敲提案は直さない。Phase 3 の回答に反する指摘は見送り、渡された spec の書き換えは聞いてから直す。この修正は Phase 6.9 で確かめる（`low` effort では self-review を回し直さない / GitHub issue #658）
 
 ### Phase 6.9: レビュー後の変更の確認
 
@@ -192,7 +192,7 @@ code-review が無効・呼び出しの失敗のときは、従来のサマリ�
 
 ### `code-architect`（model: opus / effort: high）
 
-既存パターンを分析し、実装 blueprint を設計する。Phase 4 で起動される。Phase 4 と Phase 5 の `delta-proposal` は、起動ごとに、実行時 effort と連動した `effort` を渡す（対応表は `skills/feature-dev/references/phase-4.md` の Effort per spawn）。BDD Spec Injection / Issue Context Injection / Vault Knowledge Injection / Library Docs Injection / Hook-First Rule Placement の各セクションを持つ。出力は発見したパターン、アーキテクチャ決定と根拠、コンポーネント設計、実装マップ、データフロー、build sequence、critical details、Runtime Smoke Test Targets（Phase 5.5 が叩く URL / route）。
+既存パターンを分析し、実装 blueprint を設計する。Phase 4 で起動される。Phase 4 と Phase 5 の `delta-proposal` は、起動ごとに、実行時 effort と連動した `effort` を渡す（対応表は `skills/feature-dev/references/phase-4.md` の Effort per spawn）。Issue Context Injection / BDD Spec Injection / Exploration Results Injection / Required Docs Injection / Vault Knowledge Injection / Library Docs Injection / Hook-First Rule Placement の各セクションを持つ。出力は発見したパターン、アーキテクチャ決定と根拠、コンポーネント設計、実装マップ、データフロー、build sequence、critical details、Test Seams（テストを置く公開の境界）、Runtime Smoke Test Targets（Phase 5.5 が叩く URL / route）。
 
 > v2.0.0 で `code-reviewer` agent は削除。Phase 6 のレビューは `code-review:self-review` skill に委譲され、品質基準が一本化された。詳細は code-review プラグインの README 参照。
 
@@ -235,7 +235,7 @@ code-review が無効・呼び出しの失敗のときは、従来のサマリ�
 連携プラグイン（いずれも optional。`_requirements` 参照）:
 
 - `code-review`（Phase 6 委譲先。未導入・無効時は Phase 6 が fail-fast）
-- `bdd-spec`（Phase 1.3 入力契約。未導入・無効時は skip）
+- `bdd-spec`（Phase 1.3 入力契約。未導入・無効時は spec の生成と評価を skip し、`spec=<path>` で渡した spec は評価せずに使う）
 - `design-doc`（Phase 4.5 export 先。未導入・無効時は skip）
 
 連携 MCP サーバー（optional）:

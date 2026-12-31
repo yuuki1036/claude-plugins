@@ -18,7 +18,6 @@ Identify:
 - **Architect focuses**: always include `minimal-changes`; add `clean-architecture` / `pragmatic-balance` / `migration-strategy` per the guide
 
 Consider these signals:
-- `package.json` major dependencies (React/Next.js → vercel-best-practices for architects)
 - CLAUDE.md presence
 - Issue context content (if Phase 1.5 detected one)
 
@@ -42,7 +41,6 @@ Present the table in the format defined in `triage-guide.md` Section 7. Example:
 - 種別: extension
 - リスク因子: [auth]
 - Issue context: partial
-- React/Next.js: yes
 
 ### エージェント構成
 

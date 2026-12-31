@@ -2,7 +2,7 @@
 
 feature-dev の Phase 1.3 / 1.4 / 1.6 / 4.5 は、対応する optional plugin（または外部 CLI）が利用可能なときだけ通る handoff branch。各 phase の手順（`skills/feature-dev/references/phase-<番号>.md`）はそれぞれ「検出 → 該当すれば本ファイルの該当節を読んで従う / 非該当なら skip」に留め、詳細手順をここに置く（大半のセッションでは読まれない dormant branch なので、progressive disclosure で本文から分離している）。
 
-本文が検出に使う変数（`BDD_SPEC_AVAILABLE` / `VAULT_VIA` / `DESIGN_DOC`）と、後続 Phase が消費する出力変数（`BDD_SPEC_PATH` / `VAULT_KNOWLEDGE` / `DESIGN_DOC_PATH`）は本文側に定義がある。ここではそれらがセット済み・該当プラグインが利用可能である前提で手順を書く。
+本文が検出に使う変数（`BDD_SPEC_AVAILABLE` / `VAULT_VIA` / `DESIGN_DOC`）と、後続 Phase が消費する出力変数（`BDD_SPEC_PATH` / `BDD_SPEC_FINDINGS` / `VAULT_KNOWLEDGE` / `DESIGN_DOC_PATH`）は本文側に定義がある。ここではそれらがセット済み・該当プラグインが利用可能である前提で手順を書く。
 
 ---
 
@@ -10,13 +10,13 @@ feature-dev の Phase 1.3 / 1.4 / 1.6 / 4.5 は、対応する optional plugin�
 
 **Goal**: If `bdd-spec` plugin is installed, create a BDD `spec.md` (Feature / Scenario / Examples) as the authoritative requirements for downstream phases, then pass its path forward.
 
-**Why this phase exists**: 「曖昧な Issue から実装が暴走する」失敗パターンを構造的に潰すため、Phase 4 architect が **spec.md を真実として読む** 構造に切り替える。bdd-spec 未インストール時は何もしない（後方互換）。
+**Why this phase exists**: 「曖昧な Issue から実装が暴走する」失敗パターンを防ぐため、Phase 4 architect が **spec.md を真実として読む** 構造に切り替える。bdd-spec 未インストール時は生成しない（後方互換。利用者が渡した spec は使う）。
 
 ### Step 2: Check existing spec
 
 ユーザーが既に spec.md を持っている場合は再生成しない:
 
-1. 初期リクエストに `spec=<path>` が含まれていればそれを採用（Phase 4 へそのまま渡す）
+1. 初期リクエストに `spec=<path>` が含まれていれば、生成せずにそれを `BDD_SPEC_PATH` に採用し、Phase 1.4 へ進む
 2. 無ければ次の Step で自動判定する
 
 ### Step 3: Auto-decide whether to generate（利用者には聞かない）
@@ -60,13 +60,13 @@ Step 3 で「生成」と判定したときだけ `Skill` tool で `bdd-spec:cre
 
 ## Phase 1.4: BDD Spec Evaluation (bdd-spec:evaluate-spec)
 
-**Goal**: Phase 1.3 で spec.md を生成した場合、それを architect の入力にする前に品質ゲートを通す。網羅性（同値分割表 ⇔ Scenario）・トレーサビリティ（epic AC ⇔ Scenario）の穴を実装着手前に潰す。
+**Goal**: `BDD_SPEC_PATH` の spec.md（Phase 1.3 で生成したものか、利用者が `spec=<path>` で渡したもの）を architect の入力にする前に品質ゲートを通す。網羅性（同値分割表 ⇔ Scenario）・トレーサビリティ（epic AC ⇔ Scenario）の穴を実装着手前に潰す。
 
-**Why this phase exists**: 生成直後の spec は「もっともらしいが穴がある」状態になりやすい（AC に対応する Scenario 欠落・同値クラスの未カバー）。穴のある spec を真実として Phase 4 architect に渡すと、その穴が実装に伝播する。安いオラクル（機械的なリンク・表セル検証）を実装の前に挟む（外部オラクルで実装の前に落とす）。bdd-spec 未インストール、または Phase 1.3 を skip した場合は何もしない（後方互換）。
+**Why this phase exists**: 生成直後の spec は「もっともらしいが穴がある」状態になりやすい（AC に対応する Scenario 欠落・同値クラスの未カバー）。穴のある spec を真実として Phase 4 architect に渡すと、その穴が実装に伝播する。安いオラクル（機械的なリンク・表セル検証）を実装の前に挟む（外部オラクルで実装の前に落とす）。`BDD_SPEC_PATH` が空なら何もしない（後方互換）。
 
 ### Step 1: Applicability check
 
-- Phase 1.3 で `BDD_SPEC_PATH` が空（spec 未生成 / bdd-spec 未インストール / ユーザーが skip） → **Phase 1.4 を skip して Phase 1.5 へ**
+- Phase 1.3 で `BDD_SPEC_PATH` が空（`spec=<path>` が無く、生成もしなかった） → **Phase 1.4 を skip して Phase 1.5 へ**
 - `BDD_SPEC_PATH` がセットされている → 次の Step へ
 
 ### Step 2: Invoke bdd-spec:evaluate-spec (embed)
@@ -78,13 +78,20 @@ Step 3 で「生成」と判定したときだけ `Skill` tool で `bdd-spec:cre
 
 ### Step 3: Gate on findings
 
-- 🔴 critical（未カバー AC・リンク切れ・構文破綻）が 1 件以上 → **聞かずに** spec.md を直す（未カバー AC に Scenario を足す・リンク切れを直す・構文を直す）。直したら `bdd-spec:evaluate-spec --embed` を **1 回だけ**再実行する。まだ 🔴 が残っても止めずに Phase 1.5 へ進み、残った件数と内容を Phase 7 のサマリに「BDD spec の未解消指摘」として出す。spec の穴は architect が読む前に埋めるのが安いため、修正を既定にする
+- 🔴 critical（未カバー AC・リンク切れ・構文破綻）が 1 件以上 → spec.md を誰が作ったかで分ける。どちらもここでは利用者に聞かず、止めずに Phase 1.5 へ進む:
+  - **この回の Phase 1.3 で生成した spec** → 聞かずに spec.md を直す（未カバー AC に Scenario を足す・リンク切れを直す・構文を直す）。直したら `bdd-spec:evaluate-spec --embed` を **1 回だけ**再実行し、まだ残った 🔴 を `BDD_SPEC_FINDINGS` に入れる。spec の穴は architect が読む前に埋めるのが安いため、修正を既定にする
+  - **利用者が `spec=<path>` で渡した spec** → **書き換えない**（epic.md など、同じ story のほかのファイルも）。再評価もせず、🔴 を全件 `BDD_SPEC_FINDINGS` に入れる。穴の埋め方は要件の決定なので、Phase 3 で利用者が決める
 - 🟡 major 以下のみ → レポートを情報として提示し、そのまま Phase 1.5 へ進む（ブロックしない）
 - 指摘 0 件 → 「spec は契約として妥当」と一言添えて Phase 1.5 へ
 
 ### Step 4: Fallback handling
 
-- bdd-spec:evaluate-spec が失敗（version 不整合・内部エラー）→ warning を出して fallback。評価をスキップして Phase 1.5 へ継続する（評価は best-effort。設計フロー自体はブロックしない）
+- bdd-spec:evaluate-spec が失敗（version 不整合・内部エラー）→ warning を出して fallback。評価をスキップして Phase 1.5 へ継続する。生成した spec を直した後の再評価だけが失敗した回は、1 回目の 🔴 を「直したが再評価できていない」と添えて `BDD_SPEC_FINDINGS` に入れる（評価は best-effort。設計フロー自体はブロックしない）
+
+### Output
+
+- `BDD_SPEC_FINDINGS=<残った 🔴 の一覧>`（各件に、位置・内容・evaluate-spec の修正案）または `""`（🔴 なし / 直しきった / 1 回目から評価できなかった）
+- 利用者に伝えるのは Phase 3（grill で 1 件ずつ聞く）。その後も spec に残るものを Phase 4 の architect に渡し、Phase 7 の申し送りに出す
 
 ---
 
@@ -153,7 +160,7 @@ kvault recall --queries "<クエリ1>" "<クエリ2>" --top 5 --purpose design 2
      1. label: "永続化する (Recommended)" / description: "採用案 + 代替案比較を .claude/designs/ に export（後続開発の参照元・実装後の as-built 記録になる）"
      2. label: "skip" / description: "doc 化せず実装に進む（architect 出力はセッション限り）"
 2. 「永続化する」選択時、`Skill` tool で `design-doc:design-doc` を **export 非対話 API**（design-doc の export API 安定保証セクション参照）で呼ぶ:
-   - `mode=export` / `title=<feature の要約タイトル>` / `content=<採用案 blueprint + 全 architect 案のトレードオフ比較 + Phase 3 grill で確定した前提>`
+   - `mode=export` / `title=<feature の要約タイトル>` / `content=<採用案 blueprint + 全 architect 案のトレードオフ比較 + Phase 3 grill で確定した前提 + 残った BDD_SPEC_FINDINGS（挙動が決まった回答は決定として、残りは未決事項として）>`
    - `spec=<BDD_SPEC_PATH>`（Phase 1.3 で設定済みなら）/ `issue=<Issue ファイルパス>`（Phase 1.5 で検出済みなら）
    - 引数が全て埋まっていれば design-doc 側は AskUserQuestion を発火しない（非対話実行）
 3. 生成された doc パスを `DESIGN_DOC_PATH` として保持し、Phase 7 のサマリに含める
