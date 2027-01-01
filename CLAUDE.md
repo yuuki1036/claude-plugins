@@ -104,6 +104,7 @@ pip install jsonschema pyyaml
 
 - プラグインを作る・変えたら `/quality-check` で全プラグインの品質を検証する（LLM の判定が要る項目はここにだけある）
 - 機械の検査は、プラグイン関連のファイルを変えたターンの終わりに Stop hook（`auto-quality-check.sh`。`machine-layer.sh --no-tests` を呼ぶ）が回し、検出を通知する（ブロックはしない）。中身は `validate-ssot.sh`・`validate_plugin_quality.py`（検査項目の正本は冒頭 docstring）・`claude plugin validate`。Claude に注入するのは、まだ伝えていない検出を最初に出すときだけ（直らない検出を毎回注入するとターンが終わらなくなる。2026-10-08 に 15 回以上ループした）
+- レビューの見逃しを受けて code-review の手順・係・検査を直したら、`.claude-plugin/review-misses.json`（台帳）に行を足す。受け持つ決まりの文かテストが消えると `validate_plugin_quality.py` が止める。行の書き方は `check_review_misses` の docstring
 - スキルの description・トリガーフレーズを変えたら `evals/runner.py` で回帰を確かめる。evals の回し方は `.claude/rules/evals.md`
 
 ## ブランチ運用
