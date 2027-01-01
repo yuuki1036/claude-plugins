@@ -215,6 +215,10 @@
       "guard": "none",
       "why": "mod（hooks/hub-watch.tsx）のタイマーが呼ぶ。hub でないセッションでは何も書かない"
     },
+    "check-notice": {
+      "by": "hub",
+      "guard": "require_hub"
+    },
     "sort-note": {
       "by": "hook",
       "guard": "none",
