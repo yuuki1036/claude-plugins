@@ -57,6 +57,31 @@ def _write(root: Path, rel: str, body: str) -> Path:
     return path
 
 
+class IterUnfencedLinesTest(unittest.TestCase):
+    """フェンスの外の行の取り出し（`_iter_unfenced_lines`）."""
+
+    def _indexes(self, *lines: str) -> list[int]:
+        return [i for i, _ in v._iter_unfenced_lines(list(lines))]
+
+    def test_inline_code_at_line_start_does_not_open_a_fence(self):
+        for inline in (
+            "```x``` は行内コード",
+            "``` `<file>.md ## <見出し>` ``` 形式の参照",
+            "  ```x```",
+            "````x```` は行内コード",
+        ):
+            with self.subTest(inline=inline):
+                self.assertEqual(self._indexes("前", inline, "後ろ"), [0, 1, 2])
+
+    def test_real_fence_after_inline_code_is_still_tracked(self):
+        self.assertEqual(
+            self._indexes("```x``` は行内コード", "```bash", "# 中", "```", "後ろ"), [0, 4]
+        )
+
+    def test_tilde_fence_with_backtick_in_info_string_still_opens(self):
+        self.assertEqual(self._indexes("~~~ `x`", "# 中", "~~~", "後ろ"), [3])
+
+
 class SliceSectionTest(unittest.TestCase):
     """節の切り出し（`_slice_section`）."""
 
