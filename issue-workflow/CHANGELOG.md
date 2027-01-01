@@ -2,6 +2,22 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.26.0] - 2027-01-01
+
+### Added
+
+- 軽量フローの読み合わせで読み順ガイドを表示するか（`show_guide`）を、マシンごとの設定ファイル `~/.config/yuuki1036-claude-plugins/defaults.json` でも決められるようにした。リポジトリの設定があれば、そちらを優先する。どちらにも無ければ、これまでどおり聞く（GitHub issue #853）
+
+### Changed
+
+- 表示するかを設定で決めた回に、従った設定ファイルのパスを示すようにした（GitHub issue #853）
+
+### Fixed
+
+- BOM 付きの UTF-8 で保存した設定ファイルの `show_guide` を読めるようにした（GitHub issue #853）
+- 環境変数 `GIT_DIR` がある環境で、worktree からメインのチェックアウトの `show_guide` を読めなかったのを直した（GitHub issue #853）
+- 環境変数 `GIT_DIR` がある環境で、サブディレクトリから読むと、作業ツリーの `show_guide` を読めなかったのを直した（GitHub issue #853）
+
 ## [1.25.6] - 2027-01-01
 
 ### Fixed

@@ -80,6 +80,8 @@ REPRESENTATIVES = {
         "test_code_review_mutation_tool.RealToolContractTest.test_no_target_lines_is_unmeasured_and_exits_zero",
     "hook_harness.py":
         "test_dev_workflow_hooks.OnCommitTest.test_publishes_commit_created",
+    "test_dev_workflow_hooks.py":
+        "test_dev_workflow_hooks.PrCreateCheckTest.test_worktree_of_a_submodule_reads_its_checkout_before_the_machine",
     "test_feature_dev_session_context.py":
         "test_feature_dev_session_context.SessionContextTest.test_updates_only_the_mode_and_keeps_the_issue_and_body",
     "test_dev_workflow_scripts.py":

@@ -159,9 +159,9 @@ Step 2 から戻った回は、この Step を通らず Step 4 から Step 6 へ
 
 - `CR=1`: Step 4 の self-review の修正（self-review の Step 7）まで済んでから、ガイドを表示するかを決める。利用者がこの会話で
   指示していれば、聞かずにそれに従う。指示が無ければ `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/guide-display.py"`
-  （リポジトリの設定 `.claude/review-guide.json` の `show_guide` を読む）の出力で分岐する:
-  - `show` → 聞かずに「表示する」で進み、「ガイド表示: 表示する（`.claude/review-guide.json` の設定）」と 1 行出す
-  - `hide` → 聞かずに「表示しない」で進み、「ガイド表示: 表示しない（`.claude/review-guide.json` の設定）」と 1 行出す
+  （`show_guide` を、リポジトリの設定 `.claude/review-guide.json`、マシンの設定 `~/.config/yuuki1036-claude-plugins/defaults.json` の順に読む。2 行目は従ったファイルのパス）の 1 行目で分岐する:
+  - `show` → 聞かずに「表示する」で進み、「ガイド表示: 表示する（`<2 行目のパス>` の設定）」と 1 行出す
+  - `hide` → 聞かずに「表示しない」で進み、「ガイド表示: 表示しない（`<2 行目のパス>` の設定）」と 1 行出す
   - `unset` → 下の質問で聞く
   - `error` → 設定を読めなかったことと理由（stderr）を 1 行で伝えてから、下の質問で聞く
   - 何も出ない → スクリプトを起動できていないので、`${CLAUDE_PLUGIN_ROOT}` を実パス（この文書を Read したパスの、プラグインのルート）に直して再実行する。それでも出なければ `error` と同じに扱う

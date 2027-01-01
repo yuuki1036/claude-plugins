@@ -28,6 +28,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from git_env import scrub
 from hook_harness import HookTestCase, TempGitRepo
 
 
@@ -1167,8 +1168,18 @@ class PrCreateCheckTest(HookTestCase):
         self.addCleanup(repo.__exit__)
         self.repo = TempGitRepo.at(self.root)
         self.repo.commit("init")
+        # 開発機の設定を読まないようにする
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
         # 既定は pr-creator を通った回（Ready の確かめだけを見る）
         self.entries = [self.human("PR 作って"), self.skill("dev-workflow:pr-creator")]
+
+    def _machine(self, text: str) -> Path:
+        path = self.home / ".config" / "yuuki1036-claude-plugins" / "defaults.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
 
     def _config(self, text: str, root: Path | None = None):
         path = (root or self.root) / ".claude" / "dev-workflow.json"
@@ -1183,6 +1194,7 @@ class PrCreateCheckTest(HookTestCase):
         payload = self.bash_payload(command, transcript_path=str(transcript), cwd=str(cwd or self.root))
         if session is not None:
             payload["session_id"] = session
+        kw["env_extra"] = {"HOME": str(self.home), **kw.get("env_extra", {})}
         # Desktop の worktree のセッションと同じく、hook 自身はメインのチェックアウトで走らせる
         res = self.run_hook(payload, cwd=self.root, **kw)
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -1414,6 +1426,122 @@ class PrCreateCheckTest(HookTestCase):
         path = self.root / ".claude" / "dev-workflow.json"
         path.chmod(0)
         self.addCleanup(path.chmod, 0o644)
+        self.assertDenied(self._run("gh pr create"), "読めません")
+
+    # --- マシンの設定（#853） ---
+    def test_repository_wins_over_the_machine(self):
+        """片方だけ・両方の組み合わせ（どちらも無い回は test_passes_without_the_setting）."""
+        machine = self._machine('{"pr_draft_default": true}')
+        self.assertDenied(self._run("gh pr create", session="s1"), f"{machine} の pr_draft_default")
+        self._config('{"pr_draft_default": false}')
+        self.assertPasses(self._run("gh pr create", session="s2"))
+        self._machine('{"pr_draft_default": false}')
+        self._config('{"pr_draft_default": true}')
+        res = self._run("gh pr create", session="s3")
+        self.assertDenied(res, "/.claude/dev-workflow.json の pr_draft_default")
+        self.assertNotIn(str(machine), self._reason(res))
+        machine.unlink()
+        self.assertDenied(self._run("gh pr create", session="s4"), "/.claude/dev-workflow.json の pr_draft_default")
+
+    def test_main_checkout_wins_over_the_machine(self):
+        self._machine('{"pr_draft_default": true}')
+        self._config('{"pr_draft_default": false}')
+        self.assertPasses(self._run("gh pr create", cwd=self.repo.worktree("wt")))
+
+    def test_unreadable_machine_setting_is_not_taken_as_unset(self):
+        for i, text in enumerate(('{"pr_draft_default": true,}', '{"pr_draft_default": "true"}')):
+            with self.subTest(text=text):
+                machine = self._machine(text)
+                res = self._run("gh pr create", session=f"s{i}")
+                self.assertDenied(res, "読めません")
+                self.assertDenied(res, str(machine))
+
+    def test_machine_file_without_the_key_passes(self):
+        for text in ("", "{}", '{"pr_draft_default": null}', '{"show_guide": true,}'):
+            with self.subTest(text=text):
+                self._machine(text)
+                self.assertPasses(self._run("gh pr create"))
+
+    def test_encoding_of_the_machine_file(self):
+        """BOM 付きの UTF-8 は読む。UTF-16 は項目の有無を判断できないので、読めないとして止める."""
+        text = '{"pr_draft_default": true}'
+        machine = self._machine(text)
+        for encoding, phrase in (("utf-8-sig", "がありますが"), ("utf-16", "読めません"), ("utf-16-le", "読めません")):
+            with self.subTest(encoding=encoding):
+                machine.write_bytes(text.encode(encoding))
+                self.assertDenied(self._run("gh pr create", session=encoding), phrase)
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限を無視する")
+    def test_machine_directory_without_permission_is_not_taken_as_unset(self):
+        parent = self._machine('{"pr_draft_default": true}').parent
+        self.addCleanup(parent.chmod, 0o755)
+        parent.chmod(0)
+        self.assertDenied(self._run("gh pr create"), "読めません")
+
+    def test_link_to_the_machine_file(self):
+        """リンク先に入れなければ読めないとして止め、リンク先が無ければ設定なしとして扱う."""
+        path = self._machine('{"pr_draft_default": true}')
+        hidden = self.home / "hidden"
+        hidden.mkdir()
+        path.replace(hidden / "defaults.json")
+        path.symlink_to(hidden / "defaults.json")
+        if os.geteuid() != 0:  # root は権限を無視する
+            self.addCleanup(hidden.chmod, 0o755)
+            hidden.chmod(0)
+            self.assertDenied(self._run("gh pr create"), "読めません")
+            hidden.chmod(0o755)
+        (hidden / "defaults.json").unlink()
+        self.assertPasses(self._run("gh pr create", session="s2"))
+
+    def test_two_json_documents_are_unreadable(self):
+        self._machine('{"pr_draft_default": false}{"pr_draft_default": true}')
+        self.assertDenied(self._run("gh pr create"), "読めません")
+
+    def test_exported_git_dir_does_not_hide_the_main_checkout(self):
+        self._machine('{"pr_draft_default": false}')
+        self._config('{"pr_draft_default": true}')
+        tree = self.repo.worktree("wt")
+        git_dir = subprocess.run(["git", "-C", str(tree), "rev-parse", "--absolute-git-dir"], check=True,
+                                 capture_output=True, text=True, env=scrub()).stdout.strip()
+        self.assertDenied(self._run("gh pr create", cwd=tree, env_extra={"GIT_DIR": git_dir}), "がありますが")
+        # サブディレクトリからでも、作業ツリーの設定を読む
+        self._config('{"pr_draft_default": false}', root=tree)
+        (tree / "sub").mkdir()
+        self.assertPasses(self._run("gh pr create", cwd=tree / "sub", session="s2", env_extra={"GIT_DIR": git_dir}))
+
+    def test_invalid_bytes_without_the_key_are_unset_in_any_locale(self):
+        """hook は LC_ALL=C で呼ぶので、pr-creator と同じく素のロケールでも読む."""
+        self._machine("{}").write_bytes('{"show_guide": true, // 設定\n}'.encode("shift_jis"))
+        script = self.plugin_root / "scripts" / "pr-draft-default.sh"
+        for locale in ("C", "en_US.UTF-8", "C.UTF-8"):
+            with self.subTest(locale=locale):
+                res = subprocess.run(["bash", str(script), str(self.root)], capture_output=True, text=True,
+                                     env={**scrub(), "HOME": str(self.home), "LC_ALL": locale})
+                self.assertEqual(res.stdout, "unset\n")
+
+    def test_only_the_machine_setting_yields_to_the_repository_rule(self):
+        phrase = "リポジトリの規約（CLAUDE.md など）が Ready を指定しているときも"
+        self._machine('{"pr_draft_default": true}')
+        self.assertDenied(self._run("gh pr create", session="s1"), phrase)
+        self._config('{"pr_draft_default": true}')
+        res = self._run("gh pr create", session="s2")
+        self.assertDenied(res, "[pr-ready]")
+        self.assertNotIn(phrase, self._reason(res))
+
+    def test_worktree_of_a_submodule_reads_its_checkout_before_the_machine(self):
+        base = self.home / "src"
+        parent, tree = base / "parent", base / "wt"
+        for args in (("init", "-q", str(parent)),
+                     ("-C", str(parent), "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.root), "sub"),
+                     ("-C", str(parent / "sub"), "worktree", "add", "-q", "--detach", str(tree))):
+            subprocess.run(["git", *args], check=True, capture_output=True, env=scrub())
+        self._machine('{"pr_draft_default": true}')
+        self._config('{"pr_draft_default": false}', root=parent / "sub")
+        self.assertPasses(self._run("gh pr create", cwd=tree))
+
+    def test_unreadable_repository_setting_does_not_fall_through_to_the_machine(self):
+        self._machine('{"pr_draft_default": false}')
+        self._config('{"pr_draft_default": "true"}')
         self.assertDenied(self._run("gh pr create"), "読めません")
 
     def test_each_new_target_is_confirmed(self):

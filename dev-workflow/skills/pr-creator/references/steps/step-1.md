@@ -35,16 +35,16 @@
    - repo の手順が作成済み PR を前提にする場合は Step 5 の作成後に実行する。根拠の追記は承認済み body を変えるので、**追記後の body を提示して承認を得てから** `gh pr edit` する
    - ラベル付与は Step 5 の作成後に行う
 
-5. **PR の種別（ready / draft）を決める**: 次の順で、最初に当たったものを採る。決めた種別と、どれで決まったかを Step 4.95 で示す。例外: 設定で本文の確認を省いた回を `[pr-ready]` の hook が止めたら、2. で ready に決まっていても draft にする（Step 5。ready にするのは 1. の指示があるときだけ）。
+5. **PR の種別（ready / draft）を決める**: 次の順で、最初に当たったものを採る。決めた種別と、どれで決まったかを Step 4.95 で示す。例外: 本文の確認を省いた回（設定でも、会話での明示でも）を `[pr-ready]` の hook が止めたら、2. で ready に決まっていても draft にする（Step 5。ready にするのは、1. の指示があるときと、止めたのがマシンの設定で 2. が ready のときだけ）。
    1. 利用者のこの会話での指示（「draft で」「ready で」など）。アプリのボタンが送る定型の文と、repo skill の手順にある `gh pr ready` は指示に数えない
    2. リポジトリ規約（上の 2.）の指定
-   3. 設定 `pr_draft_default`（`.claude/dev-workflow.json` の真偽値。worktree のファイルに値が無ければメインのチェックアウトのファイルを読む）。`true` なら draft
+   3. 設定 `pr_draft_default`（真偽値）。リポジトリの `.claude/dev-workflow.json`（worktree のファイルに値が無ければメインのチェックアウトのファイル）、マシンの `~/.config/yuuki1036-claude-plugins/defaults.json` の順に読み、最初に値のあったものに従う。`true` なら draft、`false` なら ready
 
       ```bash
-      bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh"   # true / false / unset / error
+      bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh"   # 1 行目: true / false / unset / error、2 行目: 従ったファイルのパス（unset では出ない）
       ```
 
-      `error`（書いてあるのに読めない）なら、読めなかったことを示し、draft か ready かを利用者に聞く
+      `true` か `false` なら、Step 4.95 で示す「どれで決まったか」に 2 行目のパスを書く。`error`（書いてあるのに読めない）なら、読めなかったことと 2 行目のパスを示し、draft か ready かを利用者に聞く
 
    4. どれも無ければ ready
 

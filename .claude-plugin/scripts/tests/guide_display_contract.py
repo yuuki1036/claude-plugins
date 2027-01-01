@@ -20,7 +20,7 @@ def assert_display_branches(case: unittest.TestCase, section: str) -> None:
     case.assertEqual(set(rows), {"- `show`", "- `hide`", "- `unset`", "- `error`", "- 何も出ない"})
     for key, choice in (("- `show`", "表示する"), ("- `hide`", "表示しない")):
         case.assertIn(f"聞かずに「{choice}」で進み", rows[key])
-        case.assertIn(f"「ガイド表示: {choice}（`.claude/review-guide.json` の設定）」と 1 行出す", rows[key])
+        case.assertIn(f"「ガイド表示: {choice}（`<2 行目のパス>` の設定）」と 1 行出す", rows[key])
     for key in ("- `unset`", "- `error`"):
         case.assertIn("下の質問で聞く", rows[key])
     case.assertIn("設定を読めなかったことと理由", rows["- `error`"])

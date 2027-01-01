@@ -25,7 +25,7 @@ worktree-setup / worktree-teardown はコマンドを持たず、トリガーフ
 - Conventional Commits 準拠の日本語コミットメッセージ生成（subject 行の品質規約つき）
 - writing-polish soft 連携（opt-in）でコミットメッセージを推敲
 - このセッションで self-review を回していない変更なら、コミットの前に self-review と読み合わせ（review-guide）を回すかを聞く（code-review が有効なときだけ。このセッションで self-review を回した後（その後の変更が、self-review が直した分・説明の文書・コメント・弱めていないテストの変更・等価な書き換えだけの回を含む。手順書や規約の動きを変えた回は聞く）と、フローの中で利用者が回さないと決めた回は聞かない。軽量フロー・feature-dev から起動されたことだけでは飛ばさない）
-- 提案から読み合わせを始める回は、リポジトリの `.claude/review-guide.json` が `{ "show_guide": false }` なら、読み順ガイドを表示せずに同じ工程を通す。設定が無い回と読めない回は表示する。利用者がその会話で指示した回は、設定より指示を優先する（GitHub issue #820）
+- 提案から読み合わせを始める回は、リポジトリの `.claude/review-guide.json` かマシンの設定（`~/.config/yuuki1036-claude-plugins/defaults.json`）が `{ "show_guide": false }` なら、読み順ガイドを表示せずに同じ工程を通す。設定が無い回と読めない回は表示する。利用者がその会話で指示した回は、設定より指示を優先する。両方にあればリポジトリを優先する（[リポジトリ直下の README](../README.md#マシンごとの既定値)。GitHub issue #820・#853）
 - コミットの前に doc-sync（issue-workflow）で文書とコメントの整合を確かめる（issue-workflow が有効なときだけ。呼び出し元の base を `--base` で渡し、渡せない回は doc-sync が使った base を 1 行出す。このセッションで回した後にコードを変えておらず、base も同じなら飛ばし、飛ばした理由を 1 行出す）
 
 **トリガー例**: 「コミットして」「変更をコミット」「/commit」
@@ -155,15 +155,15 @@ git-commit-helper（または `/commit`）を通らずに `git commit` しよう
 PreToolUse hook（`pr-create-check.sh`）が `gh pr create` と `gh pr ready` を見る。
 
 - pr-creator（または `/pr`）を通らずに `gh pr create` を実行しようとすると、skill を通すよう知らせる（止めない）。起動の後にまだ PR を作っていなければ、間に何度発言があっても通ったとみなす（pr-creator を途中でやめた後も同じ）。起動が見つからないまま会話の要約（compaction）に当たった回は、起動が要約に含まれているかもしれないので知らせない。それ以外の判定はコミットの経路と同じ
-- PR を既定で draft にする設定がある所では、`--draft` の無い `gh pr create` と、`gh pr ready`（`--undo` を除く）を 1 回止める。利用者が ready を指示したかを Claude に確かめさせる。確かめた後に同じコマンドを実行すれば通る。別のセッション・作業ツリー・ブランチ・PR（`gh pr ready` の引数、`gh pr create` の `--head`）では改めて止める。対象を見分けられない形（`gh pr ready` の引数や `--head` の値をクオートや変数で書いた形と、`-R`・`xargs`・`cd`・`env -C`・`git switch` などを含むコマンド）は、コマンドを書き換えるたびに止める。止めるのは 1 回なので、利用者が ready を断った後に同じ対象をもう一度実行すると通る
+- PR を既定で draft にする設定がある所では、`--draft` の無い `gh pr create` と、`gh pr ready`（`--undo` を除く）を 1 回止める。利用者が ready を指示したかを Claude に確かめさせる。止めたのがマシンの設定なら、PR の作成では、リポジトリの規約が ready を指定しているときも、そのまま作れる。確かめた後に同じコマンドを実行すれば通る。別のセッション・作業ツリー・ブランチ・PR（`gh pr ready` の引数、`gh pr create` の `--head`）では改めて止める。対象を見分けられない形（`gh pr ready` の引数や `--head` の値をクオートや変数で書いた形と、`-R`・`xargs`・`cd`・`env -C`・`git switch` などを含むコマンド）は、コマンドを書き換えるたびに止める。止めるのは 1 回なので、利用者が ready を断った後に同じ対象をもう一度実行すると通る
 
-設定は `.claude/dev-workflow.json` に書く。pr-creator もこの設定に従い、PR を draft で作る。設定が無ければ既定は ready のままで、止めることもない。worktree のファイルに `pr_draft_default` が無ければ、メインのチェックアウトのものを読む。
+設定は、リポジトリの `.claude/dev-workflow.json` か、そのマシンのすべてのリポジトリに効く `~/.config/yuuki1036-claude-plugins/defaults.json` に書く。両方にあればリポジトリの値に従う（[リポジトリ直下の README](../README.md#マシンごとの既定値)）。pr-creator もこの設定に従い、PR を draft で作る。設定が無ければ既定は ready のままで、止めることもない。worktree のファイルに `pr_draft_default` が無ければ、メインのチェックアウト、マシンの設定の順に読む。
 
 ```json
 { "pr_draft_default": true }
 ```
 
-`pr_draft_default` を書いてあるのに読めない回（JSON の誤り・真偽値でない値・読み取り権限が無い）は、設定なしとみなさない。pr-creator は種別を利用者に聞き、hook は 1 回止める。
+`pr_draft_default` を書いてあるのに読めない回（JSON の誤り・真偽値でない値・読み取り権限が無い）は、設定なしとみなさない。pr-creator は種別を利用者に聞き、hook は 1 回止める。止めた理由には、従ったか読めなかったファイルのパスが出る。
 
 hook の判定には `jq` が要る（無ければ止めない）。`cd` で別のリポジトリへ移ってから作る形や `-R` で別のリポジトリを指す形でも、Claude の作業ディレクトリのリポジトリの設定で判断する。GitHub MCP で作る PR は見ない。
 
@@ -185,7 +185,7 @@ pr-creator は、PR を作る前に title と本文を示して承認を取る�
 - 決まりどうしの食い違いが残っていない。Claude Code のセッションに AI 署名の行を付ける指示が入っていると、pr-creator の「付けない」と食い違うので毎回聞く。聞かれたくなければ、付けるかどうかを自分の CLAUDE.md（`~/.claude/CLAUDE.md`）に書いておく
 - リポジトリの skill から取り込んだ手順（ラベル付与・通知など）が無い
 
-省いた回も、title・本文・base・種別は会話に出る。作成後に、URL と、設定により確認を省いたことを 1 行で伝える。hook が push か PR の作成を止めた回（guardrail-protect の public-leak-guard など）は聞く。code-review の hook が push を止めた回は、見直しが失敗して未検査の修正が残ったときだけ聞く。`pr_draft_default` の hook が止めた回は聞かず、会話で ready の指示が無ければ draft で作って、そのことを伝える。
+省いた回も、title・本文・base・種別は会話に出る。作成後に、URL と、設定により確認を省いたことを 1 行で伝える。hook が push か PR の作成を止めた回（guardrail-protect の public-leak-guard など）は聞く。code-review の hook が push を止めた回は、見直しが失敗して未検査の修正が残ったときだけ聞く。`pr_draft_default` の hook が止めた回は聞かず、会話で ready の指示が無ければ draft で作って、そのことを伝える。ただし、止めたのがマシンの設定で、リポジトリの規約が ready を指定していれば、ready のまま作る。
 
 省くのは本文の確認だけで、説明図を付けるかの質問は残る（出さないなら `--no-diagrams`）。会話で本文を見たいと頼んだ回は、設定より優先して聞く。
 
