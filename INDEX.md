@@ -21,7 +21,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [doc-freshness](#doc-freshness) | 0.5.9 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
 | [failure-journal](#failure-journal) | 0.14.6 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
 | [feature-dev](#feature-dev) | 2.35.3 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
-| [guardrail-protect](#guardrail-protect) | 0.12.6 | - | - | - | PreToolUse, PostToolUse, Stop | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック + gh の読み取りで本文が欠ける書き方・transcript の grep 集計・設定と違う言語の応答を知らせる |
+| [guardrail-protect](#guardrail-protect) | 0.12.8 | - | - | - | PreToolUse, PostToolUse, Stop | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック + gh の読み取りで本文が欠ける書き方・transcript の grep 集計・設定と違う言語の応答を知らせる |
 | [issue-workflow](#issue-workflow) | 1.25.6 | 14 | 14 | 4 | 4 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
 | [living-spec-workflow](#living-spec-workflow) | 0.7.5 | 2 | 2 | - | - | - | **deprecated → project-hub** |
 | [notebooklm-workflow](#notebooklm-workflow) | 0.2.12 | 2 | 2 | - | SessionStart | ✓ | NotebookLM 連携（ソース追加・Q&A） |

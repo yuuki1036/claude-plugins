@@ -702,7 +702,14 @@ class Ctx:
         self.maybe_unset = set()       # `&&` / `||` の後ろで初めて代入され、未設定のままかもしれない変数
         self.arrays = {}               # 名前 → 配列のありうる中身（Word の列）の列。無い名前は中身が分からない
         self.pending_arrays = {}       # (scope, 名前) → そのブロックで代入する前の (ありうる中身, 配列だったか)
-        self.functions = {}            # 関数の名前 → 本体のコマンド
+        self.functions = {}            # 関数の名前 → 本体（コマンドの列）の列。定義が複数あれば全部
+        self.declared = None           # 今の関数の中で `local` などが宣言した変数（関数の外では None）
+        self.base = 0                  # 今の関数の中で、必ず動くコマンドの scope の長さ
+        self.moves = []                # 条件つきか別のシェルで動いた、関数の呼び出しと関数の中の `cd` →
+                                       # (scope, `&` の付いた AndOrList か None, 動く前の cwd)
+        self.exits = []                # 今の関数の途中の `return` のところの cwd
+        self.active = ()               # 呼び出しのところで検査している最中の関数の名前
+        self.calls = {}                # 呼び出しのところで検査した (関数, 変数などの状態) → 検査の後の状態
         self.vfs = {}                  # 同じコマンド内で書かれたファイル → 内容（UNKNOWN = 不明）
         self.opaque = False            # 前段に内容を変えうるコマンドがあった
         self.opaque_reason = ""
@@ -716,6 +723,9 @@ class Ctx:
         c.arrays = dict(self.arrays)
         c.maybe_unset = set(self.maybe_unset)
         c.functions = dict(self.functions)
+        c.active = self.active
+        c.declared = None if self.declared is None else set(self.declared)
+        c.calls = self.calls
         c.vfs = self.vfs
         c.opaque = self.opaque
         c.opaque_reason = self.opaque_reason
@@ -1278,7 +1288,13 @@ def bare_declares(cmd, ctx, env):
 
 def enter_loop(cmds, ctx):
     """ループの中で代入される変数を忘れる. 2 周目には、ループの後ろの代入も先頭から効いている."""
-    names = assigned_names(cmds, ctx, ctx.env)
+    if ctx.declared is not None:
+        ctx.declared.update(n for c in cmds for n in bare_declares(c, ctx, ctx.env))
+    maybe_ran(cmds, assigned_names(cmds, ctx, ctx.env), ctx)
+
+
+def maybe_ran(cmds, names, ctx):
+    """実行されたか分からない `cmds` が代入する変数 `names` を忘れる. 配列は、ありうる中身を並べる."""
     before = {n: ctx.variants(n) for n in names if n}
     bare = [n for c in cmds for n in bare_declares(c, ctx, ctx.env)]
     ctx.forget(n for n in names if n in ctx.env or n in GH_ENVS)
@@ -1302,26 +1318,145 @@ def enter_loop(cmds, ctx):
             ctx.arrays[name] = kept
 
 
-def function_body(cmds, scope):
-    """`scope` の中のコマンド. 呼ぶたびに必ず動くので、本体を囲むブロックは外す."""
-    out = []
-    for cmd in itertools.takewhile(lambda c: c.scope[:len(scope)] == scope, cmds):
-        cmd = copy.copy(cmd)
-        cmd.scope, cmd.body = cmd.scope[len(scope):], None
-        cmd.loop = cmd.loop and cmd.loop[len(scope):]
-        out.append(cmd)
+def function_bodies(cmds):
+    """`cmds` の中の関数の定義 → {本体の先頭の位置: (関数の名前, 本体のコマンド)}."""
+    out = {}
+    for k, cmd in enumerate(cmds):
+        if cmd.body:
+            first = copy.copy(cmd)
+            first.body = None
+            rest = itertools.takewhile(lambda c, at=cmd.body: c.scope[:len(at)] == at, cmds[k + 1:])
+            out[k] = cmd.function[0], [first, *rest]
     return out
 
 
-def call_function(cmd, ctx, env, depth):
-    """同じコマンドの中で定義した関数の呼び出しなら、本体を今の変数の値で読み直す."""
+def called_function(cmd, ctx, env):
+    """同じコマンドの中で定義した関数の呼び出しなら、その名前."""
     words = builtin_words(cmd, ctx, env)
-    name = word_value(words[0], ctx, env) if words else None
-    if name not in ctx.functions or depth > 4:
+    name = word_value(words[0], ctx, env) if words and not cmd.defines else None
+    return name if name in ctx.functions else None
+
+
+def locals_of(cmd, ctx, env):
+    """`local` / `declare` / `typeset` が宣言する変数 → (その名前, `-g` が付いているか). ほかのコマンドなら None."""
+    words = builtin_words(cmd, ctx, env)
+    if not words or word_value(words[0], ctx, env) not in ("local", "declare", "typeset"):
+        return None
+    return ([declared(w, ctx, env)[0] for w in words[1:]],
+            any(re.match(r"-[A-Za-z]*g", w.raw) for w in words[1:]))
+
+
+def call_effects(name, ctx, env, known):
+    """関数 `name` を呼ぶと値が変わりうる変数 → (代入, 代入するコマンド, 関数の中だけの変数の名前).
+
+    `return` や条件で飛ばされる代入も含める。同じ関数を何度も呼ぶと段ごとに倍になるので、代入は
+    (コマンドの id, 何番目か) → 名前、コマンドは id → コマンドの dict で重ねる。
+    `known` は調べた関数の結果（再帰を止めるのにも使う）
+    """
+    if name in known:
+        return known[name]
+    known[name] = {}, {}, set()
+    names, ran, hidden = {}, {}, set()
+    for body in ctx.functions[name]:
+        if body[0].body_subshell:
+            continue                      # 代入はサブシェルの外に残らない
+        inner = []                        # (宣言が必ず先に動いている範囲, 名前)
+        for cmd in body:
+            own, everywhere = locals_of(cmd, ctx, env) or ([], False)
+            found = reassigned_names(cmd, ctx, env) if own and not everywhere else assigned_names([cmd], ctx, env)
+            found, cmds = {(id(cmd), k): n for k, n in enumerate(found)}, {id(cmd): cmd}
+            callee = called_function(cmd, ctx, env)
+            if callee:
+                more = call_effects(callee, ctx, env, known)
+                found.update(more[0])
+                cmds.update(more[1])
+                hidden |= more[2]
+            names.update((k, n) for k, n in found.items() if everywhere or
+                         not any(n == m and cmd.scope[:len(at)] == at for at, m in inner))
+            ran.update(cmds)
+            if not everywhere:
+                inner += [(cmd.scope, n) for n in own]
+                hidden.update(own)
+    known[name] = names, ran, hidden
+    return known[name]
+
+
+def call_function(cmd, ctx, env):
+    """同じコマンドの中で定義した関数の呼び出し.
+
+    本体の中の送信は、呼び出しのところの値でも検査する。本体は途中で終わることがあるので、
+    そこで代入した値は引き継がず、「分からない」にする
+    """
+    name = called_function(cmd, ctx, env)
+    if name is None:
         return
-    body = ctx.functions.pop(name)        # 再帰では読み直さない
-    walk(body, ctx, depth + 1)
-    ctx.functions[name] = body
+    assigned, ran, hidden = call_effects(name, ctx, env, {})
+    names = list(assigned.values())
+    if ctx.active.count(name) < 2:
+        check_body(name, ctx)
+    hidden = {n for n in hidden if n and n not in names}
+    saved = snapshot(hidden, ctx)
+    ctx.forget(hidden)
+    maybe_ran(list(ran.values()), names, ctx)
+    restore(hidden, saved, ctx)
+    for n in names:
+        ctx.env.setdefault(n, None)
+
+
+def snapshot(names, ctx):
+    return [{n: d[n] for n in names if n in d} for d in (ctx.env, ctx.arrays, ctx.exports)]
+
+
+def restore(names, saved, ctx):
+    for now, old in zip((ctx.env, ctx.arrays, ctx.exports), saved):
+        for n in names:
+            now.pop(n, None)
+            if n in old:
+                now[n] = old[n]
+
+
+def check_body(name, ctx):
+    """関数の本体の中の送信を、今の変数の値で検査する. `ctx` に戻すのは cwd と、書かれたファイルの中身だけ."""
+    key = (name, ctx.active, ctx.cwd, ctx.opaque, frozenset(ctx.env.items()), frozenset(ctx.exports.items()),
+           frozenset((n, id(v)) for n, v in ctx.arrays.items()), frozenset(ctx.vfs.items()),
+           frozenset(ctx.maybe_unset), frozenset((n, len(b)) for n, b in ctx.functions.items()))
+    if key not in ctx.calls:
+        first, ends, vfs = len(ctx.ops), [], dict(ctx.vfs)
+        for body in ctx.functions[name]:
+            inner = ctx.child()
+            inner.vfs = dict(ctx.vfs)
+            inner.active += (name,)
+            inner.declared = set()
+            inner.base = body[0].function[1] + 1
+            walk(body, inner)
+            end = inner.cwd
+            for cwd in inner.exits:
+                end = maybe_moved(cwd, end)
+            ends.append(ctx.cwd if body[0].body_subshell else end)
+            for path, text in inner.vfs.items():
+                old = vfs.get(path, text)
+                # 書き込みが飛ばされることもあるので、前の中身も残す
+                vfs[path] = text if old is text or old == text else UNKNOWN if UNKNOWN in (old, text) else \
+                    text if text.startswith(old) else old + text
+        ctx.ops[first:] = {op.key(): op for op in ctx.ops[first:]}.values()
+        # 配列は id で見分けているので、使い回されないように持っておく
+        ctx.calls[key] = ends[0] if len(set(ends)) == 1 else None, vfs, dict(ctx.arrays)
+    ctx.cwd, vfs, _ = ctx.calls[key]
+    ctx.vfs.update(vfs)
+
+
+def maybe_moved(before, after):
+    """`before` から `after` へ移ったかもしれないときの cwd. 宛先が変わりうるなら None."""
+    return after if before == after or git_common_dir(before) is not None and \
+        git_common_dir(before) == git_common_dir(after) else None
+
+
+def git_common_dir(cwd):
+    """リポジトリを見分ける値. worktree どうしでは同じになる."""
+    if not cwd or not os.path.isdir(cwd):
+        return None
+    rc, out = git(["rev-parse", "--git-common-dir"], cwd)
+    return os.path.realpath(os.path.join(cwd, out.strip())) if rc == 0 else None
 
 
 def walk(cmds, ctx, depth=0):
@@ -1329,8 +1464,24 @@ def walk(cmds, ctx, depth=0):
         ctx.bypass.append("入れ子が深すぎて解析できない")
         return
     outer = ctx.scope
+    bodies = function_bodies(cmds)
+    for name, body in bodies.values():
+        ctx.functions[name] = ctx.functions.get(name, []) + [body]
+    open_bodies, subshells = [], []       # 読んでいる途中の関数の定義と `( … )` を、外側から並べたもの
+    first_move = len(ctx.moves)
     for idx, cmd in enumerate(cmds):
         ctx.enter(outer + cmd.scope)
+        leave_blocks(open_bodies, subshells, idx, cmd, ctx, first_move)
+        inside = [at for at in cmd.subshells if len(outer) + len(at) > ctx.base]   # 関数の定義の外の `(` は除く
+        subshells += [(at, ctx.cwd, len(ctx.moves), len(ctx.exits)) for at in inside[len(subshells):]]
+        if idx in bodies:
+            name, body = bodies[idx]
+            assigned, _, hidden = call_effects(name, ctx, ctx.env, {})
+            hidden = {n for n in hidden if n} - set(assigned.values())
+            open_bodies.append((idx + len(body), cmd.body, ctx.cwd, len(ctx.moves), len(ctx.exits),
+                                ctx.declared, hidden, snapshot(hidden, ctx)))
+            ctx.declared = set()
+        cwd = ctx.cwd
         if cmd.loop is not None:
             enter_loop(loop_commands(cmds, idx), ctx)
         # 置換の中のコマンドも実行される（`$(gh issue create …)`）
@@ -1344,8 +1495,6 @@ def walk(cmds, ctx, depth=0):
             if hd is not None and not hd.quoted and hd.body and ("$(" in hd.body or "`" in hd.body) \
                     and MENTIONS_PUBLISH_RE.search(hd.body):
                 ctx.ops.append(_unresolved_op("heredoc 内のコマンド置換", "heredoc の中で gh / git push を実行している"))
-        if cmd.body:
-            ctx.functions[cmd.function[0]] = function_body(cmds[idx:], cmd.body)
         for a in arrays:
             # `CMD=(gh issue create …)` は、どこで実行されるか追えなくても、代入したところで検査する
             # 知らないコマンドを前に付けて行を分けた形のために、行の先頭からも読む
@@ -1379,9 +1528,42 @@ def walk(cmds, ctx, depth=0):
         ctx.forget(reassigned_names(cmd, ctx, env))
         if not prefix_only:
             analyze_command(cmd, list(cmd.words), env, ctx, depth, local)
-            call_function(cmd, ctx, env, depth)
+            call_function(cmd, ctx, env)
         track_writes(cmd, ctx, env)
+        name = word_value(cmd.simple_words()[0], ctx, env) if cmd.simple_words() else None
+        if name == "return":
+            ctx.exits.append(ctx.cwd)
+        at = outer + cmd.sure_scope()
+        calls = called_function(cmd, ctx, env) or name == "eval" and \
+            ctx.functions.keys() & set(re.split(r"[\s;&|(){}]+", " ".join(w.literal_text() for w in cmd.words)))
+        background = next((x for x in reversed(cmd.lists) if x.own_shell), None)
+        if ctx.cwd != cwd and (len(at) > ctx.base or background) and (ctx.active or calls):
+            ctx.moves.append((at, background, cwd))
     ctx.enter(outer)
+    leave_blocks(open_bodies, subshells, len(cmds), sh.Command(), ctx, first_move)
+
+
+def leave_blocks(open_bodies, subshells, idx, cmd, ctx, first_move):
+    """読み終えた関数の定義と `( … )` と条件つきの部分を抜け、cwd と、関数の中だけの変数を戻す. `cmd` は次のコマンド."""
+    scope = cmd.scope
+    while True:
+        shell = subshells[-1] if subshells and scope[:len(subshells[-1][0])] != subshells[-1][0] else None
+        body = open_bodies[-1] if open_bodies and idx >= open_bodies[-1][0] else None
+        # 同じところで終わるものは、内側から抜ける
+        if shell and not (body and len(body[1]) > len(shell[0])):
+            _, ctx.cwd, moves, exits = subshells.pop()
+        elif body:
+            _, _, ctx.cwd, moves, exits, ctx.declared, hidden, saved = open_bodies.pop()
+            restore(hidden, saved, ctx)
+        else:
+            break
+        del ctx.moves[moves:], ctx.exits[exits:]
+    while len(ctx.moves) > first_move:
+        at, background, before = ctx.moves[-1]
+        if ctx.scope[:len(at)] == at and (background is None or background in cmd.lists):
+            break
+        ctx.moves.pop()
+        ctx.cwd = maybe_moved(before, ctx.cwd)
 
 
 def _unresolved_op(what, reason):
@@ -1677,9 +1859,18 @@ def analyze_expanded(cmd, words, env, ctx, depth, prefix):
             elif op:
                 ctx.forget([nm])
             elif base in ("declare", "typeset", "local"):
-                # 関数の中では空の変数ができ、外では前の値が残る
-                before = [[]] if base == "local" else ctx.variants(nm)
-                ctx.set_array(nm, before and before + [[]])
+                # 関数の中では空の変数ができ、外では前の値が残る。同じ関数の中の 2 回目も、前の値が残る
+                if base == "local" and (ctx.declared is None or nm in ctx.declared):
+                    pass
+                elif re.search("[aA]", options) or base != "local" and nm in ctx.arrays:
+                    before = [[]] if base == "local" else ctx.variants(nm)
+                    ctx.set_array(nm, before and before + [[]])
+                elif base == "local":
+                    ctx.assign(nm, "")
+                elif nm in ctx.env:
+                    ctx.forget([nm])
+            if ctx.declared is not None and base in ("local", "declare", "typeset"):
+                ctx.declared.add(nm)
             if exports:
                 ctx.export(nm)
             elif unexports:

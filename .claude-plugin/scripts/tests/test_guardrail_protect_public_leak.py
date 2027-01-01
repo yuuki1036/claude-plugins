@@ -1039,6 +1039,162 @@ class ArrayArgumentTest(CommandTableTest):
             'gh api -X GET repos/a/b "${A[@]}"')))
 
 
+class FunctionCallTest(CommandTableTest):
+    """同じコマンドの中で定義した関数の呼び出し（#846）."""
+
+    COMMENT = 'gh issue comment 1 -b "$B"'
+
+    def test_a_local_variable_does_not_replace_the_outer_one(self):
+        self.blocked('show() { local title="sample"; echo "$title"; }\ntitle="AcmeCorp taiou"\nshow\n'
+                     'gh issue create --title "$title" --body ok',
+                     "show() { local R=%s; }; R=%s; show; gh issue create -R $R %s" % (PRIV_SLUG, PUB_SLUG, SEND))
+        self.passed('log() {\n  local msg="$1"\n  echo "$msg" >&2\n}\nmsg="予約を追加"\nlog "start"\n'
+                    'gh issue comment 1 --body "$msg"',
+                    'log() { declare B=$1; B+=x; }; B=ok; log; ' + self.COMMENT,
+                    'in() { B=x; }; log() { local B; in; }; B=ok; log; ' + self.COMMENT)
+
+    def test_an_assignment_that_may_be_skipped_leaves_the_value_unknown(self):
+        self.blocked('B="AcmeCorp"; soft() { [ -z "$X" ] && return; B="ok"; }; soft; ' + self.COMMENT,
+                     'soft() { [ -z "$X" ] && return; B="ok"; }; B="AcmeCorp"; soft; ' + self.COMMENT,
+                     "w() { [ -z \"$X\" ] && return; echo ok > b.md; }; echo AcmeCorp > b.md; w; gh issue comment 1 -F b.md")
+
+    def test_an_assignment_that_outlives_the_call(self):
+        self.blocked(*(form + "; B=ok; f; " + self.COMMENT for form in (
+            "f() { B=AcmeCorp; }", "f() { B=AcmeCorp; local B=ok; }", "f() { test -f x && local B=ok; B=AcmeCorp; }",
+            "f() { g; }; g() { B=AcmeCorp; }", "f() { if test -f x; then true; fi; B=AcmeCorp; }",
+            "f() { declare -g B=AcmeCorp; }", "f() { B=ok; }; f() { B=AcmeCorp; }")))
+        self.blocked('add() { local l=AcmeCorp; A+=(-b "$l"); }; l=ok; A=(); add; gh issue comment 1 "${A[@]}"',
+                     'add() { read -ra A; }; f() { add; gh issue comment 1 "${A[@]}"; }; f')
+        self.blocked('f() { local t="${B:=AcmeCorp}"; }; B=; f; ' + self.COMMENT,
+                     "f() { local B=x; declare -g B=AcmeCorp; }; B=ok; f; " + self.COMMENT)
+        self.passed("f() (B=x); B=ok; f; " + self.COMMENT, "f() ( for x in a; do B=$x; done ); B=ok; f; " + self.COMMENT,
+                    'B=ok; f() { local B=x; }; f; ' + self.COMMENT, 'B=ok; f() { local B="$1"; }; f a; ' + self.COMMENT)
+
+    def test_a_second_declaration_keeps_the_value(self):
+        self.blocked(*(form % self.COMMENT for form in (
+            "f() { local B=AcmeCorp; local B; %s; }; f", "f() { local B=AcmeCorp; local -r B; %s; }; f",
+            "f() { for i in 1 2; do local B; %s; B=AcmeCorp; done; }; f", "B=AcmeCorp; local B; %s")))
+        self.passed("f() { for i in 1 2; do local B; B=a; B+=b; %s; done; }; f; f" % self.COMMENT)
+
+    def test_the_body_is_checked_with_the_values_at_the_call(self):
+        post = "post() { %s; }; " % self.COMMENT
+        self.blocked("B=ok; " + post + "B=AcmeCorp; post", "B=ok; " + post + "main() { local B=AcmeCorp; post; }; main",
+                     "B=ok; " + post + "for i in 1 2; do post; B=AcmeCorp; done")
+        self.blocked('f() { %s; [ "$1" ] && return; B=AcmeCorp; f x; }; B=ok; f' % self.COMMENT,
+                     "B=ok; log() { true; }; " + post + "log a; " * 120 + "B=AcmeCorp; post",
+                     "B=ok; " + post + "".join("B=ok%d; post; " % k for k in range(110)) + "B=AcmeCorp; post")
+        self.passed("B=ok; " + post + "post; B=fine; post",
+                    "B=ok; " + post + "".join("B=ok%d; post; " % k for k in range(110)))
+
+    def test_a_relative_cd_in_a_function_is_followed_once(self):
+        for name in ("web", "api"):
+            (self.priv / name).mkdir()
+        create = "gh pr create -t t -b ok"
+        self.passed("lint() { (cd web && ls); }\nlint && " + create,
+                    "lint() { (cd web && ls); }; lint; lint; " + create,
+                    "ship() { (cd web && %s); }; ship; ship" % create,
+                    "ship() { %s; }; (cd web && ls); (cd api && ls); ship" % create, cwd=self.priv)
+
+    def test_a_cd_in_a_called_function_moves_the_destination(self):
+        post, to = "post() { gh issue comment 1 -b AcmeCorp; }; ", "enter() { cd %s; }; "
+        for call in ("enter; post", "main() { enter; post; }; main", "cd . ; enter; post", "(enter; post)"):
+            self.blocked(post + to % self.repo + call, to % self.repo + post + call, cwd=self.priv)
+            self.passed(to % self.priv + "main() { enter; gh issue comment 1 -b AcmeCorp; }; " + call.replace("post", "main")
+                        if "main" not in call else "true")
+        self.blocked(to % self.repo + "cd %s; enter; gh issue comment 1 -b AcmeCorp" % self.priv,
+                     post + "git clone https://github.com/a/b new; cd new; post",
+                     post + 'cd "$X"; post', cwd=self.priv)
+        self.passed(post + "(cd %s && git log); post" % self.repo, cwd=self.priv)
+
+    def test_a_cd_that_may_be_skipped_leaves_the_destination_unknown(self):
+        (self.priv / "web").mkdir()
+        send, enter = "; gh issue comment 1 -b AcmeCorp", "f() { cd %s || return 1; }; cd %s; " % (self.priv, self.repo)
+        self.blocked(*(enter + call + send for call in ('[ "$X" ] && f', "f | cat", "(f)", "x=$(f)", "(f%s)" % send)),
+                     "f() { [ \"$X\" ] && return; cd %s; }; f%s" % (self.priv, send),
+                     "f() { if x; then cd %s; fi; }; f%s" % (self.priv, send))
+        self.passed(enter + "f" + send, enter + "f && true" + send, enter + "(f%s)" % send,
+                    enter + "if f; then true" + send + "; fi", enter + "if ! f; then exit 1; fi" + send,
+                    enter + '[ "$X" ] && { f%s; }' % send, enter + "for i in 1 2; do f%s; done" % send,
+                    "f() { cd %s || return 1; (cd web && ls); cd web; }; f%s" % (self.priv, send),
+                    enter + "{ f; }" + send,
+                    "f() { usage() { return 1; }; (cd web || return 1); cd %s; }; f%s" % (self.priv, send),
+                    "(f() { cd %s; }; main() { f%s; }; main)" % (self.priv, send))
+        self.git("worktree", "add", "-q", str(self.tmp / "wt"), cwd=self.priv)
+        self.passed("f() { [ -d web ] || return; cd %s; }; f%s" % (self.tmp / "wt", send), cwd=self.priv)
+        self.passed("f() { [ -d web ] || return; cd web && ls; }; if x; then f; fi" + send, cwd=self.priv)
+
+    def test_a_cd_in_a_subshell_or_a_definition_does_not_stay(self):
+        (self.repo / "web").mkdir()
+        write = "echo %s > b.md; "
+        for before in ("(cd web && ls); log() { true; }; ", "log() { (cd web && ls); }; ", "go() { cd web; }; log() { true; }; "):
+            self.passed(before + write % "ok" + "log; gh issue comment 1 -F b.md")
+            self.blocked(before + write % "AcmeCorp" + "log; gh issue comment 1 -F b.md")
+        self.blocked("(cd %s); gh issue comment 1 -b AcmeCorp" % self.priv,
+                     "(cd %s; f() (ls)); gh issue comment 1 -b AcmeCorp" % self.priv,
+                     "w() { (cd web; echo AcmeCorp > b.md); }; echo ok > web/b.md; w; gh issue comment 1 -F web/b.md")
+
+    def test_parentheses_inside_a_substitution_do_not_close_the_outer_subshell(self):
+        inner = ("T=$(echo a; (echo b))", 'T="$(echo a; (echo b))"', "T=$(if [[ $b =~ ^(feat|fix) ]]; then echo f; fi)",
+                 "cat <( (ls) )", "T=$(case $b in a) echo a;; esac; (echo b))", "T=$(f() { (ls); }; f)",
+                 "T=$(echo $(echo a; (echo b)); (echo c))", "T=$( (echo a) | (cat) )",
+                 "T=$(for i in 1; do case $i in 1) echo a;; esac done)", "T=$({ case 1 in 1) echo a;; esac })",
+                 "T=$(case 1 in esac)", "T=$([[ $b =~ [(] ]] && echo b)", "T=$([[ $b =~ ^[^)]+$ ]] && (ls))",
+                 "[[ $b =~ ^feat[(]([a-z]+)[)] ]]", "[[ $b =~ ^(a|b)[(](a|b)[)]: && ( -n $b || $b == x ) ]]",
+                 "T=$([[ $b =~ ([(][^)]*[)]) ]]; (ls))", "if [[ ! $b =~ [)] ]]; then (ls); fi",
+                 "[[ ( $a == x\n|| $b == y ) && -n $c ]]", "[[ -n $a && (\n$b == x || $b == y\n) ]]", "[[ -n $a ]]\\\n && (ls)", "T=$(case 1 in esac; (ls))", "T=$(case $b in +([0-9])) echo a;; esac; (ls))",
+                 "T=$(case $b in @(a|(b))) echo a;; *) ls;; esac; (ls))")
+        for cmd in inner:
+            form = "(cd %s && " + cmd + "; gh issue comment 1 -b AcmeCorp)"
+            self.blocked(form % self.repo, cwd=self.priv)
+            self.blocked((form % self.priv).replace("; gh", "); (gh"))
+            self.passed(form % self.priv)
+        send = "gh issue comment 1 -b AcmeCorp"
+        self.blocked(*(form % send for form in (
+            "case $b in @('('|a)) %s;; esac", 'case $b in @(a|"(")) %s;; *) ls;; esac', 'case $b in +([^"("])) %s;; esac',
+            "[[ -n $b ]]\\\n| %s", "[[ -n $b ]] | %s", "[[ $b =~ (#[0-9]+) ]]\necho a | %s\n[[ -n $c ]]",
+            "[[ $b =~ (fix|#[0-9]+) ]] && %s", "[[ $b =~ ^([a-z]+)/([a-z]+)#([0-9]+)$ ]]\necho a | %s\n[[ -n $c ]]",
+            "[[ -n $a && # c (\n-n $b ]] && %s", "[[ -n $b\n%s", "[[ -n $b | %s",
+            "T=$(case $b in @('('|a)) %s;; esac)", "case $b in @($(%s)|a)) ls;; esac", "case $b in @(a\\(|b)) %s;; esac")))
+        self.passed("case $b in @(')'|a)) ls;; esac; gh issue comment 1 -b ok",
+                    "[[ $b =~ (#[0-9]+) ]] && gh issue comment 1 -b ok",
+                    "[[ $b =~ ^([a-z]+)/([a-z]+)#([0-9]+)$ ]] && gh issue comment 1 -b ok",
+                    "T=$([[ $b =~ [(] ]] && echo b); gh issue comment 1 -b ok")
+        self.passed("\n".join(["T=$([[ $b =~ [(] ]] && echo b)"] * 40 + ["git status"]))
+
+    def test_a_group_that_runs_in_its_own_shell_does_not_move_the_destination(self):
+        enter, send = "enter() { cd %s; }; " % self.priv, "; gh issue comment 1 -b AcmeCorp"
+        self.blocked(*(enter + form + send for form in (
+            "{ enter; make; } 2>&1 | tail -5", "{ enter; } & true", "{ enter; } | cat", "{ { enter; }; make; } | cat",
+            "if enter; then make; fi 2>&1 | tail -5", "while enter; do break; done | cat", "{ make; enter; } | cat",
+            "make | { enter; }", "{ enter | cat; }", "if enter | cat; then make; fi", "{ if enter; then make; fi; } | cat",
+            "make | if enter; then ls; fi", "{ enter; } |& cat", "{ make && enter; }",
+            "{ enter; } && true & true", "enter && true & true", "enter || true & true", 'eval "enter" && true & true', "true && { enter; } && true & true",
+            "if enter; then ls; fi && true & true", "main() { { enter; } && true & }; main")),
+            enter + "main() { enter | tee log%s; }; main" % send, enter + "main() { { enter; } | cat%s; }; main" % send,
+            enter + "main() { enter & gh issue comment 1 -b AcmeCorp; }; main",
+            "main() { cd %s | cat%s; }; main" % (self.priv, send))
+        self.passed(*(enter + form for form in (
+            "{ echo a; enter; }" + send, "{ echo a; { echo b; enter; }; }" + send, "{ make | cat; enter; }" + send,
+            "{ enter%s; } 2>&1 | tail -5" % send, "if echo a; enter; then make; fi" + send,
+            "ls | { enter%s; }" % send, "ls | if enter%s; then ls; fi" % send, "ls | while enter; do true%s; done" % send,
+            "enter && true%s & true" % send.replace(";", " &&"), "true & enter" + send,
+            "{ enter; } 2>&1" + send, "{ enter; } && make | cat" + send)))
+
+    def test_nested_calls_are_not_too_deep(self):
+        self.passed('root() { echo "$(cd "$(dirname "$0")" && pwd)"; }\nconf() { echo "$(root)/conf"; }\n'
+                    'load() { c=$(conf); cat "$c"; }\nload\ngit log --oneline -3',
+                    "f0() { true; }; " + "".join("f%d() { x=$(f%d); }; " % (k + 1, k) for k in range(12)) + "f12",
+                    "f0() { true; }; " + "".join("f%d() { f%d; f%d; }; " % (k + 1, k, k) for k in range(20)) + "f20",
+                    "f0() { B=x; }; " + "".join("f%d() { f%d; f%d; }; " % (k + 1, k, k) for k in range(25)) + "f25")
+
+    def test_appending_to_a_declared_variable(self):
+        fn = 'post() {\n  %s\n  body="## 概要"\n  body+=" %s"\n  gh issue comment 1 --body "$body"\n}\npost'
+        for declare in ("local body", "declare body", "typeset body", "local a body"):
+            self.passed(fn % (declare, "item"))
+            self.blocked(fn % (declare, "AcmeCorp"))
+        self.passed('post() { local B; B+=ok; %s; }; post' % self.COMMENT)
+
+
 class ExecutionFormTest(PublicLeakBase):
     """gh / git の呼び方を変えてもすり抜けない."""
 
