@@ -9,7 +9,9 @@
 #   prior-fixes.sh clear    # 今回の diff に入った分を記録から消す（publish-review-event.sh が呼ぶ。直し残しは残す）
 #   prior-fixes.sh before-fix [--since <tree>]   # Step 7 が直す前の作業ツリーを記録する（GitHub issue #446）
 #   prior-fixes.sh after-fix  # 直した後に、レビューを通していない行と回し直しの回数を出す
-#   prior-fixes.sh review-started [--since <tree>] [--staged]  # self-review の Step 1。直した後の見直しが始まったら記録する
+#   prior-fixes.sh review-started [--since <tree>] [--staged] [--over-limit]  # self-review の Step 1。直した後の見直しが
+#                           # 始まったら記録する。回し直しの上限に達していれば、記録せずに `review_started=limit` を出す
+#   prior-fixes.sh review-started --check ...  # 上限に達しているかだけを確かめ、記録しない（Step 1 の最初）
 #   prior-fixes.sh push-check     # push の前に、見直していない修正があるかを出す（hook の unreviewed-fix-guard.sh が呼ぶ）
 #   prior-fixes.sh rerun-state [--since <tree>] [--mark]  # publish が payload の `rerun` に載せる値を出す
 #
@@ -27,10 +29,21 @@
 # review-started / push-check（GitHub issue #637）: 直した修正を見直さないまま push しても止まらなかった。
 # 記録に 3 つのキーを足す。after-fix が `next=`（hook は上限を再計算しないので、上限の判定を残す）、
 # 次の self-review の Step 1 が `reviewed=1`（`--since=<記録の tree>` か、`--since` も `--staged` も無い回。
-# 後者は diff 全体を見直すので、prior-fixes-guide.md の 5 節と同じく見直しに数える）、push-check が止めた
+# 後者は diff 全体を見直すので、prior-fixes-guide.md の 5 節と同じく見直しに数える。上限で止まる回は書かない）、push-check が止めた
 # 回の作業ツリーの tree を `blocked=`。同じ作業ツリーで 2 回目の push は通す。どのキーも before-fix が消す。
 # push-check は、記録や作業ツリーの tree を読めない回と、止めたことを書けない回を通す（fail-open）。止めるのは `next=rerun` で、見直しが始まっておらず、
 # 記録の後に作業ツリーが変わっている回だけ
+#
+# 上限に達した記録（`next=stop`）の tree を `--since` に渡した回は、review-started が `review_started=limit` を出し、
+# self-review はレビュー役を起動せずに止まる（GitHub issue #860。会話の圧縮で上限を忘れ、3 回目が始まった実例がある）。
+# 止まる回は何も見直さないので `reviewed=1` を書かず、記録の後に変わった行（after-fix と同じ形。取り込んだ main の分は
+# 除く）と、上限の後に見直しが始まっていたか（`rereviewed=`）を出す。次の回は止めず、前回が上限だったことを
+# `prev_next=stop` と回数の行で出す: 記録の tree が git に無い回（変わった行を出せない）、`--over-limit` の回（利用者が
+# 回し直しを指示した回と `--embed` の回に付ける）、`--since` の無い回と `--staged` の回（回し直しでなく、全体か index を
+# 見る）。後の 2 つは、記録に `reviewed=1` があるか別のブランチの記録なら、この行を出さない。別のブランチに残した記録で、
+# 修正を持ち越していない回は止めも知らせもしない（recorded_elsewhere）。Step 1 は `--check` で先に確かめ、記録は最後に
+# 付ける（先に付けると、収集の途中でシェルごと止まった回も見直し済みになり、push-check が通す。triage-signals.sh が
+# 失敗しても Step 1 は先へ進むので、その回には付く）
 #
 # push-check は、直す前の作業ツリーに、その後に取り込んだ main を合わせてから今の作業ツリーと比べる（GitHub issue
 # #804）。before-fix が残す `head=` と今の HEAD から、取り込んだ main の範囲を決める。止めた回も `blocked_head=` を
@@ -141,6 +154,13 @@ with_merged_main() {
   printf '%s' "$out"
 }
 
+# numstat の出力から `changed_files=` / `changed_lines=` を出す。バイナリは `-` で数えられないので 0 として足す
+numstat_totals() {
+  printf '%s\n' "$1" | awk -F'\t' 'NF {
+    n++; a = ($1 == "-") ? 0 : $1; d = ($2 == "-") ? 0 : $2; s += a + d
+  } END { printf "changed_files=%d\nchanged_lines=%d\n", n, s }'
+}
+
 # 別のブランチに残した記録で、その修正が今のブランチの変更に無い（main にマージ済みの回を含む）なら 0。
 # 決められない回は 1（記録を使って判定する）
 recorded_elsewhere() {
@@ -161,7 +181,7 @@ recorded_elsewhere() {
 case "$CMD" in
   before-fix|after-fix|review-started|push-check|rerun-state)
     BASEFILE=$(review_path fixbase) || exit 2
-    SINCE=""; STAGED=0; MARK=0
+    SINCE=""; STAGED=0; MARK=0; OVER_LIMIT=0; CHECK=0
     shift
     if [ "$CMD" = push-check ] && [ $# -gt 0 ]; then
       echo "usage: prior-fixes.sh push-check（引数は受けない）" >&2
@@ -174,7 +194,9 @@ case "$CMD" in
         --since) [ $# -ge 2 ] || { echo "FATAL: --since に値が必要" >&2; exit 2; }; SINCE="$2"; shift 2 ;;
         --staged) STAGED=1; shift ;;
         --mark) MARK=1; shift ;;
-        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix | review-started [--since <tree>] [--staged] | rerun-state [--since <tree>] [--mark]" >&2; exit 2 ;;
+        --over-limit) OVER_LIMIT=1; shift ;;
+        --check) CHECK=1; shift ;;
+        *) echo "usage: prior-fixes.sh before-fix [--since <tree>] | after-fix | review-started [--since <tree>] [--check] [--staged] [--over-limit] | rerun-state [--since <tree>] [--mark]" >&2; exit 2 ;;
       esac
     done
     # add -A はリポジトリ全体が対象なので、作業ツリーのルートで走らせる
@@ -194,8 +216,38 @@ case "$CMD" in
       case "$PREV_RERUNS" in ''|*[!0-9]*) PREV_RERUNS=0 ;; esac
     fi
     if [ "$CMD" = review-started ]; then
+      AT_STOP=0
+      LIMITED=0
+      REREVIEWED=0
+      if [ "$(fixbase_get reviewed)" = 1 ]; then
+        REREVIEWED=1
+      fi
+      if [ -n "$PREV_TREE" ] && [ "$(fixbase_get next)" = stop ]; then
+        if [ "$STAGED" = 0 ] && [ "$SINCE" = "$PREV_TREE" ]; then
+          NEW=$(current_tree) || NEW=""
+          if ! git cat-file -e "${PREV_TREE}^{tree}" 2>/dev/null; then
+            # 直した行を示せず、レビューも diff 全体に倒れるので、知らせるだけにする
+            AT_STOP=1
+          elif [ -z "$NEW" ] || ! recorded_elsewhere; then
+            AT_STOP=1
+            LIMITED=1
+          fi
+        elif [ "$STAGED" = 1 ] || [ -z "$SINCE" ]; then
+          if [ "$REREVIEWED" = 0 ] \
+            && [ "$(fixbase_get branch)" = "$(git symbolic-ref -q --short HEAD 2>/dev/null)" ]; then
+            AT_STOP=1
+          fi
+        fi
+      fi
+      if [ "$OVER_LIMIT" = 1 ]; then
+        LIMITED=0
+      fi
       if [ -z "$PREV_TREE" ]; then
         echo "review_started=no-record"
+      elif [ "$LIMITED" = 1 ]; then
+        echo "review_started=limit"
+      elif [ "$CHECK" = 1 ]; then
+        echo "review_started=check"
       elif [ "$STAGED" = 1 ]; then
         # index だけを見る回は、未ステージの修正を見ないので見直しに数えない
         echo "review_started=staged"
@@ -205,6 +257,22 @@ case "$CMD" in
         echo "review_started=marked"
       else
         echo "review_started=unavailable"
+      fi
+      if [ "$AT_STOP" = 1 ]; then
+        printf 'prev_next=stop\nreruns=%s\nmax_reruns=%s\n' "$PREV_RERUNS" "$MAX_RERUNS"
+      fi
+      if [ "$LIMITED" = 1 ]; then
+        echo "rereviewed=$REREVIEWED"
+        # tree を作れない回は行ごと出さない（0 行と読ませない）
+        if [ -n "$NEW" ]; then
+          FROM=$(with_merged_main "$PREV_TREE" "$(fixbase_get head)") || FROM=$PREV_TREE
+          if STAT=$(git -c core.quotePath=false diff --no-renames --numstat "$FROM" "$NEW" 2>/dev/null); then
+            numstat_totals "$STAT"
+            if [ -n "$STAT" ]; then
+              printf '%s\n' "$STAT"
+            fi
+          fi
+        fi
       fi
       exit 0
     fi
@@ -340,7 +408,7 @@ case "$CMD" in
       echo "fix_base=unavailable"
       exit 0
     fi
-    STAT=$(git diff --no-renames --numstat "$PREV_TREE" "$NEW" 2>/dev/null || true)
+    STAT=$(git -c core.quotePath=false diff --no-renames --numstat "$PREV_TREE" "$NEW" 2>/dev/null || true)
     FILES=0; LINES=0
     if [ -n "$STAT" ]; then
       FILES=$(printf '%s\n' "$STAT" | wc -l | tr -d ' ')
@@ -418,5 +486,5 @@ case "$CMD" in
     fi
     exec python3 "$HERE/lib/prior_fixes.py" match "$FILE" "$BRANCH" "$(review_path diff)" ;;
   clear)  exec python3 "$HERE/lib/prior_fixes.py" clear "$FILE" "$BRANCH" "$(review_path diff)" ;;
-  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix|review-started [--since <tree>] [--staged]|push-check|rerun-state [--since <tree>] [--mark]" >&2; exit 2 ;;
+  *) echo "usage: prior-fixes.sh record|match [--extra <path>]|clear|before-fix [--since <tree>]|after-fix|review-started [--since <tree>] [--check] [--staged] [--over-limit]|push-check|rerun-state [--since <tree>] [--mark]" >&2; exit 2 ;;
 esac

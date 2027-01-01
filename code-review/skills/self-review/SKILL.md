@@ -75,7 +75,7 @@ self-review は `dev-workflow:git-commit-helper`（Generator: 変更を生成・
 
 self-review では `isolation: "worktree"` を使わない等の差分は orchestration-guide `## 0` を参照。
 
-**途中の Step で終える回**（Step 1 で変更が無い・diff が空で `FATAL:` が出た、など）は Step 8 を読まない。`git status --porcelain` に未追跡のファイルがあれば、今回の変更が diff に入っていないだけかもしれない。今回の変更に当たるファイルがあれば `git add -N -- <path>` で diff に入れて Step 1 からやり直す（どれが今回の変更か決められなければ、利用者に聞いて返信を待つ）。変更が本当に無い回は、呼び出し元のフローの途中なら、レビューしていないことと理由を 1 行で伝え、同じターンのまま呼び出し元の次の手順へ進む（GitHub issue #715）。利用者に base を聞く回は、返信を待つ。
+**途中の Step で終える回**（Step 1 で変更が無い・diff が空で `FATAL:` が出た、など）は Step 8 を読まない。`git status --porcelain` に未追跡のファイルがあれば、今回の変更が diff に入っていないだけかもしれない。今回の変更に当たるファイルがあれば `git add -N -- <path>` で diff に入れて Step 1 からやり直す（どれが今回の変更か決められなければ、利用者に聞いて返信を待つ）。変更が本当に無い回は、呼び出し元のフローの途中なら、レビューしていないことと理由を 1 行で伝え、同じターンのまま呼び出し元の次の手順へ進む（GitHub issue #715）。利用者に base を聞く回は、返信を待つ。回し直しの上限で止めた回（Step 1 の `RERUN_LIMIT:`）は、この段落ではなく `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 6 節の手順で締める（GitHub issue #860）。
 
 ### 1. diff 収集とコンテキスト準備
 

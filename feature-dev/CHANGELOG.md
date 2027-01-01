@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.35.4] - 2027-01-01
+
+### Changed
+
+- code-review の self-review の Step 1 に、回し直しの上限に達した回を始める前に止める分岐が加わった（GitHub issue #860）。Step 1 を要約している `references/review-loop.md` と Phase 6 / 6.9 / 7 の SSoT pin を打ち直した。`--embed` で呼ぶ回は止まらないので、要約と手順は変わらない
+
 ## [2.35.3] - 2026-12-31
 
 ### Changed
