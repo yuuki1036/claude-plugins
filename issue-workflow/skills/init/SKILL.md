@@ -13,6 +13,9 @@ allowed-tools:
   - AskUserQuestion
 ---
 
+<!-- 正本依存（SSoT pin）。Phase 1 の 3（スラッグの形と、ハイフンを受け付けない理由）は issue-id.md を要約したもの。正本が変わったら確認して pin を打ち直す -->
+<!-- SSOT: issue-workflow/references/issue-id.md @40659c61 -->
+
 # Init
 
 プロジェクトの初期セットアップを行い、backend に応じたディレクトリ構造とテンプレートファイルを生成する。
@@ -51,7 +54,7 @@ allowed-tools:
 1. コマンド引数で指定されていればそれを使う
 2. 未指定ならユーザーに確認する
    - BACKEND=linear の場合、スラッグは Linear の Issue ID プレフィックスを小文字化したもの（例: `TEAM` → `team`）
-3. スラッグは小文字の英数字とハイフンのみ（例: `my-app`）
+3. スラッグは英小文字で始め、英小文字と数字だけを使う（`[a-z][a-z0-9]*`。例: `myapp`、`team2`）。ハイフンを含むもの・数字で始まるものは受け付けず、理由（Issue ID の区切りと見分けられず、ID を読み違える）と、ハイフンを除いた案を示して選び直してもらう。ハイフン入りのスラッグを既に使っている場合の案内は `${CLAUDE_PLUGIN_ROOT}/references/issue-id.md` にある
 
 ### Phase 2: プロジェクト名の確認
 

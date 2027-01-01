@@ -13,6 +13,7 @@ allowed-tools:
   - Read
   - Glob
   - AskUserQuestion
+  - Skill
 ---
 
 # Dashboard
@@ -100,14 +101,13 @@ Linear プロジェクトのダッシュボードを表示する。
    2. ...
    ```
 4. ユーザーが選択した場合:
-   - ブランチ作成コマンドを提案: `git checkout -b feat/{ISSUE-ID}-{desc}`
-   - `issue-create` スキルの実行を提案する
+   - `Skill` ツールで `issue-workflow:start` を、引数 `{ISSUE-ID}` で起動する。Issue ファイル・ブランチ・進め方の記録は start が扱うので、start を起動したら Phase D4 / S4 には進まない。ここで `git checkout -b`・issue-create・feature-dev へ直接進まない（直接進むと、前の作業のコミットの上にブランチを切ったり、`work_mode` が残らなかったりする）。Issue ファイルが無い回の扱いは start の Phase 1.7 に従う
 
 ### Phase D4: 次のアクション提案
 
 状況に応じて以下を提案する:
-- 放置 Issue がある場合: 「`{ISSUE-ID}` の作業を再開しますか？」
-- Next Issue を選択した場合: 「ブランチを作成して `/issue-create` を実行しますか？」
+- 放置 Issue がある場合: 「`/start {ISSUE-ID}` で作業を再開」
+- Next Issue の候補がある場合: 「番号か ID で選ぶと、`/start {ISSUE-ID}` で着手します」
 - プロジェクト doc が古い場合: 「`/linear-maintain` で同期しますか？」
 
 ---
@@ -141,11 +141,10 @@ Linear プロジェクトのダッシュボードを表示する。
    1. [{CHILD-ID}] [{priority}] {title}
    ```
 4. ユーザーが選択した場合:
-   - ブランチ作成コマンドを提案: `git checkout -b feat/{CHILD-ID}-{desc}`
-   - `issue-create` スキルの実行を提案する
+   - Phase D3 の 4 と同じく、`Skill` ツールで `issue-workflow:start` を、引数 `{CHILD-ID}` で起動する
 
 ### Phase S4: 次のアクション提案
 
-- In Progress の子 Issue がある場合: 「{CHILD-ID} の作業を継続しますか？」
+- In Progress の子 Issue がある場合: 「`/start {CHILD-ID}` で作業を継続」
 - Todo の子 Issue がある場合: Phase S3 の提案を再掲する
 - 全子 Issue が Done の場合: 「全子 Issue 完了。親 Issue のクローズを検討してください。」

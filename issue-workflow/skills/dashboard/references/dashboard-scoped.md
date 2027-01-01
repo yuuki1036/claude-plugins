@@ -27,6 +27,5 @@ Phase S1〜S4 の出力レイアウト定義。
 1. [{CHILD-ID}] [High] {title}
 
 ### 次のアクション
-- `git checkout -b feat/{CHILD-ID}-{desc}` でブランチ作成
-- `/issue-create` で Issue ファイルを作成
+- 番号か ID で選ぶと着手: `/start {CHILD-ID}`
 ```

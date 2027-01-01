@@ -23,7 +23,7 @@ allowed-tools:
 ## 引数
 
 - `--base <ref>`: 比べる起点。省いたら `auto`（`origin/HEAD` → `main` → `master`）。使った base は、Phase 0 で base を解決できた回はすべて応答の `DOC_SYNC_BASE=` の行に出す（exit 2 で終えた回は出さない。main 以外から切ったブランチで `--base` を省くと、見る範囲が親ブランチの変更まで広がる。呼び出し元がそれに気づけるように / GitHub issue #463）
-- `--issue <path>`: Issue ファイル。省いたら `.claude/session-context.md` の `issue_id`、無ければブランチ名の Issue ID（`[A-Z]+-\d+`）から `.claude/indie/*/issues/<ID>.md` / `.claude/linear/*/issues/<ID>.md` を、作業ツリーとメインのチェックアウト（`$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`）の両方で探す。見つからなくても続ける
+- `--issue <path>`: Issue ファイル。省いたら `.claude/session-context.md` の `issue_id`、無ければブランチ名の Issue ID（`[A-Z][A-Z0-9]*-\d+`。選び方は `${CLAUDE_PLUGIN_ROOT}/references/issue-id.md`）から `.claude/indie/*/issues/<ID>.md` / `.claude/linear/*/issues/<ID>.md` を、作業ツリーとメインのチェックアウト（`$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`）の両方で探す。見つからなくても続ける
 - `--report-only`: 一覧を出すだけで書き換えず、doc-checks も回さない（利用者が見るだけの回）
 
 どの回も、一覧を出した後に**ターンを終えない**。呼び出し元（軽量フロー・feature-dev・git-commit-helper・issue-maintain）の手順の途中から呼ばれるので、そこで止まると呼び出し元の残りの手順が消える。単独で呼ばれた回は報告で終える

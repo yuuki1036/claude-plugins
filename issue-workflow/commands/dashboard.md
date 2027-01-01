@@ -7,6 +7,7 @@ allowed-tools:
   - Read
   - Glob
   - AskUserQuestion
+  - Skill
 argument-hint: "[ISSUE-ID]"
 ---
 

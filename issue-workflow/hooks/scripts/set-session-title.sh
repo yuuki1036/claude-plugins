@@ -10,8 +10,8 @@ source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/detect-backend.sh"
 BRANCH=$(git branch --show-current 2>/dev/null || true)
 [[ -z "$BRANCH" || "$BRANCH" == "main" || "$BRANCH" == "master" ]] && safe_hook_error NotFound "no feature branch"
 
-ISSUE_ID=$(echo "$BRANCH" | grep -oE '[A-Z]+-[0-9]+' | head -1 || true)
-[[ -z "$ISSUE_ID" ]] && safe_hook_error NotFound "no issue id in branch name"
+ISSUE_IDS=$(echo "$BRANCH" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' || true)
+[[ -z "$ISSUE_IDS" ]] && safe_hook_error NotFound "no issue id in branch name"
 
 # backend を判定し、有効な側の dir だけを find する（存在しない dir を find に渡すと
 # ファイルが見つかっても exit 1 になり、pipefail + ERR trap で hook 全体が silent exit する）
@@ -21,8 +21,13 @@ case "$IW_BACKEND" in
   both) safe_hook_error Validation "backend conflict (.claude/indie and .claude/linear both valid)" ;;
 esac
 # issues/ の下に絞る。maintain 系が {slug}/archive/ に同じ名前の控えを置くので、絞らないとそちらを掴みうる（GitHub issue #422）
-ISSUE_FILE=$(find "$IW_DATA_DIR" -path "*/issues/${ISSUE_ID}.md" 2>/dev/null | head -1 || true)
-[[ -z "$ISSUE_FILE" ]] && safe_hook_error NotFound "issue file not found: $ISSUE_ID"
+# ID の形の語が 2 つ以上あるブランチ名（fix/H2-1-TEAM-3-y）では、Issue ファイルがある最初のものを使う
+ISSUE_FILE=""
+for ISSUE_ID in $ISSUE_IDS; do
+  ISSUE_FILE=$(find "$IW_DATA_DIR" -path "*/issues/${ISSUE_ID}.md" 2>/dev/null | head -1 || true)
+  if [[ -n "$ISSUE_FILE" ]]; then break; fi
+done
+[[ -z "$ISSUE_FILE" ]] && safe_hook_error NotFound "issue file not found: $BRANCH"
 
 # **`|| true` は必須**（GitHub issue #179）: `title:` 行を欠く issue ファイルで grep が
 # exit 1 を返し、ERR trap を踏んで下の Validation へ到達しない。同ファイルの他の grep

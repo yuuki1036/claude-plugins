@@ -26,7 +26,7 @@ frontmatter の `parent:` フィールドを確認する。
 
 ### 2. 関連 Issue の読み込み
 
-Issue 本文中の `[A-Z]+-\d+` パターン（自身の Issue ID と `parent:` で参照済みの ID を除く）を抽出する。
+Issue 本文中の `[A-Z][A-Z0-9]*-\d+` パターン（自身の Issue ID と `parent:` で参照済みの ID を除く）を抽出する。
 各 Issue ID について:
 - `{DATA_DIR}/{slug}/issues/{RELATED-ID}.md` の存在を確認（Glob）
 - 存在する場合は「概要」セクションのみ Read する

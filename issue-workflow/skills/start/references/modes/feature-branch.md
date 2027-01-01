@@ -4,7 +4,7 @@
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#3 @9d4a088e -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#4 @3ddb48fe -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#5 @39d5a687 -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @19e6ea20 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
 
 ## Feature ブランチモード
@@ -12,8 +12,9 @@
 ### Phase F1: ブランチ名から Issue ID 抽出
 
 1. ブランチ名から Issue ID を抽出する
-   - パターン例: `feat/TEAM-12` → `TEAM-12`、`build/PROJ-345-update-node` → `PROJ-345`
-   - 正規表現: `[A-Z]+-\d+` にマッチする部分を抽出
+   - パターン例: `feat/TEAM-12-x` → `TEAM-12`
+   - 正規表現: `[A-Z][A-Z0-9]*-\d+` にマッチする部分を抽出
+   - 2 つ以上当たる・接頭辞の dir が無い・ハイフン入りのスラッグの dir がある、のどれかなら `${CLAUDE_PLUGIN_ROOT}/references/issue-id.md` を Read する（読み違いなら案内して終える）
 2. Issue ID が抽出できない場合:
    - 「Issue なしの通常作業」としてユーザーに通知する
    - 「ブランチ名に Issue ID が見つかりませんでした。通常の作業として開始します。」と報告して終了
@@ -62,7 +63,7 @@ Issue ファイルを読み込めた回に、frontmatter の `status` で分岐�
 - 書き換えた回は F6 の Issue 情報に「status: backlog → in-progress（着手を記録）」と出す
 - 書き換えを Claude Code に止められた回（Phase 0 の 2。隔離された worktree のセッションが、メインのチェックアウトの Issue ファイルを書く回）は、回り込まずに F6 の Issue 情報へ「status: backlog のまま（in-progress への書き換えを止められた。worktree の外のセッションで反映する）」と出し（最終報告の「DATA_DIR に未反映」にも並べる）、F7 へ進む。後回しの回はこの扱いに当たらない（`{DATA_DIR}` を git で追跡している repo に限られ、worktree に自分のデータ dir があるので Phase 0 は fallback しない）
 - BACKEND=linear でも書くのはローカルの Issue ファイルだけで、Linear 側のステータスは変えない（Linear API は読み取りのみ）
-- `{DATA_DIR}` を git で追跡している repo で、`none` から F7 で worktree へ移る回は、書き換えた Issue ファイルを `branch-setup.md` の 5 の「この skill がメイン側で書き換えたファイル」として扱う（既定ブランチから新しく切るので、写しても上書きにならない）。F2.5 で既存の worktree へ移った回（`moved` と、worktree へ移った `fresh`）は、移り先の Issue ファイルを書き換える
+- `{DATA_DIR}` を git で追跡している repo で、`none` から F7 で worktree へ移る回は、書き換えた Issue ファイルを `branch-setup.md` の `--carry` で持っていく。F2.5 で既存の worktree へ移った回（`moved` と、worktree へ移った `fresh`）は、移り先の Issue ファイルを書き換える
 
 ### Phase F3.5: Context Recovery Agent Team（並列起動）
 
@@ -189,12 +190,12 @@ AskUserQuestion(
 - 「自分で進める」（自動では選ばない）→ 何も起動せず通常の作業に入る。同一セッションで再提案しない
 - feature-dev 起動後は、`feature_dev_plan:` frontmatter への記載をユーザーに案内する（手動更新、または `/issue-maintain` で反映）
 
-**ブランチ未作成のとき**（`WORK_STATE` が `none`、または `fresh` で選んだ候補がブランチだけ）: `${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。`fresh` なら `{BRANCH}` は候補の `branch`（`origin/` は外す）で、新しい名前を作らない。今のチェックアウトで切るか、worktree に分けてセッションごと移るか（移動は CLI なら `EnterWorktree`。未コミットの変更があれば worktree を推奨）を AskUserQuestion で 1 回聞く。worktree に移した回は、feature-dev の引数に worktree のパスを添え、Phase CTX の書き出し先を worktree 側にする（同 doc の 5）。F4 の issue-create で答えを受けた回は聞かない（例外は work-mode.md）
+**ブランチ未作成のとき**（`WORK_STATE` が `none`、または `fresh` で選んだ候補がブランチだけ）: `${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。`fresh` なら `{BRANCH}` は候補の `branch`（`origin/` は外す）で、新しい名前を作らない。どこに作るかは同 doc の 2 で 1 回聞く。worktree に移した回は、feature-dev の引数に worktree のパスを添え、Phase CTX の書き出し先を worktree 側にする（同 doc の 5）。F4 の issue-create で答えを受けた回は聞かない（例外は work-mode.md）
 
 **`WORK_STATE = branch` のとき**（作業のあるブランチを checkout している worktree が無い）: `TASK_INTENT` に関わらず、F6 の後に同じ手順でそのブランチへ移る（`{BRANCH}` は候補の `branch`。`origin/` は外す）。`new` でも進め方の選択は出さない（上の `new` の項）。`here` / `moved` と、今のチェックアウトか移り先に残った `fresh` では何もしない（もうそこにいる）
 
 **Phase F3.2 の後回しの回**（F3.2 の 1 で書き換えを後回しにした回だけ）: F7 の締めで 1 回だけ F3.2 の 1 を行う（work-mode.md の「記録」も同じ時点・同じファイルで行う）。締めは、feature-dev・軽量フローを起動する回はその直前、どちらも起動しない回（「自分で進める」・指定の無い `continue`・`feature_dev_plan:` で選択を省いた回）は F7 を終える時点。どれも start に戻らないので、起動した後には置かない。書き換える Issue ファイルは次で決める:
-- ブランチへ移った回 → 移った先の Issue ファイル（まだ `status: backlog` なら書き換え、そのことを 1 行で伝える）。移った先に Issue ファイルが無い（メイン側にしか無い）ときは、今のチェックアウトの Issue ファイルを書き換え、`branch-setup.md` の 5 の DATA_DIR の項どおり移った先へ写す
+- ブランチへ移った回 → 移った先の Issue ファイル（まだ `status: backlog` なら書き換え、そのことを 1 行で伝える）。移った先に Issue ファイルが無い（メイン側にしか無い）ときは、今のチェックアウトの Issue ファイルを書き換え、移った先の同じパスへ写す（もう `--carry` で写っていれば要らない）
 - 選んだ候補がブランチだけの `fresh` で、移らなかった回（「自分で進める」・ブランチ作成の「スキップ」・`continue`・選択を省いた回）→ 今のチェックアウトの Issue ファイル（作業の無いブランチなので、後で移るときも衝突しにくい）
 - `branch` で移らなかった回（ブランチ作成の「スキップ」）→ 書き換えず、「そのブランチへ移った後に `/start {ISSUE-ID}` し直すと in-progress に移る」と 1 行で案内する（Phase CTX も書かない。下の「Phase CTX の書き出し」）。今のチェックアウトを書き換えると、利用者がそのブランチへ移るときに未コミットの変更が `git switch` を止める
 

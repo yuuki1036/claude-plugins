@@ -12,6 +12,7 @@ allowed-tools:
   - mcp__linear__list_comments
   - Read
   - Write
+  - Edit
   - Glob
   - Grep
   - Bash
@@ -20,9 +21,10 @@ allowed-tools:
   - EnterWorktree
 ---
 
-<!-- 正本依存（SSoT pin）。Phase 7 の 3 と末尾の、start から呼ばれた回の答えの引き継ぎは work-mode.md「issue-create から戻った回」を要約したもの。正本が変わったら確認して pin を打ち直す -->
+<!-- 正本依存（SSoT pin）。Phase 7 の 3 と末尾の、start から呼ばれた回の答えの引き継ぎは work-mode.md「issue-create から戻った回」を要約したもの。単独で起動した回の「はい」は、同 doc の「記録」のキーと行の書式を写している。正本が変わったら確認して pin を打ち直す -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @19e6ea20 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#記録 @02c32c57 -->
 
 # Issue Create
 
@@ -90,7 +92,7 @@ allowed-tools:
 
 #### BACKEND=local: ローカル採番
 
-1. `{DATA_DIR}/{slug}/counter.txt` を Read で読み取る
+1. `{slug}` にハイフンが入っていれば、作る Issue の ID を start などが読めないことと、直し方（`${CLAUDE_PLUGIN_ROOT}/references/issue-id.md`）を先に伝える（採番は続ける）。 `{DATA_DIR}/{slug}/counter.txt` を Read で読み取る
 2. `{SLUG大文字}-{番号}` 形式で Issue ID を生成する（例: `MYAPP-3`）
 3. **先に `counter.txt` を +1 して Write（採番を確定）**。issue ファイル Write より前に確定することで、途中中断時に同じ番号が再採番されてファイルを上書きするのを防ぐ（discover / follow-up と同一方式）
 
@@ -240,8 +242,9 @@ Phase 6 ステップ3 で本文を生成した後、ステップ4（ユーザー
 
 1. 作成したファイルの絶対パスを報告する（採番は Phase 3 で確定済みのため、ここでは `counter.txt` を触らない）
    - **`--create-only` のときはここで終える**: 2〜4 と Phase 8 に進まず、`## 引数` の終わりの 1 行目（`起票だけで終えた: …`）を最後に出す
-2. **ブランチ作成（両 backend）**: 今のブランチ名に Issue ID が含まれていなければ、`${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。今のチェックアウトで切るか、worktree に分けてセッションごと移るか（移動は CLI なら `EnterWorktree`。未コミットの変更があれば worktree を推奨）を AskUserQuestion で 1 回聞く。ブランチ名の規則・worktree の作成・作業ディレクトリの移動・移動後の DATA_DIR の扱い・「スキップ」を選んだ回の案内は同 doc が正本
+2. **ブランチ作成（両 backend）**: 今のブランチ名に Issue ID が含まれていなければ、`${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る。どこに作るかは同 doc の 2 で 1 回聞く（worktree への移動は CLI なら `EnterWorktree`）。ブランチ名の規則・worktree の作成・作業ディレクトリの移動・移動後の DATA_DIR の扱い・「スキップ」を選んだ回の案内は同 doc が正本
    - start の Phase F4 から呼ばれ、作った Issue の ID が start に渡された ID と違う回は、同 doc の 0 の前に F2.5 の `WORK_STATE` で分ける。`none` / `fresh` は、作った ID で新しいブランチ名を作る（`fresh` の候補は渡された ID のブランチなので使わない）。`here` / `moved` は、もう作業のあるブランチにいるので聞かずに 3 へ進む
+   - start の Phase F4 から呼ばれ、`WORK_STATE` が `detached` / `prunable` の回は、ID が違う回も含めて、聞かずにブランチも作らず 3 へ進む（作業がほかの worktree に見つかっていて、start の F7 もブランチを作らない）。`{DATA_DIR}` を git で追跡している repo では、同 doc の「スキップした回の案内」のうち、ファイルの置き場所だけを伝える
 3. **feature-dev 連携確認**: 次のどれかに当たれば聞かずに 4 へ進む。どれにも当たらなければ **AskUserQuestion** で確認する
    - feature-dev が有効でない（`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" feature-dev` が `0`）
    - start の Phase F4 から呼ばれ、利用者が引数か会話で進め方を指定している（start の F7 がその指定で進む）
@@ -256,6 +259,8 @@ Phase 6 ステップ3 で本文を生成した後、ステップ4（ユーザー
      2. label: "いいえ" / description: "後で自分でやる"
 
    **start の Phase F4 から呼ばれた回の「はい」**: ここでは feature-dev を起動しない。4 と Phase 8 を飛ばし、同じターンのまま start の Phase F5 へ進む。start の F7 が、進め方の記録（`work_mode`）と session-context を書いてから、下の prompt で起動する（ここで起動すると start に戻らず、どちらも残らない）。
+
+   **単独で起動した回の「はい」**: feature-dev を起動する前に、`${CLAUDE_PLUGIN_ROOT}/skills/start/references/work-mode.md` の「記録」を Read し、start と同じ形で Issue ファイルに残す（feature-dev は進め方を Issue ファイルに書かないので、ここで残さないと振り返りで「記録なし」に数えられる）。値は `work_mode: feature-dev`・`work_mode_by: asked`、更新履歴の行は `進め方を決めた: feature-dev（asked）— issue-create で feature-dev を選んだ`。2 で worktree へ移り、Issue ファイルを写した回は worktree 側に書く。
 
    **「はい」選択時の upfront 引き継ぎ**（Phase 5.4-5.5 の調査結果を feature-dev 側で再走査させないため、以下を必ず prompt に含めて呼び出す）:
 

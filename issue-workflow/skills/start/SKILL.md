@@ -22,6 +22,9 @@ allowed-tools:
   - TodoWrite
 ---
 
+<!-- 正本依存（SSoT pin）。Phase 1 の Issue ID の式と、読めない ID の扱いは issue-id.md を要約したもの。正本が変わったら確認して pin を打ち直す -->
+<!-- SSOT: issue-workflow/references/issue-id.md @40659c61 -->
+
 # Session Start
 
 セッション開始時にブランチ名に応じて作業準備を行う。
@@ -67,7 +70,7 @@ feature ブランチではブランチ名から Issue を特定して関連フ�
    {ISSUE-ID} [今回の意図（自由記述）]
    ```
 
-   - **第 1 トークン**: Issue ID（`[A-Z]+-\d+` 形式）。あればそれを対象 Issue ID として採用し、**ブランチ名を見ずに Feature ブランチモード（Phase F2 以降）へ直行する**（Phase F1 の抽出は skip）。ブランチが main/master のままでも同様（ブランチを切る前に Issue のコンテキストだけ読みたい、が典型）。その Issue のブランチ・worktree が既にあるかは Phase F2.5 が別の worktree まで見て調べ、無ければ Phase F7 で作る
+   - **第 1 トークン**: Issue ID（`[A-Z][A-Z0-9]*-\d+` 形式）。あればそれを対象 Issue ID として採用し、**ブランチ名を見ずに Feature ブランチモード（Phase F2 以降）へ直行する**（Phase F1 の抽出は skip）。`MY-TEAM-3` のようにハイフンが 2 つ以上ある ID は読めない。`TEAM-3` と読み替えず、`${CLAUDE_PLUGIN_ROOT}/references/issue-id.md` の「既にハイフン入りのスラッグを使っているとき」を案内して終える。ブランチが main/master のままでも同様（ブランチを切る前に Issue のコンテキストだけ読みたい、が典型）。その Issue のブランチ・worktree が既にあるかは Phase F2.5 が別の worktree まで見て調べ、無ければ Phase F7 で作る
    - **残りの文字列**: 今回のセッションの意図（`TASK_INTENT`）。次の 3 値に分類して Phase F7 の分岐に使う:
 
      | TASK_INTENT | 判定 | 例 |
@@ -84,7 +87,7 @@ feature ブランチではブランチ名から Issue を特定して関連フ�
    - ブランチ名が `main` または `master` → **ダッシュボードモード**（Phase D1〜D4）へ進む
    - それ以外 → **Feature ブランチモード**（Phase F1〜F7）へ進む
 3. **BACKEND=linear の場合:**
-   - ブランチ名から Issue ID（正規表現 `[A-Z]+-\d+`）を抽出できない（main, develop 等）→ **Quick Pick モード**（Phase Q1〜Q3）へ進む
+   - ブランチ名から Issue ID（正規表現 `[A-Z][A-Z0-9]*-\d+`。`fix/S3-403-error` のような ID でない語の外し方は `${CLAUDE_PLUGIN_ROOT}/references/issue-id.md`）を抽出できない（main, develop 等）→ **Quick Pick モード**（Phase Q1〜Q3）へ進む
    - Issue ID を抽出できた → **Phase 1.5** へ進む
 
 ### Phase 1.5: 子 Issue 有無チェック（BACKEND=linear のみ）
@@ -96,13 +99,13 @@ feature ブランチではブランチ名から Issue を特定して関連フ�
 
 ### Phase 1.7: 一覧から作業を選んだ回の合流
 
-Quick Pick・親 Issue 軽量サマリー・ダッシュボードの表示を見た利用者が、返信で Issue を選んだら（番号・ID・「それをやる」など）、`/start {選んだ ID}` と同じに扱う。同じターンのまま下の「Feature ブランチモード」の見出しへ進み、Phase F2 から F7 まで通す。issue-create・feature-dev・実装へ直接進まない（直接進むと start に戻らず、`work_mode` と session-context が残らない）。
+Quick Pick・親 Issue 軽量サマリー・ダッシュボードの表示（`/dashboard` が出した一覧を含む。その回は dashboard が選んだ ID を引数にしてこの skill を起動する）を見た利用者が、返信で Issue を選んだら（番号・ID・「それをやる」など）、`/start {選んだ ID}` と同じに扱う。同じターンのまま下の「Feature ブランチモード」の見出しへ進み、Phase F2 から F7 まで通す。issue-create・feature-dev・実装へ直接進まない（直接進むと start に戻らず、`work_mode` と session-context が残らない）。
 
 - **対象**: 選んだ ID を `{ISSUE-ID}` にする。今のブランチ名の ID は使わない。2 件以上を選んだ回は、返信で最初に挙げた 1 件で進め、残りは後で `/start {ID}` で始められると伝える（F7 が進め方を起動すると start に戻らない）
 - **`TASK_INTENT`**: 起動の引数か返信が着手の宣言（「新規で」など。やることの中身を含まない）なら `new`、それ以外は `auto` にする。`continue` は使わない（未着手の Issue でも F7 がブランチ作成と進め方の決定を通らない）。引数や返信にやることが書かれていれば、F3.7 の検索キーワードに加え、F6 の「今回のセッションでやること」に再掲し、F7 の判断の材料にする
 - **子 Issue のある Issue**: Phase 1.5 には戻らず、選んだ Issue 自体を対象にする（ID を渡した start と同じ。親のサマリーへ戻すと、選んでも着手できない）
 - **Issue ファイルや作業が既にある Issue**: F3 と F2.5 がふだんどおり扱う。Issue ファイルがあれば issue-create を通らず、作業のあるブランチや worktree があれば続きとして扱う
-- **Issue ファイルが無い Issue**: BACKEND=linear で、選んだ ID が Linear から取得した一覧（Quick Pick の Issue、親サマリーの親と子 Issue）にある回は、選んだことを F4 の承認とみなし、作るかを聞かずに issue-create を実行する（書き込む内容の承認は issue-create の Phase 6 で受ける）。issue-create が Issue ファイルを作らずに終えたら、F6 の報告で終え、F7 へ進まない（進め方の記録を書くファイルが無い。書き込みを止められた回は F4 の 2 に従う）。BACKEND=local の回と、一覧に無い ID の回は、F4 のとおり聞く（local の issue-create は渡された ID を使わず、承認の前に採番する。ID の打ち間違いでも番号が進む）
+- **Issue ファイルが無い Issue**: BACKEND=linear で、選んだ ID が Linear から取得した一覧（Quick Pick の Issue、親サマリーの親と子 Issue、`/dashboard` の次の Issue と子 Issue）にある回は、選んだことを F4 の承認とみなし、作るかを聞かずに issue-create を実行する（書き込む内容の承認は issue-create の Phase 6 で受ける）。issue-create が Issue ファイルを作らずに終えたら、F6 の報告で終え、F7 へ進まない（進め方の記録を書くファイルが無い。書き込みを止められた回は F4 の 2 に従う）。BACKEND=local の回と、一覧に無い ID の回は、F4 のとおり聞く（local の issue-create は渡された ID を使わず、承認の前に採番する。ID の打ち間違いでも番号が進む）
 
 ---
 

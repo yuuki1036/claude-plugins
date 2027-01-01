@@ -5,9 +5,11 @@
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。Step 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Step 7 を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @19e6ea20 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @04b57a92 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#決めた後 @c7331b0e -->
+<!-- 正本依存（SSoT pin）。Step 6 の、既定ブランチを起点に切り直した回の扱いは branch-setup.md の 2 節を要約したもの。正本が変わったら Step 6 を確認して pin を打ち直す -->
+<!-- SSOT: issue-workflow/references/branch-setup.md#2 @600d0e54 -->
 
 # 軽量フロー（feature-dev を使わない一連のワークフロー）
 
@@ -249,8 +251,10 @@ doc-sync は文書とコメントの側を承認を取らずに直してから�
 コミットの前に今のブランチを確かめる。ブランチ作成を「スキップ」した時のブランチ・detached HEAD・
 既定ブランチのままなら、`modes/feature-branch.md` の F7「ブランチ未作成のとき」の手順で、ブランチを作るかを改めて聞く。
 既定ブランチへ直接コミットする運用のリポジトリでは聞かない。答えは次のとおり扱う:
-- この時点の未コミットの変更はこの Issue の実装なので、`dirty` によらず「このチェックアウトで切る」を推奨にし、
-  worktree の選択肢は出さない（worktree には未コミットの変更が移らず、コミットするものが無くなる）
+- この時点の未コミットの変更はこの Issue の実装なので、`dirty` と `ahead` によらず「このチェックアウトで切る」を推奨にし、
+  worktree の選択肢は出さない（worktree には未コミットの変更が移らず、コミットするものが無くなる）。`overlap` が 1 以上の回は「このチェックアウトで切る」も出せないので、同じ手順の 2 に従う
+- 既定ブランチを起点に切り直した（`branch-setup.sh cut`）→ 検証したときと土台のコードが違うので、
+  コミットの前に Step 2（検証）をもう一度通す
 - ブランチを作った・もう自分で作ったと言われてそのブランチへ移った → Phase CTX（`modes/session-context-write.md`）を書いてからコミットする
 - もう一度「スキップ」 → コミットせず、Step 7 にも進まない。変更が未コミットで残っていることを「報告」に書いて終える
 

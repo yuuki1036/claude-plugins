@@ -342,6 +342,32 @@ class WiringTest(unittest.TestCase):
         self.assertNotIn("start には戻らない", ic)
         self.assertIn("feature-dev を指定し、feature-dev が有効な回）は", section(ic, "### Phase 8", "1. **dormant 判定**"))
 
+    def test_entries_outside_start_also_leave_the_record(self):
+        """/dashboard・/discover・単独の issue-create から始めると work_mode が残らなかった（#849）."""
+        dash = read(IW / "skills" / "dashboard" / "SKILL.md")
+        for head in ("### Phase D3", "### Phase S3"):
+            with self.subTest(head=head):
+                self.assertRegex(section(dash, head, "\n### "), r"`Skill` ツールで `issue-workflow:start` を、引数 `\{[A-Z]+-ID\}` で起動する")
+        for path in (IW / "skills" / "dashboard" / "SKILL.md", IW / "commands" / "dashboard.md"):
+            self.assertRegex(read(path).split("\n---\n")[0], r"(?m)^  - Skill$")
+        for name in ("dashboard-full", "dashboard-scoped"):
+            self.assertNotIn("git checkout -b", read(IW / "skills" / "dashboard" / "references" / f"{name}.md"))
+        disc = read(IW / "skills" / "discover" / "SKILL.md")
+        self.assertIn("着手するなら `/start {ISSUE-ID}`", disc)
+        self.assertNotIn("/feature-dev {ISSUE-ID}", disc)
+        ic = read(ISSUE_CREATE)
+        alone = section(ic, "**単独で起動した回の「はい」**", "\n")
+        for word in ("feature-dev を起動する前に", "work-mode.md` の「記録」", "`work_mode: feature-dev`", "`work_mode_by: asked`", "進め方を決めた: feature-dev（asked）"):
+            with self.subTest(word=word):
+                self.assertIn(word, alone)
+        self.assertIn("単独で起動した issue-create で feature-dev に「はい」と答えた回も", section(WM, "## 記録", None))
+        for path in (ISSUE_CREATE, IW / "commands" / "issue-create.md"):
+            self.assertRegex(read(path).split("\n---\n")[0], r"(?m)^  - Edit$")
+
+    def test_issue_create_does_not_ask_for_a_branch_when_work_is_elsewhere(self):
+        step = section(read(ISSUE_CREATE), "2. **ブランチ作成（両 backend）**", "3. **feature-dev 連携確認**")
+        self.assertRegex(step, r"`detached` / `prunable` の回は、[^\n]*聞かずにブランチも作らず 3 へ進む")
+
     def test_lightweight_flow_checks_feature_dev_before_recommending(self):
         lw = read(LIGHTWEIGHT)
         self.assertIn('FD=$(bash "$P" feature-dev)', section(lw, "## 前提", "## 手順"))

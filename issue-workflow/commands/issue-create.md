@@ -5,6 +5,7 @@ allowed-tools:
   - mcp__linear__list_comments
   - Read
   - Write
+  - Edit
   - Glob
   - Grep
   - Bash
