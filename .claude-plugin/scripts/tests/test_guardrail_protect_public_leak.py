@@ -1133,6 +1133,53 @@ class FunctionCallTest(CommandTableTest):
                      "(cd %s; f() (ls)); gh issue comment 1 -b AcmeCorp" % self.priv,
                      "w() { (cd web; echo AcmeCorp > b.md); }; echo ok > web/b.md; w; gh issue comment 1 -F web/b.md")
 
+    def test_parentheses_inside_a_substitution_do_not_close_the_outer_subshell(self):
+        inner = ("T=$(echo a; (echo b))", 'T="$(echo a; (echo b))"', "T=$(if [[ $b =~ ^(feat|fix) ]]; then echo f; fi)",
+                 "cat <( (ls) )", "T=$(case $b in a) echo a;; esac; (echo b))", "T=$(f() { (ls); }; f)",
+                 "T=$(echo $(echo a; (echo b)); (echo c))", "T=$( (echo a) | (cat) )",
+                 "T=$(for i in 1; do case $i in 1) echo a;; esac done)", "T=$({ case 1 in 1) echo a;; esac })",
+                 "T=$(case 1 in esac)", "T=$([[ $b =~ [(] ]] && echo b)", "T=$([[ $b =~ ^[^)]+$ ]] && (ls))",
+                 "[[ $b =~ ^feat[(]([a-z]+)[)] ]]", "[[ $b =~ ^(a|b)[(](a|b)[)]: && ( -n $b || $b == x ) ]]",
+                 "T=$([[ $b =~ ([(][^)]*[)]) ]]; (ls))", "if [[ ! $b =~ [)] ]]; then (ls); fi",
+                 "[[ ( $a == x\n|| $b == y ) && -n $c ]]", "[[ -n $a && (\n$b == x || $b == y\n) ]]", "[[ -n $a ]]\\\n && (ls)", "T=$(case 1 in esac; (ls))", "T=$(case $b in +([0-9])) echo a;; esac; (ls))",
+                 "T=$(case $b in @(a|(b))) echo a;; *) ls;; esac; (ls))")
+        for cmd in inner:
+            form = "(cd %s && " + cmd + "; gh issue comment 1 -b AcmeCorp)"
+            self.blocked(form % self.repo, cwd=self.priv)
+            self.blocked((form % self.priv).replace("; gh", "); (gh"))
+            self.passed(form % self.priv)
+        send = "gh issue comment 1 -b AcmeCorp"
+        self.blocked(*(form % send for form in (
+            "case $b in @('('|a)) %s;; esac", 'case $b in @(a|"(")) %s;; *) ls;; esac', 'case $b in +([^"("])) %s;; esac',
+            "[[ -n $b ]]\\\n| %s", "[[ -n $b ]] | %s", "[[ $b =~ (#[0-9]+) ]]\necho a | %s\n[[ -n $c ]]",
+            "[[ $b =~ (fix|#[0-9]+) ]] && %s", "[[ $b =~ ^([a-z]+)/([a-z]+)#([0-9]+)$ ]]\necho a | %s\n[[ -n $c ]]",
+            "[[ -n $a && # c (\n-n $b ]] && %s", "[[ -n $b\n%s", "[[ -n $b | %s",
+            "T=$(case $b in @('('|a)) %s;; esac)", "case $b in @($(%s)|a)) ls;; esac", "case $b in @(a\\(|b)) %s;; esac")))
+        self.passed("case $b in @(')'|a)) ls;; esac; gh issue comment 1 -b ok",
+                    "[[ $b =~ (#[0-9]+) ]] && gh issue comment 1 -b ok",
+                    "[[ $b =~ ^([a-z]+)/([a-z]+)#([0-9]+)$ ]] && gh issue comment 1 -b ok",
+                    "T=$([[ $b =~ [(] ]] && echo b); gh issue comment 1 -b ok")
+        self.passed("\n".join(["T=$([[ $b =~ [(] ]] && echo b)"] * 40 + ["git status"]))
+
+    def test_a_group_that_runs_in_its_own_shell_does_not_move_the_destination(self):
+        enter, send = "enter() { cd %s; }; " % self.priv, "; gh issue comment 1 -b AcmeCorp"
+        self.blocked(*(enter + form + send for form in (
+            "{ enter; make; } 2>&1 | tail -5", "{ enter; } & true", "{ enter; } | cat", "{ { enter; }; make; } | cat",
+            "if enter; then make; fi 2>&1 | tail -5", "while enter; do break; done | cat", "{ make; enter; } | cat",
+            "make | { enter; }", "{ enter | cat; }", "if enter | cat; then make; fi", "{ if enter; then make; fi; } | cat",
+            "make | if enter; then ls; fi", "{ enter; } |& cat", "{ make && enter; }",
+            "{ enter; } && true & true", "enter && true & true", "enter || true & true", 'eval "enter" && true & true', "true && { enter; } && true & true",
+            "if enter; then ls; fi && true & true", "main() { { enter; } && true & }; main")),
+            enter + "main() { enter | tee log%s; }; main" % send, enter + "main() { { enter; } | cat%s; }; main" % send,
+            enter + "main() { enter & gh issue comment 1 -b AcmeCorp; }; main",
+            "main() { cd %s | cat%s; }; main" % (self.priv, send))
+        self.passed(*(enter + form for form in (
+            "{ echo a; enter; }" + send, "{ echo a; { echo b; enter; }; }" + send, "{ make | cat; enter; }" + send,
+            "{ enter%s; } 2>&1 | tail -5" % send, "if echo a; enter; then make; fi" + send,
+            "ls | { enter%s; }" % send, "ls | if enter%s; then ls; fi" % send, "ls | while enter; do true%s; done" % send,
+            "enter && true%s & true" % send.replace(";", " &&"), "true & enter" + send,
+            "{ enter; } 2>&1" + send, "{ enter; } && make | cat" + send)))
+
     def test_nested_calls_are_not_too_deep(self):
         self.passed('root() { echo "$(cd "$(dirname "$0")" && pwd)"; }\nconf() { echo "$(root)/conf"; }\n'
                     'load() { c=$(conf); cat "$c"; }\nload\ngit log --oneline -3',

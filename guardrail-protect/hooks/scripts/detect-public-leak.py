@@ -705,7 +705,8 @@ class Ctx:
         self.functions = {}            # 関数の名前 → 本体（コマンドの列）の列。定義が複数あれば全部
         self.declared = None           # 今の関数の中で `local` などが宣言した変数（関数の外では None）
         self.base = 0                  # 今の関数の中で、必ず動くコマンドの scope の長さ
-        self.moves = []                # 条件つきで動いた、関数の呼び出しと関数の中の `cd` → (scope, 動く前の cwd)
+        self.moves = []                # 条件つきか別のシェルで動いた、関数の呼び出しと関数の中の `cd` →
+                                       # (scope, `&` の付いた AndOrList か None, 動く前の cwd)
         self.exits = []                # 今の関数の途中の `return` のところの cwd
         self.active = ()               # 呼び出しのところで検査している最中の関数の名前
         self.calls = {}                # 呼び出しのところで検査した (関数, 変数などの状態) → 検査の後の状態
@@ -1467,9 +1468,10 @@ def walk(cmds, ctx, depth=0):
     for name, body in bodies.values():
         ctx.functions[name] = ctx.functions.get(name, []) + [body]
     open_bodies, subshells = [], []       # 読んでいる途中の関数の定義と `( … )` を、外側から並べたもの
+    first_move = len(ctx.moves)
     for idx, cmd in enumerate(cmds):
         ctx.enter(outer + cmd.scope)
-        leave_blocks(open_bodies, subshells, idx, cmd.scope, ctx)
+        leave_blocks(open_bodies, subshells, idx, cmd, ctx, first_move)
         inside = [at for at in cmd.subshells if len(outer) + len(at) > ctx.base]   # 関数の定義の外の `(` は除く
         subshells += [(at, ctx.cwd, len(ctx.moves), len(ctx.exits)) for at in inside[len(subshells):]]
         if idx in bodies:
@@ -1531,16 +1533,19 @@ def walk(cmds, ctx, depth=0):
         name = word_value(cmd.simple_words()[0], ctx, env) if cmd.simple_words() else None
         if name == "return":
             ctx.exits.append(ctx.cwd)
-        # `if f; then …` と `{ f; }` の f は必ず動く
-        at = ctx.scope[:-1] if {"if", "while", "until", "{"}.intersection(cmd.keywords()) else ctx.scope
-        if ctx.cwd != cwd and len(at) > ctx.base and (ctx.active or called_function(cmd, ctx, env)):
-            ctx.moves.append((at, cwd))
+        at = outer + cmd.sure_scope()
+        calls = called_function(cmd, ctx, env) or name == "eval" and \
+            ctx.functions.keys() & set(re.split(r"[\s;&|(){}]+", " ".join(w.literal_text() for w in cmd.words)))
+        background = next((x for x in reversed(cmd.lists) if x.own_shell), None)
+        if ctx.cwd != cwd and (len(at) > ctx.base or background) and (ctx.active or calls):
+            ctx.moves.append((at, background, cwd))
     ctx.enter(outer)
-    leave_blocks(open_bodies, subshells, len(cmds), (), ctx)
+    leave_blocks(open_bodies, subshells, len(cmds), sh.Command(), ctx, first_move)
 
 
-def leave_blocks(open_bodies, subshells, idx, scope, ctx):
-    """読み終えた関数の定義と `( … )` と条件つきの部分を抜け、cwd と、関数の中だけの変数を戻す."""
+def leave_blocks(open_bodies, subshells, idx, cmd, ctx, first_move):
+    """読み終えた関数の定義と `( … )` と条件つきの部分を抜け、cwd と、関数の中だけの変数を戻す. `cmd` は次のコマンド."""
+    scope = cmd.scope
     while True:
         shell = subshells[-1] if subshells and scope[:len(subshells[-1][0])] != subshells[-1][0] else None
         body = open_bodies[-1] if open_bodies and idx >= open_bodies[-1][0] else None
@@ -1553,8 +1558,12 @@ def leave_blocks(open_bodies, subshells, idx, scope, ctx):
         else:
             break
         del ctx.moves[moves:], ctx.exits[exits:]
-    while ctx.moves and ctx.scope[:len(ctx.moves[-1][0])] != ctx.moves[-1][0]:
-        ctx.cwd = maybe_moved(ctx.moves.pop()[1], ctx.cwd)
+    while len(ctx.moves) > first_move:
+        at, background, before = ctx.moves[-1]
+        if ctx.scope[:len(at)] == at and (background is None or background in cmd.lists):
+            break
+        ctx.moves.pop()
+        ctx.cwd = maybe_moved(before, ctx.cwd)
 
 
 def _unresolved_op(what, reason):
