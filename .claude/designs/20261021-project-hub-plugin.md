@@ -81,7 +81,7 @@ tags: [project-hub, multi-session, hooks, send-message, new-plugin]
 - **skill が自分の session_id を得る手段**: Desktop のセッションの Bash 環境には `CLAUDE_CODE_SESSION_ID`（CLI のセッション ID）と `CLAUDE_CODE_HOST_SESSION_ID` がある（2026-10-21 に確認）。SKILL.md の本文では `${CLAUDE_SESSION_ID}` が展開される（`harness-keeper/skills/cc-catch-up/references/plugin-features.md:150`）。hook の stdin の `session_id` と `CLAUDE_CODE_SESSION_ID` を同じ ID として扱う前例は `code-review/hooks/scripts/publish-guard.sh`。この前例は「env に載ることは保証されていない」として stdin を優先している。CLI での値は下の「CLI でも session_id の 3 つの取り方は同じ値になる」で確認済み（同名の command と skill では `${CLAUDE_SESSION_ID}` が展開されるのは command の本文だけ）
 - **hook の stdin に `session_id` がある**（上の実測で UserPromptSubmit の stdin に `session_id` / `transcript_path` / `cwd` が入っていた）
 - **hook のイベントに SessionStart / PostCompact / UserPromptSubmit / SessionEnd がある**（`.claude-plugin/schema/hooks.schema.json` の enum）。SessionStart と PostCompact の stdout で注入する前例は `issue-workflow/hooks/scripts/inject-rules.sh`（`issue-workflow/hooks/hooks.json` で SessionStart の matcher `""` と PostCompact の両方につないでいた。PostCompact の stdout は context に入らないので、2026-11-29 に PostCompact の登録を外した / GitHub issue #543）
-- **issue-workflow の set-session-title は、作業側の名前を決まった形にする前例としては弱い**。セッションのタイトルを `<ID>: <タイトル>` にするが、付くのは次をすべて満たすときだけ: ブランチ名に `[A-Z]+-[0-9]+` がある（`set-session-title.sh:13`）、feature ブランチにいる（`:11`）、issue-workflow の Issue ファイルがある（`:23-24`）。さらに `once: true` なので、main で始めて後からブランチを切るセッションには付かない。GitHub の数値の Issue ID には効かない。sessionTitle が ListAgents の名前になることは下の項で確認済み
+- **issue-workflow の set-session-title は、作業側の名前を決まった形にする前例としては弱い**。セッションのタイトルを `<ID>: <タイトル>` にするが、付くのは次をすべて満たすときだけ: ブランチ名に `[A-Z][A-Z0-9]*-[0-9]+` がある（`set-session-title.sh` の `ISSUE_IDS`）、feature ブランチにいる（同 `BRANCH`）、issue-workflow の Issue ファイルがある（同 `ISSUE_FILE` を探すループ）。さらに `once: true` なので、main で始めて後からブランチを切るセッションには付かない。GitHub の数値の Issue ID には効かない。sessionTitle が ListAgents の名前になることは下の項で確認済み
 - **hook_harness.py は HOME を隔離しない**（`CLAUDE_PROJECT_DIR` と `CLAUDE_CODE_SESSION_ID` は隔離する）。置き場所の root を変数で差し替えられないと、テストが開発機の実データを読み書きする
 - **hook の `sessionTitle` で付けた題は、そのまま ListAgents の名前になる**（未解決事項 1 を決着。2026-10-21 に実測）。ヘッドレスの `claude -p`（CC 2.1.302・haiku）に、UserPromptSubmit で `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","sessionTitle":"PHUB-7: probe title"}}` を出す hook を入れて起動し、別のセッションの ListAgents に `PHUB-7: probe title [262901]` と出た。Desktop のセッションも会話の題がそのまま名前になる（このセッションの `get_session` の `title` と ListAgents の「This session is …」が一致）。どちらも利用者が改名すれば変わるので、採用案（登録名を主・Issue ID を補助）のまま。brief で「会話の題に Issue ID を入れる」と頼めば 2 番目が効く
 - **CLI でも session_id の 3 つの取り方は同じ値になる**（未解決事項 2 を決着。2026-10-21 に実測）。上と同じヘッドレスの `claude -p` で、Bash の `CLAUDE_CODE_SESSION_ID`・SessionStart / UserPromptSubmit の stdin の `session_id`・SKILL.md 本文の `${CLAUDE_SESSION_ID}` の展開がすべて同じ値だった。測っていないもの: ターミナルで対話の TUI として起動したとき（同じバイナリだが未確認。実装ブリッジの「実機」に入れた）
@@ -324,7 +324,7 @@ lead に出して、送らずに止まるもの:
 
 ### sub の起動（`hub start <Issue>`）
 
-1. brief を作る（今の `brief` の 1〜2）。hello の指示の後に、始め方を 1 行足す。issue-workflow の `start` は Issue ID を `[A-Z]+-\d+` の形でしか受けない（`issue-workflow/skills/start/SKILL.md:67`）ので、tracker で分ける:
+1. brief を作る（今の `brief` の 1〜2）。hello の指示の後に、始め方を 1 行足す。issue-workflow の `start` は Issue ID を `[A-Z][A-Z0-9]*-\d+` の形でしか受けない（`issue-workflow/skills/start/SKILL.md` の Phase 1 の第 1 トークン）ので、tracker で分ける:
    - linear（`ABC-12`）: 「issue-workflow が使えれば、`issue-workflow:start` を `<Issue>` を引数に起動して始める。使えなければ Issue を読んで始める」
    - github（`#308`）: 「Issue を読んで始める」（今の brief のまま）
    - どちらも散文で書き、prompt の先頭に `/…` を置かない（prompt の先頭の slash を slash コマンドとして読むかは確かめていない）
