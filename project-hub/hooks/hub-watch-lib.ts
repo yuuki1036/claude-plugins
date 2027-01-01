@@ -11,7 +11,16 @@ export function mentions(hub: string, sessionId: string, host: string): boolean 
   return [sessionId, host].some(id => id !== '' && hub.includes(`"${id}"`))
 }
 
-export type WatchResult = { hub: boolean; prompt: string | null; told: Record<string, string[]>; band: WatchBand | null }
+export type WatchResult = {
+  hub: boolean
+  prompt: string | null
+  /** 記録を続けて 2 回残せなかったときに、prompt の代わりに送る文（照合番号が無い） */
+  unrecorded: string | null
+  /** `hub.py watch --sending` にそのまま渡す記録 */
+  notice: unknown
+  told: Record<string, string[]>
+  band: WatchBand | null
+}
 
 function object(text: string): Record<string, unknown> | null {
   try {
@@ -33,6 +42,8 @@ export function watchResult(stdout: string): WatchResult | null {
   return {
     hub: o.hub,
     prompt: str(o.prompt),
+    unrecorded: str(o.prompt_unrecorded),
+    notice: o.notice ?? null,
     told: (o.told ?? {}) as Record<string, string[]>,
     band: line === null && warning === null ? null : { line, warning },
   }

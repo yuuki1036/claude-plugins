@@ -1,7 +1,8 @@
 // hub-watch: hub のセッションで、待っている PR を見張り、することの無い知らせでターンを始めない mod（GitHub issue #822）
 //
 // 判定はすべて scripts/hub.py（watch / sort-note）にあり、ここは hub.py を呼ぶ・会話を起こす・
-// 知らせを消す・帯を描くだけ。連絡・マージ・トラッカーへの書き込みはしない。どの失敗でも、知らせは消さずにモデルへ渡す
+// 知らせを消す・帯を描くだけ。例外は 2 つで、ターンの途中なら送らないことと、
+// 記録を残せない回に送るかどうかは、ここで決める。連絡・マージ・トラッカーへの書き込みはしない。どの失敗でも、知らせは消さずにモデルへ渡す
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
@@ -42,8 +43,9 @@ async function isIdle($: EngineInterface): Promise<boolean> {
   return (info?.state?.status ?? 'idle') === 'idle'
 }
 
-async function watch($: EngineInterface) {
+async function watch($: EngineInterface, recording: { misses: number }) {
   if (!(await mayBeHub($))) {
+    recording.misses = 0
     await update($, band, () => null)
     return
   }
@@ -54,16 +56,33 @@ async function watch($: EngineInterface) {
     return
   }
   await update($, band, () => r.band)
+  if (r.prompt === null) {
+    // 失敗の数を残すと、後の別の知らせが 1 回目の失敗で番号の無い文になる
+    recording.misses = 0
+    return
+  }
   // ターンの途中に送ると、そのターンで hub が処理し終えたことを、後からもう一度知らせる。次の回に回す
-  if (r.prompt === null || !(await isIdle($))) return
-  const sent = await $.prompt.submit({ text: r.prompt })
+  if (!(await isIdle($))) return
+  // 送った後に記録すると、先に始まったターンの照合が「記録が無い」になる
+  const isRecorded = (await hubPy($, ['watch', '--sending'], { notice: r.notice }, 30_000)) !== null
+  // 番号の無い文は本物と確かめられないので、1 回目の失敗では送らず次の回にやり直し、続けて失敗したときだけ送る
+  recording.misses = isRecorded ? 0 : recording.misses + 1
+  // 記録を残す間に、ターンが始まっていることもある
+  if (recording.misses === 1 || !(await isIdle($))) return
+  // 記録の無い番号を付けた文は照合に通らないので、番号の無い文が無ければ送らない
+  const text = isRecorded ? r.prompt : r.unrecorded
+  if (text === null) return
+  const sent = await $.prompt.submit({ text })
   // 起こせなかった回は印を付けず、次の回にもう一度知らせる
-  if (sent.drop === undefined) await hubPy($, ['watch', '--told'], { told: r.told }, 30_000)
+  if (sent.drop !== undefined) return
+  recording.misses = 0
+  await hubPy($, ['watch', '--told'], { told: r.told }, 30_000)
 }
 
 export function registerHubWatch(on: On) {
   let isStarted = false
   let isRunning = false
+  const recording = { misses: 0 }
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -73,7 +92,7 @@ export function registerHubWatch(on: On) {
     const tick = () => {
       if (isRunning) return
       isRunning = true
-      void watch($)
+      void watch($, recording)
         .catch(() => undefined)
         .finally(() => {
           isRunning = false
