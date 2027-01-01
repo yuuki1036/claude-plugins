@@ -77,6 +77,8 @@ REPRESENTATIVES = {
         "test_code_review_reviewer_plan.PlanCliTest.test_issue_file_found_from_worktree_in_main_checkout",
     "test_code_review_prior_fixes.py":
         "test_code_review_prior_fixes.PriorFixesTest.test_a_recorded_fix_in_the_diff_is_listed",
+    "test_code_review_review_miss.py":
+        "test_code_review_review_miss.TraceTest.test_absent_from_every_reviewed_tree_is_after_last_review",
     "test_measure_interventions.py":
         "test_measure_interventions.HookCommands.test_hooks_of_removed_plugins_make_commands_ambiguous",
     "test_code_review_mutation_tool.py":

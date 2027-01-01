@@ -3,18 +3,27 @@ name: review-triage
 description: >
   PR に付いたレビューコメント（bot / 人間の inline・全体コメント）への対応を仕分ける。指摘ごとにコードで妥当性を確かめ、
   帰属（this-diff / pre-existing / cross-cutting）と対応（fix now / follow-up / 返信のみ / 要確認）を決め、返信の下書きまで出す。投稿・修正はしない。
-  トリガー: 「レビューコメントを精査」「レビュー対応を仕分けて」「review comment 精査」「/review-triage」
-  引数: [PR番号]（省略時は現在ブランチの PR）
+  レビューが見逃した指摘の原因を会話の記録から調べ、プラグインの改善の起票案にする。
+  トリガー: 「レビューコメントを精査」「レビュー対応を仕分けて」「review comment 精査」「レビューの見逃しの原因を調べて」「なぜレビューで見逃した」「/review-triage」
+  引数: [PR番号] [--missed [PR番号 | 場所と説明]]（省略時は現在ブランチの PR）
 allowed-tools:
   - Bash
   - Read
   - Grep
   - Glob
   - Skill
+  - Agent
+  - AskUserQuestion
 ---
 
 <!-- 正本依存（SSoT pin）。Step の締めの `--prior-findings` の JSON の形は prior-fixes-guide.md の 4 節を要約したもの。正本が変わったら締めの案内を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
+<!-- SSOT: code-review/references/miss-trace-guide.md#1 @456f70cc -->
+<!-- SSOT: code-review/references/miss-trace-guide.md#4 @7f1ddb60 -->
+<!-- SSOT: code-review/references/miss-trace-guide.md#5 @d602f15f -->
+<!-- SSOT: code-review/references/miss-trace-guide.md#6 @0b5effba -->
+<!-- SSOT: code-review/references/miss-trace-guide.md#7 @f5e66b76 -->
+<!-- SSOT: code-review/references/miss-trace-guide.md#3 @22ae7fcb -->
 
 # review-triage
 
@@ -23,17 +32,25 @@ PR に**既に付いている**レビューコメントを受け取る側の ski
 ## review / self-review との違い
 
 - review / self-review は**新しく指摘を出す**側。本 skill は**他者（bot・人間）が出した指摘に応える**側で、severity を付け直さない（相手の指摘を採点して返すと reply-tone-guide `0.2` の敬意と衝突する）
-- worktree 移動・計測（`review-timing.sh`）・`review:completed` の publish は行わない（新規レビューの計測に混ぜない）
+- worktree 移動・計測（`review-timing.sh`）・`review:completed` の publish は行わない（新規レビューの計測に混ぜない）。Step 6 の見逃しの原因調べも計測と publish をせず（承認を得た再レビューも同じ）、結果は会話と起票案にだけ残す。worktree を使うのは、その再レビューの 1 体だけ
+
+## 引数
+
+- `[PR番号]` — Step 0〜5 の仕分けをし、自分の PR なら Step 6 へ続ける
+- `--missed <PR番号>` — 仕分けをせず、Step 6 だけを行う。自分のレビューの後にその PR に付いた指摘の原因を調べる（自分の PR なら self-review も数える）
+- `--missed <場所> <説明>` — 同じく Step 6 だけ。利用者が「これはレビューで見逃した」と渡した 1 件を調べる。会話で頼まれた回もこの形に読み替える
 
 ## 絶対厳守ルール
 
-- **出すのは一覧と下書きだけ**。コメント投稿・push・コード修正・Issue 起票は行わない（Edit / Write を持たない）。fix now は対応方針まで、follow-up は起票文面までにとどめ、実行は人間か既存フロー（修正作業・commit 系 skill・follow-up 系 skill）に委ねる
+- **出すのは一覧と下書きだけ**。コメント投稿・push・コード修正・Issue 起票は行わない（Edit / Write を持たない）。Step 6 の起票案も、起票は承諾を得てから plugin-feedback に任せる。fix now は対応方針まで、follow-up は起票文面までにとどめ、実行は人間か既存フロー（修正作業・commit 系 skill・follow-up 系 skill）に委ねる
 - **判定の根拠はコードに置く**。コメントに書かれた主張（「ここで null になる」等）はそのまま採用せず、該当 `file:line` を読んで確かめる。確かめられない主張は「判断不能」にする
 - **全件出す**。重要度で間引かない（除外するのは Step 1 の除外条件に当たるものだけで、除外件数はレポートに出す）
 
 ## コスト×精度パイプライン設計（採用/不採用）
 
-コスト×精度の 10 原則のうち **採用: 9（構造化受け渡し = Step 5 の固定フォーマット）**。**捨てた**: 3・4・7（agent を起動しない。裏取りはメインコンテキストのコードの確認だけで足りる。実行時 effort で反証 agent を足す分岐はやめた / 2026-12-10 決定・#655）/ 1・2（コメントは他者が出した指摘で、ファネルや 2 軸スコアで絞ると recall を落とし、severity の付け直しは敬意と衝突する）/ 5（反復しない単発処理）/ 6（証拠蓄積は failure-journal の役割）/ 8（外部オラクルはコメント側に無い）/ 10（確信度は判定欄の「判断不能」で表す）。
+コスト×精度の 10 原則のうち **採用: 9（構造化受け渡し = Step 5 の固定フォーマット）**。**捨てた**: 3・4・7（仕分けでは agent を起動しない。裏取りはメインコンテキストのコードの確認だけで足りる。実行時 effort で反証 agent を足す分岐はやめた / 2026-12-10 決定・#655）/ 1・2（コメントは他者が出した指摘で、ファネルや 2 軸スコアで絞ると recall を落とし、severity の付け直しは敬意と衝突する）/ 5（反復しない単発処理）/ 6（証拠蓄積は failure-journal の役割）/ 8（外部オラクルはコメント側に無い）/ 10（確信度は判定欄の「判断不能」で表す）。
+
+Step 6（見逃しの原因調べ）は別に **採用: 1（機械で決まる分を先に外し、残りだけを agent に渡す）・3（agent は読む係 1 体 + 承認後の再レビュー 1 体まで）・4（どちらも `opus` を明示）・8（差分・起動・開いた行はスクリプトが答える）・9**。**捨てた**: 2・10（採点しない）/ 5（反復しない）/ 6（証拠を溜めない。自己訂正の蓄積は failure-journal の役割のまま）/ 7（agent の根拠の行をメインが開いて確かめれば足りる）。
 
 ## 実行手順
 
@@ -122,7 +139,7 @@ git diff "origin/${BASE}...HEAD" -- <file>   # 取れなければ "${BASE}...HEA
    - 代わりの決まらない役割: 何が失われ、何が代わりを担えば直せるかを投稿者・著者に確かめる
    - 正しい結果が決まらない入力、または入口から出力までを通すテストで書けない入力: その入力でどの結果が正しいか、どう確かめればよいかを投稿者・著者に尋ねる
 
-上の手順はメインコンテキストで行う（agent は起動しない / 2026-12-10 決定・#655）。
+上の手順はメインコンテキストで行う（仕分けでは agent を起動しない / 2026-12-10 決定・#655）。
 
 **完了基準**: 全指摘に 3 欄と根拠（`file:line` / commit SHA / 出典）が付いている。根拠欄が空の行は判断不能か要確認に倒してある。fix now の行には、修正が触る範囲（4 つ）と、失われる役割とその代わり（無ければ「なし」）と、結果が変わる入力（比べ方・キー・正規化・集約を変えない修正は「対象外」）が付いている。比べ方・キー・正規化・集約を変える修正では、改名・移動・範囲の数の違いの 3 つすべてに結果が書いてあり、「その他」には当たる入力か「なし」が書いてある。修正の影響の確認を通したうえで要確認か follow-up にした行も、修正の影響・失われる役割・結果が変わる入力の 3 欄を持つ。
 
@@ -177,10 +194,22 @@ git diff "origin/${BASE}...HEAD" -- <file>   # 取れなければ "${BASE}...HEA
   本文: <背景 1 行 / 該当箇所 file:line / 元コメント URL / 修正の影響の確認を通した指摘は、失われる役割と代わり・結果が変わる入力と先に書くテスト。通していない指摘でも、採る修正が比べ方・キー・正規化・集約を変えるなら「直すときに、改名・移動・範囲の数の違いで結果が変わる入力をテストで確かめる」の 1 行>
 ```
 
-該当 0 件の区分は見出しを残して「該当なし」と書く。最後に「投稿・修正・起票は行っていない」と 1 行添える。fix now が 1 件以上なら、続けてその指摘を `[{"file", "line", "focus", "title"}]` の JSON 配列で出し（`focus` は triage-guide.md `## 3` の観点のキー。合うものが無ければ `bug-detection`。形の正本は prior-fixes-guide.md の 4 節）、「直す前に `git add -A && git write-tree` で作業ツリーの tree を控え（index に積むだけで commit はしない）、直した後はこの JSON をファイルに書いて `/code-review:self-review --rereview --since=<tree> --prior-findings=<path>` で確かめる（体数を規模で下げず、冷や読み skeptic も起動する。reviewer は直した差分を主に見て、消した・変えたものの役割と、指摘の観点を直した行の外まで確かめる）」と添える（2026-12-09 決定 / GitHub issue #638。指摘への対応の差分は小さく、素の self-review では規模で強度が落ちる。`--prior-findings` を渡さないと、外部の指摘は reviewer に前回の対象として届かない）
+該当 0 件の区分は見出しを残して「該当なし」と書く。仕分けの最後に「投稿・修正・起票は行っていない」と 1 行添える。fix now が 1 件以上なら、続けてその指摘を `[{"file", "line", "focus", "title"}]` の JSON 配列で出し（`focus` は triage-guide.md `## 3` の観点のキー。合うものが無ければ `bug-detection`。形の正本は prior-fixes-guide.md の 4 節）、「直す前に `git add -A && git write-tree` で作業ツリーの tree を控え（index に積むだけで commit はしない）、直した後はこの JSON をファイルに書いて `/code-review:self-review --rereview --since=<tree> --prior-findings=<path>` で確かめる（体数を規模で下げず、冷や読み skeptic も起動する。reviewer は直した差分を主に見て、消した・変えたものの役割と、指摘の観点を直した行の外まで確かめる）」と添える（2026-12-09 決定 / GitHub issue #638。指摘への対応の差分は小さく、素の self-review では規模で強度が落ちる。`--prior-findings` を渡さないと、外部の指摘は reviewer に前回の対象として届かない）
+
+### 6. 見逃しの原因調べ
+
+次のどれかの回に行う。当たらなければ、ここで終える:
+
+- `--missed` が渡された（Step 0〜5 は行わない）
+- PR の著者が自分（`gh pr view <N> --json author -q .author.login` と `gh api user -q .login` が同じ）で、妥当性が「妥当」か「一部妥当」の指摘が 1 件以上ある。Step 5 のレポートを出した後に、同じターンで続ける
+
+`${CLAUDE_PLUGIN_ROOT}/references/miss-trace-guide.md` を Read し、1〜8 に従う（見出しだけで進めない）。セルフレビューの記録が無い PR も、その 4（見逃しでない分を外す）までは行い、当たらなければ「記録からは決まらない」で終わる。
+
+**完了基準**: 全候補に、区分か「見逃しではない（後回し・報告済み）」と、根拠の行が付いている。根拠を示せない候補は「記録からは決まらない」にしてある。
 
 ## Additional Resources
 
 - `${CLAUDE_PLUGIN_ROOT}/scripts/fetch-pr-context.sh` — PR の会話（issue コメント・レビューサマリ・行単位コメントの返信チェーン）の取得
 - `${CLAUDE_PLUGIN_ROOT}/references/reply-tone-guide.md` — 返信文面の正本（署名・敬意・パターン別テンプレ）
 - `${CLAUDE_PLUGIN_ROOT}/references/closing-flow-guide.md` `## 3` — writing-polish による推敲手順
+- `${CLAUDE_PLUGIN_ROOT}/references/miss-trace-guide.md` — Step 6 の手順の正本（`scripts/review-miss.sh` の使い方と出力の読み方を含む）

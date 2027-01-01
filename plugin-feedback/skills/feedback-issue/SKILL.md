@@ -34,6 +34,10 @@ allowed-tools:
 
 **「プラグイン」「スキル」「コマンド」「hook」への言及があるかを判断基準にする。** 利用者が起票を明示的に求めた回（`/feedback` の入力を含む）には当てない。
 
+## 別のスキルの手順から呼ばれた回
+
+`Skill` で呼ばれた回は、呼び出し元と同じ会話で動いている。Step 6 の報告・取りやめの報告・未認証などの中止のどれで終わっても、ターンを終えず、結果（URL か、起票しなかった理由）を持って呼び出し元の次の手順へ進む。
+
 ## ワークフロー
 
 ### Step 1: 提案
@@ -71,6 +75,7 @@ GitHub Issue として起票しますか？
      1. label: "enhancement" / description: "改善要望・機能追加（label: enhancement）"
      2. label: "bug" / description: "不具合・期待通り動かない（label: bug）"
      3. label: "question" / description: "質問・使い方の不明点（label: question）"
+   - 「レビューの見逃し」の起票案を渡された回は聞かず、`bug` にする。下の 3〜6 も行わず、渡された全文を使う（会話には指摘とコードが載っているので、要約すると公開先に混ざる）
 3. 会話コンテキストから要望内容を要約する
 4. 不足情報があればヒアリングする（ユーザーが既に説明していれば重複して聞かない）
 5. タイトルを決める（簡潔に、50 文字以内目安）
@@ -78,7 +83,7 @@ GitHub Issue として起票しますか？
 
 ### Step 3.5: 既存 Issue の確認
 
-同じ要望・不具合が既に起票されていないかを、**open と closed の両方**で探す。要望の言葉だけでなく、同じ概念の別名でも探す。検索語は匿名化（Step 3.7）より前に GitHub へ送られるので、プラグインの機能名と症状の語に限り、`anonymize.md` の置き換え対象に当たる語（業務のリポジトリ名・Issue ID・コードの識別子など）は使わない:
+同じ要望・不具合が既に起票されていないかを、**open と closed の両方**で探す。要望の言葉だけでなく、同じ概念の別名でも探す。検索語は匿名化（Step 3.7）より前に GitHub へ送られるので、プラグインの機能名と症状の語に限り、`anonymize.md` の置き換え対象に当たる語（業務のリポジトリ名・Issue ID・コードの識別子など）は使わない。「レビューの見逃し」の回の検索語は、起票案の区分・係の名前・見逃しの型にある語だけにする:
 
 ```bash
 gh issue list --repo yuuki1036/claude-plugins --state all --search "<キーワード> in:title,body" \
@@ -99,7 +104,7 @@ gh issue list --repo yuuki1036/claude-plugins --state all --search "<キーワ�
 
 起票先は公開リポジトリで、投稿した本文は編集しても履歴とアーカイブに残る。
 
-1. 本文を `${CLAUDE_PLUGIN_ROOT}/skills/feedback-issue/references/issue-template.md`（正本）の種別別テンプレートで組み立てる（コメントならテンプレートは使わない）
+1. 本文を `${CLAUDE_PLUGIN_ROOT}/skills/feedback-issue/references/issue-template.md`（正本）の種別別テンプレートで組み立てる（コメントならテンプレートは使わない）。「レビューの見逃し」の回は、渡された節をそのまま入れ、コメントにするときも渡された節だけで書く
 2. `${CLAUDE_PLUGIN_ROOT}/skills/feedback-issue/references/anonymize.md` を Read し、その置き換え表をタイトル・本文（コメントならその全文）・添付ファイル名に当てる。完了基準も同ファイルに従う
 3. cwd のリポジトリが公開かを調べる:
 
