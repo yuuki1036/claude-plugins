@@ -690,6 +690,45 @@ class ReassignedVariableTest(CommandTableTest):
                      "for i in 1; do GH_REPO=%s gh issue create %s; done" % (PUB_SLUG, SEND))
         self.passed('if true; then B=clean; gh issue create %s -t t -b "$B"; fi' % PUB)
 
+    def test_loop_words_and_printed_words_are_not_variables(self):
+        use = "; gh issue create -R $R " + SEND
+        self.passed("R=%s; for i in R; do true; done%s" % (PRIV_SLUG, use),
+                    *("R=%s; %s%s" % (PRIV_SLUG, c, use) for c in (
+                        "print hello", "printf ok", 'printf "$X"', "printf '%s' -vR", "printf -v X hi")))
+        self.blocked("R=%s; printf -vR %s%s" % (PRIV_SLUG, PUB_SLUG, use))
+
+    def test_a_declared_name_that_continues_with_an_expansion_forgets_all(self):
+        self.blocked('R1=%s; export "R$N=%s"; gh issue create -R $R1 %s' % (PRIV_SLUG, PUB_SLUG, SEND))
+
+    def test_a_destination_or_an_unexported_value_in_a_child_shell(self):
+        self.passed("GH_REPO=%s bash -c 'gh issue create %s'" % (PRIV_SLUG, SEND))
+        self.blocked("export R=%s; export -n R; bash -c 'gh issue create -R $R %s'" % (PRIV_SLUG, SEND))
+
+    def test_an_empty_value_at_the_end_of_the_command(self):
+        self.passed("gh api repos/%s/issues/1 -f body=" % PUB_SLUG, "gh issue view 1; B=",
+                    'B=; gh issue create %s -t t -b "$B"' % PUB)
+
+    def test_an_argument_spelled_like_a_keyword_does_not_close_the_loop(self):
+        self.blocked("R=%s; for i in 1; do echo done; R=%s; done; gh issue create -R $R %s"
+                     % (PUB_SLUG, PRIV_SLUG, SEND))
+
+    def test_an_outer_block_closes_over_a_loop_written_with_braces(self):
+        """`for … { … }` には `done` が無い."""
+        self.blocked("R=%s; if test -f x; then for i in 1; { true; }; R=%s; fi; gh issue create -R $R %s"
+                     % (PUB_SLUG, PRIV_SLUG, SEND))
+
+    def test_a_redirect_right_after_a_parenthesis(self):
+        self.blocked("(2>/dev/null gh issue create %s %s)" % (PUB, SEND))
+
+    def test_case_patterns_with_alternatives(self):
+        use = "gh issue create -R $R " + SEND
+        self.blocked("R=%s; if test -f x; then case $s in (fi|a) true;; esac; R=%s; fi; %s" % (PUB_SLUG, PRIV_SLUG, use))
+        self.passed("case $s in a|b) R=%s; %s;; esac" % (PRIV_SLUG, use))
+
+    def test_a_case_arm_is_read_as_commands(self):
+        self.passed("case $s in a) true; echo clean | gh issue create %s -t t --body-file -;; esac" % PUB)
+        self.blocked("R=%s; (case $s in a) true;; esac; R=%s); gh issue create -R $R %s" % (PUB_SLUG, PRIV_SLUG, SEND))
+
 
 class ApiHostTest(CommandTableTest):
     """`gh api` の宛先は、送り先のホストまで決まったリポジトリで判定する（#825）."""
@@ -725,6 +764,26 @@ class ApiHostTest(CommandTableTest):
             "-u GH_REPO", "--unset=GH_REPO", "-i", "-", "--ignore-environment")),
                      _env={"GH_REPO": PRIV_SLUG})
         self.blocked('env GH_HOST="$H" ' + c, 'env X="$(cat t)" gh issue create %s %s' % (PUB, SEND))
+
+    def test_env_with_several_arguments(self):
+        self.blocked("env A=1 B=2 gh issue create %s %s" % (PUB, SEND))
+        self.blocked("env -u X gh issue create " + SEND, cwd=self.priv, _env={"GH_REPO": PUB_SLUG})
+
+    def test_the_login_settings_of_gh_from_the_environment(self):
+        c = "gh api " + self.COMMENTS % PRIV_SLUG
+        other = self.tmp / "gh-other"
+        other.mkdir()
+        (other / "hosts.yml").write_text("ghe.other.com:\n    user: a\n", encoding="utf-8")
+        self.blocked(c, _env={"GH_CONFIG_DIR": str(other), "XDG_CONFIG_HOME": str(self.home / ".config")})
+        self.blocked('GH_CONFIG_DIR= XDG_CONFIG_HOME="$X" ' + c)
+        self.passed('XDG_CONFIG_HOME="$X" ' + c)
+
+    def test_the_api_host_of_a_ghe_com_tenant(self):
+        self.fixture["repos"]["acme.ghe.com/" + PRIV_SLUG] = "private"
+        self._save_fixture()
+        c = self.COMMENTS % PRIV_SLUG
+        self.passed("gh api --hostname acme.ghe.com " + c, "gh api https://api.acme.ghe.com/" + c)
+        self.blocked("gh api https://api.ghe.example.com/" + c)
 
     def test_the_only_logged_in_host_is_the_default(self):
         c = "gh api " + self.COMMENTS % PRIV_SLUG
@@ -780,6 +839,15 @@ class ApiHostTest(CommandTableTest):
         self.passed("gh api repos/{owner}/{repo}/issues/1 -f body=AcmeCorp",
                     "gh api repos/:owner/:repo/issues/1 -f body=AcmeCorp", cwd=self.priv)
         self.blocked("gh api repos/{owner}/{repo}/issues/1 -f body=AcmeCorp")
+
+    def test_one_placeholder_is_not_looked_up(self):
+        """`{owner}` を gh に渡すと、hook が動いている場所のリポジトリの値に置き換わる."""
+        self.blocked("gh api repos/{owner}/private-repo/issues/1 -f body=AcmeCorp", cwd=self.priv)
+        self.assertEqual([c for c in self.gh_calls() if "{owner}" in c], [])
+
+    def test_placeholders_when_a_remote_points_to_another_host(self):
+        self.git("config", "remote.origin.gh-resolved", "ghe.example.com/" + PRIV_SLUG, cwd=self.priv)
+        self.blocked("gh api repos/{owner}/{repo}/issues/1 -f body=AcmeCorp", cwd=self.priv)
 
 
 class FalseStopTest(CommandTableTest):
@@ -1032,6 +1100,9 @@ class ArrayArgumentTest(CommandTableTest):
         self.blocked(self.UNREAD + self.CREATE, cwd=self.priv)
         self.passed(self.UNREAD + "gh issue create -R %s \"${A[@]}\"" % PRIV_SLUG,
                     self.UNREAD + "gh api repos/%s/issues \"${A[@]}\"" % PRIV_SLUG)
+
+    def test_an_empty_declared_array_does_not_settle_other_expansions(self):
+        self.blocked('declare -a X; gh issue create %s -t t "${ARGS[@]:1}"' % PUB)
 
     def test_unknown_contents_do_not_stop_reads(self):
         self.passed(*(self.UNREAD + c for c in (
