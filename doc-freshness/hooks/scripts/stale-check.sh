@@ -5,7 +5,8 @@
 #
 # 設計方針（issue #79）:
 #   - opt-in（.claude/doc-freshness.json の sessionStartCheck: true が無ければ何もしない）。
-#     stale 検出は毎セッションだとノイズになりうるため、継続監視したい人だけ有効化する
+#     stale 検出はノイズになりうるため、継続監視したい人だけ有効化する
+#   - 同じリポジトリでは sessionStartIntervalDays（既定 7）日に 1 回まで（GitHub issue #870）
 #   - 検出のみ。修正は既存 skill（/doc-freshness-check）に委ねる（hook は軽量読み出しに徹する）
 #   - append_only: true / phase: superseded は stale 判定を免除（skill Phase 3 と同基準）
 
@@ -29,11 +30,32 @@ command -v jq >/dev/null 2>&1 || safe_hook_error Dependency "jq required for ses
 [ "$(jq -r '.sessionStartCheck // false' "$CONFIG" 2>/dev/null)" = "true" ] \
   || safe_hook_error Validation "sessionStartCheck not enabled"
 
-# compaction の後には出し直さない（startup・resume・clear では出す）。
+# compaction の後には、間隔を過ぎていても出し直さない。
 # hooks.json の once: true には頼らない。公式 docs で once が効くのは skill の frontmatter の hook だけで、
 # m1 の transcript でもこの hook は compaction の後に走っていた（GitHub issue #543）
 if [ "$(jq -r '.source // empty' <<< "$INPUT" 2>/dev/null || true)" = "compact" ]; then
-  safe_hook_error Validation "compaction (notify once per session)"
+  safe_hook_error Validation "compaction (no repeat after compaction)"
+fi
+
+# 0 なら毎回出す。0〜99999 の整数でなければ既定の 7
+INTERVAL_DAYS=$(jq -r '.sessionStartIntervalDays' "$CONFIG" 2>/dev/null || true)
+[[ "$INTERVAL_DAYS" =~ ^(0|[1-9][0-9]{0,4})$ ]] || INTERVAL_DAYS=7
+
+# 記録は worktree をまたいで共有する。チェックアウトの中に置くと、worktree を作るたびに通知が出る。
+# キーは共有の .git の実パスと、その中での project の位置（1 つの repo に複数の project があれば別に数える）。git の外では project のパス
+NOTIFY_KEY=$(
+  cd "$PROJECT_DIR" 2>/dev/null || exit 0
+  prefix=$(git rev-parse --show-prefix 2>/dev/null) || { pwd -P; exit 0; }
+  CDPATH= cd "$(git rev-parse --git-common-dir)" && printf '%s:%s\n' "$(pwd -P)" "$prefix"
+) || true
+STATE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/doc-freshness/last-notified"
+STATE_FILE="${STATE_DIR}/$(printf '%s' "${NOTIFY_KEY:-$PROJECT_DIR}" | cksum | tr ' ' '-')"
+now_epoch=$(date "+%s")
+last_epoch=$(head -n 1 "$STATE_FILE" 2>/dev/null || true)
+# 読めない記録と未来の時刻は、記録が無いものとして扱う（黙り続けない側に倒す）
+if [[ "$last_epoch" =~ ^[1-9][0-9]{0,11}$ ]] && [ "$last_epoch" -le "$now_epoch" ] \
+  && [ $(( now_epoch - last_epoch )) -lt $(( INTERVAL_DAYS * 86400 )) ]; then
+  safe_hook_error Validation "notified within ${INTERVAL_DAYS} days"
 fi
 
 # 閾値と対象 prefix（config で上書き可、無ければデフォルト）
@@ -56,7 +78,7 @@ date_to_ts() {
 # `now` も今日の 00:00:00 に揃える（age は必ず整数日になる）
 now=$(date_to_ts "$(date "+%Y-%m-%d")")
 
-# 通知に並べるのは閾値を超えた日数の多い順にこの件数まで（毎セッション注入するので、件数が増えても通知を伸ばさない / GitHub issue #694）
+# 通知に並べるのは閾値を超えた日数の多い順にこの件数まで（GitHub issue #694）
 STALE_LIST_MAX=5
 stale_rows=""
 stale_count=0
@@ -115,3 +137,6 @@ safe_hook_emit_context "SessionStart" "[doc-freshness] stale な project doc が
 ${stale_list}${rest}
 
 内容を読み直して問題なければ last-validated を更新するか、/doc-freshness-check で一括対応してください。"
+
+# 通知した回だけ記録する。書けなければ次のセッションでまた出す（2 行目は人が見て分かるためのキー）
+{ mkdir -p "$STATE_DIR" && printf '%s\n%s\n' "$now_epoch" "${NOTIFY_KEY:-$PROJECT_DIR}" > "$STATE_FILE"; } 2>/dev/null || true

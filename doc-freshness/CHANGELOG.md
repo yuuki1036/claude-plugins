@@ -2,6 +2,17 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.6.0] - 2027-01-02
+
+### Added
+
+- SessionStart の stale 通知の間隔を、`.claude/doc-freshness.json` の `sessionStartIntervalDays`（日数。既定 `7`、`0` で毎セッション）で変えられるようにした（GitHub issue #870）
+
+### Changed
+
+- SessionStart の stale 通知を、同じリポジトリでは 7 日に 1 回までにした。これまではセッションのたびに同じ一覧が出ていた。前回の時刻は `~/.claude/doc-freshness/last-notified/` に記録し、worktree どうしで共有する（GitHub issue #870）
+- `lineLimits` の既定を、警告 40 行・エラー 65 行から、警告 200 行・エラー 300 行に変えた。公式ドキュメントが勧める 200 行未満に合わせた。これまでの値で検査したい場合は、`.claude/doc-freshness.json` の `lineLimits` に書く（GitHub issue #870）
+
 ## [0.5.9] - 2026-12-25
 
 ### Fixed
