@@ -184,7 +184,8 @@
     },
     "decisions": {
       "by": "any",
-      "guard": "none"
+      "guard": "require_hub_when",
+      "when": "--add"
     },
     "waiting": {
       "by": "any",
