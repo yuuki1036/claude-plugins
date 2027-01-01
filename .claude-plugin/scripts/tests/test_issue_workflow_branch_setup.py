@@ -150,7 +150,36 @@ class StatusTest(RepoTestCase):
         self.assertEqual(parse(res.stdout), {
             "in_worktree": ["0"], "dirty": ["0"], "branch": ["main"],
             "main_root": [str(self.root)], "default_branch": ["main"],
+            "ahead": ["0"], "base": ["main"], "overlap": ["0"],
         })
+
+    def test_overlap_counts_changes_that_block_starting_from_the_base(self):
+        """数えた回は base を起点にした checkout が実際に失敗し、0 の回は通る（GitHub issue #849）."""
+        git(self.root, "checkout", "-q", "-b", "feat/OTHER-1-x")
+        self.write("counter.txt", "6")
+        self.write("sub/keep.txt", "1")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "other")
+        self.write("free.txt", "x")
+        self.assertEqual(self.status()["overlap"], ["0"], "base と同じ中身のファイルを数えている")
+        self.write("counter.txt", "7")
+        self.write("sub/keep.txt", "2")
+        for cwd in (self.root, self.root / "sub"):
+            self.assertEqual(parse(run(cwd, "status").stdout)["overlap"], ["2"])
+        res = subprocess.run(["git", "checkout", "-q", "--no-track", "-b", "feat/TEAM-1-x", "main"],
+                             cwd=self.root, capture_output=True, text=True, env=ENV)
+        self.assertNotEqual(res.returncode, 0)
+        self.write("counter.txt", "6")
+        self.write("sub/keep.txt", "1")
+        self.assertEqual(self.status()["overlap"], ["0"])
+        git(self.root, "checkout", "-q", "--no-track", "-b", "feat/TEAM-1-x", "main")
+
+    def test_overlap_sees_an_untracked_file_that_exists_only_in_the_base(self):
+        git(self.root, "checkout", "-q", "-b", "feat/OTHER-1-x")
+        git(self.root, "rm", "-q", "a.txt")
+        git(self.root, "commit", "-q", "-m", "rm")
+        self.write("a.txt", "mine")
+        self.assertEqual(self.status()["overlap"], ["1"])
 
     def test_dirty_counts_modified_and_untracked(self):
         (self.root / "a.txt").write_text("changed")
@@ -168,6 +197,49 @@ class StatusTest(RepoTestCase):
         git(self.root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
         git(self.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
         self.assertEqual(parse(run(self.root, "status").stdout)["default_branch"], ["trunk"])
+
+    def status(self) -> dict[str, list[str]]:
+        res = run(self.root, "status")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return parse(res.stdout)
+
+    def test_ahead_counts_commits_of_another_work_branch(self):
+        """別の作業のブランチにいることを知らせる。base を起点に切れば、そのコミットは入らない（GitHub issue #849）."""
+        git(self.root, "checkout", "-qb", "feat/OTHER-1-x")
+        self.assertEqual(self.status()["ahead"], ["0"], "コミットの無いブランチは別の作業と見なさない")
+        self.commit("other work", {"b.txt": "b"})
+        self.write("a.txt", "uncommitted")
+        st = self.status()
+        self.assertEqual((st["ahead"], st["base"]), (["1"], ["main"]))
+        git(self.root, "checkout", "-q", "--no-track", "-b", "feat/TEAM-1-x", st["base"][0])
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), self.main_sha)
+        self.assertEqual((self.root / "a.txt").read_text(), "uncommitted")
+
+    def test_ahead_ignores_commits_on_either_default_and_base_prefers_origin(self):
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.commit("unpushed on main", {"b.txt": "b"})
+        st = self.status()
+        self.assertEqual((st["ahead"], st["base"]), (["0"], ["origin/main"]))
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "checkout", "-q", "--detach")
+        git(self.root, "branch", "-f", "main", self.main_sha)
+        self.assertEqual(self.status()["ahead"], ["0"], "ローカルの既定ブランチが遅れているだけで数えている")
+
+    def test_unknown_default_branch_reports_ahead_as_dash_and_no_base(self):
+        git(self.root, "branch", "-m", "main", "trunk")
+        st = self.status()
+        self.assertEqual((st["default_branch"], st["ahead"], st["base"]), ([""], ["-"], [""]))
+        self.assertEqual(st["overlap"], ["-"])
+
+    def test_default_branch_without_a_local_ref_reports_no_base(self):
+        """origin/HEAD が指す先の ref が手元に無い回に、overlap=0 や fatal を出さない."""
+        git(self.root, "branch", "-m", "main", "trunk")
+        git(self.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        res = run(self.root, "status")
+        self.assertEqual((res.returncode, res.stderr), (0, ""))
+        st = parse(res.stdout)
+        self.assertEqual((st["base"], st["overlap"], st["ahead"]), ([""], ["-"], ["-"]))
+        self.assertEqual(run(self.root, "worktree", "feat/TEAM-1-x", "--name", "TEAM-1").returncode, 2)
 
     def test_outside_git_is_an_argument_error(self):
         with tempfile.TemporaryDirectory() as d:
@@ -192,6 +264,137 @@ class StatusTest(RepoTestCase):
                                      text=True, env=env, timeout=60)
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertEqual(parse(res.stdout)["main_root"], [str(self.root)])
+
+
+class CarryTest(RepoTestCase):
+    """既定ブランチを起点に切っても、Issue ファイルと採番を失わない（GitHub issue #849）."""
+
+    ISSUE = ".claude/indie/team/issues/TEAM-1.md"
+    COUNTER = ".claude/indie/team/counter.txt"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.commit("data", {self.ISSUE: "v1\n", self.COUNTER: "5\n"})
+
+    def read(self, name: str, root: Path | None = None) -> str:
+        return ((root or self.root) / name).read_text()
+
+    def carry(self) -> list[str]:
+        return ["--carry", self.ISSUE, "--carry", self.COUNTER]
+
+    def cut(self, *args: str) -> dict[str, list[str]]:
+        res = run(self.root, "cut", "feat/TEAM-1-x", "--base", "main", *args)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(git(self.root, "branch", "--show-current"), "feat/TEAM-1-x")
+        self.assertEqual(git(self.root, "rev-list", "--count", "main..HEAD"), "0", "別の作業のコミットが入った")
+        return parse(res.stdout)
+
+    def other_work(self, files: dict[str, str]) -> None:
+        git(self.root, "checkout", "-qb", "feat/OTHER-1-x")
+        self.commit("other", files)
+
+    def advance_main(self, files: dict[str, str]) -> None:
+        back = git(self.root, "branch", "--show-current")
+        git(self.root, "checkout", "-q", "main")
+        self.commit("main moves", files)
+        git(self.root, "checkout", "-q", back)
+
+    def test_issue_file_only_on_this_branch_with_edits_can_be_cut(self):
+        new = ".claude/indie/team/issues/TEAM-2.md"
+        self.other_work({new: "v1\n"})
+        self.write(new, "v1\nwork_mode\n")
+        plain = parse(run(self.root, "status").stdout)
+        self.assertEqual(plain["overlap"], ["1"])
+        self.assertEqual(parse(run(self.root, "status", "--carry", new).stdout)["overlap"], ["0"])
+        out = self.cut("--carry", new)
+        self.assertEqual(out["carried"], [new])
+        self.assertNotIn("diverged", out)
+        self.assertEqual(self.read(new), "v1\nwork_mode\n")
+
+    def test_newer_version_here_is_carried_and_newer_base_is_kept(self):
+        self.other_work({self.ISSUE: "v2\n"})
+        self.advance_main({"b.txt": "b"})
+        self.assertEqual(self.cut(*self.carry())["carried"], [self.ISSUE])
+        self.assertEqual(self.read(self.ISSUE), "v2\n")
+
+    def test_base_version_wins_when_only_the_base_moved(self):
+        self.other_work({"c.txt": "c"})
+        self.advance_main({self.ISSUE: "main\n"})
+        self.assertNotIn("carried", self.cut(*self.carry()))
+        self.assertEqual(self.read(self.ISSUE), "main\n")
+
+    def test_both_sides_moved_is_reported(self):
+        self.other_work({self.ISSUE: "mine\n"})
+        self.advance_main({self.ISSUE: "main\n"})
+        out = self.cut(*self.carry())
+        self.assertEqual((out["carried"], out["diverged"]), ([self.ISSUE], [self.ISSUE]))
+        self.assertEqual(self.read(self.ISSUE), "mine\n")
+
+    def test_counter_takes_the_larger_number(self):
+        start = git(self.root, "rev-parse", "main")
+        for here, main, want in (("10", "9", "10"), ("9", "10", "10"), ("08", "7", "08")):
+            with self.subTest(here=here, main=main):
+                git(self.root, "checkout", "-qB", "main", start)
+                for b in ("feat/OTHER-1-x", "feat/TEAM-1-x"):
+                    subprocess.run(["git", "branch", "-D", b], cwd=self.root, capture_output=True, env=ENV)
+                self.other_work({self.COUNTER: f"{here}\n"})
+                self.advance_main({self.COUNTER: f"{main}\n"})
+                self.cut(*self.carry())
+                self.assertEqual(self.read(self.COUNTER).strip(), want)
+                git(self.root, "checkout", "-q", "--", ".")
+
+    def test_failed_cut_leaves_everything_in_place(self):
+        self.other_work({self.ISSUE: "v2\n", "a.txt": "other"})
+        self.write(self.ISSUE, "edited\n")
+        self.write("a.txt", "dirty")
+        res = run(self.root, "cut", "feat/TEAM-1-x", "--base", "main", *self.carry())
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(git(self.root, "branch", "--show-current"), "feat/OTHER-1-x")
+        self.assertEqual(git(self.root, "branch", "--list", "feat/TEAM-1-x"), "")
+        self.assertEqual((self.read(self.ISSUE), self.read("a.txt")), ("edited\n", "dirty"))
+
+    def test_new_worktree_gets_the_files_and_the_source_is_untouched(self):
+        self.other_work({self.ISSUE: "v2\n", self.COUNTER: "9\n"})
+        self.write(self.ISSUE, "edited\n")
+        out = self.worktree("feat/TEAM-1-x", "TEAM-1", *self.carry())
+        wt = Path(out["worktree"][0])
+        self.assertEqual(out["carried"], [self.ISSUE, self.COUNTER])
+        self.assertEqual((self.read(self.ISSUE, wt), self.read(self.COUNTER, wt)), ("edited\n", "9\n"))
+        self.assertEqual(self.read(self.ISSUE), "edited\n")
+
+    def test_existing_branch_keeps_its_own_progress(self):
+        git(self.root, "checkout", "-qb", "feat/TEAM-1-x")
+        self.commit("progress", {self.ISSUE: "progress\n"})
+        git(self.root, "checkout", "-q", "main")
+        self.write(self.ISSUE, "edited on main\n")
+        self.write(self.COUNTER, "8\n")
+        out = self.worktree("feat/TEAM-1-x", "TEAM-1", *self.carry())
+        wt = Path(out["worktree"][0])
+        self.assertEqual(out["carried"], [self.COUNTER])
+        self.assertEqual((self.read(self.ISSUE, wt), self.read(self.COUNTER, wt)), ("progress\n", "8\n"))
+
+    def test_ignored_missing_and_outside_files_are_skipped(self):
+        self.commit("ignore", {".gitignore": "secret/\n"})
+        self.write("secret/x.md")
+        outside = self.root.parent / "outside.md"
+        outside.write_text("x")
+        out = self.cut("--carry", "secret/x.md", "--carry", "nope.md", "--carry", str(outside))
+        self.assertNotIn("carried", out)
+        self.assertTrue((self.root / "secret/x.md").exists())
+        self.assertEqual(run(self.root, "status", "--carry", "../outside.md").returncode, 2)
+
+    def test_absolute_path_and_non_ascii_name(self):
+        name = ".claude/indie/team/follow-ups/後で.md"
+        self.other_work({name: "v1\n"})
+        self.write(name, "v2\n")
+        p = str(self.root / name)
+        self.assertEqual(parse(run(self.root, "status", "--carry", p).stdout)["overlap"], ["0"])
+        self.assertEqual(self.cut("--carry", p)["carried"], [name])
+
+    def test_cut_refuses_an_existing_branch_and_an_unknown_base(self):
+        git(self.root, "branch", "feat/TEAM-1-x")
+        self.assertEqual(run(self.root, "cut", "feat/TEAM-1-x", "--base", "main").returncode, 1)
+        self.assertEqual(run(self.root, "cut", "feat/TEAM-2-x", "--base", "nope").returncode, 2)
 
 
 class WorktreeCreateTest(RepoTestCase):
@@ -691,13 +894,19 @@ class ExistingTest(RepoTestCase):
 
     def test_bad_issue_ids_are_argument_errors(self):
         """正規表現に埋め込む前に弾く."""
-        for args in ((), ("team-1",), ("TEAM-",), ("TEAM-1.*",), ("-1",), ("TEAM-1", "x")):
+        for args in ((), ("team-1",), ("TEAM-",), ("TEAM-1.*",), ("-1",),
+                     ("MY-TEAM-3",), ("2TEAM-3",), ("TEAM-1", "x")):
             with self.subTest(args=args):
                 res = run(self.root, "existing", *args)
                 self.assertEqual(res.returncode, 2, res.stderr)
                 self.assertNotIn("found=", res.stdout)
 
     # --- 鳴る側 ---
+
+    def test_digits_in_the_prefix_are_read(self):
+        self.branch_with_commit("feat/TEAM2-3-x")
+        self.assertEqual(self.one(self.existing("TEAM2-3"))["branch"], "feat/TEAM2-3-x")
+        self.assertEqual(self.existing("TEAM-3")["found"], ["0"])
 
     def test_branch_checked_out_in_another_worktree_is_reported(self):
         elsewhere = self.root.parent / "elsewhere"
@@ -797,10 +1006,14 @@ class WorktreesListTest(RepoTestCase):
         team = self.root.parent / "team"
         self.add_worktree("-b", "feat/TEAM-12-x", str(team))
         self.add_worktree("-b", "TEAM-3", str(self.root.parent / "bare-id"))
+        digits = self.root.parent / "digits"
+        self.add_worktree("-b", "feat/TEAM2-3-x", str(digits))
+        self.write(".claude/indie/team2/project.md")
         # worktree どうしの並びは git worktree list の順（作った順とは限らない）なので並べ替えて比べる
         self.assertEqual(sorted(self.listed()), [
             ("TEAM-12", "feat/TEAM-12-x", str(team)),
-            ("TEAM-3", "TEAM-3", str(self.root.parent / "bare-id"))])
+            ("TEAM-3", "TEAM-3", str(self.root.parent / "bare-id")),
+            ("TEAM2-3", "feat/TEAM2-3-x", str(digits))])
 
     def test_skips_main_detached_vanished_and_branches_without_an_id(self):
         git(self.root, "checkout", "-qb", "feat/MAIN-1-x")
@@ -813,6 +1026,15 @@ class WorktreesListTest(RepoTestCase):
         # 鳴る側の対: 同じ repo に ID を含むブランチの worktree を 1 つ足すと、それだけが出る
         self.add_worktree("-b", "feat/TEAM-1-x", str(self.root.parent / "team"))
         self.assertEqual([i for i, _, _ in self.listed()], ["TEAM-1"])
+
+    def test_picks_the_word_whose_project_dir_exists(self):
+        """ID の形の語が先にあっても、プロジェクトの dir がある方を ID にする（GitHub issue #849）."""
+        for name, branch in (("a", "fix/H2-1-TEAM-3-y"), ("b", "fix/OTHER-9-TEAM-4-y"), ("c", "fix/S3-403-error")):
+            self.add_worktree("-b", branch, str(self.root.parent / name))
+        # dir がどこにも無ければ、接頭辞に数字の無い最初の語
+        self.assertEqual(sorted(i for i, _, _ in self.listed()), ["OTHER-9", "TEAM-3"])
+        self.write(".claude/linear/team/project.md")
+        self.assertEqual(sorted(i for i, _, _ in self.listed()), ["TEAM-3", "TEAM-4"])
 
     def test_arguments_are_refused(self):
         self.assertEqual(run(self.root, "worktrees", "TEAM-1").returncode, 2)
@@ -1130,6 +1352,88 @@ class StartNewIntentContractTest(unittest.TestCase):
         self.assertIn("済ませた後の /start で決め直す", redecide)
 
 
+class StartPointContractTest(unittest.TestCase):
+    """別の作業のブランチにいる回に、推奨のまま答えればそのコミットが入らない（GitHub issue #849）."""
+
+    def test_branch_doc_recommends_and_starts_from_the_default_branch(self):
+        text = BRANCH_DOC.read_text(encoding="utf-8")
+        keys = section(text, "## 1.", "## 2.")
+        for key in ("`ahead`", "`base`"):
+            self.assertIn(key, keys)
+        sec = section(text, "## 2.", "## 3.")
+        self.assertRegex(sec, r"(?m)^- `ahead` が 1 以上 → \*\*worktree を推奨\*\*")
+        self.assertIn('branch-setup.sh" cut "{BRANCH}" --base "{base}"` に 1 と同じ `--carry` を付けて', sec)
+        self.assertRegex(sec, r"前の作業の上に積むのは、利用者がそう言った回だけ.*\n*.*")
+        self.assertIn("起点を外してやり直さずに", sec)
+
+    def test_branch_doc_keeps_what_the_default_branch_lacks(self):
+        """既定ブランチから切ると失うもの（この Issue のコミット・Issue ファイル）を残す."""
+        text = BRANCH_DOC.read_text(encoding="utf-8")
+        sec = section(text, "## 2.", "## 3.")
+        self.assertRegex(sec, r"`here` / `moved` で、今が detached HEAD）→ `ahead` を 0 として扱い")
+        self.assertRegex(sec, r"\*\*`overlap` が 1 以上\*\*[^\n]*→ 「このチェックアウトで切る」を選択肢から外し")
+        self.assertIn('--base "$(git rev-parse HEAD)"', sec)
+        for name, body in (("1", section(text, "## 1.", "## 2.")), ("3", section(text, "## 3.", "## 4."))):
+            with self.subTest(section=name):
+                self.assertIn('--carry "{Issue ファイル}"', body)
+        for key in ("`carried=`", "`diverged=`"):
+            self.assertIn(key, sec)
+        guide = sec[sec.index("**スキップした回の案内**"):]
+        self.assertIn("git checkout --no-track -b {BRANCH} {base}", guide)
+
+    def test_lightweight_flow_verifies_again_on_the_new_base(self):
+        flow = (START.parent / "references" / "lightweight-flow.md").read_text(encoding="utf-8")
+        step6 = section(flow, "### Step 6", "### Step 7")
+        self.assertRegex(step6, r"既定ブランチを起点に切り直した[\s\S]*Step 2（検証）をもう一度通す")
+
+    def test_callers_leave_the_recommendation_to_the_branch_doc(self):
+        for path in (ISSUE_CREATE, FOLLOW_UP):
+            with self.subTest(path=path):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("どこに作るかは同 doc の 2 で 1 回聞く", text)
+                self.assertNotIn("あれば worktree を推奨", text)
+
+
+class IssueIdShapeTest(unittest.TestCase):
+    """ID を読む側の式がそろい、init が受け付けるスラッグがどれも読める（GitHub issue #849）."""
+
+    PLUGIN = REPO / "issue-workflow"
+
+    def test_every_reader_uses_the_same_shape(self):
+        want, seen = "[A-Z][A-Z0-9]*", 0
+        for path in sorted(self.PLUGIN.rglob("*")):
+            if path.suffix not in (".md", ".sh", ".py", ".ts", ".tsx") or path.name == "CHANGELOG.md":
+                continue
+            for m in re.finditer(r"((?:\[A-Z[^\]]*\][*+]?)+)-(?:\\d|\[0-9\])\+", path.read_text(encoding="utf-8")):
+                seen += 1
+                with self.subTest(path=path, found=m.group(0)):
+                    self.assertEqual(m.group(1), want)
+        self.assertGreater(seen, 10, "読む側の式を拾えていない")
+
+    def test_slugs_accepted_by_init_are_readable(self):
+        shape = (self.PLUGIN / "references" / "issue-id.md").read_text(encoding="utf-8")
+        init = (self.PLUGIN / "skills" / "init" / "SKILL.md").read_text(encoding="utf-8")
+        slug_re = "[a-z][a-z0-9]*"
+        self.assertIn(f"`{slug_re}`", init)
+        self.assertIn(f"`{slug_re}`", shape)
+        self.assertNotIn("英数字とハイフンのみ", init)
+        id_re = re.search(r"\*\*Issue ID\*\*: `([^`]+)`", shape).group(1)
+        for slug, ok in (("team", True), ("team2", True), ("my-team", False), ("2team", False)):
+            with self.subTest(slug=slug):
+                self.assertEqual(bool(re.fullmatch(slug_re, slug)), ok)
+                if ok:
+                    got = re.search(id_re, f"feat/{slug.upper()}-3-x")
+                    self.assertEqual(got.group(0), f"{slug.upper()}-3")
+
+    def test_hyphenated_slug_is_guided_not_rewritten(self):
+        shape = (self.PLUGIN / "references" / "issue-id.md").read_text(encoding="utf-8")
+        self.assertIn("データもブランチもこちらでは書き換えない", shape)
+        for path in (START, START.parent / "references" / "modes" / "feature-branch.md",
+                     self.PLUGIN / "skills" / "init" / "SKILL.md"):
+            with self.subTest(path=path):
+                self.assertIn("references/issue-id.md", path.read_text(encoding="utf-8"))
+
+
 class SkipChoiceContractTest(unittest.TestCase):
     """「スキップ」を選んだ回も、書いたファイルの置き場所を伝える（GitHub issue #392）.
 
@@ -1143,7 +1447,7 @@ class SkipChoiceContractTest(unittest.TestCase):
         self.assertIn("「スキップ」→ ブランチは作らず、下の「スキップした回の案内」を出して終わる", sec)
         guide = sec[sec.index("**スキップした回の案内**"):]
         for phrase in ("5 の DATA_DIR の項と同じ判定", "`counter.txt`", "絶対パスで挙げ",
-                       "同じパスへ写して", "写さなくてよい", "gitignore している repo では案内しない",
+                       "同じパスへ写して", "写さなくてよい", "gitignore している repo ではファイルの置き場所を案内しない",
                        "作った・書き換えた内容が入っていない"):
             self.assertIn(phrase, guide)
         # 書き換えたファイルは worktree に古い版がある。「無い」と書くと写さずに古い採番をコミットされる

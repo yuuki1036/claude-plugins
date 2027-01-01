@@ -774,6 +774,29 @@ class SetSessionTitleTest(HookTestCase):
             self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["sessionTitle"],
                              "TEAM-9: 帯を出す")
 
+    def test_reads_an_id_with_digits_in_the_prefix(self):
+        """`TEAM2-3` を読み落とさない（GitHub issue #849）."""
+        repo = TempGitRepo()
+        with repo as root:
+            repo.branch("feat/TEAM2-3-x")
+            p = root / ".claude" / "indie" / "team2" / "issues" / "TEAM2-3.md"
+            p.parent.mkdir(parents=True)
+            p.write_text("---\nid: TEAM2-3\ntitle: 数字入り\n---\n")
+            res = self.run_hook({"prompt": "作業する"}, cwd=root)
+            self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["sessionTitle"], "TEAM2-3: 数字入り")
+
+    def test_picks_the_id_that_has_an_issue_file(self):
+        """ID の形の語が先にあっても、Issue ファイルのある方を使う（GitHub issue #849）."""
+        repo = TempGitRepo()
+        with repo as root:
+            repo.branch("fix/H2-1-TEAM-3-y")
+            p = root / ".claude" / "indie" / "team" / "issues" / "TEAM-3.md"
+            p.parent.mkdir(parents=True)
+            p.write_text("---\nid: TEAM-3\ntitle: 後ろの ID\n---\n")
+            res = self.run_hook({"prompt": "作業する"}, cwd=root)
+            self.assertNotIn("Unexpected", res.stderr)
+            self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["sessionTitle"], "TEAM-3: 後ろの ID")
+
     def test_ignores_the_copy_in_archive(self):
         """maintain 系が archive/ に置いた同じ名前の控えを掴まない（GitHub issue #422）."""
         repo = TempGitRepo()
