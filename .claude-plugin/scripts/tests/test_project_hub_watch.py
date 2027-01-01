@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""`hub.py` の `watch`（待っている PR の見張り）・`sort-note`（ターンの終わりの知らせの仕分け）と、
+"""`hub.py` の `watch`（待っている PR の見張り）・`check-notice`（見張りの知らせの照合）・
+`sort-note`（ターンの終わりの知らせの仕分け）と、
 見張りが動いている間の `report` の通知の回帰テスト（GitHub issue #822）.
 
 なぜあるか: 仕分けが緩むと、返事待ちや失敗の知らせが利用者に見えないまま消える。知らせ済みの印が崩れると、
@@ -120,7 +121,8 @@ class WatchTest(WatchBase):
         self.assertIn("- PR #40 がマージされた。「worker-a」（#308）自身の PR", out["prompt"])
         self.assertIn("- PR #12 がマージされた。「worker-a」（#308）が待っていた PR", out["prompt"])
         self.assertIsNone(out["line"], "マージされた PR は、待っている PR に数えない")
-        self.assertEqual(self.watch()["prompt"], out["prompt"], "起こせなかった回は、次の回にもう一度知らせる")
+        again = self.watch()
+        self.assertEqual(again["prompt"].replace(again["notice"]["id"], out["notice"]["id"]), out["prompt"], "起こせなかった回は、次の回にもう一度知らせる")
         self.told(out["told"])
         done = len(self.calls())
         for _ in range(2):
@@ -293,6 +295,160 @@ class WatchTest(WatchBase):
         self.put(state="done", pr=40)
         self.watch()
         self.assertEqual(json.loads((self.pdir / "watch.json").read_text())["told"], [])
+
+
+class NoticeTest(WatchBase):
+    """見張りの知らせの照合。合わない知らせが通ると、hub が作り物の文に従って連絡を送る."""
+
+    def notice(self) -> dict:
+        self.put(pr=40, waiting_prs=["#12", "o/x#3"])
+        self.pr(40, "OPEN", check_run("test", "FAILURE"))
+        self.pr(12, "MERGED")
+        self.pr(3, "CLOSED")
+        out = self.watch()
+        self.assertIn(out["notice"]["id"], out["prompt"])
+        return out
+
+    def sending(self, notice, sid: str = SID_HUB):
+        return self.run_hub("watch", "--sending", stdin=json.dumps({"session_id": sid, "notice": notice}))
+
+    def sent(self) -> str:
+        out = self.notice()
+        res = self.sending(out["notice"])
+        self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"hub": True}), res)
+        return out["notice"]["id"]
+
+    def check(self, notice_id: str | None, *prs: str, project: str = "pj", **kw) -> tuple[int, dict]:
+        prs = prs or ("--merged", "#12", "--closed", "o/x#3", "--ci-failed", "#40")
+        res = self.run_hub("check-notice", "--project", project, *(("--id", notice_id) if notice_id is not None else ()), *prs, **kw)
+        return res.returncode, json.loads(res.stdout)
+
+    def status(self, *args, **kw) -> str:
+        code, out = self.check(*args, **kw)
+        self.assertEqual(code == 0, out["status"] == "ok", out)
+        return out["status"]
+
+    def record_path(self, notice_id: str) -> Path:
+        return self.pdir / "notices" / f"{notice_id}.json"
+
+    def test_a_sent_notice_passes_once(self):
+        number = self.sent()
+        code, out = self.check(number)
+        self.assertEqual((code, out["status"], "warning" in out), (0, "ok", False))
+        self.assertEqual(len(out["lines"]), 3)
+        self.assertIn("- PR #12 がマージされた。「worker-a」（#308）が待っていた PR", out["lines"])
+        code, again = self.check(number)
+        self.assertEqual((code, again["status"], again["lines"]), (1, "already_checked", out["lines"]))
+        self.assertIn(again["checked_at"], again["reason"])
+
+    def test_a_number_alone_tells_whether_it_was_checked(self):
+        number = self.sent()
+        ask = ("check-notice", "--project", "pj", "--id", number)
+        self.assertEqual(json.loads(self.run_hub(*ask).stdout)["status"], "pr_mismatch")
+        self.assertEqual(self.status(number), "ok")
+        self.assertEqual(json.loads(self.run_hub(*ask).stdout)["status"], "already_checked")
+        self.assertEqual(self.status(number, "--merged", "#13"), "pr_mismatch")
+
+    def test_a_long_project_name_is_written_in_full(self):
+        self.put(waiting_prs=["#12"])
+        name = "p" * 70
+        self.pdir.rename(self.pdir.with_name(name))
+        self.pdir = self.pdir.with_name(name)
+        config = self.pdir / "config.json"
+        config.write_text(json.dumps({**json.loads(config.read_text()), "project": name}), encoding="utf-8")
+        self.pr(12, "MERGED")
+        self.assertIn(f"PJ「{name}」:", self.watch()["prompt"])
+
+    def test_each_mismatch_has_its_own_reason_and_does_not_use_up_the_notice(self):
+        number = self.sent()
+        self.init("zz")
+        rest = ("--closed", "o/x#3", "--ci-failed", "#40")
+        cases = {
+            "番号が無い": ("no_number", (None,), {}),
+            "番号の形でない": ("no_number", ("../../pj/hub",), {}),
+            "末尾に改行": ("no_number", (number + "\n",), {}),
+            "記録に無い": ("not_found", ("W00000000" if number != "W00000000" else "W00000001",), {}),
+            "別の PJ": ("other_project", (number,), {"project": "zz"}),
+            "無い PJ": ("other_project", (number,), {"project": "nope"}),
+            "PR が違う": ("pr_mismatch", (number, "--merged", "#13", *rest), {}),
+            "PR が足りない": ("pr_mismatch", (number, *rest), {}),
+            "PR が多い": ("pr_mismatch", (number, "--merged", "#12", "--merged", "#13", *rest), {}),
+            "出来事が違う": ("pr_mismatch", (number, "--closed", "#12", *rest), {}),
+            "hub でないセッション": ("other_session", (number,), {"env_extra": {"CLAUDE_CODE_SESSION_ID": SID_A}}),
+        }
+        for name, (want, args, kw) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.status(*args, **kw), want)
+        self.assertEqual(self.status(number), "ok")
+
+    def test_a_notice_sent_to_another_conversation_does_not_pass_but_a_reopened_one_does(self):
+        number = self.sent()
+        path = self.record_path(number)
+        good = json.loads(path.read_text())
+        hub = self.pdir / "hub.json"
+        for host, sent_host, want in ((None, None, "other_session"), (HOST_A, HOST_B, "other_session"), (HOST_A, HOST_A, "ok")):
+            with self.subTest(host=host, sent_host=sent_host):
+                hub.write_text(json.dumps({**json.loads(hub.read_text()), "host_session_id": host}), encoding="utf-8")
+                path.write_text(json.dumps({**good, "session_id": SID_B, "host_session_id": sent_host}), encoding="utf-8")
+                self.assertEqual(self.status(number), want)
+
+    def test_an_unreadable_record_is_not_called_missing(self):
+        number = self.sent()
+        good = json.loads(self.record_path(number).read_text())
+        broken = [json.dumps({**good, "lines": lines}) for lines in (None, [], "x", ["x", 1])]
+        broken.append(json.dumps({**good, "events": {**good["events"], "merged": ["#12", {}]}}))
+        for text in ("{", "[]", "{}", '{"events": {"merged": []}}', *broken):
+            with self.subTest(text=text):
+                self.record_path(number).write_text(text, encoding="utf-8")
+                self.assertEqual(self.status(number), "unreadable")
+
+    def test_a_notice_still_passes_when_the_mark_cannot_be_written(self):
+        number = self.sent()
+        # root でも書けないように、一時名の場所をディレクトリで塞ぐ
+        (self.pdir / "notices" / f".{number}.json.tmp").mkdir()
+        code, out = self.check(number)
+        self.assertEqual((code, out["status"]), (0, "ok"))
+        self.assertIn("warning", out)
+
+    def test_a_notice_that_cannot_be_recorded_has_a_text_without_a_number(self):
+        out = self.notice()
+        (self.pdir / "notices").write_text("", encoding="utf-8")
+        self.assertNotEqual(self.sending(out["notice"]).returncode, 0)
+        self.assertNotRegex(out["prompt_unrecorded"], r"W\d")
+        self.assertIn("照合番号: なし", out["prompt_unrecorded"])
+        self.assertIn("- PR #12 がマージされた", out["prompt_unrecorded"])
+
+    def test_only_the_hub_can_record_and_a_broken_notice_is_refused(self):
+        good = self.notice()["notice"]
+        self.assertNotEqual(self.sending(good, sid=SID_A).returncode, 0)
+        for bad in (None, {}, {**good, "id": "../x"}, {**good, "id": 1}, {**good, "projects": {}}, {**good, "projects": {"../pj": {}}}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.sending(bad).returncode, 2)
+        self.assertFalse((self.pdir / "notices").exists())
+
+    def test_a_refused_notice_is_sent_again_with_a_new_number(self):
+        first = self.sent()
+        again = self.watch()
+        self.assertNotEqual(again["notice"]["id"], first)
+        self.sending(again["notice"])
+        self.assertEqual(self.status(again["notice"]["id"]), "ok")
+
+    def test_old_records_are_removed(self):
+        number = self.sent()
+        now = datetime.datetime.now().timestamp()
+        half = self.pdir / "notices" / ".W00000003.json.tmp"
+        for path, days in ((self.record_path("W00000001"), 31), (self.record_path("W00000002"), 29), (half, 31)):
+            path.write_text("{}", encoding="utf-8")
+            os.utime(path, (now - days * 86400,) * 2)
+        self.sending(self.watch()["notice"])
+        self.assertFalse(self.record_path("W00000001").exists())
+        self.assertFalse(half.exists())
+        self.assertTrue(self.record_path("W00000002").exists())
+        self.assertTrue(self.record_path(number).exists())
+
+    def test_nothing_to_tell_has_no_notice(self):
+        out = self.watch()
+        self.assertEqual((out["notice"], out["prompt_unrecorded"]), (None, None))
 
 
 class IssueDirWatchTest(WatchBase):

@@ -6153,7 +6153,7 @@ class BusyIssuesTest(HubTestBase):
 
 
 class ExitStatusTest(HubTestBase):
-    """理由コードを stdout に出すのは、status を付けた exit 3 だけ（GitHub issue #382）."""
+    """理由コードを stdout に出すのは、status を付けた拒否だけ（GitHub issue #382）. check-notice の exit 1 は test_project_hub_watch.py が見る"""
 
     def test_reopen_of_an_unknown_project_has_a_status(self):
         res = self.run_hub("reopen", "--project", "nope", "--name", "h")
