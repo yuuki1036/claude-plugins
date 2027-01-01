@@ -33,6 +33,7 @@ RETRO_TEMPLATE = IW / "skills" / "retrospective" / "references" / "retrospective
 CLEANUP = IW / "skills" / "issue-maintain" / "references" / "cleanup-criteria.md"
 CHECKLIST = IW / "skills" / "issue-maintain" / "references" / "quality-checklist.md"
 ISSUE_CREATE = IW / "skills" / "issue-create" / "SKILL.md"
+START_SKILL = IW / "skills" / "start" / "SKILL.md"
 START_COMMAND = IW / "commands" / "start.md"
 FEATURE_DEV = REPO / "feature-dev" / "skills" / "feature-dev" / "SKILL.md"
 
@@ -301,6 +302,31 @@ class WiringTest(unittest.TestCase):
         self.assertIn("Phase 7 の 3 にある引き継ぎの prompt を渡す", rows["作った Issue ファイル"])
         self.assertIn("F4 の issue-create で答えを受けた回は聞かない", section(fb, "**ブランチ未作成のとき**（", "\n"))
         self.assertIn("issue-create が Issue ファイルを作って戻った回を含む", read(SESSION_CTX))
+
+    def test_picking_from_a_list_joins_the_feature_branch_mode(self):
+        """一覧から選ぶと issue-create へ移ったまま start に戻らず、work_mode も session-context も残らなかった."""
+        skill = flow_text(START_SKILL)
+        join = section(skill, "### Phase 1.7", "\n---")
+        self.assertIn("`/start {選んだ ID}` と同じに扱う", join)
+        self.assertRegex(join, r"Phase F2 から F7 まで通す。issue-create・feature-dev・実装へ直接進まない")
+        self.assertRegex(join, r"着手の宣言（[^）]*）[^）]*なら `new`、それ以外は `auto`", "宣言した回の `new` が落ちる")
+        self.assertIn("`continue` は使わない", join, "ブランチも進め方の記録も無いまま始まる")
+        self.assertIn("Issue ファイルを作らずに終えたら、F6 の報告で終え、F7 へ進まない", join)
+        self.assertRegex(join, r"2 件以上を選んだ回は、返信で最初に挙げた 1 件で進め")
+        self.assertRegex(join, r"BACKEND=linear で、選んだ ID が Linear から取得した一覧（[^）]*）にある回は、選んだことを F4 の承認とみなし")
+        self.assertRegex(join, r"BACKEND=local の回と、一覧に無い ID の回は、F4 のとおり聞く", "打ち間違いの ID で採番が進む")
+        self.assertRegex(join, r"\*\*子 Issue のある Issue\*\*: Phase 1\.5 には戻らず")
+        self.assertRegex(join, r"\*\*Issue ファイルや作業が既にある Issue\*\*: F3 と F2\.5 がふだんどおり扱う")
+        for name in ("quick-pick", "parent-summary", "dashboard"):
+            with self.subTest(mode=name):
+                body = read(START_REF / "modes" / f"{name}.md")
+                self.assertIn("SKILL.md の Phase 1.7 に従", body)
+                self.assertNotIn("git checkout -b", body, "start を通らずに着手し、記録が残らない")
+        self.assertNotIn("Issue を選択 → `/issue-create`", read(START_REF / "modes" / "quick-pick.md"))
+        f4 = section(read(FEATURE_BRANCH), "### Phase F4", "### Phase F5")
+        self.assertIn("SKILL.md の Phase 1.7 が承認とみなす回は聞かない", f4)
+        self.assertIn("引数は F2 のスラッグ", f4, "選んだ直後にプロジェクトを聞き直す")
+        self.assertRegex(read(SESSION_CTX), r"Issue を選ばずに終えた回（選んだ回は[^）]*合流するので書く）")
 
     def test_issue_create_hands_feature_dev_back_to_start(self):
         ic = read(ISSUE_CREATE)
