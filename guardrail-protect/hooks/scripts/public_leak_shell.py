@@ -136,10 +136,24 @@ class Command:
         self.scope: tuple[int, ...] = ()
         self.function = None       # このコマンドから関数の本体が始まるなら、(関数の名前, 外側の scope の長さ)
         self.body = None           # 関数の本体の中の scope の共通部分
+        self.body_subshell = False # 関数の本体の先頭のコマンドで、本体が `( … )` か
+        self.defines = False       # `NAME()` の NAME か（コマンドの列には入るが、呼び出しではない）
+        self.subshells = ()        # 囲んでいる `( … )` の、中の scope の共通部分を外側から並べたもの
+        self.groups = ()           # 囲むブロックのうち、外が動けばこのコマンドも動くもの → (Block, 外の scope の長さ)。内側から
+        self.lists = ()            # 囲むブロックごとの、このコマンドが入っている AndOrList。外側から
         self.loop = None           # このコマンドがループを開くなら、ループの中の scope の共通部分
 
     def empty(self):
         return not (self.assigns or self.words or self.redirs)
+
+    def sure_scope(self):
+        """このコマンドが必ず動く範囲. `{ a; b; }` の a と b や `if a; b; then` の a と b は、そのブロックの外まで広がる."""
+        size = len(self.scope)
+        for block, outside in self.groups:
+            if block.own_shell:            # `{ …; } | cat`: 中で変わったものは外に残らない
+                break
+            size = outside
+        return self.scope[:size]
 
     def keywords(self):
         """先頭に並ぶ予約語（`do for` など。`for` と `select` と `case` の後ろは語なのでそこで切る）."""
@@ -169,6 +183,13 @@ def in_and_or_list(scope):
     return scope[-1] < 0      # mutation-ok: 識別子は 1 から振り、0 は無い
 
 
+class AndOrList:
+    """`a && b || c` の列."""
+
+    def __init__(self):
+        self.own_shell = False     # 最後に `&` が付き、全体が別のシェルで動くか（終わるまで決まらない）
+
+
 class Block:
     """開いているブロック. `kind` は開いた語か `(`、一番外側は空."""
 
@@ -177,8 +198,10 @@ class Block:
         self.ids = (next(_IDS),) if kind else ()
         self.arm = ()              # 今いる腕（then / do / else / case）の識別子
         self.chain = ()            # `&&` / `||` の後ろにいる間の識別子
+        self.list = AndOrList()    # 今いる `&&` / `||` の列
         # 直前の演算子が `||`
         self.after_or = False      # mutation-ok: 最初の extend_chain では chain が空なので、どちらでも結果は同じ
+        self.own_shell = False     # パイプか `&` が付き、別のシェルで動くか（閉じるまで決まらない）
         self.pattern = kind == "case"   # case の、腕のパターンを読むところ
 
     def next_arm(self):
@@ -186,7 +209,7 @@ class Block:
         self.end_chain()
 
     def end_chain(self):
-        self.chain, self.after_or = (), False
+        self.chain, self.after_or, self.list = (), False, AndOrList()
 
     def extend_chain(self, op):
         # `a && b && c` の c が動くなら b も動いている。`a || b && c` の c は b が動かなくても動く
@@ -220,10 +243,11 @@ class Parser:
         waiting = False            # `&&` / `||` / `|` の直後（改行してもコマンドの列が続く）
         blocks = [Block()]
 
-        def close(kinds):
-            """`kinds` のブロックまで閉じる. サブシェルの外のブロックは閉じない."""
+        def close(kinds, own_shell):
+            """`kinds` のブロックまで閉じる. `own_shell`: 閉じた後ろに `|` か `&` が続く. サブシェルの外のブロックは閉じない."""
             for k in range(len(blocks) - 1, 0, -1):
                 if blocks[k].kind in kinds:
+                    blocks[k].own_shell |= own_shell
                     del blocks[k:]
                     return
                 if blocks[k].kind == "(":
@@ -234,18 +258,29 @@ class Parser:
             nonlocal cur, pipe_next
             function = cur.function if cur.empty() else None      # `f()` と `{` の間の改行
             if not cur.empty():
+                depth = len(blocks)
                 for k in cur.keywords():
                     if k in BLOCK_CLOSE:
                         blocks.append(Block(k))
+                        blocks[-1].own_shell = pipe_next
                         if k in LOOP_OPEN and cur.loop is None:
                             cur.loop = scope()
                     elif k in ("then", "do", "else", "elif"):
                         blocks[-1].next_arm()
                     elif k in BLOCK_CLOSE.values():
-                        close({o for o, c in BLOCK_CLOSE.items() if c == k})
+                        close({o for o, c in BLOCK_CLOSE.items() if c == k}, own_shell)
+                if empty_case():
+                    close({"case"}, own_shell)
                 if cur.function and len(scope()) > cur.function[1]:
-                    cur.body = scope()
-                cur.scope = scope() + ((next(_IDS),) if own_shell or pipe_next else ())
+                    cur.body = scope()[:cur.function[1] + 1]
+                    cur.body_subshell = cur.body in subshells()
+                # `a | { b; }` の b は、`{` の中にいるだけで外と分かれている
+                alone = own_shell or pipe_next and len(blocks) <= depth
+                cur.scope = scope() + ((next(_IDS),) if alone else ())
+                cur.lists = tuple(b.list for b in blocks)
+                cur.subshells = subshells()
+                if not alone:
+                    cur.groups = groups()
                 if pipe_next and cmds:
                     cur.piped = True
                     cur.prev = cmds[-1]
@@ -257,9 +292,28 @@ class Parser:
         def scope():
             return sum((b.ids + b.arm + b.chain for b in blocks), ())
 
+        def subshells():
+            return tuple(sum((b.ids + b.arm + b.chain for b in blocks[:k]), ()) + b.ids
+                         for k, b in enumerate(blocks) if b.kind == "(")
+
+        def groups():
+            out, size = [], len(scope())
+            for b in reversed(blocks[1:]):
+                if b.kind not in ("{", "if", "while", "until") or b.arm or b.chain:
+                    break
+                size -= len(b.ids)
+                out.append((b, size))
+            return tuple(out)
+
         def in_pattern():
-            """case の腕のパターンを読んでいるか（`esac` だけは腕でなく case の閉じ）."""
-            return (blocks[-1].pattern and [w.raw for w in cur.words] != ["esac"]) or cur.keywords()[-1:] == ["case"]
+            """case の腕のパターンを読んでいるか（`esac` からは腕でなく case の閉じ）."""
+            if cur.keywords()[-1:] == ["case"]:
+                return not empty_case()
+            return blocks[-1].pattern and [w.raw for w in cur.words[:1]] != ["esac"]
+
+        def empty_case():
+            """`case X in esac` か."""
+            return cur.keywords()[-1:] == ["case"] and [w.raw for w in cur.simple_words()[1:3]] == ["in", "esac"]
 
         def end_pattern_word():
             """パターンの語を、予約語として数えずに閉じる."""
@@ -272,9 +326,13 @@ class Parser:
                 cur = Command()
 
         s = self.s
+        testing = False            # `[[` から `]]` までの間にいるか
         while self.i < self.n:
             c = s[self.i]
-            if stop == ")" and c == ")":
+            if testing and (c in "()" or c == "|" and "||" not in (s[self.i:self.i + 2], s[self.i - 1:self.i + 1])):
+                self.i += 1                # `[[ $x =~ ^(a|b)[(] ]]` の括弧と `|` は、コマンドを区切らない
+                continue
+            if stop == ")" and c == ")" and not in_pattern() and all(b.kind != "(" for b in blocks):
                 self.i += 1
                 finish()
                 return cmds
@@ -295,7 +353,7 @@ class Parser:
                     finish()
                     blocks[-1].end_chain()
                 continue
-            if c == "#":
+            if c == "#" and not (testing and s[self.i - 1] not in " \t\n"):      # `[[ $x =~ (#[0-9]+) ]]`
                 while self.i < self.n and s[self.i] != "\n":
                     self.i += 1
                 continue
@@ -324,6 +382,7 @@ class Parser:
                     blocks[-1].extend_chain(op)
                     waiting = True
                 else:
+                    blocks[-1].list.own_shell = op == "&"
                     blocks[-1].end_chain()
                     if op in (";;", ";&") and blocks[-1].kind == "case":
                         blocks[-1].pattern = True
@@ -332,6 +391,9 @@ class Parser:
                 # サブシェル・グループ・関数定義。中身は平坦化して順に並べる
                 self.i += 1
                 if in_pattern():
+                    if c == "(" and s[self.i - 2:self.i - 1] in tuple("@?*+!"):
+                        cur.words += self.parse_glob(stop)
+                        continue
                     end_pattern_word()
                     if c == ")":
                         blocks[-1].pattern = False
@@ -341,6 +403,7 @@ class Parser:
                 name = cur.words[-1].raw if defined and len(cur.simple_words()) == 1 else None
                 finish()
                 if name:
+                    cmds[-1].defines = True
                     self.i = defined.end()
                     cur.function = name, len(scope())
                 elif c == "(":
@@ -358,6 +421,8 @@ class Parser:
             w = self.parse_word(stop, at_command_start=at_start)
             if w is None:
                 continue
+            bare = w.raw.replace("\\\n", "")
+            testing = bare == "[[" and at_start or testing and bare != "]]"
             # `declare NAME=(…)` は代入の語にならない
             if ASSIGN_RE.fullmatch(w.raw) and self.i < self.n and s[self.i] == "(":
                 w.array = True
@@ -367,10 +432,25 @@ class Parser:
                 cur.assigns.append((w.assign_name, w))
             else:
                 cur.words.append(w)
-        if stop is not None:
-            raise ParseError("unterminated %s" % stop)
+        if stop is not None or testing:
+            raise ParseError("unterminated %s" % (stop or "[["))
         finish()
         return cmds
+
+    def parse_glob(self, stop):
+        """`@(a|b)` のような拡張グロブの `(` の直後から、閉じる `)` までの語を読む."""
+        out, depth = [], 1
+        while depth:
+            if self.i >= self.n:
+                raise ParseError("unterminated glob")
+            c = self.s[self.i]
+            if c in "()":
+                depth += 1 if c == "(" else -1
+            if c in "()|;&<> \t\n":
+                self.i += 1
+            else:
+                out.append(self.parse_word(stop, allow_assign=False))
+        return [w for w in out if w]
 
     # ---- 配列 ----------------------------------------------------------------
     def parse_elements(self, stop):
