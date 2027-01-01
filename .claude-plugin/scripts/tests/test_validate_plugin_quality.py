@@ -4336,6 +4336,166 @@ class SplitSkillPinGapTest(unittest.TestCase):
         check.assert_called_once()
 
 
+class ReviewMissesTest(unittest.TestCase):
+    """見逃しの台帳の検査（GitHub issue #872）."""
+
+    LEDGER = ".claude-plugin/review-misses.json"
+    RULE = "demo/references/rule.md"
+    TESTS = ".claude-plugin/scripts/tests/test_demo.py"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        patcher = unittest.mock.patch.object(v, "ROOT", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        _write(self.root, "code-review/scripts/lib/review_miss.py",
+               'ROLES = {"other": "x"}\nLABELS = CATEGORIES = {\n    "not-opened": "a",\n    "judged-ok": "b",\n}\n')
+        _write(self.root, self.RULE, "# 決まり\n\n- **リンク先を 1 段読む**: 規約の文書を開く\n")
+        _write(self.root, self.TESTS, """
+            import unittest
+
+            class LinkTest(unittest.TestCase):
+                def test_reads_the_link(self):
+                    pass
+
+                def test_reads_nothing_else(self):
+                    pass
+
+            class OtherTest(unittest.TestCase):
+                def test_other(self):
+                    pass
+            """)
+        self.ledger()
+
+    def row(self, **change) -> dict:
+        return {"issue": 7, "miss": "リンク先を読まない", "category": "not-opened",
+                "rule": {"file": self.RULE, "text": "**リンク先を 1 段読む**"},
+                "test": "test_demo.py::LinkTest.test_reads_the_link", **change}
+
+    def ledger(self, *rows) -> None:
+        _write(self.root, self.LEDGER, json.dumps({"misses": list(rows) or [self.row()]}, ensure_ascii=False))
+
+    def errors(self) -> list[str]:
+        out: list[str] = []
+        v.check_review_misses(out)
+        return out
+
+    def assert_one(self, *parts: str) -> None:
+        got = self.errors()
+        self.assertEqual(len(got), 1, got)
+        for part in ("[review-misses]", *parts):
+            self.assertIn(part, got[0])
+
+    def test_rule_and_test_in_place(self):
+        self.assertEqual(self.errors(), [])
+        self.ledger(self.row(test=None))
+        self.assertEqual(self.errors(), [])
+
+    def test_removed_rule(self):
+        _write(self.root, self.RULE, "# 決まり\n")
+        self.assert_one("0 回出る", self.RULE, "1 件目（#7 リンク先を読まない）")
+        (self.root / self.RULE).unlink()
+        self.assert_one("ファイルが無い", self.RULE)
+
+    def test_rule_written_twice_cannot_be_watched(self):
+        path = self.root / self.RULE
+        path.write_text(path.read_text(encoding="utf-8") * 2, encoding="utf-8")
+        self.assert_one("2 回出る")
+
+    def test_removed_test(self):
+        path = self.root / self.TESTS
+        body = path.read_text(encoding="utf-8")
+        for name, text in (("改名", body.replace("test_reads_the_link", "test_reads")),
+                           ("別のクラスへ移動", body.replace("LinkTest", "MovedTest")),
+                           ("コメントだけ残る", body.replace("def test_reads_the_link(self):", "# def test_reads_the_link(self):\n    def helper(self):")),
+                           ("メソッドを常に飛ばす", body.replace("    def test_reads_the_link", "    @unittest.skip('後で')\n    def test_reads_the_link")),
+                           ("クラスを常に飛ばす", body.replace("class LinkTest", "@skip('後で')\nclass LinkTest")),
+                           ("本体の先頭で飛ばす", body.replace("link(self):\n", "link(self):\n        '''説明.'''\n        self.skipTest('後で')\n")),
+                           ("本体の先頭で SkipTest を投げる", body.replace("link(self):\n", "link(self):\n        raise unittest.SkipTest('後で')\n")),
+                           ("定数の条件で飛ばす", body.replace("    def test_reads_the_link", "    @unittest.skipIf(True, 'x')\n    def test_reads_the_link")),
+                           ("定数の条件で走らせない", body.replace("    def test_reads_the_link", "    @unittest.skipUnless(False, 'x')\n    def test_reads_the_link")),
+                           ("失敗しても通る", body.replace("    def test_reads_the_link", "    @unittest.expectedFailure\n    def test_reads_the_link")),
+                           ("同名のクラスで上書き", body + "\nclass LinkTest(unittest.TestCase):\n    pass\n"),
+                           ("代入で上書き", body.replace("    def test_reads_nothing_else", "    test_reads_the_link = None\n\n    def test_reads_nothing_else")),
+                           ("TestCase を継がない", body.replace("class LinkTest(unittest.TestCase)", "class LinkTest")),
+                           ("構文が壊れた", body + "def (\n")):
+            with self.subTest(name):
+                path.write_text(text, encoding="utf-8")
+                self.assert_one("再発を確かめるテストが無い", "LinkTest.test_reads_the_link")
+        path.unlink()
+        self.assert_one("再発を確かめるテストが無い")
+
+    def test_test_that_can_still_fail(self):
+        path = self.root / self.TESTS
+        body = path.read_text(encoding="utf-8")
+        for line in ("@unittest.skipIf(False, 'x')", "@unittest.skipUnless(True, 'x')", "@unittest.skipIf(sys.platform == 'win32', 'x')", "@helper"):
+            with self.subTest(line):
+                path.write_text(body.replace("    def test_reads_the_link", f"    {line}\n    def test_reads_the_link"), encoding="utf-8")
+                self.assertEqual(self.errors(), [])
+        for name, text in (("async", body.replace("def test_reads_the_link", "async def test_reads_the_link")),
+                           ("後ろに別の名前の代入", body.replace("    def test_reads_nothing_else", "    other = None\n\n    def test_reads_nothing_else"))):
+            with self.subTest(name):
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self.errors(), [])
+
+    def test_rule_inside_an_html_comment_does_not_count(self):
+        _write(self.root, self.RULE, "# 決まり\n\n<!-- 止めた\n- **リンク先を 1 段読む**: 規約の文書を開く\n-->\n")
+        self.assert_one("HTML コメントの外に 0 回出る")
+        _write(self.root, self.RULE, "<!-- a -->\n- **リンク先を 1 段読む**: 規約の文書を開く\n<!-- b -->\n")
+        self.assertEqual(self.errors(), [])
+
+    def test_test_reference_form(self):
+        for ref in ("", "test_demo.py", "test_demo.py::test_reads_the_link", "../tests/test_demo.py::LinkTest.test_reads_the_link"):
+            with self.subTest(ref):
+                self.ledger(self.row(test=ref))
+                self.assert_one("再発を確かめるテストが無い")
+
+    def test_every_row_is_checked(self):
+        self.ledger(self.row(), self.row(issue=8, test="test_demo.py::LinkTest.test_gone"),
+                    self.row(issue=9, rule={"file": self.RULE, "text": "無い文"}))
+        got = self.errors()
+        self.assertEqual(len(got), 2, got)
+        self.assertIn("2 件目（#8", got[0])
+        self.assertIn("3 件目（#9", got[1])
+
+    def test_category_comes_from_the_script(self):
+        self.ledger(self.row(category="other"))
+        self.assert_one("区分 `other`")
+        (self.root / "code-review/scripts/lib/review_miss.py").unlink()
+        self.assert_one("CATEGORIES を読めない")
+
+    def test_malformed_row(self):
+        short = self.row()
+        del short["test"]
+        for bad in ("x", short, self.row(extra=1), self.row(issue="7"), self.row(issue=True), self.row(miss=" "),
+                    self.row(category=None), self.row(test=1), self.row(rule="x"), self.row(rule={"file": self.RULE}),
+                    self.row(rule={"file": self.RULE, "text": ""}),
+                    self.row(rule={"file": str(self.root / self.RULE), "text": "**リンク先を 1 段読む**"}),
+                    self.row(rule={"file": f"demo/../{self.RULE}", "text": "**リンク先を 1 段読む**"})):
+            with self.subTest(bad=bad):
+                self.ledger(bad)
+                self.assert_one("行の形が違う", "1 件目")
+
+    def test_ledger_that_cannot_be_read(self):
+        for body in ("{", "[]", "{}", '{"misses": []}', '{"misses": {}}'):
+            with self.subTest(body):
+                _write(self.root, self.LEDGER, body)
+                self.assert_one("台帳")
+        (self.root / self.LEDGER).unlink()
+        self.assert_one("台帳を読めない")
+
+    def test_the_check_is_registered(self):
+        """直接呼ぶテストだけでは, main() から外れて検査が丸ごと黙っても気づけない."""
+        with unittest.mock.patch.object(v, "ROOT", SCRIPT.parents[2]), \
+                unittest.mock.patch.object(v, "check_review_misses") as check, \
+                unittest.mock.patch.object(sys, "argv", ["validate_plugin_quality.py", str(SCRIPT.parents[2] / "feature-dev")]), \
+                unittest.mock.patch("sys.stdout"), unittest.mock.patch("sys.stderr"):
+            v.main()
+        check.assert_called_once()
+
+
 class EventBusSyncTest(unittest.TestCase):
     """実 publish される event と docs/event-bus.md・INDEX.md の表の照合.
 
