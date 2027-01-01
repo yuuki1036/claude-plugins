@@ -28,6 +28,6 @@ Phase D1〜D4 の出力レイアウト定義。
 2. [TEAM-790] [High] {title}
 
 ### 次のアクション
-- Issue を選択してブランチを作成: `git checkout -b feat/TEAM-789-{desc}`
+- 番号か ID で選ぶと着手: `/start TEAM-789`
 - `/linear-maintain` でプロジェクト doc を最新化
 ```

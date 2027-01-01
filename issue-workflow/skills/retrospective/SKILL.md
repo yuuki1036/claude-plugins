@@ -14,7 +14,7 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。Phase 2 の 9（進め方）は start の work-mode.md の「記録」の書式（キーと値・更新履歴の行）を読む。正本が変わったら 9 を確認して pin を打ち直す -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#記録 @14bc94bc -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#記録 @02c32c57 -->
 
 # 振り返り（Retrospective）
 
@@ -219,7 +219,7 @@ Phase 1 の Source 3 で取得した `failure:logged` イベントを集計す�
 
 ### 9. 進め方（work_mode）
 
-start の Phase F7 が決めた進め方の判断が当たっていたかを見る（GitHub issue #587）。書式は start の `references/work-mode.md` の「記録」。完了 Issue のファイルを Read して数える:
+start の Phase F7 か単独の issue-create が決めた進め方の判断が当たっていたかを見る（GitHub issue #587）。書式は start の `references/work-mode.md` の「記録」。完了 Issue のファイルを Read して数える:
 
 - frontmatter の `work_mode`（`feature-dev` / `lightweight` / `self`）× `work_mode_by`（`auto` / `asked` / `user`）の件数を表にする
 - 更新履歴の `進め方を覆した:` と `進め方を変えた:` の行を数え、Issue ID と「前 → 後」を並べる。`覆した` が多い判断基準は、外れた基準の候補として取り上げる

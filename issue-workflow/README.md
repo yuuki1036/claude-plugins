@@ -19,7 +19,7 @@ Issue 管理ワークフロープラグイン。旧 linear-workflow / indie-work
 |--------|------|
 | init | プロジェクト初期セットアップ（backend 選択 + ディレクトリ作成） |
 | start | セッション開始。引数の Issue ID を優先し、無ければブランチ名から判定（main ならダッシュボード）。新規か続きかを別の worktree・ブランチまで見て判定し、未着手なら進め方を Issue と会話から決める（決めきれなければ確認）。一覧から Issue を選んだ回も、ID を渡した回と同じに進める |
-| issue-create | Issue 作成 + ブランチ作成（未コミットの変更があれば worktree に分けてセッションごと移るのを推奨）。`--create-only` なら Issue ファイルを `status: backlog` で書き込んで終え、ブランチ作成以降に進まない（最後に `起票だけで終えた:` か `起票せずに終えた:` の 1 行を出す） |
+| issue-create | Issue 作成 + ブランチ作成（未コミットの変更か、既定ブランチに無いコミットがあれば worktree に分けてセッションごと移るのを推奨）。`--create-only` なら Issue ファイルを `status: backlog` で書き込んで終え、ブランチ作成以降に進まない（最後に `起票だけで終えた:` か `起票せずに終えた:` の 1 行を出す） |
 | issue-design | Issue 本文を 9 セクションテンプレと設計判断ルールで設計・リライト |
 | issue-maintain | Issue ファイルのセッション内容反映・品質整理・knowledge 切り出し |
 | follow-up | Follow-up タスクの作成・一覧・Issue 昇格 |
@@ -67,7 +67,7 @@ mods が有効な端末・Desktop（Claude Code 2.1.287 以降）では、作業
 
 ## worktree での作業
 
-start / issue-create / follow-up の promote がブランチを切るとき、今のチェックアウトに未コミットの変更があれば worktree に分けるのを推奨する（手順の正本: `references/branch-setup.md`）。
+start / issue-create / follow-up の promote がブランチを切るとき、今のチェックアウトに未コミットの変更があるか、既定ブランチに無いコミットが今のブランチにあれば、worktree に分けるのを推奨する（手順の正本: `references/branch-setup.md`）。今のチェックアウトで切るときも、そのコミットがあれば既定ブランチを起点にする。データ dir を git で追跡している repo では、Issue ファイルと採番の `counter.txt` を新しいブランチへ持っていく。前の作業の上に積みたいときは、そう伝える。
 
 - `.claude/worktrees/<Issue ID>` に既定ブランチから作り、未追跡の `.env*` を写し、lockfile に合わせて依存を入れる（`scripts/branch-setup.sh`）
 - 作った直後にセッションの作業ディレクトリを worktree へ移す（CLI は `EnterWorktree`）。diff ペイン・hook・CLAUDE.md が worktree 側の値になる

@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。このモードの本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: issue-workflow/skills/start/references/existing-work.md#2 @de800e2d -->
-<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @2c43e593 -->
+<!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @19e6ea20 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#既存の作業がある回の指定 @1159a025 -->
 <!-- SSOT: docs/shared-state.md#frontmatter @1743b1a0 -->
 <!-- SSOT: docs/shared-state.md#type @ca0fdcac -->

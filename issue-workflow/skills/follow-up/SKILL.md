@@ -117,7 +117,7 @@ created: YYYY-MM-DD
 ### N1: コンテキスト特定
 
 1. `git branch --show-current` でブランチ名を取得する（Bash）
-2. ブランチ名から Issue ID を抽出する（正規表現: `[A-Z]+-\d+`）
+2. ブランチ名から Issue ID を抽出する（正規表現: `[A-Z][A-Z0-9]*-\d+`。2 つ以上当たるか、接頭辞の dir が無ければ `${CLAUDE_PLUGIN_ROOT}/references/issue-id.md` のとおり選ぶ）
 3. Issue ID が取れない場合はユーザーに `source_issue` を入力させる
 4. Issue ID プレフィックスを小文字化して slug を特定する
 5. `{DATA_DIR}/{slug}/` の存在を確認。存在しない場合は `/issue-workflow:init` への誘導で中断
@@ -248,7 +248,7 @@ created: YYYY-MM-DD
 
 #### BACKEND=local
 
-1. `{DATA_DIR}/{slug}/counter.txt` を Read し、現在の番号を取得する
+1. `{slug}` にハイフンが入っていれば、作る Issue の ID を start などが読めないことと、直し方（`${CLAUDE_PLUGIN_ROOT}/references/issue-id.md`）を先に伝える（採番は続ける）。 `{DATA_DIR}/{slug}/counter.txt` を Read し、現在の番号を取得する
 2. Issue ID を生成: `{SLUG大文字}-{番号}`
 3. **先に `counter.txt` を +1 して Write（採番を確定）**。issue ファイル Write より前に確定することで、途中中断時に同じ番号が再採番されてファイルを上書きするのを防ぐ（issue-create / discover と同一方式）
 4. P3 で選択したテンプレート（`${CLAUDE_SKILL_DIR}/../issue-create/references/{type}.md`）を Read する
@@ -283,7 +283,7 @@ created: YYYY-MM-DD
 
 ### P6.5: ブランチ作成（BACKEND=local のみ）
 
-今のブランチ名に Issue ID が含まれていなければ、`${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る（GitHub #398）。今のチェックアウトで切るか、worktree に分けてセッションごと移るか（移動は CLI なら `EnterWorktree`。未コミットの変更があれば worktree を推奨）を AskUserQuestion で 1 回聞く。ブランチ名の規則（type の対応）・worktree の作成・作業ディレクトリの移動・移動後の DATA_DIR の扱い・「スキップ」を選んだ回の案内は同 doc が正本。この skill が `{DATA_DIR}` に作った・書き換えたファイルは、P5 の Issue ファイルと `counter.txt`、P6 の follow-up ファイル。
+今のブランチ名に Issue ID が含まれていなければ、`${CLAUDE_PLUGIN_ROOT}/references/branch-setup.md` を Read し、その手順でブランチを作る（GitHub #398）。どこに作るかは同 doc の 2 で 1 回聞く（worktree への移動は CLI なら `EnterWorktree`）。ブランチ名の規則（type の対応）・worktree の作成・作業ディレクトリの移動・移動後の DATA_DIR の扱い・「スキップ」を選んだ回の案内は同 doc が正本。この skill が `{DATA_DIR}` に作った・書き換えたファイルは、P5 の Issue ファイルと `counter.txt`、P6 の follow-up ファイル。
 
 ### P7: 完了報告
 
