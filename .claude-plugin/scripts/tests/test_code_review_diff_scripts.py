@@ -75,9 +75,9 @@ class DiffScriptTestBase(ScriptTestBase):
 
     @staticmethod
     def without_tree(text: str) -> str:
-        """size ファイルから `reviewed_tree=` / `reviewed_scope=` / `since_tree=` の行を除く（tree の ID は repo ごとに違うので、別のテストで見る / #429・#574・#643）."""
+        """size ファイルから、tree とコミットの ID に関わる行を除く（ID は repo ごとに違うので、別のテストで見る / #429・#574・#643）."""
         return "".join(l for l in text.splitlines(keepends=True)
-                       if not l.startswith(("reviewed_tree=", "reviewed_scope=", "since_tree=")))
+                       if not l.startswith(("reviewed_tree=", "reviewed_scope=", "since_tree=", "diff_base=")))
 
     def kv(self, out: str, name: str) -> dict[str, str]:
         pairs = {}
