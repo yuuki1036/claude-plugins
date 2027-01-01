@@ -2,7 +2,7 @@
 
 前回の self-review の Step 7 で直した指摘を記録し、次の self-review で今回の diff と照合して、範囲を絞った回でも検証済みにしない仕組み。記録・照合・消去の正本は `scripts/prior-fixes.sh`（本体は `scripts/lib/prior_fixes.py`）。`--embed` で呼ぶ feature-dev は Step 7 を通らないので、前回の対象を `--prior-findings` で渡す（4 節 / GitHub issue #313）。reviewer への渡し方は記録分と同じ（照合の違いは 4 節）。
 
-**読むタイミング**: Step 1 で `## prior-fixes` が出たときと、Step 7 で指摘を直したとき。どちらも無い回は読まない。
+**読むタイミング**: Step 1 で `## prior-fixes` が出たとき、Step 1 で `RERUN_LIMIT:` か `prev_next=stop` が出たとき（6 節）、Step 7 で指摘を直したとき。どれも無い回は読まない。
 
 - **なぜ要るか**: 指摘を受けた修正は、指摘されたケースだけに合わせた狭い直し方になりやすく、最も見直しが要る行になる。ところが `--focus` や共通ブロックのスコープで「前回以降」に絞ると、その修正も「前回以前」に入って検証済みになり、どのレビューにも見られなかった（実測: 5 回の self-review で報告 0 件にした PR が、外部レビューで、直したフラグが同じ形の別の 2 ケースを拾っていないと指摘された）
 
@@ -83,3 +83,34 @@ Step 7 の修正は再レビューを通らない。回し直すたびに新し�
   - 既知の限界: コミットを引き継がない持ち越しで、直した行をすべて書き換えるか別のファイルへ移すと、持ち越したと分からずに通す。修正の前のコミットから枝分かれしたブランチは、修正が無くても止める。比べるのは今いるブランチなので、`git push origin <別のブランチ>` でほかのブランチを push する回は見分けない
   - `before-fix` は記録を消して `tree=` / `reruns=` / `branch=` / `head=` だけを書き直す。そのため、`next=` / `reviewed=` / `blocked=` / `blocked_head=` / `fixed=` は次の修正のたびに消える（下の項の `changed_files=` / `changed_lines=` / `max_reruns=` / `reported=` も同じ）
 - **回し直しの回数を計測に載せる（2026-12-10 決定 / GitHub issue #643）**: `after-fix` は `next=` と一緒に `changed_files=` / `changed_lines=` / `max_reruns=` を記録に残す。publish（self-review の Step 6.4）は `prior-fixes.sh rerun-state [--since <tree>]` を呼び、review:completed の payload の `rerun` に載せる。出力は、この回の `reruns=`（`before-fix` と同じ式）・`max_reruns=`・`at_cap=` と、記録に `next=` があればその Step 7 の結果（`prev_next=` / `prev_reruns=` / `prev_max_reruns=` / `prev_changed_files=` / `prev_changed_lines=` / `prev_rereviewed=`）。`--since` の tree は triage-signals.sh が size ファイルに書いた `since_tree=` を使う。publish が成功したら `rerun-state --mark` で記録に `reported=1` を付け、同じ Step 7 の結果を次の publish に二重に載せない。`--embed` で呼ばれた回（transcript の申告。`lib/invocation.py` の `embed`）は Step 7 を通らないので rerun-state を呼ばず、印も付けない。前の Step 7 の結果は、次の `--embed` でない回に載る。publish はその回の Step 7 より前に走るので、その回の Step 7 の結果は次の self-review の payload に載る（payload の契約と読み方は `orchestration-measurement.md` の `## 16` の `rerun`）
+
+## 6. 上限に達した後の回を始める前に止める（Step 1 / GitHub issue #860）
+
+`next=stop` は修正の後に出るので、会話の圧縮などで忘れると、上限に達した後にもう 1 回始まる。Step 1 の最初の `prior-fixes.sh review-started --check` が、始める前に記録を見て知らせる（確かめるだけで、印は付けない）。
+
+- **止める回**: 記録が `next=stop` で、`--since` が記録の tree と同じ回（`--staged` の回と、別のブランチに残した記録で修正を持ち越していない回を除く。持ち越しの見方は 5 節の `push-check` と同じ）。`review_started=limit` と、`prev_next=stop` / `reruns=`（済んだ回し直しの回数）/ `max_reruns=`、`rereviewed=`（上限の後に見直しが始まっていれば 1）、記録の後に変わった行（`changed_files=` / `changed_lines=` と `<追加>\t<削除>\t<path>` の行）を出す。変わった行の形は `after-fix` と同じで、取り込んだ main の分は除く（main の分を決められない回は含む）。`reviewed=1` は `--check` の有無によらず書かない（5 節の「`--since` が記録の tree と同じ回」の例外）。Step 1 は `RERUN_LIMIT:` を出して計測も diff の収集も始めない
+- **止めない回**: 次のどちらか
+  - 知らせも出さない: 記録が無い・読めない・`next=` が `stop` でない・`--since` が別の tree・上の「除く」のうち別のブランチの記録
+  - `prev_next=stop` と回数の行で知らせる: 記録の tree が git に無い（変わった行を示せず、レビューも diff 全体に倒れる）・`--since` の無い回（全体の見直し）・`--staged` の回（index だけのレビュー）。後の 2 つは、同じブランチの記録で、上限の後に見直しが始まっていない回だけ
+- **`--over-limit` を付けた回は止めない**（`prev_next=stop` は出る）。付けるのは次の 2 つだけ
+  - 利用者がこの会話で回し直しを指示した回（`--since` を自分で打った回を含む）
+  - `--embed` の回。回数は呼び出し元が数え、止めると呼び出し元が読む JSON が返らない
+
+`RERUN_LIMIT:` が出た回の手順:
+
+1. 利用者の発話に回し直しの指示があるかを会話で確かめる。あれば、同じ引数で self-review を `Skill` tool から起動し直し、Step 1 の `OVER_ARG` に `--over-limit` を入れて、ふだんどおり進める（Step 1 だけをやり直すと、計測が起動の経路を取り違える）
+2. 無ければ、進み具合の表示を片付ける（計測は始まっていないが、Step 1 のコマンドに計測の開始が書いてあるので、表示は出ている）
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" discard
+   ```
+3. Step 1 の出力の値で、次の形で報告する。Step 6 の定型・publish・Step 7・Step 8 は行わない。レビューしていないので「問題なし」「指摘 0 件」と書かない
+   ```
+   self-review: 回し直しの上限（<reruns> / <max_reruns> 回）に達しているので、レビューを始めずに締めた
+   レビューを通していない修正: <changed_files> ファイル・<changed_lines> 行（前回の修正の前から今まで）
+   - <path>（+<追加> / -<削除>）
+   ```
+   - `rereviewed=1` の回は、2 行目の見出しを「前回の修正の前からの変更（上限の後に始めた見直しの対象を含む）」にする。どこまで見直したかは記録に無いので、未レビューとも見直し済みとも書かない
+   - `changed_files=` の行が無い回は、2 行目を「レビューを通していない修正: 確かめられなかった」にする
+4. 呼び出し元のフローがあれば、同じターンのまま次の手順へ進む。この回で入れた修正は無いので、修正が無かった回と同じ分岐にする。冒頭の `base_branch=` はこの回も出ている。上の未検査の行は、PR を作る前の報告に残す。push は止まらない（`push-check` は `next=stop` を通す）
+
+`prev_next=stop` が出て止めなかった回は、「前回の self-review は回し直しの上限（<reruns> / <max_reruns> 回）に達していた」と 1 行で伝えてから進める。

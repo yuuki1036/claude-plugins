@@ -3,36 +3,54 @@
 <!-- SSOT: code-review/references/triage-guide.md#6.1 @7499225b -->
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @61604c4b -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @499b6809 -->
+<!-- 正本依存（SSoT pin）。「回し直しの上限」と `OVER_ARG` を付ける条件は prior-fixes-guide.md の 6 節を要約したもの -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#6 @e51a2441 -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 のスクリプトは 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。
 
 ```bash
-# 所要時間計測の開始マーカー t0 を記録（Step 6.4 の payload で使用）。
-# 以降 t1（一括発行の直前）/ wave（agent wave 回収の直後・毎回）/ t2（レポート出力直後）を
-# 同じスクリプトで追記する。パス導出・区間の意味の正本: orchestration-measurement.md `## 13.1` `## 14`
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" start
-
 # base branch: 引数 → このブランチを作ったときの reflog（統合ブランチから切ったなら統合ブランチ）→
 # default branch の順で決める（正本: scripts/lib/base-branch.sh / GitHub issue #274）
 BASE_ARG="<引数で指定された base branch。指定が無ければ空のまま>"
 # GitHub issue #313。シングルクォートで埋める（値の検査はシェルの展開の後なので、`$(…)` を評価させない。値に `'` があれば渡さない）
 SINCE_ARG='<引数の --since= の値。無ければ空のまま>'
 PRIOR_ARG='<引数の --prior-findings= の値。無ければ空のまま>'
+# 利用者がこの会話で回し直しを指示した回と `--embed` の回だけ `--over-limit`。ほかは空のまま（下の「回し直しの上限」）
+OVER_ARG=''
+# 引数に `--staged` がある回だけ `--staged`（下の 4 つの呼び出しに渡る。staged だけの回は見直しに数えない）
+STAGED_ARG=''
+STARTED=""
 BASE_OUT=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/lib/base-branch.sh" ${BASE_ARG:+"$BASE_ARG"})
 printf '%s\n' "$BASE_OUT"
 BASE=$(printf '%s\n' "$BASE_OUT" | sed -n 's/^base_branch=//p')
 
 if [ -n "$BASE" ]; then
+  # 回し直しの上限に達していれば `review_started=limit` を出す。確かめるだけで記録はしない（GitHub issue #860）。
+  # 計測の開始より前に置くのは、止まる回に publish の無い計測を残さないため。
+  STARTED=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started --check ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} ${OVER_ARG:+"$OVER_ARG"} ${STAGED_ARG:+"$STAGED_ARG"} 2>/dev/null)
+  printf '%s\n' "$STARTED"
+fi
+
+if [ -z "$BASE" ]; then
+  echo "FATAL: base branch を特定できない（後続 6 本はスキップした）"
+elif printf '%s\n' "$STARTED" | grep -q '^review_started=limit$'; then
+  echo "RERUN_LIMIT: 回し直しの上限に達している（後続 5 本はスキップした）"
+else
+  # 所要時間計測の開始マーカー t0 を記録（Step 6.4 の payload で使用）。
+  # 以降 t1（一括発行の直前）/ wave（agent wave 回収の直後・毎回）/ t2（レポート出力直後）を
+  # 同じスクリプトで追記する。パス導出・区間の意味の正本: orchestration-measurement.md `## 13.1` `## 14`
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" start
+
   # diff を $DIFF_FILE に保存し、シグナルダイジェストのみ stdout に出す
-  # （`--staged` 指定時はこのコマンドの最後（継続行の後ろ）に --staged を足す。`--staged` の回は --since-tree を渡しても無視される）
+  # （`--staged` の回は --since-tree を渡しても無視される）
   # 条件付きの引数は 1 語ずつ書く（zsh は展開を語に分けないので、`${X:+--flag "$X"}` は 1 語になる）
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-signals.sh" --base "$BASE" \
-    ${SINCE_ARG:+--since-tree} ${SINCE_ARG:+"$SINCE_ARG"} ${PRIOR_ARG:+--prior-findings} ${PRIOR_ARG:+"$PRIOR_ARG"}
+    ${SINCE_ARG:+--since-tree} ${SINCE_ARG:+"$SINCE_ARG"} ${PRIOR_ARG:+--prior-findings} ${PRIOR_ARG:+"$PRIOR_ARG"} \
+    ${STAGED_ARG:+"$STAGED_ARG"}
 
-  # Markdown 推敲の起動判定の材料（`## md-polish`。md の散文の追加・変更行数と writing-polish の有無）。
-  # `--staged` 指定時は `--base "$BASE"` を `--staged` に置き換える
-  bash "${CLAUDE_PLUGIN_ROOT}/scripts/md-prose-lines.sh" --base "$BASE" --count
+  # Markdown 推敲の起動判定の材料（`## md-polish`。md の散文の追加・変更行数と writing-polish の有無）
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/md-prose-lines.sh" --base "$BASE" ${STAGED_ARG:+"$STAGED_ARG"} --count
 
   # 前回の self-review の Step 7 で直した指摘のうち、今回の diff に入った分と、直し残し（diff の外でも出る / #755）（GitHub issue #298）。
   # `--prior-findings` の分も合わせて出す（#313）。triage-signals.sh が書いた diff を読むのでこの順序。
@@ -41,20 +59,20 @@ if [ -n "$BASE" ]; then
 
   # 前回の Step 7 の修正を見直す回が始まったことを記録する（GitHub issue #637）。記録が無ければ何もしない。
   # push の前の hook（unreviewed-fix-guard.sh）が、見直していない修正の push を 1 回止めるのに使う。
-  # `--staged` 指定時は末尾に `--staged` を足す（staged だけの回は見直しに数えない）
-  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} >/dev/null 2>&1
-else
-  echo "FATAL: base branch を特定できない（後続 4 本はスキップした）"
+  # 最後に置くのは、収集の途中でシェルごと止まった回を見直し済みにしないため
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} ${OVER_ARG:+"$OVER_ARG"} ${STAGED_ARG:+"$STAGED_ARG"} >/dev/null 2>&1
 fi
 ```
 
+**回し直しの上限（`review_started=` の行 / GitHub issue #860）** → `RERUN_LIMIT:` か `prev_next=stop` が出た回だけ、Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 6 節に従う。`RERUN_LIMIT:` の回は、そこにある手順で締め、**Step 1.7 以降へ進まない**（レビュー役を起動しない）。`OVER_ARG` に `--over-limit` を入れるのは、`--embed` の回と、利用者の発話に回し直しの指示がある回（`--since` を自分で打った回を含む）だけにする。push を hook が止めた・直した行が気になる、といった自分の判断では付けない
+
 **`## prior-fixes` が出たら（前回の指摘への修正 / GitHub issue #298）** → Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 1 節。前回の対象のファイルは組み込みのレビューの範囲に入れ（Step 2。diff に入っていない直し残しは除き、メインが確かめる）、観点が `spec-compliance` の行は仕様整合の reviewer に、`comment-accuracy` の行はコメント整合の reviewer に、`claude-md-compliance` の行は規約整合の reviewer に `prior_fixes:` としてインラインで渡す（共通ブロックに入れない / #313）。`--prior-findings` の分もこの節に合流している（出なければ読まない）
 
-**`set -e` を張らないこと**、そして**分岐を `[ 条件 ] && コマンド` で書かないこと**。base が決まらないとき `base-branch.sh` は exit 2 を返すので、`set -e` 下では `BASE_OUT=$(...)` の行でシェルごと落ち、**以降の 4 本を実行せずに終わる**。`if` なら BASE が空でも 0 で終わり、`FATAL:` の 1 行が出力に残る。`[ 条件 ] && コマンド` は条件が偽なら exit 1 を返すので、`set -e` の下で関数か `$( )` の最後に置くとシェルごと落ちる。
+**`set -e` を張らないこと**、そして**分岐を `[ 条件 ] && コマンド` で書かないこと**。base が決まらないとき `base-branch.sh` は exit 2 を返すので、`set -e` 下では `BASE_OUT=$(...)` の行でシェルごと落ち、**以降の 6 本を実行せずに終わる**。`if` なら BASE が空でも 0 で終わり、`FATAL:` の 1 行が出力に残る。`[ 条件 ] && コマンド` は条件が偽なら exit 1 を返すので、`set -e` の下で関数か `$( )` の最後に置くとシェルごと落ちる。
 
 `base_source=` が `reflog` なら、このブランチを作った起点（統合ブランチ等）を base にしている。`default` なら起点が分からず default branch に倒した — 統合ブランチから切ったブランチでは、統合ブランチの他の変更まで対象に混ざるので、Step 2 の構成表にこの 1 行を載せる。
 
-`FATAL:` が出たら base branch を特定できていない（後続 4 本は走っていない）。ユーザーに base branch を確認してから呼び直す。
+`FATAL:` が出たら base branch を特定できていない（後続 6 本は実行していない）。利用者に base branch を確認してから呼び直す。
 
 **diff 全文をメインコンテキストに載せない。** `triage-signals.sh` が diff（コミット済み + 未コミット）をファイルへ保存し、構成の判定に必要な**事実だけ**を compact に出力する。diff は agent へ**パスで渡す**（本文を転記しない。orchestration-guide.md `## 3.5`）。
 

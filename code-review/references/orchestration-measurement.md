@@ -79,7 +79,7 @@
 
 | キー | 書き込む位置 | 意味 |
 |---|---|---|
-| `t0` | review Step 1 / self-review Step 1 の冒頭（`>` で新規作成） | レビュー開始 |
+| `t0` | review Step 1 の冒頭 / self-review Step 1 の、base branch と回し直しの上限を確かめた後（`>` で新規作成。上限で止まる回は打たない） | レビュー開始 |
 | `t1` | **最初の agent を一括発行する直前**（review は組み込みを包む agent を発行する直前 = Step 4（GitHub issue #712 より前は explorer か reviewer の発行直前）。self-review は組み込みを包む agent を発行する直前 = Step 3） | triage 区間の終わり |
 | `wave --explorer` | **初回 explorer 結果を回収した直後**（GitHub issue #712 より前の review Step 4 の explorer。今はどちらの skill も explorer を起動しない。**複数 wave に分けてしまった場合は wave ごとに毎回**） | explorer wave の終わり（**行数 = explorer wave の本数** → `agents.explorer_waves`） |
 | `wave` | **その他すべての agent wave の回収直後**（review は Step 4 の包む agent・仕様整合・コメント整合・規約整合の回収直後、self-review は Step 3 の包む agent・仕様整合・コメント整合・規約整合の回収直後。どちらも包む agent を起動し直したらその回収直後にも打つ。GitHub issue #712 より前の review は reviewer wave / Round 2（#655 以降は起動しない）/ meta + 反証 / 追加反証バッチ の**各回収点で毎回**） | 最後の agent wave の終わり |
