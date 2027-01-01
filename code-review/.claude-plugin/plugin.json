@@ -1,6 +1,6 @@
 {
   "name": "code-review",
-  "version": "2.200.0",
+  "version": "2.201.0",
   "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合・コメント整合・規約整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
   "author": {
     "name": "yuki"
@@ -35,6 +35,12 @@
       "type": "plugin",
       "required": false,
       "description": "review / self-review の決定系 doc（RFC / ADR / design doc）の決定の質を design-review（--path --embed）に見させ、「決定の品質」の節に出す。インストール時のみ soft 委譲する。未導入時は決定の質を見る係が無く、構成表の design-review 行に理由を出す（dormant・後方互換）"
+    },
+    {
+      "name": "plugin-feedback",
+      "type": "plugin",
+      "required": false,
+      "description": "review-triage の見逃しの原因調べ（Step 6）で、承諾された起票案を渡す。未導入・無効時は起票案の表示で終える"
     },
     {
       "name": "dev-workflow",

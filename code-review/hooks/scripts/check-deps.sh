@@ -63,6 +63,7 @@ check_mcp "github" "true" "GitHub MCP サーバー"
 check_plugin "writing-polish" "false" "writing-polish プラグイン（返答ドラフトの提示前推敲と self-review の Markdown 推敲。未導入・無効時は skip）"
 # design-doc は review / self-review の決定系 doc の design-review 委譲で使う dormant 連携（未導入・無効時は決定の質を見る係が無い）
 check_plugin "design-doc" "false" "design-doc プラグイン（決定系 doc の決定の質を design-review に見させる。未導入・無効時は決定の質を見る係が無い）"
+check_plugin "plugin-feedback" "false" "plugin-feedback プラグイン（見逃しの原因調べの起票案を渡す。未導入・無効時は起票案の表示で終える）"
 check_plugin "dev-workflow" "false" "dev-workflow プラグイン（self-review 完了後の worktree-teardown 起動。未導入・無効時は skip）"
 
 # --- 結果出力 ---
