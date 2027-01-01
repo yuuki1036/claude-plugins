@@ -391,6 +391,141 @@ class CarryTest(RepoTestCase):
         self.assertEqual(parse(run(self.root, "status", "--carry", p).stdout)["overlap"], ["0"])
         self.assertEqual(self.cut("--carry", p)["carried"], [name])
 
+    def untrack_data(self) -> None:
+        """データ dir を gitignore に変えたブランチへ移る（main では追跡したまま。手元のファイルは残る）."""
+        git(self.root, "checkout", "-qb", "chore/untrack")
+        git(self.root, "rm", "-rq", "--cached", ".claude/indie")
+        self.commit("untrack", {".gitignore": ".claude/indie/\n"})
+
+    def test_file_ignored_here_but_tracked_in_the_base_is_carried(self):
+        self.untrack_data()
+        self.write(self.ISSUE, "progress\n")
+        self.write(self.COUNTER, "9\n")
+        self.assertEqual(parse(run(self.root, "status").stdout)["overlap"], ["2"])
+        self.assertEqual(parse(run(self.root, "status", *self.carry()).stdout)["overlap"], ["0"])
+        self.assertEqual(self.cut(*self.carry())["carried"], [self.ISSUE, self.COUNTER])
+        self.assertEqual((self.read(self.ISSUE), self.read(self.COUNTER)), ("progress\n", "9\n"))
+
+    def test_ignored_file_that_is_not_carried_is_never_overwritten(self):
+        self.untrack_data()
+        self.write(self.ISSUE, "progress\n")
+        res = run(self.root, "cut", "feat/TEAM-1-x", "--base", "main", "--carry", self.COUNTER)
+        self.assertEqual(res.returncode, 1, res.stdout)
+        self.assertEqual(git(self.root, "branch", "--show-current"), "chore/untrack")
+        self.assertEqual((self.read(self.ISSUE), self.read(self.COUNTER)), ("progress\n", "5\n"))
+
+    def test_new_worktree_gets_files_ignored_here_but_tracked_in_the_base(self):
+        self.untrack_data()
+        self.write(self.ISSUE, "progress\n")
+        out = self.worktree("feat/TEAM-1-x", "TEAM-1", *self.carry())
+        self.assertEqual(out["carried"], [self.ISSUE])
+        self.assertEqual(self.read(self.ISSUE, Path(out["worktree"][0])), "progress\n")
+
+    def test_path_that_cannot_exist_in_the_base_stops_before_any_change(self):
+        for base_has, carried in (("notes", "notes/TEAM-1.md"), ("notes/TEAM-1.md/x", "notes/TEAM-1.md")):
+            with self.subTest(base_has=base_has):
+                git(self.root, "checkout", "-q", "main")
+                self.commit("base", {base_has: "x"})
+                git(self.root, "checkout", "-qb", "feat/OTHER-1-x")
+                git(self.root, "rm", "-rq", "notes")
+                git(self.root, "commit", "-qm", "rm")
+                self.write(carried, "draft\n")
+                for args in (["cut", "feat/TEAM-1-x"], ["worktree", "feat/TEAM-1-x", "--name", "TEAM-1"]):
+                    res = run(self.root, *args, "--base", "main", "--carry", carried)
+                    self.assertEqual(res.returncode, 1, res.stdout)
+                    self.assertIn(f"ERROR: {carried}", res.stderr)
+                    self.assertEqual(self.read(carried), "draft\n")
+                    self.assertEqual(git(self.root, "branch", "--list", "feat/TEAM-1-x"), "")
+                shutil.rmtree(self.root / "notes")
+                git(self.root, "checkout", "-q", "main")
+                git(self.root, "branch", "-qD", "feat/OTHER-1-x")
+                git(self.root, "rm", "-rq", "notes")
+                git(self.root, "commit", "-qm", "clean")
+
+    def post_checkout(self, body: str) -> None:
+        # rm -rf するフックもあるので、切り替えの回（$3 = 1）だけ動かす
+        hook = self.write(".git/hooks/post-checkout", f'#!/bin/sh\n[ "$3" = 1 ] || exit 0\n{body}\n')
+        hook.chmod(0o755)
+
+    def test_copy_is_kept_when_a_file_cannot_be_put_back(self):
+        new = "notes/TEAM-1.md"
+        self.other_work({"b.txt": "b"})
+        self.write(new, "draft\n")
+        self.post_checkout("rm -rf notes; echo x > notes")
+        res = run(self.root, "cut", "feat/TEAM-1-x", "--base", "main", "--carry", new)
+        self.assertEqual(res.returncode, 1, res.stdout)
+        kept = Path(res.stderr.strip().splitlines()[-1].rpartition("控えは ")[2])
+        self.addCleanup(shutil.rmtree, kept, ignore_errors=True)
+        self.assertEqual((kept / new).read_text(), "draft\n")
+
+    def test_counter_that_is_not_a_plain_number_is_treated_like_other_files(self):
+        self.other_work({"b.txt": "b"})
+        self.write(self.COUNTER, "12 # next\n")
+        out = self.cut(*self.carry())
+        self.assertEqual(out["carried"], [self.COUNTER])
+        self.assertNotIn("diverged", out)
+        self.assertEqual(self.read(self.COUNTER), "12 # next\n")
+
+    def test_counter_with_inner_space_is_not_joined_and_a_moved_base_is_reported(self):
+        self.other_work({self.COUNTER: "1 2\n"})
+        self.advance_main({self.COUNTER: "9\n"})
+        out = self.cut(*self.carry())
+        self.assertEqual((out["carried"], out["diverged"]), ([self.COUNTER], [self.COUNTER]))
+        self.assertEqual(self.read(self.COUNTER), "1 2\n")
+
+    def test_glob_characters_in_a_name_do_not_touch_other_files(self):
+        for name, other in (("n[1].md", "n1.md"), ("n*.md", "nx.md"), ("n?.md", "ny.md")):
+            for tracked in (True, False):
+                with self.subTest(name=name, tracked=tracked):
+                    git(self.root, "checkout", "-q", "main")
+                    self.commit("base", {other: f"{name}{tracked}", **({name: f"{tracked}"} if tracked else {})})
+                    self.other_work({"b.txt": f"{name}{tracked}"})
+                    self.write(name, "edit\n")
+                    self.write(other, "edit\n")
+                    git(self.root, "--literal-pathspecs", "add", "--", other)
+                    self.assertEqual(self.cut("--carry", name)["carried"], [name])
+                    self.assertEqual((self.read(name), self.read(other)), ("edit\n", "edit\n"))
+                    self.assertEqual(git(self.root, "diff", "--cached", "--name-only"), other, "staged が外れた")
+                    git(self.root, "checkout", "-qf", "main")
+                    git(self.root, "branch", "-qD", "feat/OTHER-1-x", "feat/TEAM-1-x")
+                    (self.root / name).unlink()
+                    git(self.root, "checkout", "-q", "--", ".")
+
+    def test_failing_post_checkout_hook_does_not_lose_the_result(self):
+        self.other_work({self.COUNTER: "6\n"})
+        self.advance_main({self.COUNTER: "9\n"})
+        self.write(self.ISSUE, "edited\n")
+        self.post_checkout("echo hook-says-no >&2; exit 1")
+        res = run(self.root, "cut", "feat/TEAM-1-x", "--base", "main", *self.carry())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertRegex(res.stderr, r"WARN: .*hook-says-no")
+        self.assertEqual(git(self.root, "branch", "--show-current"), "feat/TEAM-1-x")
+        self.assertEqual((self.read(self.COUNTER), self.read(self.ISSUE)), ("9\n", "edited\n"))
+        res = run(self.root, "worktree", "feat/TEAM-2-x", "--name", "TEAM-2", *self.carry())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("WARN:", res.stderr)
+        self.assertEqual(self.read(self.ISSUE, Path(parse(res.stdout)["worktree"][0])), "edited\n")
+
+    def test_new_file_edited_after_staging_can_be_cut(self):
+        new = ".claude/indie/team/issues/TEAM-2.md"
+        self.other_work({"b.txt": "b"})
+        self.write(new, "v1\n")
+        git(self.root, "add", "--", new)
+        self.write(new, "v2\n")
+        self.assertEqual(self.cut("--carry", new)["carried"], [new])
+        self.assertEqual(self.read(new), "v2\n")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink が要る")
+    def test_data_dir_behind_a_symlink_is_left_alone(self):
+        outside = self.root.parent / "data"
+        outside.mkdir()
+        (outside / "T.md").write_text("v1\n")
+        (self.root / "link").symlink_to(outside)
+        self.commit("ignore", {".gitignore": "link\n"})
+        self.other_work({"b.txt": "b"})
+        self.assertNotIn("carried", self.cut("--carry", "link/T.md"))
+        self.assertEqual((outside / "T.md").read_text(), "v1\n")
+
     def test_cut_refuses_an_existing_branch_and_an_unknown_base(self):
         git(self.root, "branch", "feat/TEAM-1-x")
         self.assertEqual(run(self.root, "cut", "feat/TEAM-1-x", "--base", "main").returncode, 1)
@@ -1379,7 +1514,7 @@ class StartPointContractTest(unittest.TestCase):
         for key in ("`carried=`", "`diverged=`"):
             self.assertIn(key, sec)
         guide = sec[sec.index("**スキップした回の案内**"):]
-        self.assertIn("git checkout --no-track -b {BRANCH} {base}", guide)
+        self.assertIn("git checkout --no-overwrite-ignore --no-track -b {BRANCH} {base}", guide)
 
     def test_lightweight_flow_verifies_again_on_the_new_base(self):
         flow = (START.parent / "references" / "lightweight-flow.md").read_text(encoding="utf-8")
