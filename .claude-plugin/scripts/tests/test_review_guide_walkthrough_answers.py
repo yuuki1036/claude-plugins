@@ -75,6 +75,24 @@ class AnswerValuesTest(TemplateLineMixin, unittest.TestCase):
         self.assertNotIn("読解のみ", self.template_line(explain_template(), "→ 問題なし:"),
                          "答えの行ごとに読解のみを繰り返す書式に戻っている")
 
+    def test_moved_checks_are_counted_with_expanded_input(self):
+        """検査をループの中へ移すと、1 か所の誤りにエラーが N 件並ぶ。順序の説明だけで閉じない（GitHub issue #869）."""
+        points = between(FORMAT.read_text(encoding="utf-8"), "### レビュー観点\n", "### 前提・決定")
+        self.assertIn("次の 2 つの問いを必ず立てる", points)
+        self.assertIn("1 つの入力に何回走るか（移した変更なら、移す前と後）", points)
+        self.assertIn("その入力のものか", points)
+        self.assertIn("1 つの入力が 2 件以上に展開される入力を流し", step6())
+        self.assertIn("この 2 つは「言い換え」（次の項と、「精読の解説」の同じ規則）に数えず", points)
+        self.assertIn("難点に書いてあっても外さない", step6())
+        self.assertIn("新しく書いた処理なら 1 つの入力で何回が正しいかを先に決めて", step6())
+        self.assertIn("展開が 1 件だけの既存のテストが通っても、確かめたことにしない", step6())
+
+    def test_moved_checks_are_chosen_as_a_reading(self):
+        """移した後に見る diff では、移動でなくループの中の新しい検査に見えることがある."""
+        step2 = between(flow_text(SKILL), "### 2. 重要度スコア", "### 3. ")
+        line = next(l for l in step2.splitlines() if l.startswith("- **値する**"))
+        self.assertIn("検査か副作用のある処理を移したか、展開・ループの中に置いた", line)
+
     def test_needs_judgement_always_offers_keep_as_is(self):
         self.assertIn("**`このまま`（変えない）を必ず含め**", step6())
         self.assertIn("このまま", self.template_line(explain_template(), "→ 判断が要る:"))
