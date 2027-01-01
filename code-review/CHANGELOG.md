@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.200.3] - 2027-01-02
+
+### Removed
+
+- userConfig の `review_confidence_threshold` を消した。値を読む所が無く、変えても報告の基準は変わらなかった。基準は重大度ごとの表（`references/scoring-guide.md`）で決まる。`settings.json` に値が残っていてもエラーにならない（GitHub issue #870）
+
 ## [2.200.2] - 2027-01-02
 
 ### Fixed

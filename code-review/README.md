@@ -226,7 +226,6 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 | キー | デフォルト | 説明 |
 |------|-----------|------|
 | `review_severity_threshold` | review は `MAJOR`・self-review は `MINOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR）。実効値は triage-signals.sh が決める（self-review は Step 1、review は Step 2） |
-| `review_confidence_threshold` | `80` | CRITICAL 以下の最低 confidence（後方互換のため残置） |
 
 ## Event Bus 連携
 

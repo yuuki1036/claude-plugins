@@ -1,6 +1,6 @@
 {
   "name": "code-review",
-  "version": "2.200.2",
+  "version": "2.200.3",
   "description": "組み込みの /code-review を中核にしたコードレビュー。confidence × severity の 2 軸で報告閾値を制御する。PR レビュー（/review）とコミット前セルフレビュー（/self-review。--embed で他プラグインから委譲可）のどちらも、組み込みの指摘を写して仕様整合・コメント整合・規約整合の reviewer を添える。PR レビューは PR の会話と照らし、セルフレビューは推敲を添える。",
   "author": {
     "name": "yuki"
@@ -44,12 +44,6 @@
     }
   ],
   "userConfig": {
-    "review_confidence_threshold": {
-      "title": "Review Confidence Threshold",
-      "description": "CRITICAL severity 以下の最低 confidence スコア (デフォルト: 80、後方互換のため残置)",
-      "type": "number",
-      "sensitive": false
-    },
     "review_severity_threshold": {
       "title": "Review Severity Threshold",
       "description": "報告対象の最低 severity (BLOCKER / CRITICAL / MAJOR / MINOR。未設定時は review が MAJOR・self-review が MINOR)",

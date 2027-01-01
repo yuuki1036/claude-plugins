@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [0.4.5] - 2027-01-02
+
+### Removed
+
+- `.claude/bdd-spec.json` の `language` の説明を消した。値を使う手順が無く、書いても何も変わらなかった。設定ファイルに残っていても動きは変わらない（GitHub issue #870）
+
 ## [0.4.4] - 2026-12-25
 
 ### Changed

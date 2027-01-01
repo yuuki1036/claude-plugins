@@ -345,6 +345,7 @@ done | grep -iE 'pull request|プルリク|(^|[^a-zA-Z])PR([^a-zA-Z]|$)'
 - [→ADR候補] E2E の合否根拠は実機ブラウザのみ。Playwright / Storybook は証跡撮影に限定する
 - [→ADR候補] git 外の参照 ID のコード内コメント残留は決定的検査（grep）で検出し、commit 前 hook は非ブロッキング通知に留める。除去は comment-polish skill が行う
 - [local] `browser_connect` は plugin の `userConfig` に置く。`.mcp.json` の既定は変えない（privacy posture を ADR から引き継ぐ）
+  - 2027-01-02 に userConfig の既定を `default` から空に変えた（GitHub issue #870）。`default` のままだと未設定の回も環境変数に値が入り、リポジトリの `.claude/dev-workflow.json` が読まれなかった。CC 2.1.358 で、既定が空なら `.mcp.json` の env も command の本文も空に展開され、MCP が起動することを確かめた。どこにも設定が無い回は、これまでどおり一時プロファイルで起動する。リポジトリの JSON が `autoConnect` なら、userConfig が未設定の人も実 Chrome につながる（ADR-20261211182534 の決定 3 のうち「選んだ人だけが使う」を、この点で改める）。避けたい人は userConfig に `default` と書く
 - [local] verification.md に `head` を持たせ、pr-creator 側で鮮度判定する。古い記録を黙って転記しない
 - [local] 固定 5 項目は「対象外」も表に残す。省くと「見なかった」のか「該当しない」のか区別できない（self-review の「該当なし」規約と同じ理由）
 - [local] comment-polish の embed 呼び出しは self-review Step 7 で修正を選んだときだけ。「このまま」を選んだ回にコメントだけ書き換えるのは修正方針の選択と矛盾する

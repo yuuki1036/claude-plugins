@@ -7,7 +7,7 @@ doc-freshness は手動走査（`/doc-freshness-check` スキル）に加えて�
 | hook | イベント | 役割 | 既定 |
 |---|---|---|---|
 | `frontmatter-guard.sh` | PostToolUse (Edit/Write/MultiEdit) | frontmatter 必須の project doc に `last-validated` / `phase` が欠落したら非ブロッキング警告 | 常時 on（対象 dir 限定） |
-| `stale-check.sh` | SessionStart | 対象 doc の stale をセッション開始時にまとめて 1 回警告（並べるのは閾値を超えた日数の多い順に 5 件まで。compaction の後と subagent では出さない） | **opt-in**（既定 off） |
+| `stale-check.sh` | SessionStart | 対象 doc の stale をセッション開始時にまとめて警告（同じリポジトリでは `sessionStartIntervalDays` 日に 1 回まで。並べるのは閾値を超えた日数の多い順に 5 件まで。compaction の後と subagent では出さない） | **opt-in**（既定 off） |
 
 > **決定的検証 > LLM 判定**: frontmatter キーの存在は grep で書ける決定的判定なので Hook に置いて遵守率 100% に寄せる。昇格するのは「frontmatter 欠落の検知」のみで、stale 判定の閾値運用・修正提案は既存 skill 側に残す（hook は軽量読み出しに徹する）。
 
@@ -19,7 +19,8 @@ doc-freshness は手動走査（`/doc-freshness-check` スキル）に加えて�
 {
   "hookTargets": [".claude/designs/", ".claude/adr/", ".claude/living-specs/"],
   "postToolUseCheck": true,
-  "sessionStartCheck": false
+  "sessionStartCheck": false,
+  "sessionStartIntervalDays": 7
 }
 ```
 
@@ -28,8 +29,11 @@ doc-freshness は手動走査（`/doc-freshness-check` スキル）に加えて�
 | `hookTargets` | `[".claude/designs/", ".claude/adr/", ".claude/living-specs/"]` | frontmatter 必須とみなす project doc の path prefix（project root 相対）。両 hook が共有 |
 | `postToolUseCheck` | `true` | `false` で PostToolUse frontmatter 警告を無効化 |
 | `sessionStartCheck` | `false` | `true` で SessionStart の stale 一括警告を有効化（opt-in） |
+| `sessionStartIntervalDays` | `7` | 同じリポジトリで stale 一括警告を出す最短の間隔（日）。`0` で毎セッション。`0`〜`99999` の整数でなければ `7` として扱う |
 
 - stale 閾値（`thresholds.current` / `thresholds.target`）は skill と共有する（thresholds.md 参照）。`stale-check.sh` は hook 側でもこの 2 キーを読む。
+- 前回の警告の時刻は `~/.claude/doc-freshness/last-notified/`（`CLAUDE_CONFIG_DIR` があればその下）に、リポジトリごとに 1 ファイルで記録する。worktree どうしは同じ記録を使う。1 つのリポジトリに複数のプロジェクトがあれば、プロジェクトごとに数える。すぐに出し直したいときは、このディレクトリのファイルを消す。stale な doc が無かった回は記録しない。`claude -p` や定期実行のセッションに出した回も 1 回と数えるので、そうしたセッションが先に始まるリポジトリでは間隔を短くするか `0` にする。
+- `.claude/doc-freshness.json` が JSON として壊れていると、`stale-check.sh` は opt-in を読めないので何も出さない（skill は既定値で続行し、warn を出す）。
 - `hookTargets` を指定すると両 hook の対象がその配列で**置き換わる**（部分追加ではない）。
 - **`jq` の有無で解釈の深さが変わる**（GitHub issue #181）:
   - `jq` あり — 上表のすべてを解釈する
