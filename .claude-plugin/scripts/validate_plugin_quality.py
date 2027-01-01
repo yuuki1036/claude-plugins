@@ -509,11 +509,16 @@ def _iter_unfenced_lines(lines: list[str]) -> list[tuple[int, str]]:
 
     見出し検出と pin 収集の両方がこれを通る. 片方だけフェンスを追跡していると,
     「解説のコードブロックに書いた記法例が生きた pin になる」ような非対称が生まれる.
+
+    バッククォートの始まりの行は, 後ろにバッククォートがあれば行頭の行内コード
+    （例: ```` ```x``` ````）なので外側の行として返す（CommonMark の info string の制約. `~~~` には無い）.
     """
     out: list[tuple[int, str]] = []
     fence: str | None = None
     for i, line in enumerate(lines):
         fm = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fm and fence is None and fm.group(1)[0] == "`" and "`" in line[fm.end():]:
+            fm = None
         if fm:
             tok = fm.group(1)
             if fence is None:

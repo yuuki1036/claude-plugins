@@ -200,6 +200,17 @@ class EstimateTest(unittest.TestCase):
             self.assertEqual(res.returncode, 2)
             self.assertNotIn("概算:", res.stdout)
 
+    def test_a_case_with_k_zero_stops_before_any_run(self):
+        """1 回も動かさないケースが合格として報告されない."""
+        (self.dir / "cases" / "zero.yaml").write_text(
+            "plugin: demo\ncases:\n"
+            "  - id: zero-case\n    prompt: z\n    expected_skill: demo:x\n    k: 0\n", encoding="utf-8")
+        res = self._run("--case", "zero-case")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("case=zero-case", res.stderr)
+        self.assertNotIn("PASS", res.stdout)
+        self.assertFalse(self.called.exists())
+
     def test_the_duration_follows_the_number_of_runs(self):
         self.assertIn("最大 60 回、約 15.00〜27.60 USD 相当（Opus 5 / 5.5 の実測）、約 10 分", self._run("--estimate", "--k", "30").stdout)
 
@@ -214,6 +225,28 @@ class EstimateTest(unittest.TestCase):
         res = self._run("--dry-run")
         self.assertIn("running [", res.stderr)
         self.assertNotIn("概算:", res.stdout + res.stderr)
+
+
+class CaseKTest(unittest.TestCase):
+    """ケースの YAML の `k` は 1 以上の整数だけを受け付ける."""
+
+    def _parse(self, k_line: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "demo.yaml"
+            path.write_text("plugin: demo\ncases:\n"
+                            "  - id: bad-k\n    prompt: p\n    expected_skill: demo:x\n" + k_line,
+                            encoding="utf-8")
+            return r.parse_cases([path])
+
+    def test_anything_but_a_positive_integer_is_refused_with_the_case_id(self):
+        for value in ("0", "-1", "1.5", "true", '"2"', "abc", "null"):
+            with self.subTest(k=value):
+                with self.assertRaisesRegex(ValueError, "case=bad-k"):
+                    self._parse(f"    k: {value}\n")
+
+    def test_positive_integers_and_the_default_are_accepted(self):
+        self.assertEqual(self._parse("    k: 1\n")[0].k, 1)
+        self.assertEqual(self._parse("")[0].k, 3)
 
 
 class PassCriterionTest(unittest.TestCase):

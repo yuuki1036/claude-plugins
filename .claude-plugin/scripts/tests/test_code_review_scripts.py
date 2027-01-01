@@ -3122,18 +3122,59 @@ class ReportTemplatePublishTest(TranscriptFixture):
         _, gaps = self._publish()
         self.assertIn("report-template", gaps)
 
-    def test_no_start_in_the_transcript_is_not_judged_and_does_not_wait(self):
-        """計測の起点が無い回は判定しない。**待たない**（start は前の呼び出しなので書き出されてこない）."""
-        self.text("済")
-        self.bash(self.PUBLISH)
-        env = self.env_home()
-        env["REVIEW_TEMPLATE_WAIT_SEC"] = "5"
+    #: publish から起動される python に読ませ、`report_template.py` が `time.sleep` に入ったら記録して
+    #: その場で終わらせる（待つ実装でも実時間を使わずに終わる）。他のスクリプトの sleep は素通しする:
+    #: `subprocess.run(timeout=)` も子の終了が遅いと内部で `time.sleep` を呼ぶ（machine_label.py の
+    #: `hostname`。CPU を混ませると 150 回中 18 回入った）
+    SLEEP_RECORDER = """import os, sys, time
+
+
+_sleep = time.sleep
+
+
+def _record(seconds):
+    if os.path.basename(sys.argv[0]) != "report_template.py":
+        return _sleep(seconds)
+    with open(os.environ["SLEEP_LOG"], "a", encoding="utf-8") as f:
+        f.write("wait\\n")
+    sys.exit(1)
+
+
+time.sleep = _record
+"""
+
+    def _publish_recording_sleeps(self) -> list[str]:
+        """publish を 1 回通し、定型の判定が待ちに入った記録を返す（待たなければ空）."""
         d = self.home / ".claude" / "projects" / self.slug()
         d.mkdir(parents=True, exist_ok=True)
         (d / "s1.jsonl").write_text("\n".join(self._lines) + "\n", encoding="utf-8")
-        t0 = time.monotonic()
+        hook = self.home / "sleep-recorder"
+        hook.mkdir(exist_ok=True)
+        (hook / "sitecustomize.py").write_text(self.SLEEP_RECORDER, encoding="utf-8")
+        log = self.home / "sleep.log"
+        log.write_text("", encoding="utf-8")
+        env = self.env_home()
+        # 待ちの上限は `run_script` の timeout（60 秒）より長くする。機械が遅くて待つ前に上限を過ぎる
+        # ことが無く、`time.sleep` を使わない待ち方に変わっても timeout で落ちる
+        env.update(PYTHONPATH=str(hook), SLEEP_LOG=str(log), REVIEW_TEMPLATE_WAIT_SEC="300")
         r = self.publish(env=env)
-        self.assertLess(time.monotonic() - t0, 4.5, "起点が無いのに待ち切っている")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return log.read_text(encoding="utf-8").splitlines()
+
+    def test_no_start_in_the_transcript_is_not_judged_and_does_not_wait(self):
+        """計測の起点が無い回は判定しない。**待たない**（start は前の呼び出しなので書き出されてこない）.
+
+        経過時間では見分けない。機械が遅い回に、待っていないのに上限を超えて落ちた（macOS の CI で 6.5 秒）。
+        """
+        self.bash(self.START)
+        self.text("済")
+        self.assertEqual(self._publish_recording_sleeps(), ["wait"],
+                         "前提: 起点があって publish がまだ無い回は待ちに入り、それを記録できる")
+        self._lines.clear()
+        self.text("済")
+        self.bash(self.PUBLISH)
+        self.assertEqual(self._publish_recording_sleeps(), [], "起点が無いのに待っている")
+        self.assertEqual(len(self.events()), 2)
         self.assertNotIn("report-template", self.last_payload()["measurement_gaps"])
         self.assertIsNone(self.last_payload()["report_template"])
 

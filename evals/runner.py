@@ -245,13 +245,17 @@ def parse_cases(paths: list[Path]) -> list[Case]:
                 raise ValueError(
                     f"wrapper: none は expected_skill と併用できません (case={raw['id']})"
                 )
+            k = raw.get("k", 3)
+            # type() で比べるのは、bool が int の派生型で isinstance だと k: true が通るため
+            if type(k) is not int or k < 1:
+                raise ValueError(f"k は 1 以上の整数にしてください: {k!r} (case={raw['id']})")
             cases.append(
                 Case(
                     plugin=plugin,
                     id=raw["id"],
                     prompt=raw["prompt"],
                     expected_skill=raw.get("expected_skill"),
-                    k=int(raw.get("k", 3)),
+                    k=k,
                     tags=list(raw.get("tags", []) or []),
                     graders=list(raw.get("graders", []) or []),
                     wrapper=wrapper,
