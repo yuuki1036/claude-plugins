@@ -136,6 +136,9 @@ class Command:
         self.scope: tuple[int, ...] = ()
         self.function = None       # このコマンドから関数の本体が始まるなら、(関数の名前, 外側の scope の長さ)
         self.body = None           # 関数の本体の中の scope の共通部分
+        self.body_subshell = False # 関数の本体の先頭のコマンドで、本体が `( … )` か
+        self.defines = False       # `NAME()` の NAME か（コマンドの列には入るが、呼び出しではない）
+        self.subshells = ()        # 囲んでいる `( … )` の、中の scope の共通部分を外側から並べたもの
         self.loop = None           # このコマンドがループを開くなら、ループの中の scope の共通部分
 
     def empty(self):
@@ -244,8 +247,10 @@ class Parser:
                     elif k in BLOCK_CLOSE.values():
                         close({o for o, c in BLOCK_CLOSE.items() if c == k})
                 if cur.function and len(scope()) > cur.function[1]:
-                    cur.body = scope()
+                    cur.body = scope()[:cur.function[1] + 1]
+                    cur.body_subshell = cur.body in subshells()
                 cur.scope = scope() + ((next(_IDS),) if own_shell or pipe_next else ())
+                cur.subshells = subshells()
                 if pipe_next and cmds:
                     cur.piped = True
                     cur.prev = cmds[-1]
@@ -256,6 +261,10 @@ class Parser:
 
         def scope():
             return sum((b.ids + b.arm + b.chain for b in blocks), ())
+
+        def subshells():
+            return tuple(sum((b.ids + b.arm + b.chain for b in blocks[:k]), ()) + b.ids
+                         for k, b in enumerate(blocks) if b.kind == "(")
 
         def in_pattern():
             """case の腕のパターンを読んでいるか（`esac` だけは腕でなく case の閉じ）."""
@@ -341,6 +350,7 @@ class Parser:
                 name = cur.words[-1].raw if defined and len(cur.simple_words()) == 1 else None
                 finish()
                 if name:
+                    cmds[-1].defines = True
                     self.i = defined.end()
                     cur.function = name, len(scope())
                 elif c == "(":
