@@ -22,6 +22,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from skill_flow import flow_text
 from test_code_review_scripts import BASE_PAYLOAD, PLUGIN, ScriptTestBase
 
 PRIOR = PLUGIN / "scripts" / "prior-fixes.sh"
@@ -876,6 +877,168 @@ class PushCheckTest(FixBaseFixture):
         self.assertEqual(self.prior("push-check", args=("--since", "x")).returncode, 2)
 
 
+class RerunLimitAtStartTest(FixBaseFixture):
+    """上限に達した後の回を、レビュー役を起動する前に止める（GitHub issue #860）.
+
+    会話の圧縮の後に、`next=stop` の回からもう一度 self-review が始まり、レビュー役 6 体が起動した。
+    """
+
+    NOTICE = {"prev_next": "stop", "reruns": "1", "max_reruns": "1"}
+    LIMIT = {"review_started": "limit", **NOTICE, "rereviewed": "0", "changed_files": "1", "changed_lines": "2"}
+    SKILL = PLUGIN / "skills" / "self-review" / "SKILL.md"
+
+    def started(self, *args: str) -> dict[str, str]:
+        r = self.prior("review-started", args=args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.kv(r.stdout)
+
+    def test_the_recorded_tree_at_the_limit_stops_without_a_mark(self):
+        tree = self.stopped_round()["fix_base"]
+        before = self.fixbase()
+        for args in (("--since", tree), ("--since=" + tree,), ("--check", "--since", tree)):
+            with self.subTest(args=args):
+                self.assertEqual(self.started(*args), self.LIMIT)
+                self.assertEqual(self.fixbase(), before)
+
+    def test_the_limit_is_still_seen_after_publish_reported_it(self):
+        tree = self.stopped_round()["fix_base"]
+        self.prior("rerun-state", args=("--mark",))
+        self.assertEqual(self.started("--since", tree)["review_started"], "limit")
+
+    def test_the_limit_lists_the_same_lines_as_after_fix(self):
+        self.write("note.txt", "1\n2\n3\n")
+        after = self.stopped_round()
+        rows = [x for x in after["_raw"].splitlines() if "\t" in x]
+        r = self.prior("review-started", args=("--check", "--since", after["fix_base"]))
+        self.assertEqual([x for x in r.stdout.splitlines() if "\t" in x], rows)
+        self.assertEqual(self.kv(r.stdout)["changed_files"], after["changed_files"])
+        self.assertNotIn("note.txt", r.stdout)
+
+    def test_the_limit_tells_whether_a_review_started_after_it(self):
+        tree = self.stopped_round()["fix_base"]
+        self.assertEqual(self.started()["review_started"], "marked")
+        self.assertEqual(self.started("--since", tree), {**self.LIMIT, "rereviewed": "1"})
+
+    def test_a_staged_round_with_the_recorded_tree_is_only_noticed(self):
+        tree = self.stopped_round()["fix_base"]
+        self.assertEqual(self.started("--since", tree, "--staged"), {"review_started": "staged", **self.NOTICE})
+        self.assertNotIn("reviewed", self.fixbase())
+
+    def test_the_limit_shows_a_non_ascii_path_as_is(self):
+        self.stopped_round()
+        tree = self.fixbase()["tree"]
+        self.write("設計.md", "1\n")
+        r = self.prior("review-started", args=("--check", "--since", tree))
+        self.assertIn("1\t0\t設計.md", r.stdout.splitlines())
+
+    def test_a_tree_git_no_longer_has_is_only_noticed(self):
+        tree = self.stopped_round()["fix_base"]
+        path = self.fixbase_path()
+        gone = "1" * 40
+        path.write_text(path.read_text(encoding="utf-8").replace(f"tree={tree}", f"tree={gone}"), encoding="utf-8")
+        self.assertEqual(self.started("--check", "--since", gone), {"review_started": "check", **self.NOTICE})
+
+    def test_check_does_not_mark(self):
+        tree = self.fix_round()["fix_base"]
+        before = self.fixbase()
+        for args in ((), ("--since", tree), ("--since", tree, "--over-limit")):
+            with self.subTest(args=args):
+                self.assertEqual(self.started("--check", *args), {"review_started": "check"})
+                self.assertEqual(self.fixbase(), before)
+
+    def test_over_limit_proceeds_and_marks(self):
+        tree = self.stopped_round()["fix_base"]
+        self.assertEqual(self.started("--since", tree, "--over-limit"), {"review_started": "marked", **self.NOTICE})
+        self.assertEqual(self.fixbase()["reviewed"], "1")
+
+    def test_without_since_it_proceeds_with_a_notice(self):
+        self.stopped_round()
+        self.assertEqual(self.started("--staged"), {"review_started": "staged", **self.NOTICE})
+        self.assertEqual(self.started(), {"review_started": "marked", **self.NOTICE})
+
+    def test_the_notice_ends_with_the_next_review_and_on_another_branch(self):
+        self.stopped_round()
+        self.git("checkout", "-q", "-b", "another")
+        self.assertEqual(self.started("--check"), {"review_started": "check"})
+        self.git("checkout", "-q", "-")
+        self.assertEqual(self.started("--check"), {"review_started": "check", **self.NOTICE})
+        self.started()
+        self.assertEqual(self.started("--check"), {"review_started": "check"})
+
+    def test_another_tree_is_neither_stopped_nor_noticed(self):
+        self.stopped_round()
+        self.assertEqual(self.started("--since", "0" * 40), {"review_started": "other-since"})
+
+    def test_below_the_limit_is_not_stopped(self):
+        tree = self.fix_round()["fix_base"]
+        self.assertEqual(self.started("--since", tree), {"review_started": "marked"})
+
+    def test_no_record_or_an_unreadable_one_is_not_stopped(self):
+        self.assertEqual(self.started("--since", "0" * 40), {"review_started": "no-record"})
+        tree = self.stopped_round()["fix_base"]
+        path = self.fixbase_path()
+        path.write_text(path.read_text(encoding="utf-8").replace("next=stop", "next=broken"), encoding="utf-8")
+        self.assertEqual(self.started("--since", tree), {"review_started": "marked"})
+        path.write_text("next=stop\n", encoding="utf-8")
+        self.assertEqual(self.started("--since", tree), {"review_started": "no-record"})
+        self.assertEqual(self.started(), {"review_started": "no-record"})
+
+    def step1(self, since: str = "", over: str = "", staged: str = "", cut: str = "") -> str:
+        """step-1.md の bash を、引数の欄だけ埋めて走らせる。cut を含む行の前で打ち切れる（中断の再現）."""
+        m = re.search(r"^### 1\. .*?^```bash\n(.*?)^```$", flow_text(self.SKILL), re.S | re.M)
+        script = m.group(1)
+        for name, value in (("BASE_ARG", "HEAD"), ("SINCE_ARG", since), ("PRIOR_ARG", ""), ("OVER_ARG", over),
+                            ("STAGED_ARG", staged)):
+            script, n = re.subn(rf"^{name}=.*$", f"{name}='{value}'", script, flags=re.M)
+            self.assertEqual(n, 1, name)
+        if cut:
+            self.assertEqual(script.count(cut), 1, cut)
+            script = script.replace(cut, "exit 1; " + cut)
+        return subprocess.run(["bash", "-c", script], cwd=self.root, capture_output=True, text=True,
+                              env=self._env(CLAUDE_PLUGIN_ROOT=str(PLUGIN)), timeout=120).stdout
+
+    def timing_started(self) -> bool:
+        r = subprocess.run(["bash", str(PLUGIN / "scripts" / "review-timing.sh"), "t0"], cwd=self.root,
+                           capture_output=True, text=True, env=self._env(), timeout=60)
+        return bool(r.stdout.strip())
+
+    def test_step_1_stops_before_the_measurement_and_the_diff(self):
+        out = self.step1(since=self.stopped_round()["fix_base"])
+        self.assertIn("RERUN_LIMIT:", out)
+        self.assertIn("base_branch=", out)
+        self.assertNotIn("## meta", out)
+        self.assertFalse(self.timing_started())
+
+    def test_step_1_marks_only_after_the_diff_is_collected(self):
+        tree = self.fix_round()["fix_base"]
+        self.git("add", "-A")
+        self.step1(since=tree, cut='bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-signals.sh"')
+        self.assertNotIn("reviewed", self.fixbase())
+        self.step1(since=tree, staged="--staged")
+        self.assertNotIn("reviewed", self.fixbase())
+        self.step1(since=tree)
+        self.assertEqual(self.fixbase()["reviewed"], "1")
+
+    def test_step_1_passes_staged_to_the_collection(self):
+        self.write("src/staged.ts", "s\n")
+        self.git("add", "src/staged.ts")
+        self.write("src/staged.ts", "s\nunstaged\n")
+        self.assertRegex(self.step1(), r"(?m)^core .*\+2 .*src/staged\.ts$")
+        self.assertRegex(self.step1(staged="--staged"), r"(?m)^core .*\+1 .*src/staged\.ts$")
+
+    def test_step_1_goes_on_when_it_is_not_stopped(self):
+        tree = self.stopped_round()["fix_base"]
+        self.git("add", "-A")
+        # `--since` の無い回が先（見直しの印が付いた後では知らせが出ない）
+        for kwargs in ({}, {"since": tree, "over": "--over-limit"}):
+            with self.subTest(kwargs=kwargs):
+                out = self.step1(**kwargs)
+                self.assertNotIn("RERUN_LIMIT:", out)
+                self.assertIn("prev_next=stop", out)
+                self.assertIn("## meta", out)
+        self.assertTrue(self.timing_started())
+
+
 class PushCheckMergedMainTest(FixBaseFixture):
     """取り込んだ main の変更と別のブランチの記録を、見直していない修正に数えない（GitHub issue #804）.
 
@@ -1008,6 +1171,25 @@ class PushCheckMergedMainTest(FixBaseFixture):
         self.write("src/m.ts", "m\n" * 5 + "mine\n")
         self.commit("merge")
         self.assertBlocked(2, 3)
+
+    # ---- 上限の記録を残した別のブランチ（GitHub issue #860） ----
+
+    def test_the_limit_of_another_branch_stops_only_when_the_fix_is_carried(self):
+        self.fix()
+        first = self.fixbase()["tree"]
+        self.prior("before-fix", args=("--since", first))
+        self.write("src/a.ts", self.BODY.replace("l2\n", "FIX2\n"))
+        self.assertEqual(self.kv(self.prior("after-fix").stdout)["next"], "stop")
+        self.commit("fix2")
+        tree = self.fixbase()["tree"]
+        self.git("switch", "-q", "-c", "carried")
+        self.assertEqual(self.kv(self.prior("review-started", args=("--check", "--since", tree)).stdout)
+                         ["review_started"], "limit")
+        self.git("switch", "-q", "-c", "other", "main")
+        self.write("src/b.ts", "b\n")
+        self.commit("b")
+        self.assertEqual(self.kv(self.prior("review-started", args=("--check", "--since", tree)).stdout),
+                         {"review_started": "check"})
 
     # ---- 1 回止めた修正 ----
 
