@@ -1,11 +1,11 @@
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @16680196 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @86bb8da0 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 4. の変異テストの分岐（回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（聞かずに回すことは Phase 7 自身の決定 / GitHub issue #444）。正本が変わったら Phase 7 の 4. を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 2 回目の self-review を回すかの分岐（`次の一手:` が `決定的な検証` の回・`不明（…）` の扱い）は code-review の review-guide-format.md「回し直すかの判断」を要約したもの。正本が変わったら Phase 7 のその分岐を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @7e7b0314 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Phase 7 のその項を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
 <!-- 正本依存（SSoT pin）。ui-verify の結果の報告（`UI_VERIFY_RESULT` / `UI_VERIFY_REASON` / `UI_VERIFY_UNCOVERED` の値ごとに残すもの）は dev-workflow の ui-verify の verify.md の (f) を要約したもの。正本が変わったら Phase 7 の報告を確認して pin を打ち直す -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。読み合わせの段落（進み方・締めの聞き方）は次の 2 節の要約。変わったらその段落を確認して pin を打ち直す -->
@@ -24,7 +24,7 @@
    - **静的オラクル** (Phase 5.3): 緑以外で進んだ回だけ。書く文言と、回し直した回の経路の添え方は phase-5.3.md の Step 3「緑以外で進んだ回の記録」に従う
    - **動作確認** (Phase 5.5): `UI_VERIFY_RESULT` が `pass` 以外の回（`skipped` / `blocked` は `UI_VERIFY_REASON`、fail を承知で進めた回は fail したケース、手動の回は「手動確認待ち」か返ってきた結果、実行しなかった回はその理由）、`pass` でも `UI_VERIFY_UNCOVERED` が `none` 以外の回はその値、self-lock で Phase 5.5 を飛ばした回はその旨。Phase 5.5 の後に入った変更（Phase 6 の G-V ループの auto-fix・Step 4 の一括修正・利用者の判断で入れた修正・Phase 6.9 の回し直しで入れた修正）に画面のファイル（Phase 5.5 Step 3 の定義）があれば「Phase 5.5 の後の変更は動作確認を通していない」と添える（3. の読み合わせで入る修正は 4. で扱う）
    - **G-V ループ** (Phase 6 Step 3 が走った回): `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gv-loop.py" summary` の反復回数・終了理由・auto-fix 件数・persisting（`remaining` のうち `unverified` の行に出ないもの）・`deferred`。`unverified` の行の対象は persisting に数えず、「直したが組み込みで確かめていない」として分けて出す。終了理由が `regression` / `budget` / `deferred` / `manual` / `builtin-failed` なら残った対象の fingerprint を目立たせる（人間の判断が要る。`builtin-failed` は「組み込みのレビューが失敗（未検査）」と書き、Phase 6 Step 4 で手動修正か受け入れて続行を選んだ回もここに出す。Phase 6 をやり直した回は、Step 4 で控えた 1 回目の summary も足す。Phase 6.9 の回し直しで diff 全体を組み込みのレビューが見直せた回は、未検査の代わりに「Phase 6.9 で全体を再レビュー済み」と添える）。`deferred` が 1 件以上あれば、終了理由によらずその fingerprint（行番号の無い対象は要旨も。fingerprint だけでは見分けられない）も目立たせる。Step 3 を skip した回に初回の self-review で組み込みのレビューが失敗し、手動修正か受け入れて続行を選んだときも同じ 1 行を出す。summary に `regression_candidate` の行があれば、その対象は「regression の候補」と書き、直した対象の fingerprint と要旨を並べる（直したはずの指摘が出直した可能性がある / GitHub issue #708）。範囲外の変更（`out_of_scope`）が 1 以上なら件数と場所。self-review が失敗した・Phase 6 を skip した回はその旨
-   - **一括修正** (Phase 6 Step 4 の 6.): Step 4 が出した `一括修正:` の行（一部だけ直した指摘と見送った指摘の並びも）を出す（Phase 6.9 の回し直しの分も足し、そこで残りを直しきった指摘は直した件数へ移す。Step 4 が `対象なし` だった回は回し直しの件数で行を作る）。Step 4 と Phase 6.9 の回し直しのどちらでも一括修正をしなかった回は省く
+   - **一括修正** (Phase 6 Step 4 の 6.): Step 4 の `一括修正:` の行（一部だけ・見送りの並びも）と `未確認のまま直した:` の行を出す（Phase 6.9 の回し直しの分も足し、そこで残りを直しきった指摘は直した件数へ移す。Step 4 が `対象なし` だった回は回し直しの件数で行を作る）。Step 4 と Phase 6.9 の回し直しのどちらでも一括修正をしなかった回は省く
    - **コメント精査** (Phase 6.7): 適用件数 / ID 除去件数（Phase 6.9 の回し直しで適用した分も足す）、または「精査対象のコメント変更なし」。コメントの未精査を添える: ブロックを適用し、Fix Mode・Step 4 の一括修正・Phase 6.9 の回し直しの修正でコメントを足した・変えた回は「修正で足したコメントは未精査」（phase-6.7.md と phase-6.9.md の手順）。未追跡のファイル（`git ls-files --others --exclude-standard` が出すもの。run の前からあるものも含み、この run で作ったものと区別しない。Phase 6.9 の `untracked_files=` は Phase 6 より後の分しか数えないので使わない）がある回は、そのファイル名を並べて「未追跡のファイルのコメントは未精査（comment-polish は未追跡のファイルを読まない）」
    - **BDD spec の未解消指摘** (Phase 1.4 / Phase 3): Phase 3 の後も `BDD_SPEC_FINDINGS` が残った回だけ、内容と Phase 3 の回答か「未決」。渡された spec を評価できなかった回はその理由
    - **未確認のライブラリ仕様** (Phase 4 / Phase 5 の `delta-proposal`): 採用した案か修正が、確かめられなかった仕様に依存する回だけ。ライブラリ名・依存する仕様・確かめられなかった理由を出す
@@ -69,7 +69,7 @@
 
    - 2 回目の self-review の後は、読み合わせも self-review も繰り返さない。最後に次の一手（コミット → PR）を 1 行添える
    - **push を code-review の hook（`[code-review]`）が止めた回**は、2 回目の self-review で直した修正をまだ見直していない。見直すかは利用者に聞かずに、直した中身で決める（利用者がこの会話で指示していればそれに従う / GitHub issue #824）。上の「繰り返さない」より優先する:
-     - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある（どちらか迷う修正を含む）→ 2 回目の self-review と同じ引数（`<BASE>` と、渡していれば `--spec`）に、hook が示した `--since=<tree>` を足して `code-review:self-review` を回す。修正が入ったら Phase 5.3 をもう一度回し、コミットしてから push する。見直しは 1 回まで。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。見直しが途中で止まった回と、組み込みのレビューが失敗した回は、修正が無くても見直したものとして数えず「未検査」とする
+     - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある（迷う修正を含む）→ 2 回目の self-review と同じ引数（`<BASE>` と、渡していれば `--spec`）に、hook が示した `--since=<tree>` を足して `code-review:self-review` を回す（未追跡の修正は先に `git add`）。修正が入ったら Phase 5.3 を回し、コミットして push する。見直しは 1 回まで。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。見直しが途中で止まった回と、組み込みのレビューが失敗した回は、修正が無くても見直しに数えず「未検査」とする
      - テスト・コメント・説明の文書・言い回し・等価な書き換えだけ → 見直さずに同じ push をもう一度実行する。前に見直さないと決めた後の変更が、main の取り込みと版の上げ直しだけのときも同じ（取り込みの衝突を直した行は、版と CHANGELOG のほかは中身で決める）
      - 決めた結果と理由を 1 行で伝え、レビューを通していないファイルと行数（見直しでさらに直した行・未検査の行を含む）を PR を作る前の報告に残す
    - **コミット・PR は dev-workflow の skill で行う**: 利用者が次の一手どおりに進めるよう返したら、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" dev-workflow` が `1` なら、コミットは `Skill` tool で `dev-workflow:git-commit-helper`、PR は `dev-workflow:pr-creator` を起動する（command の `dev-workflow:commit` / `dev-workflow:pr` を経由せず、skill を直接呼ぶ）。`git commit` / `gh pr create` を直接打たない。`0` なら Conventional Commits 形式で論理単位に分けてコミットする。5. の従来のサマリの回も同じ

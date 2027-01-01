@@ -9,8 +9,8 @@ doc-freshness が使う各種閾値のデフォルト値と、プロジェクト
 | `thresholds.current` | `60` 日 | `phase: current` の stale 閾値（超過は **warn**） |
 | `thresholds.target` | `15` 日 | `phase: target` の stale 閾値（超過は **error**） |
 | `gracePeriodDays` | `7` 日 | 新規ファイルの猶予期間 |
-| `lineLimits.warn` | `40` 行 | harness doc の行数 warn 閾値 |
-| `lineLimits.error` | `65` 行 | harness doc の行数 error 閾値 |
+| `lineLimits.warn` | `200` 行 | harness doc の行数 warn 閾値 |
+| `lineLimits.error` | `300` 行 | harness doc の行数 error 閾値 |
 | `harnessDocs` | `["CLAUDE.md", "AGENTS.md"]` | 行数ガード対象ファイル名 |
 
 ## プロジェクト側の上書き
@@ -25,8 +25,8 @@ doc-freshness が使う各種閾値のデフォルト値と、プロジェクト
   },
   "gracePeriodDays": 14,
   "lineLimits": {
-    "warn": 50,
-    "error": 80
+    "warn": 100,
+    "error": 150
   },
   "harnessDocs": ["CLAUDE.md", "AGENTS.md", "docs/conventions.md"]
 }
@@ -49,12 +49,12 @@ doc-freshness が使う各種閾値のデフォルト値と、プロジェクト
 
 新規 doc 作成直後は frontmatter / レビューが整っていない。観察事例で「PreToolUse hook が新規 doc 作成を阻害する failure mode」が報告されているため、frontmatter 検知は PostToolUse hook（非ブロッキング警告）のみで行い、grace period 内の欠落は skill 側でも warn 止まりにする。7 日は「次の週次レビューまで」の意。hook の設定は `hook-config.md` を参照。
 
-### `lineLimits = {40, 65}`
+### `lineLimits = {200, 300}`
 
-LLM の context window への影響を考慮。harness doc は毎セッション読まれるため、長すぎると他の context を圧迫する。
+harness doc は毎セッション読まれるため、長いほど context を使い、指示も守られにくくなる。
 
-- 40 行: 概ね「画面 1 ページ」「コンテキスト窓の 1% 未満」
-- 65 行: 「画面 1.5 ページ」を超えたら分割を検討すべき水準
+- 200 行: 公式ドキュメントは 1 ファイル 200 行未満を勧めている（https://code.claude.com/docs/en/memory ）
+- 300 行: 内容の整理では足りず、ファイルの分割（`.claude/rules/` やサブディレクトリの CLAUDE.md）を検討する水準
 
 ## 上書き例
 
@@ -63,7 +63,7 @@ LLM の context window への影響を考慮。harness doc は毎セッション
 ```json
 {
   "thresholds": { "current": 7, "target": 7 },
-  "lineLimits": { "warn": 30, "error": 50 }
+  "lineLimits": { "warn": 100, "error": 150 }
 }
 ```
 

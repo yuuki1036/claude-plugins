@@ -43,7 +43,7 @@ ui-verify スキルを使用して、Web UI の動作確認・バックエンド
 
 `browser_connect` の userConfig の値: `${user_config.browser_connect}`
 
-SKILL.md の `chrome-profile-lock.sh status` / `stop` は、この値を `DEV_WORKFLOW_BROWSER_CONNECT='<値>'` として前に付けて呼ぶ（GitHub issue #684）。値はこの command の本文が読み込まれたときに置き換わる。userConfig の値は `.mcp.json` の env で MCP プロセスにだけ渡り、Bash の環境には無い。渡さないと、userConfig だけで `autoConnect` / `userDataDir=<path>` にした環境を status が default として読む。上の値が `${user_config` で始まるまま（置き換わらなかった）なら、そのまま渡してよい（同梱の lib が値として扱わない）。値に `'` が入っていれば `'\''` に置き換える。
+SKILL.md の `chrome-profile-lock.sh status` / `stop` は、この値を `DEV_WORKFLOW_BROWSER_CONNECT='<値>'` として前に付けて呼ぶ（GitHub issue #684）。値はこの command の本文が読み込まれたときに置き換わる。userConfig の値は `.mcp.json` の env で MCP プロセスにだけ渡り、Bash の環境には無い。渡さないと、userConfig だけで `autoConnect` / `userDataDir=<path>` にした環境を status が default として読む。上の値が空（userConfig が未設定）なら、空のまま `DEV_WORKFLOW_BROWSER_CONNECT=''` と渡す。同梱の lib がリポジトリの `.claude/dev-workflow.json` の `browser_connect` を読み、そこにも無ければ default になる。`default` と読み替えて渡さない（読み替えると、リポジトリの設定が無視される）。値が `${user_config` で始まるまま（置き換わらなかった）なら、そのまま渡してよい（同梱の lib が値として扱わない）。値に `'` が入っていれば `'\''` に置き換える。
 
 ## 呼び出し元からの早期終了（`verify --caller` のときだけ）
 

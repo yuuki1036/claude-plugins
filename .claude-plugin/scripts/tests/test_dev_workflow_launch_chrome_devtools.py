@@ -21,7 +21,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -148,8 +150,7 @@ class LaunchWrapperTest(unittest.TestCase):
 
     def test_connect_read_from_project_config_when_env_unset(self) -> None:
         # DEV_WORKFLOW_BROWSER_CONNECT 未設定でも .claude/dev-workflow.json の
-        # browser_connect を読む（lib/browser-connect.sh の browser_connect_resolve にある
-        # `[ -z "$raw" ] && [ -f json ] && command -v jq` 連鎖）。
+        # browser_connect を読む（lib/browser-connect.sh の browser_connect_from_repo）。
         # jq スタブと新しめの npx スタブを置き、autoConnect が実起動引数に乗ることを測る。
         self._stub("jq", 'echo autoConnect\n')  # .browser_connect の値として返す
         self._new_npx()
@@ -163,9 +164,46 @@ class LaunchWrapperTest(unittest.TestCase):
         self.assertIn("--autoConnect", res.stdout)
         self.assertNotIn("--isolated", self._exec_args(res.stdout))  # autoConnect とは conflicts
 
+    def test_unset_user_config_follows_project_config(self) -> None:
+        """userConfig が未設定の回に環境変数へ入る値（plugin.json の既定）で、リポジトリの JSON が読まれる（#870）."""
+        manifest = json.loads((LAUNCHER.parents[1] / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        default = manifest["userConfig"]["browser_connect"]["default"]
+        self._stub("jq", 'echo autoConnect\n')
+        self._new_npx()
+        cfg = self.root / ".claude"
+        cfg.mkdir()
+        (cfg / "dev-workflow.json").write_text('{"browser_connect":"autoConnect"}\n')
+        res = subprocess.run(["bash", str(LAUNCHER)], cwd=str(self.root), capture_output=True, text=True,
+                             env=self._env(DEV_WORKFLOW_BROWSER_CONNECT=default), timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("--autoConnect", res.stdout)
+
+    def test_missing_jq_is_reported_when_project_config_exists(self) -> None:
+        """jq が無くて JSON を読めない回は、一時プロファイルで起動し、理由を stderr に出す."""
+        self._new_npx()
+        for name in ("bash", "dirname", "env", "git", "grep"):
+            (self.bin / name).symlink_to(shutil.which(name))
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude" / "dev-workflow.json").write_text('{"browser_connect":"autoConnect"}\n')
+        res = subprocess.run(["bash", str(LAUNCHER)], cwd=str(self.root), capture_output=True, text=True,
+                             env=self._env(PATH=str(self.bin), BROWSER_CONNECT_JQ_CANDIDATES=""), timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("--isolated", self._exec_args(res.stdout))
+        self.assertIn("jq", res.stderr)
+
+        # PATH に無くても既知の場所にあれば読む（GUI アプリから起動した MCP の PATH）
+        elsewhere = self.root / "elsewhere-jq"
+        elsewhere.write_text("#!/bin/sh\necho userDataDir=/p\n")
+        elsewhere.chmod(0o755)
+        res = subprocess.run(["bash", str(LAUNCHER)], cwd=str(self.root), capture_output=True, text=True,
+                             env=self._env(PATH=str(self.bin), BROWSER_CONNECT_JQ_CANDIDATES=str(elsewhere)),
+                             timeout=30)
+        self.assertEqual(res.stderr, "")
+        self.assertIn("--userDataDir=/p", self._exec_args(res.stdout))
+
     def test_env_connect_wins_over_project_config(self) -> None:
         # 環境変数 DEV_WORKFLOW_BROWSER_CONNECT が設定済みなら .claude/dev-workflow.json は
-        # 読まない（lib/browser-connect.sh の `[ -z "$raw" ] && ...` 連鎖の先頭 &&）。env=default なのに
+        # 読まない（lib/browser-connect.sh の browser_connect_resolve が、値があれば JSON を見ない）。env=default なのに
         # file の autoConnect を拾うと env より file が勝ってしまう。
         self._stub("jq", 'echo autoConnect\n')
         self._new_npx()

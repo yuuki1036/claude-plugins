@@ -35,6 +35,8 @@ import time
 import unittest
 from pathlib import Path
 
+from git_env import scrub
+
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "dev-workflow" / "scripts" / "chrome-profile-lock.sh"
 
@@ -195,7 +197,7 @@ class ProfileLockBase(unittest.TestCase):
                    env_extra: dict[str, str] | None = None,
                    cwd: Path | None = None,
                    script: Path | None = None) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
-        env = {k: v for k, v in os.environ.items()
+        env = {k: v for k, v in scrub().items()
                if k not in ("CLAUDE_PID", "DEV_WORKFLOW_BROWSER_CONNECT", "BASH_ENV")}
         env.update(HOME=str(self.home), CHROME_PROFILE_LOCK_WAIT="1")
         if claude_pid is not None:
@@ -408,6 +410,48 @@ class ProfileDirSourceTest(ProfileLockBase):
         self.assertEqual(out["LOCK"], "none")
         _, out = self.run_script("status", "--dir", str(default))   # 同じ holder を --dir では held と見る（対照）
         self.assertEqual(out["LOCK"], "held")
+
+    def git(self, cwd: Path, *args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                       cwd=cwd, check=True, capture_output=True, env=scrub())
+
+    def test_config_is_found_from_a_subdirectory(self):
+        """サブディレクトリから呼んでも、リポジトリのルートの設定を読む（実 Chrome の回を isolated と報告しない）."""
+        self.require_jq()
+        cwd = self.config("autoConnect")
+        self.git(cwd, "init", "-q")
+        sub = cwd / "packages" / "app"
+        (sub / "src").mkdir(parents=True)
+        _, out = self.run_script("status", cwd=sub / "src")
+        self.assertEqual(out["DIR_SOURCE"], "autoConnect")
+        (sub / ".claude").mkdir()
+        config = sub / ".claude" / "dev-workflow.json"
+        config.write_text('{"lint": {}}')                  # browser_connect の無いファイルは飛ばして上る
+        _, out = self.run_script("status", cwd=sub / "src")
+        self.assertEqual(out["DIR_SOURCE"], "autoConnect")
+        config.write_text('{"browser_connect": "default"}')   # 近い方が勝つ
+        _, out = self.run_script("status", cwd=sub / "src")
+        self.assertEqual(out["DIR_SOURCE"], "isolated")
+
+    def test_untracked_config_of_the_main_checkout_is_found_from_a_worktree(self):
+        self.require_jq()
+        main = self.config("autoConnect")
+        self.git(main, "init", "-q")
+        self.git(main, "commit", "-q", "--allow-empty", "-m", "init")
+        self.git(main, "worktree", "add", "-q", str(self.tmp / "wt"))
+        _, out = self.run_script("status", cwd=self.tmp / "wt")
+        self.assertEqual(out["DIR_SOURCE"], "autoConnect")
+
+    def test_broken_config_is_reported_only_when_it_has_the_key(self):
+        self.require_jq()
+        cwd = self.config("autoConnect")
+        config = cwd / ".claude" / "dev-workflow.json"
+        for text, warned in (('{"browser_connect": "autoConnect",}', True), ('{"lint": {},}', False)):
+            with self.subTest(text=text):
+                config.write_text(text)
+                proc, out = self.run_script("status", cwd=cwd)
+                self.assertEqual(out["DIR_SOURCE"], "isolated")
+                self.assertEqual("JSON として読めません" in proc.stderr, warned, proc.stderr)
 
     def test_env_wins_over_config(self):
         self.require_jq()

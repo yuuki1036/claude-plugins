@@ -27,12 +27,11 @@ Windows MAX_PATH や CI 環境向けに **短縮モード**を切り替え可能
 // .claude/bdd-spec.json
 {
   "shortPath": true,
-  "featuresDir": "features",
-  "language": "ja"
+  "featuresDir": "features"
 }
 ```
 
-`featuresDir` は spec の配置先（既定 `features`）、`language` は生成言語（既定 `ja`）。
+`featuresDir` は spec の配置先（既定 `features`）。
 
 - `shortPath: false`（デフォルト）: `features/Userは、{role}として、{want}したい/`
 - `shortPath: true`: `features/{role}-{verb}-{object}/`

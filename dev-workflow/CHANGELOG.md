@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.60.3] - 2027-01-02
+
+### Fixed
+
+- リポジトリの `.claude/dev-workflow.json` に書いた `browser_connect` が無視される問題を修正した。userConfig の既定が `default` だったため、未設定でも値があるものとして扱われていた。既定を空にしたので、userConfig が未設定ならリポジトリの設定に従う。どちらにも無ければ、これまでどおり一時プロファイルで起動する。userConfig に `default` と書いた場合は、リポジトリの設定より優先する。リポジトリの設定が `autoConnect` なら、自分で選んでいない人も実 Chrome につながる（GitHub issue #870）
+- サブディレクトリか worktree から `chrome-profile-lock.sh` を呼ぶと、リポジトリの `browser_connect` を読めず、実 Chrome につないだ回も `isolated` と報告する問題を修正した。cwd から作業ツリーのルートまで上り、無ければメインのチェックアウトの設定を読むようにした（GitHub issue #870）
+- `jq` が無いか JSON が壊れていて、リポジトリの `browser_connect` を読めない回に、理由を stderr に出すようにした。`jq` は PATH に無ければ Homebrew の場所からも探す（GitHub issue #870）
+
+## [1.60.2] - 2027-01-02
+
+### Changed
+
+- pr-creator の Step 5 が参照する code-review の説明が変わったので、中身を確かめて参照を更新した。手順は変わらない（GitHub issue #868）
+
 ## [1.60.1] - 2027-01-01
 
 ### Changed

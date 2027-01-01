@@ -1,5 +1,7 @@
 <!-- 正本依存（SSoT pin）。push の前に見直すかの基準は prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら「レビューを通していない修正を示す」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
+<!-- 正本依存（SSoT pin）。「訂正の伝播前ガード」の括弧の列挙と、報告の「未確認のまま直した」の行は orchestration-optional-flows.md の 12 節を要約したもの。正本が変わったら両方を確認して pin を打ち直す -->
+<!-- SSOT: code-review/references/orchestration-optional-flows.md#12 @a5869af3 -->
 ### 7. 指摘の修正と報告
 
 **publish 済みかのガード（`--embed` / 指摘 0 件でも必ず実行する / GitHub issue #133）**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" publish-pending` で 6.4 の脱落を捕まえる。**下の skip 条件はこのガードには掛からない** — 本ステップの他の判定（embed / 指摘件数）より前に、レポート出力後 1 回だけ無条件で実行する。**警告が出たら他を中断して 6.4 を先に完了させる**（計測ファイルはまだ残っているので、この時点なら損失なく復旧できる。修正作業に入ってから気づいた回は `duration_min` が欠測に倒れる）。**embed 経路こそ落ちやすい**（publish の後に呼び出し元の作業が続くため）ので、ここを条件分岐の内側に入れない。
@@ -16,7 +18,7 @@
 
 **直す前の作業ツリーを記録する（GitHub issue #446）**: 最初の修正に入る前に 1 回だけ、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" before-fix` を実行する。この self-review が `--since=<tree>` を受けて起動した回は `--since <その tree>` を付ける（前回の Step 7 の報告が出した `fix_base` を渡した回し直しだけ、回数が 1 増える）。Step 7 の修正は再レビューを通らないので、この記録で直した行を下の報告に示す。出力の `fix_base=unavailable` は修正を止めずに進め、報告の「レビューを通していない修正」を「確かめられなかった」とする
 
-**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。self-review は反証の層を持たないので、**全指摘で load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
+**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。self-review は反証の層を持たないので、**全指摘で load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・指摘の修正案か「影響」に未確認の文書があれば直す前に読む・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
 
 **直し方が 1 つに決まらない指摘だけ聞く**: 次の 3 つがすべて当てはまる指摘は直さずに残し、ほかをすべて直し終えた後で **AskUserQuestion で 1 問ずつ**聞く（まとめて 1 回にしない）:
 
@@ -62,6 +64,7 @@ JSON
 
 残した BLOCKER: <file>:<line> <要旨>（<見送った理由>）
 - 指摘: 直した X 件 / 一部だけ直した Z 件 / 見送り Y 件
+- 未確認のまま直した: <file>:<line>（<path>: <判断>）{1 件 1 行。無ければ行ごと書かない}
 - コメント推敲: 適用 X 件
 - Markdown 推敲: 適用 X 件 / 見送り Y 件 / [任意] Z 件（当てていない）
 
@@ -79,12 +82,12 @@ JSON
 
 ```
 レビューを通していない修正: <changed_files> ファイル・<changed_lines> 行（Step 7 で直した分）
-- <path>（+<追加> / -<削除>）{未追跡のファイルなら「（未追跡。回し直しても見ない）」を添える}
+- <path>（+<追加> / -<削除>）{未追跡のファイルなら「（未追跡。`git add` するまで、回し直しても見ない）」を添える}
 回し直し: <reruns> / <max_reruns> 回 — <次の行>
 ```
 
 - 次の行は `next=` で書き分ける。`rerun` → 「push の前に、直した中身で見直すかを決める（見直すなら `--since=<fix_base>`）」/ `stop` → 「上限に達したので回し直さない。上の行はレビューを通していない」。呼び出し元のフローがこの回の後に回し直さない回は、`next=` によらず「このフローではここで回し直さない。上の行はレビューを通していない」と書く（回し直しの案内を出さない。push の前の判断は下のとおり通す）
-- `untracked_files=` が 1 以上なら、その分は self-review の diff に入らない（未追跡のファイルを含まない）。どのファイルが未追跡かは `git ls-files --others --exclude-standard` で見て、上の行に印を付ける
+- `untracked_files=` が 1 以上なら、その分は self-review の diff に入らない。見直すなら、今回の変更に当たるファイルを先に `git add` する（しないと、回し直しても見直しに数えない）。どのファイルが未追跡かは `git ls-files --others --exclude-standard` で見て、上の行に印を付ける
 - `next=rerun` のまま回し直さずに push すると、code-review の hook が最初の push を 1 回止める（同じ作業ツリーでもう一度 push すれば通る / prior-fixes-guide.md の 5 節・GitHub issue #637）。止められたら、見直すかを利用者に聞かずに、直した中身で決める（利用者がこの会話で決めていればそれに従う / GitHub issue #824）:
   - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある → `--since=<fix_base>`（前の回で base を渡していれば同じ base も）で見直してから push する。呼び出し元のフローに手順があれば、self-review の引数と、見直した後の検証・コミットはそれに従う。見直しで直した行は、コミットしてから push する。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。どちらか迷う修正も見直す
   - テスト・コメント・説明の文書・言い回し・等価な書き換えだけ → 見直さずに、同じ push をもう一度実行する。前に見直さないと決めた後の変更が、main の取り込みと版の上げ直しだけのときも同じ（取り込みの衝突を直した行は、版と CHANGELOG のほかは中身で決める）

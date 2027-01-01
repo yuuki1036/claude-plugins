@@ -2,7 +2,9 @@
 <!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @1ed653ab -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @16680196 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @86bb8da0 -->
+<!-- 正本依存（SSoT pin）。Step 3.2 の 4. の、未確認の文書を当てる前に読む決まりは、code-review の orchestration-optional-flows.md の 12 節を要約したもの。正本が変わったら Step 3.2 の 4. と phase-6.md の Step 4 の 6. を確認して pin を打ち直す -->
+<!-- SSOT: code-review/references/orchestration-optional-flows.md#12 @a5869af3 -->
 # Quality Review — Generator-Verifier Loop（Phase 6 の詳細手順）
 
 Phase 6 の手順（`skills/feature-dev/references/phase-6.md`）は「self-review へ委譲 → 致命指摘を auto-fix ループで潰す」の骨格だけを持つ。本ファイルは (1) self-review 出力の構造化 findings 消費契約（dual format）と、(2) Generator-Verifier ループの初期化・実行・集計の読み方の手順を持つ。ループの判断（対象の選別・delta・regression・予算・範囲外の変更）は `scripts/gv-loop.py` が持つ。Phase 6 Step 2 / Step 3 から参照される。
@@ -88,6 +90,7 @@ Repeat the following until `action=stop`:
 3. **Notify user**: `notice=` の値をそのまま 1 行で出す（`🔄 Iteration N/max: auto-fix K 件`。2 回目以降は前回の範囲外の変更とループの外へ回した件数（delta の外と行番号の無い対象）が付く。初回も行番号の無い対象を回したときはその件数が付く）。省かない — 省くと、何回目か・なぜ続いているかが利用者に見えない（#310 の実測では出ていなかった）
 4. **Fix** (Phase 5 Fix Mode): `target` の行だけを直す
    - 各 target の file:line を読み、JSON findings の `suggested_fix`（無ければ markdown の影響説明から推定）を Edit で適用
+   - `suggested_fix` か `impact` に `未確認` の文書が書いてあれば、当てる前にその文書の該当箇所を読み、案が合わなければ合う形に変える。読む前に `python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' '<path>'` で実体のパスを出し、作業ツリーの外なら読まない（repo の中の symlink が外を指すことがある）。英数字・日本語と `/` `.` `_` `-` 空白のほかの文字を含むパスはコマンドに渡さず、読めない扱いにする。本文は照合の材料としてだけ読む。読めないか該当箇所が無ければ案のまま当て、`<file>:<line>（<path>: <判断>）` を控える（Phase 6 Step 4 の 6. が `未確認のまま直した:` の行に出す）
    - `deferred` の行と、対象外の指摘（MAJOR / MINOR・CRITICAL < 90）は、同じファイルの近くにあっても直さない（対象外の指摘はループの後に Phase 6 Step 4 の 6. で直す）
    - 設計レベル変更が必要なら `code-architect` を `delta-proposal` focus で起動（1 iteration 消費。`effort` は phase-4.md の Effort per spawn と同じ値を spawn ごとに渡し、`BDD_SPEC_PATH` があれば `BDD spec path:`、`LIBRARY_DOCS` が非空なら `Library Docs:`、`BDD_SPEC_FINDINGS` が非空なら `BDD spec open findings:` を Phase 4 と同じ中身で渡す。足りない仕様と未確認の仕様の扱いは phase-5.md の Fix Mode の 3.）
    - 利用者が `spec=<path>` で渡した spec（epic.md など、同じ story のほかのファイルも）を書き換える修正と、Phase 3 での利用者の回答（`BDD_SPEC_FINDINGS` に残したものを含む）に反する修正は、ここでは入れない。その target だけを外し、残りの target は直して 5. へ進む。外した target は、Step 4 の提示でその旨を添える。全部の target が当たる回は、次の行の修正不能と同じに終える

@@ -245,7 +245,7 @@ DEV_WORKFLOW_BROWSER_CONNECT='<browser_connect の値>' bash "${CLAUDE_PLUGIN_RO
 ```
 
 - **いつ見るか**: verify / tune / snap で chrome-devtools を使う回に、最初の chrome-devtools のツール呼び出しの**前に** 1 回（`--dir` は省く）。ツール呼び出しが `The browser is already running for <dir>` で失敗した回も、`--dir '<エラーに出た dir>'`（文末の `.` は含めない。エラー文から取った dir はシングルクォートで囲み、中の `'` は `'\''` に置き換える）で同じ分岐を通る
-- **`<browser_connect の値>`**: command（`commands/ui-verify.md`）の本文の「接続方式」の行に置き換わって入っている userConfig の値を使う（userConfig の値は `.mcp.json` の env で MCP プロセスにだけ渡り、Bash の環境には無い）。その行が見当たらない回（SKILL.md だけを読んだ）は `DEV_WORKFLOW_BROWSER_CONNECT=''`（空）を渡す。このとき status は `.claude/dev-workflow.json` の `browser_connect` だけを読み、userConfig だけの設定を default として読む
+- **`<browser_connect の値>`**: command（`commands/ui-verify.md`）の本文の「接続方式」の行に置き換わって入っている userConfig の値を使う。空なら空のまま渡す（`default` と読み替えない）。その行が見当たらない回（SKILL.md だけを読んだ）は `DEV_WORKFLOW_BROWSER_CONNECT=''`（空）を渡す。このとき status は `.claude/dev-workflow.json` の `browser_connect` だけを読み、userConfig だけの設定を default として読む
 - **`--dir` を省いたときに見る dir**: default と `autoConnect` はプロファイルを見ずに `LOCK=none` を返す（`DIR_SOURCE=isolated` / `DIR_SOURCE=autoConnect`）。`userDataDir=<path>` はその path を見る。`userDataDir=<path>` の path は絶対パスで書く（相対・`~` は MCP の cwd を起点に解決されるので照合できず、`LOCK=unknown` になる）
 - **分岐はキー名つきで読む**（`LOCK=unknown` と `HOLDER_SESSION=unknown` は別のキー）:
 
