@@ -5,11 +5,17 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.36.3] - 2027-01-02
+## [2.36.4] - 2027-01-02
 
 ### Changed
 
 - `references/review-loop.md` と Phase 6 / 6.9 / 7 が参照する code-review の説明が変わったので、中身を確かめて参照を更新した。見直していない修正の確認で push が止まった後に見直す回は、未追跡のファイルを先に `git add` する（GitHub issue #868）
+
+## [2.36.3] - 2027-01-02
+
+### Fixed
+
+- レビューの指摘を自動で直すとき、修正案に「未確認」と書かれた規約の文書を読まずに当てていた。当てる前に該当箇所を読み、読めなければ未確認のまま直したことを報告に出す（GitHub issue #869）
 
 ## [2.36.2] - 2027-01-01
 
