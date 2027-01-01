@@ -95,6 +95,10 @@ validate_ssot.py がカバーする項目（SSoT 同期、schema、_requirements
     comment-polish 連結（COMMENT-POLISH マーカーの数）は, Read 先の phase ファイル（`split_skill_files`）も
     SKILL.md の一部として見る
 
+  - review-misses: レビューの見逃しの台帳（.claude-plugin/review-misses.json）の行が指す決まりとテストが
+    残っているか. 見逃しを受けて足した手順が, レビューの中核を替えたときに係のファイルごと消え, 同じ型の
+    見逃しがまた起きた（#292 → #774）. 行の書き方は `check_review_misses` にある（GitHub issue #872）.
+
   - hype-words: 文書（md）の地の文に煽りの語（HYPE_WORDS）が無いか. 語を例として挙げる書き方
     （「」『』・行内コード・フェンスの中）は数えない. 対象は `_hype_word_docs` にある. README や docs だけの
     変更では Stop hook の検査が走らないので, 止めるのは pre-commit と CI（GitHub issue #730.
@@ -739,6 +743,126 @@ def check_hype_words(errors: list[str]) -> None:
                         f"[hype-words] 煽りの語「{word}」が地の文にある（消すか、何がどれだけかを書く。"
                         f"語を例に挙げるなら「」か行内コードに入れる）: {path.relative_to(ROOT)}:{i + 1}"
                     )
+
+
+REVIEW_MISSES = Path(".claude-plugin/review-misses.json")
+REVIEW_MISS_KEYS = {"issue", "miss", "category", "rule", "test"}
+REVIEW_MISS_TESTS = Path(".claude-plugin/scripts/tests")
+#: 区分の正本（CATEGORIES）.
+REVIEW_MISS_VOCAB = Path("code-review/scripts/lib/review_miss.py")
+
+
+def _top_level_nodes(path: Path) -> list[ast.stmt]:
+    """python ファイルの最上位の文. ファイルが無いか構文が壊れていれば空."""
+    try:
+        return ast.parse(read_text(path)).body
+    except (OSError, SyntaxError):
+        return []
+
+
+def _review_miss_categories() -> set[str]:
+    """`review_miss.py` の CATEGORIES のキー. 読めなければ空."""
+    for node in _top_level_nodes(ROOT / REVIEW_MISS_VOCAB):
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
+                and any(isinstance(t, ast.Name) and t.id == "CATEGORIES" for t in node.targets)):
+            return {k.value for k in node.value.keys if isinstance(k, ast.Constant)}
+    return set()
+
+
+def _never_confirms(node: ast.AST) -> bool:
+    """テストのクラスかメソッドが, 無条件に飛ばされるか, 失敗しても通る（expectedFailure）か.
+
+    skipIf / skipUnless は, 条件が定数のときだけ True. ほかの条件なら走る環境がある.
+    """
+    for d in node.decorator_list:
+        name = ast.unparse(d.func if isinstance(d, ast.Call) else d).removeprefix("unittest.")
+        cond = d.args[0] if isinstance(d, ast.Call) and d.args else None
+        if (name in ("skip", "expectedFailure")
+                or isinstance(cond, ast.Constant) and (name, bool(cond.value)) in (("skipIf", True), ("skipUnless", False))):
+            return True
+    first = node.body[1:] if ast.get_docstring(node) is not None else node.body
+    return bool(first) and ast.unparse(first[0]).startswith(("self.skipTest(", "raise unittest.SkipTest", "raise SkipTest"))
+
+
+def _last_binding(body: list[ast.stmt], name: str) -> ast.AST | None:
+    """`body` の直下で `name` を最後に定義・代入した文. 先の定義は上書きされて, unittest に拾われない."""
+    found = None
+    for node in body:
+        targets = node.targets if isinstance(node, ast.Assign) else []
+        if getattr(node, "name", None) == name or any(isinstance(t, ast.Name) and t.id == name for t in targets):
+            found = node
+    return found
+
+
+def _review_miss_test_exists(ref: str) -> bool:
+    """`<ファイル名>::<クラス>.<メソッド>` のテストが, 基底クラスのあるクラスの本体に定義されていて, 失敗を知らせられるか."""
+    m = re.fullmatch(r"(test_\w+\.py)::(\w+)\.(test_\w+)", ref)
+    if m is None:
+        return False
+    cls = _last_binding(_top_level_nodes(ROOT / REVIEW_MISS_TESTS / m.group(1)), m.group(2))
+    if not isinstance(cls, ast.ClassDef) or not cls.bases or _never_confirms(cls):
+        return False
+    fn = _last_binding(cls.body, m.group(3))
+    return isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and not _never_confirms(fn)
+
+
+def check_review_misses(errors: list[str]) -> None:
+    """見逃しの台帳の行が指す決まりとテストが残っているか（GitHub issue #872）.
+
+    行を足すのは, レビューの見逃しを受けて, レビューの手順・係・検査を直したとき. 見つかった不具合だけを
+    直した回と, 決まりはあってもその種類の見逃しを探す係に届かない回は, 受け持つものが無いので足さない.
+    1 つの issue に見逃しが 2 つあれば 2 行にする.
+
+      issue     直した GitHub issue の番号
+      miss      何を見逃したか. 公開の repo に載るので, 業務の名前・コード・指摘の写しを書かない
+      category  原因の区分（`review_miss.py` の CATEGORIES のキー）
+      rule      受け持つ決まり. `file` は repo のルートからのパス, `text` はその中にちょうど 1 回出る文
+                （2 回出ると, 片方を消しても気づけない）で, 見出しではなく役割を述べた所を選ぶ
+                （見出しだけだと, 手順の本文を消しても気づけない）
+      test      再発を確かめるテスト（`<ファイル名>::<クラス>.<メソッド>`）. 無ければ null（決まりの文だけを見る）
+
+    決まりを言い換えた・移したときは, 役割が残っていることを確かめて行を書き直す. 決まりをやめるときは,
+    やめる理由を PR に書いて行を消す.
+    """
+    try:
+        rows = json.loads(read_text(ROOT / REVIEW_MISSES))["misses"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        errors.append(f"[review-misses] 台帳を読めない（{type(e).__name__}）: {REVIEW_MISSES}")
+        return
+    if not isinstance(rows, list) or not rows:
+        errors.append(f"[review-misses] 台帳に行が無い: {REVIEW_MISSES}")
+        return
+    categories = _review_miss_categories()
+    if not categories:
+        errors.append(f"[review-misses] 区分の一覧 CATEGORIES を読めない: {REVIEW_MISS_VOCAB}")
+    for n, row in enumerate(rows, 1):
+        where = f"{REVIEW_MISSES} の {n} 件目"
+        rule = row.get("rule") if isinstance(row, dict) else None
+        if (not isinstance(rule, dict) or set(row) != REVIEW_MISS_KEYS or set(rule) != {"file", "text"}
+                or type(row["issue"]) is not int
+                or not all(isinstance(s, str) and s.strip() for s in (row["miss"], row["category"], *rule.values()))
+                or not (row["test"] is None or isinstance(row["test"], str))
+                or Path(rule["file"]).is_absolute() or ".." in Path(rule["file"]).parts):
+            errors.append(f"[review-misses] 行の形が違う（書き方は check_review_misses の docstring）: {where}")
+            continue
+        where += f"（#{row['issue']} {row['miss']}）"
+        if categories and row["category"] not in categories:
+            errors.append(f"[review-misses] 区分 `{row['category']}` が CATEGORIES に無い: {where}")
+        path = ROOT / rule["file"]
+        # HTML コメントで囲んだ決まりは, 係への指示として働かない
+        count = re.sub(r"<!--.*?-->", "", read_text(path), flags=re.S).count(rule["text"]) if path.is_file() else 0
+        if count != 1:
+            found = "ファイルが無い" if not path.is_file() else f"HTML コメントの外に {count} 回出る"
+            errors.append(
+                f"[review-misses] 見逃しを受け持つ決まりの文が 1 つに決まらない（{found}）: {rule['file']} の"
+                f"「{rule['text']}」. 消したのなら決まりを戻す. 言い換え・移動なら役割が残っているかを確かめて"
+                f"台帳の行を直す: {where}"
+            )
+        if row["test"] is not None and not _review_miss_test_exists(row["test"]):
+            errors.append(
+                f"[review-misses] 再発を確かめるテストが無いか, 失敗を知らせない形になっている（常に飛ばす・expectedFailure・後ろで上書き）: {row['test']}. 消した・飛ばしたのなら戻す. "
+                f"改名・移動なら台帳の行を直す: {where}"
+            )
 
 
 def check_ssot_pins(errors: list[str], update: bool = False) -> int:
@@ -2945,6 +3069,7 @@ def main() -> int:
     check_duplicate_test_bodies(errors)
     check_ssot_pins(errors)
     check_hype_words(errors)
+    check_review_misses(errors)
     check_event_bus_sync(errors)
     check_shell_repo_local(errors)
     check_context_budget(warnings)

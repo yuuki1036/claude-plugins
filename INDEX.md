@@ -175,6 +175,7 @@ PJ の決定（living spec: repo の `.claude/living-specs/<slug>.md`。旧 livi
 | 文書の所在検出（正本） | `.claude-plugin/lib/doc_locate.py` | code-review / issue-workflow の `scripts/lib/` へ byte-identical 複製（spec-compliance の照合元と doc-sync が使う） |
 | 読み順ガイドの表示設定の読み取り（正本） | `.claude-plugin/lib/guide-display.py` | dev-workflow / feature-dev / issue-workflow の `scripts/` へ byte-identical 複製（読み合わせでガイドを表示するかを決める） |
 | 文書整合の検出規則（正本） | `.claude-plugin/lib/doc-sync-rule.md` | DOC-SYNC 区間を code-review の spec-compliance / issue-workflow の doc-sync に複製（dedent 比較で同期検証） |
+| レビューの見逃しの台帳 | `.claude-plugin/review-misses.json` | 見逃しを受けて足した決まりとテスト。消えると `validate_plugin_quality.py` が止める |
 | JSON Schema | `.claude-plugin/schema/` | plugin.json / marketplace.json / hooks.json |
 | SSoT 検証 | `.claude-plugin/scripts/validate-ssot.sh`, `validate_ssot.py` | バージョン・description・_requirements 同期 |
 | 機械層（検査の並びの正本） | `.claude-plugin/scripts/machine-layer.sh` | exit 0 緑 / 1 検出 / 2 判定不能。Stop hook と self-review 前段が呼ぶ |
