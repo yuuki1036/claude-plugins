@@ -71,15 +71,28 @@ Step 7 の修正は再レビューを通らない。回し直すたびに新し�
   - 決めた結果と理由を 1 行で伝える。見直さない回・見直しが失敗した回と、上限に達した回（見直しでさらに直した行を含む）は、レビューを通していないファイルと行数を、PR を作る前の報告に残す
   - この基準にした理由は `design-notes/orchestration-rationale.md` にある（レビュー中は読まない）
 - `--embed` の回は Step 7 を通らないので記録しない。feature-dev は Phase 6.9 で回数を数える
-- **push の前に 1 回止める（2026-12-09 決定 / GitHub issue #637）**: 回し直さないまま push して、直した行に入った退行が外のレビューで見つかった実例がある。`after-fix` は記録に `next=` を残す。次の self-review の Step 1 は `prior-fixes.sh review-started [--since <tree>] [--staged]` を呼び、見直しが始まったら `reviewed=1` を書く（`--since` が記録の tree と同じ回と、`--since` も `--staged` も無い全体の回し直し。`--staged` の回と別の tree を渡した回は書かない）。PreToolUse の hook（`hooks/scripts/unreviewed-fix-guard.sh`）は `git push` の前に `prior-fixes.sh push-check` を呼ぶ。`next=rerun` で見直しが始まっておらず、記録の後に作業ツリーが変わっていれば `push_check=block` を出し、hook が push を止める。止めたときの tree を `blocked=` に書くので、同じ作業ツリーのまま push をもう一度実行すれば通る（見直さないと決めた回の逃げ道）
-  - 止めないのは: 記録が無い / `next=none`・`stop` / `next=` が無い（旧版の after-fix の記録）/ 見直し済み / 作業ツリーが記録から変わっていない / tree を作れない・記録を書けない（判定できない回は通す）/ 別のブランチに残した記録（下の項）。hook は `--dry-run` と、ブランチを消すだけの push（`--delete`）も止めない。文字列や heredoc でシェルに渡した push、二重引用符の中やバッククォートで実行する push、push 先が変数やコマンド置換で決まる push も止めない（README の既知の限界 / #647）
-  - **取り込んだ main の変更は数えない（GitHub issue #804）**: `before-fix` は記録に、その時のブランチ（`branch=`）と HEAD（`head=`。main のマージをコミットする前なら、取り込み中の main）も残す。`push-check` は、記録の tree に、その後取り込んだ main を `git merge-tree` で合わせる。比べるのは、できた tree と今の作業ツリー。merge でも rebase でも同じ。衝突を直した行は数え、そのファイルでは衝突の目印と、捨てた側の行の分だけ行数が多めに出る。main はリモートの既定ブランチ（`origin/HEAD`、無ければ `origin/main`・`origin/master`）を指す。手元の main にだけあるコミットやほかのブランチから入った変更は数える
+- **push の前に 1 回止める（2026-12-09 決定 / GitHub issue #637）**: 回し直さないまま push して、直した行に入った退行が外のレビューで見つかった実例がある。`after-fix` は記録に `next=` を残す。次の self-review の Step 1 は `prior-fixes.sh review-started [--since <tree>] [--staged]` を呼び、見直しが始まったら `reviewed=1` を書く。書くのは、`--since` が記録の tree と同じ回と、`--since` も `--staged` も無い全体の回し直し。`--staged` の回・別の tree を渡した回・上限で止まる回（6 節）・修正が差分に入っていない回（下の項）は書かない。PreToolUse の hook（`hooks/scripts/unreviewed-fix-guard.sh`）は `git push` の前に `prior-fixes.sh push-check` を呼ぶ。`next=rerun` で見直しが始まっておらず、記録の後に作業ツリーが変わっていれば `push_check=block` を出し、hook が push を止める。止めたときの tree を `blocked=` に書くので、同じ作業ツリーのまま push をもう一度実行すれば通る（見直さないと決めた回の逃げ道）
+  - 止めないのは: 記録が無い / `next=none`・`stop` / `next=` が無い（旧版の after-fix の記録）/ 見直し済み / 作業ツリーが記録から変わっていない / tree を作れない・記録を書けない（判定できない回は通す）/ 今のブランチが修正を持っていない記録（下の項）。hook は `--dry-run` と、ブランチを消すだけの push（`--delete`）も止めない。文字列や heredoc でシェルに渡した push、二重引用符の中やバッククォートで実行する push、push 先が変数やコマンド置換で決まる push も止めない（README の既知の限界 / #647）
+  - **見直しに数えるのは、その回の差分に修正が入っていた回だけ（GitHub issue #868）**: 次のどれかに当たる回は `reviewed=1` を書かない。当たるかを決められない回も書かない（下の例外を除く）
+    - 今のブランチが修正を持っていない（見方は下の「修正を持っているか」の項）
+    - 差分が空だった
+    - 修正したファイルに未追跡のものがある。self-review は未追跡のファイルを見ないので、`git add` してから見直す
+    - 修正したファイルが元の中身に戻っていて、記録の後に変わった未追跡のファイルがある。修正をそこへ移したのかは見分けない。未追跡の変更が無ければ、取り消しただけの修正は見直しに数える
+    - 差分の起点がもう修正を含んでいる（元のブランチから切った新しいブランチで、元のブランチを base にした回）
+    - 記録と違うブランチ（detached HEAD を含む）で、直した行が残っていない（修正の前のコミットから枝分かれしたブランチなど）。直した行を一部でも書き換えた回と、元からある行を戻しただけ・自分で足した行を消しただけの修正も、持っているかを見分けられないので書かない。リモートの既定ブランチが無いなど、main の分を決められない回も同じ
+    - 例外: 差分のファイルを作れずに失敗した回は、今のブランチに修正が無いと決まった回を除いて印を付ける（持っているかを決められない回も付く。レビューの側が「未検査」と報告する）
+    - 例外: 記録の tree が git に残っていない回も印を付ける（中身を比べられず、`push-check` もその記録では止めない。見直しは diff 全体で行う）
+  - **取り込んだ main の変更は数えない（GitHub issue #804）**: `before-fix` は記録に、その時のブランチ（`branch=`）と HEAD（`head=`。main のマージをコミットする前なら、取り込み中の main）も残す。`push-check` は、記録の tree に、その後取り込んだ main を `git merge-tree` で合わせる。比べるのは、できた tree と今の作業ツリー。merge でも rebase でも同じ。衝突を直した行は数え、そのファイルでは衝突の目印と、捨てた側の行の分だけ行数が多めに出る。main はリモートの既定ブランチ（`origin/HEAD`、無ければ `origin/main`・`origin/master`）を指す。手元の main にだけあるコミットと、ほかのブランチから入った変更は数える。`--since` の回の delta も同じ計算で main の分を外す（`scripts/lib/merged-main.sh`。衝突したファイルだけは main の分も入る。main が名前を変えたファイルで衝突した回、ファイルとディレクトリが同じ名前でぶつかった回、この記録の tree 以外を渡した回は外さない / GitHub issue #868）
   - 止めたときの HEAD も `blocked_head=` に残す。止めた後に main を衝突なしで取り込んだだけなら、もう一度は止めない。自分の変更を足した回と、衝突を直した回は止める
   - main の分を見分けられない回は、main を合わせずに比べる。main の変更も数に入るが、修正は見逃さない。当たるのは、`head=` の無い旧版の記録・リモートの既定ブランチが無い・分岐点が 1 つに決まらない・古い main の上へ作り直したブランチ・`git merge-tree --write-tree` の無い古い git
-  - 記録と違うブランチにいる回は、修正を持ち越したかを見る。持ち越していなければ、その記録を使わない（`reason=other-branch`）。持ち越したとみなすのは次のどちらか
-    - 記録したブランチの、main にまだ無いコミットを引き継いでいる（修正を持ったままブランチを切った・改名した）
+  - **修正を持っているか**: 今のブランチの変更に修正が残っていなければ、その記録を使わない（`reason=other-branch`）。記録した時の、main にまだ無いコミットを引き継いでいれば、ブランチの名前によらず持っているとみなす（修正を持ったままブランチを切った・改名した・squash merge の後に同じブランチで続けた）。引き継いでいない回は、名前が同じかで見方を分ける
+  - 記録と違う名前のブランチでは、次に当たる回だけ、修正を持ち越したとみなす
     - 直した行が、今のブランチと main の差に残っている（cherry-pick・rebase して改名・コミットしていない修正の持ち越し）。`after-fix` が残す `fixed=`（直した後の tree）を使い、`scripts/lib/fix_carried.py` が修正したファイルの行を比べる。main にマージ済みの修正は差に残らない
-  - 持ち越したかを決められない回は、記録を使って止める側に残す。リモートの既定ブランチが無い・分岐点が 1 つに決まらない・`fixed=` の無い旧版の記録・手がかりになる行が無い修正（main の行を戻しただけなど）が当たる
+  - 記録と同じ名前のブランチ（detached HEAD どうしも同じ）では、次の 2 つのどちらかに当たる回だけ、修正が残っていないとみなす（マージの後に同じ名前で作り直したブランチなど / GitHub issue #868）。直した行を書き換えて持っている回は止める
+    - 修正がすべて main に入っている
+    - 記録した時の HEAD を引き継いでおらず、修正したファイルが main と同じで、足した行がほかのファイルにも無い
+  - 持ち越したかを決められない回は、記録を使って止める側に残す。リモートの既定ブランチが無い・分岐点が 1 つに決まらない・`fixed=` の無い旧版の記録・手がかりになる行が無い修正（main の行を戻しただけ・自分で足したファイルを消しただけなど）が当たる。この形の修正は、マージの後に同じ名前で作り直したブランチでも 1 回止まる
+  - 記録は作業ツリーに 1 つなので、別のブランチで self-review が Step 7 まで進むと、元のブランチの記録は上書きされ、元の修正の push は止まらない。ブランチごとに分けるまでは、元のブランチの push の前に自分で見直す
   - 既知の限界: コミットを引き継がない持ち越しで、直した行をすべて書き換えるか別のファイルへ移すと、持ち越したと分からずに通す。修正の前のコミットから枝分かれしたブランチは、修正が無くても止める。比べるのは今いるブランチなので、`git push origin <別のブランチ>` でほかのブランチを push する回は見分けない
   - `before-fix` は記録を消して `tree=` / `reruns=` / `branch=` / `head=` だけを書き直す。そのため、`next=` / `reviewed=` / `blocked=` / `blocked_head=` / `fixed=` は次の修正のたびに消える（下の項の `changed_files=` / `changed_lines=` / `max_reruns=` / `reported=` も同じ）
 - **回し直しの回数を計測に載せる（2026-12-10 決定 / GitHub issue #643）**: `after-fix` は `next=` と一緒に `changed_files=` / `changed_lines=` / `max_reruns=` を記録に残す。publish（self-review の Step 6.4）は `prior-fixes.sh rerun-state [--since <tree>]` を呼び、review:completed の payload の `rerun` に載せる。出力は、この回の `reruns=`（`before-fix` と同じ式）・`max_reruns=`・`at_cap=` と、記録に `next=` があればその Step 7 の結果（`prev_next=` / `prev_reruns=` / `prev_max_reruns=` / `prev_changed_files=` / `prev_changed_lines=` / `prev_rereviewed=`）。`--since` の tree は triage-signals.sh が size ファイルに書いた `since_tree=` を使う。publish が成功したら `rerun-state --mark` で記録に `reported=1` を付け、同じ Step 7 の結果を次の publish に二重に載せない。`--embed` で呼ばれた回（transcript の申告。`lib/invocation.py` の `embed`）は Step 7 を通らないので rerun-state を呼ばず、印も付けない。前の Step 7 の結果は、次の `--embed` でない回に載る。publish はその回の Step 7 より前に走るので、その回の Step 7 の結果は次の self-review の payload に載る（payload の契約と読み方は `orchestration-measurement.md` の `## 16` の `rerun`）
@@ -88,9 +101,9 @@ Step 7 の修正は再レビューを通らない。回し直すたびに新し�
 
 `next=stop` は修正の後に出るので、会話の圧縮などで忘れると、上限に達した後にもう 1 回始まる。Step 1 の最初の `prior-fixes.sh review-started --check` が、始める前に記録を見て知らせる（確かめるだけで、印は付けない）。
 
-- **止める回**: 記録が `next=stop` で、`--since` が記録の tree と同じ回（`--staged` の回と、別のブランチに残した記録で修正を持ち越していない回を除く。持ち越しの見方は 5 節の `push-check` と同じ）。`review_started=limit` と、`prev_next=stop` / `reruns=`（済んだ回し直しの回数）/ `max_reruns=`、`rereviewed=`（上限の後に見直しが始まっていれば 1）、記録の後に変わった行（`changed_files=` / `changed_lines=` と `<追加>\t<削除>\t<path>` の行）を出す。変わった行の形は `after-fix` と同じで、取り込んだ main の分は除く（main の分を決められない回は含む）。`reviewed=1` は `--check` の有無によらず書かない（5 節の「`--since` が記録の tree と同じ回」の例外）。Step 1 は `RERUN_LIMIT:` を出して計測も diff の収集も始めない
+- **止める回**: 記録が `next=stop` で、`--since` が記録の tree と同じ回（`--staged` の回と、今のブランチが修正を持っていない回を除く。見方は 5 節の「修正を持っているか」と同じ）。`review_started=limit` と、`prev_next=stop` / `reruns=`（済んだ回し直しの回数）/ `max_reruns=`、`rereviewed=`（上限の後に見直しが始まっていれば 1）、記録の後に変わった行（`changed_files=` / `changed_lines=` と `<追加>\t<削除>\t<path>` の行）を出す。変わった行の形は `after-fix` と同じで、取り込んだ main の分は除く（main の分を決められない回は含む）。`reviewed=1` は `--check` の有無によらず書かない（5 節の「`--since` が記録の tree と同じ回」の例外）。Step 1 は `RERUN_LIMIT:` を出して計測も diff の収集も始めない
 - **止めない回**: 次のどちらか
-  - 知らせも出さない: 記録が無い・読めない・`next=` が `stop` でない・`--since` が別の tree・上の「除く」のうち別のブランチの記録
+  - 知らせも出さない: 記録が無い・読めない・`next=` が `stop` でない・`--since` が別の tree・上の「除く」のうち今のブランチが修正を持っていない回（`--since` の無い回と `--staged` の回も同じ）
   - `prev_next=stop` と回数の行で知らせる: 記録の tree が git に無い（変わった行を示せず、レビューも diff 全体に倒れる）・`--since` の無い回（全体の見直し）・`--staged` の回（index だけのレビュー）。後の 2 つは、同じブランチの記録で、上限の後に見直しが始まっていない回だけ
 - **`--over-limit` を付けた回は止めない**（`prev_next=stop` は出る）。付けるのは次の 2 つだけ
   - 利用者がこの会話で回し直しを指示した回（`--since` を自分で打った回を含む）

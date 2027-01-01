@@ -1,11 +1,11 @@
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @16680196 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @86bb8da0 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 4. の変異テストの分岐（回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（聞かずに回すことは Phase 7 自身の決定 / GitHub issue #444）。正本が変わったら Phase 7 の 4. を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 2 回目の self-review を回すかの分岐（`次の一手:` が `決定的な検証` の回・`不明（…）` の扱い）は code-review の review-guide-format.md「回し直すかの判断」を要約したもの。正本が変わったら Phase 7 のその分岐を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @7e7b0314 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Phase 7 のその項を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
 <!-- 正本依存（SSoT pin）。ui-verify の結果の報告（`UI_VERIFY_RESULT` / `UI_VERIFY_REASON` / `UI_VERIFY_UNCOVERED` の値ごとに残すもの）は dev-workflow の ui-verify の verify.md の (f) を要約したもの。正本が変わったら Phase 7 の報告を確認して pin を打ち直す -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。読み合わせの段落（進み方・締めの聞き方）は次の 2 節の要約。変わったらその段落を確認して pin を打ち直す -->
@@ -69,7 +69,7 @@
 
    - 2 回目の self-review の後は、読み合わせも self-review も繰り返さない。最後に次の一手（コミット → PR）を 1 行添える
    - **push を code-review の hook（`[code-review]`）が止めた回**は、2 回目の self-review で直した修正をまだ見直していない。見直すかは利用者に聞かずに、直した中身で決める（利用者がこの会話で指示していればそれに従う / GitHub issue #824）。上の「繰り返さない」より優先する:
-     - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある（どちらか迷う修正を含む）→ 2 回目の self-review と同じ引数（`<BASE>` と、渡していれば `--spec`）に、hook が示した `--since=<tree>` を足して `code-review:self-review` を回す。修正が入ったら Phase 5.3 をもう一度回し、コミットしてから push する。見直しは 1 回まで。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。見直しが途中で止まった回と、組み込みのレビューが失敗した回は、修正が無くても見直したものとして数えず「未検査」とする
+     - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある（迷う修正を含む）→ 2 回目の self-review と同じ引数（`<BASE>` と、渡していれば `--spec`）に、hook が示した `--since=<tree>` を足して `code-review:self-review` を回す（未追跡の修正は先に `git add`）。修正が入ったら Phase 5.3 を回し、コミットして push する。見直しは 1 回まで。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。見直しが途中で止まった回と、組み込みのレビューが失敗した回は、修正が無くても見直しに数えず「未検査」とする
      - テスト・コメント・説明の文書・言い回し・等価な書き換えだけ → 見直さずに同じ push をもう一度実行する。前に見直さないと決めた後の変更が、main の取り込みと版の上げ直しだけのときも同じ（取り込みの衝突を直した行は、版と CHANGELOG のほかは中身で決める）
      - 決めた結果と理由を 1 行で伝え、レビューを通していないファイルと行数（見直しでさらに直した行・未検査の行を含む）を PR を作る前の報告に残す
    - **コミット・PR は dev-workflow の skill で行う**: 利用者が次の一手どおりに進めるよう返したら、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-enabled.sh" dev-workflow` が `1` なら、コミットは `Skill` tool で `dev-workflow:git-commit-helper`、PR は `dev-workflow:pr-creator` を起動する（command の `dev-workflow:commit` / `dev-workflow:pr` を経由せず、skill を直接呼ぶ）。`git commit` / `gh pr create` を直接打たない。`0` なら Conventional Commits 形式で論理単位に分けてコミットする。5. の従来のサマリの回も同じ

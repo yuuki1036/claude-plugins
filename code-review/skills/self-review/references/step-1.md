@@ -4,7 +4,9 @@
 <!-- SSOT: code-review/references/triage-guide.md#6.2 @61604c4b -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @499b6809 -->
 <!-- 正本依存（SSoT pin）。「回し直しの上限」と `OVER_ARG` を付ける条件は prior-fixes-guide.md の 6 節を要約したもの -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#6 @e51a2441 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#6 @8827b9df -->
+<!-- 正本依存（SSoT pin）。「見直しに数えられなかった回」と、delta に取り込んだ main の分が入らないことは、同じ guide の 5 節を要約したもの -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 のスクリプトは 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。
@@ -59,12 +61,15 @@ else
 
   # 前回の Step 7 の修正を見直す回が始まったことを記録する（GitHub issue #637）。記録が無ければ何もしない。
   # push の前の hook（unreviewed-fix-guard.sh）が、見直していない修正の push を 1 回止めるのに使う。
-  # 最後に置くのは、収集の途中でシェルごと止まった回を見直し済みにしないため
-  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} ${OVER_ARG:+"$OVER_ARG"} ${STAGED_ARG:+"$STAGED_ARG"} >/dev/null 2>&1
+  # 最後に置くのは、収集の途中でシェルごと止まった回を見直し済みにしないためと、集めた差分に
+  # その修正が入っているかを確かめるため（入っていなければ記録しない / GitHub issue #868）
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} ${OVER_ARG:+"$OVER_ARG"} ${STAGED_ARG:+"$STAGED_ARG"} 2>/dev/null | sed -n '/^review_started=/p'
 fi
 ```
 
 **回し直しの上限（`review_started=` の行 / GitHub issue #860）** → `RERUN_LIMIT:` か `prev_next=stop` が出た回だけ、Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 6 節に従う。`RERUN_LIMIT:` の回は、そこにある手順で締め、**Step 1.7 以降へ進まない**（レビュー役を起動しない）。`OVER_ARG` に `--over-limit` を入れるのは、`--embed` の回と、利用者の発話に回し直しの指示がある回（`--since` を自分で打った回を含む）だけにする。push を hook が止めた・直した行が気になる、といった自分の判断では付けない
+
+**見直しに数えられなかった回（最後の `review_started=` の行 / GitHub issue #868）** → `not-in-diff` か `empty-diff` で、前回の修正が未追跡のファイルにある（`git ls-files --others --exclude-standard` に出る）回は、レビュー役を起動する前に、今回の変更に当たるファイルだけを `git add -- <path>` して Step 1 をやり直す。未追跡のままではレビューに入らず、見直しにも数えられない。修正の途中でできたログや出力は `git add` しない（残っている間は数えられないので、不要なら消すかを利用者に聞く）。ほかの値は、そのまま進める
 
 **`## prior-fixes` が出たら（前回の指摘への修正 / GitHub issue #298）** → Read `${CLAUDE_PLUGIN_ROOT}/references/prior-fixes-guide.md` の 1 節。前回の対象のファイルは組み込みのレビューの範囲に入れ（Step 2。diff に入っていない直し残しは除き、メインが確かめる）、観点が `spec-compliance` の行は仕様整合の reviewer に、`comment-accuracy` の行はコメント整合の reviewer に、`claude-md-compliance` の行は規約整合の reviewer に `prior_fixes:` としてインラインで渡す（共通ブロックに入れない / #313）。`--prior-findings` の分もこの節に合流している（出なければ読まない）
 
@@ -104,7 +109,7 @@ return 仕様（**dual format**: 人間可読 markdown ＋ 機械可読 JSON、m
 
 **`--since=<tree>` / `--prior-findings=<path>`（再レビューの範囲を delta に絞る / GitHub issue #313）:**
 
-直前の修正の前（feature-dev の G-V ループ）やレビューした時点（Phase 6.9）の作業ツリーの tree を受け、その後に変えた分（delta）を主な対象にする。delta は Step 1 の triage-signals.sh が作る。対象のファイルは、diff 全体に入るファイルと、起点の tree から変わったファイル（base の状態へ戻したファイルを含む。いま未追跡のものは除く）。`--prior-findings` は前回の対象（`[{file, line, focus, title}]`。形の正本は prior-fixes-guide.md の 4 節）で、`## prior-fixes` に合流する。**付けるのは利用者か呼び出し元 skill の手順だけ**で、利用者が「self-review 回して」としか言っていない回にモデルが推して足さない（`--rereview` と同じ / #300）。例外は Step 7 の報告の「レビューを通していない修正」が出した `--since=<fix_base>` で、利用者がその修正を確かめる回し直しを指示した回と、push の前に Step 7 の基準で見直すと決めた回は、モデルが付けてよい（報告が回し方として示した値で、前回の構成から推したものではない / GitHub issue #446・#824）。
+直前の修正の前（feature-dev の G-V ループ）やレビューした時点（Phase 6.9）の作業ツリーの tree を受け、その後に変えた分（delta）を主な対象にする。delta は Step 1 の triage-signals.sh が作る。対象のファイルは、diff 全体に入るファイルと、起点の tree から変わったファイル（base の状態へ戻したファイルを含む。いま未追跡のものは除く）。Step 7 が記録した tree なら、その後に取り込んだ main だけの変更は入らない（GitHub issue #868）。`--prior-findings` は前回の対象（`[{file, line, focus, title}]`。形の正本は prior-fixes-guide.md の 4 節）で、`## prior-fixes` に合流する。**付けるのは利用者か呼び出し元 skill の手順だけ**で、利用者が「self-review 回して」としか言っていない回にモデルが推して足さない（`--rereview` と同じ / #300）。例外は Step 7 の報告の「レビューを通していない修正」が出した `--since=<fix_base>`。利用者がその修正を確かめる回し直しを指示した回と、push の前に Step 7 の基準で見直すと決めた回は、モデルが付けてよい（報告が回し方として示した値で、前回の構成から推したものではない / GitHub issue #446・#824）。
 
 - Step 1 の `## delta` が `scope_mode=delta` なら、delta のパスと前回の対象のファイル（diff に入っていない直し残しを除く）を組み込みのレビューの target に渡す（Step 2 の `builtin-target.sh`。両方とも 0 件なら組み込みを呼ばない）。仕様整合の reviewer には共通ブロックの `delta_file` で delta を主に読ませる
 - `scope_mode=full` と `fallback=` が出た回は、理由を Step 6 の **範囲** の行に書いて diff 全体で続ける（`pr` / `staged` / `bad-tree-id` / `tree-not-found` / `prior-findings-unreadable` / `delta-diff-failed`）

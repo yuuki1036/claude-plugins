@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。push の前に見直すかの基準は prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら「レビューを通していない修正を示す」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
 ### 7. 指摘の修正と報告
 
 **publish 済みかのガード（`--embed` / 指摘 0 件でも必ず実行する / GitHub issue #133）**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" publish-pending` で 6.4 の脱落を捕まえる。**下の skip 条件はこのガードには掛からない** — 本ステップの他の判定（embed / 指摘件数）より前に、レポート出力後 1 回だけ無条件で実行する。**警告が出たら他を中断して 6.4 を先に完了させる**（計測ファイルはまだ残っているので、この時点なら損失なく復旧できる。修正作業に入ってから気づいた回は `duration_min` が欠測に倒れる）。**embed 経路こそ落ちやすい**（publish の後に呼び出し元の作業が続くため）ので、ここを条件分岐の内側に入れない。
@@ -79,12 +79,12 @@ JSON
 
 ```
 レビューを通していない修正: <changed_files> ファイル・<changed_lines> 行（Step 7 で直した分）
-- <path>（+<追加> / -<削除>）{未追跡のファイルなら「（未追跡。回し直しても見ない）」を添える}
+- <path>（+<追加> / -<削除>）{未追跡のファイルなら「（未追跡。`git add` するまで、回し直しても見ない）」を添える}
 回し直し: <reruns> / <max_reruns> 回 — <次の行>
 ```
 
 - 次の行は `next=` で書き分ける。`rerun` → 「push の前に、直した中身で見直すかを決める（見直すなら `--since=<fix_base>`）」/ `stop` → 「上限に達したので回し直さない。上の行はレビューを通していない」。呼び出し元のフローがこの回の後に回し直さない回は、`next=` によらず「このフローではここで回し直さない。上の行はレビューを通していない」と書く（回し直しの案内を出さない。push の前の判断は下のとおり通す）
-- `untracked_files=` が 1 以上なら、その分は self-review の diff に入らない（未追跡のファイルを含まない）。どのファイルが未追跡かは `git ls-files --others --exclude-standard` で見て、上の行に印を付ける
+- `untracked_files=` が 1 以上なら、その分は self-review の diff に入らない。見直すなら、今回の変更に当たるファイルを先に `git add` する（しないと、回し直しても見直しに数えない）。どのファイルが未追跡かは `git ls-files --others --exclude-standard` で見て、上の行に印を付ける
 - `next=rerun` のまま回し直さずに push すると、code-review の hook が最初の push を 1 回止める（同じ作業ツリーでもう一度 push すれば通る / prior-fixes-guide.md の 5 節・GitHub issue #637）。止められたら、見直すかを利用者に聞かずに、直した中身で決める（利用者がこの会話で決めていればそれに従う / GitHub issue #824）:
   - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある → `--since=<fix_base>`（前の回で base を渡していれば同じ base も）で見直してから push する。呼び出し元のフローに手順があれば、self-review の引数と、見直した後の検証・コミットはそれに従う。見直しで直した行は、コミットしてから push する。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。どちらか迷う修正も見直す
   - テスト・コメント・説明の文書・言い回し・等価な書き換えだけ → 見直さずに、同じ push をもう一度実行する。前に見直さないと決めた後の変更が、main の取り込みと版の上げ直しだけのときも同じ（取り込みの衝突を直した行は、版と CHANGELOG のほかは中身で決める）
