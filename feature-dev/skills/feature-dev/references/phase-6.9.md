@@ -4,7 +4,7 @@
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
 <!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @16680196 -->
 <!-- 正本依存（SSoT pin）。Phase 6.9 の進み先の決め方は code-review の review-guide-format.md「回し直すかの判断」の `あり` の条件 3 を要約したもの（条件 1・2 は check / diff の出力で満たされる）。正本が変わったら Phase 6.9 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @675a4dde -->
+<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @7e7b0314 -->
 ## Phase 6.9: レビュー後の変更の確認
 
 **Goal**: Phase 6 の self-review の後に入った変更を、未レビューのまま締めない（GitHub issue #276）。G-V ループが再レビューするのは auto-fix の対象だけで、ユーザーの判断で入れた修正・Phase 6 Step 4 の一括修正（ループの対象外の指摘 / GitHub issue #658）・Phase 6.7 のコメント適用・別のセッションで決めたことの反映は通らない。仕様書のように節をまたいで同じ規則を参照する変更では、1 か所の修正が別の節との食い違いを作りやすい。

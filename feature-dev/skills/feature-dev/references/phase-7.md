@@ -3,17 +3,17 @@
 <!-- 正本依存（SSoT pin）。Phase 7 の 4. の変異テストの分岐（回し方・結果の 4 区分・前後の git status の突き合わせ）は code-review の review-guide-format.md「変異テストの提案」を要約したもの（聞かずに回すことは Phase 7 自身の決定 / GitHub issue #444）。正本が変わったら Phase 7 の 4. を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の 2 回目の self-review を回すかの分岐（`次の一手:` が `決定的な検証` の回・`不明（…）` の扱い）は code-review の review-guide-format.md「回し直すかの判断」を要約したもの。正本が変わったら Phase 7 のその分岐を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @675a4dde -->
+<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @7e7b0314 -->
 <!-- 正本依存（SSoT pin）。Phase 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Phase 7 のその項を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
 <!-- 正本依存（SSoT pin）。ui-verify の結果の報告（`UI_VERIFY_RESULT` / `UI_VERIFY_REASON` / `UI_VERIFY_UNCOVERED` の値ごとに残すもの）は dev-workflow の ui-verify の verify.md の (f) を要約したもの。正本が変わったら Phase 7 の報告を確認して pin を打ち直す -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。読み合わせの段落（進み方・締めの聞き方）は次の 2 節の要約。変わったらその段落を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#読み合わせの締め @957934f5 -->
-<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
+<!-- SSOT: code-review/references/review-guide-format.md#読み合わせの締め @182e8042 -->
+<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @bda3de4c -->
 ## Phase 7: Summary
 
-**Goal**: 人間が変更を自分で読み、コミットや PR に進めるかを判断できる状態で渡す（GitHub issue #290）。この時点で要るのは要約ではなく読み順なので、読み順と読み合わせ（精読を続けて解説し、見つけた修正をその場で入れる）は `code-review:review-guide` に任せる（読み合わせは必須。選べるのはガイドを表示するかだけ）。feature-dev からは review-guide が diff から知りえない申し送りだけを短く添える。読み合わせで入った修正は Phase 6 の self-review も Phase 6.9 の確認も通らないので、締めの判定で self-review にもう一度通してから終える。変更ファイルを列挙するだけの独自サマリは、どこから読むか・どこが難所かを伝えない。
+**Goal**: 人間が変更を自分で読み、コミットや PR に進めるかを判断できる状態で渡す（GitHub issue #290）。この時点で要るのは要約ではなく読み順なので、読み順と読み合わせ（全精読を確かめ、その場で直し、一部を解説する）は `code-review:review-guide` に任せる（読み合わせは必須。選べるのはガイドを表示するかだけ）。feature-dev からは review-guide が diff から知りえない申し送りだけを短く添える。読み合わせで入った修正は Phase 6 の self-review も Phase 6.9 の確認も通らないので、締めの判定で self-review にもう一度通してから終える。変更ファイルを列挙するだけの独自サマリは、どこから読むか・どこが難所かを伝えない。
 
 **Actions**:
 1. Mark all todos complete
@@ -41,11 +41,11 @@
    質問（`AskUserQuestion`）:
    - question: "読み順ガイドと精読の解説を表示する？（どちらでも読み合わせの工程は同じに通し、見つけた修正はその場で入れる）"
    - header: "ガイド表示"
-   - options: "表示する (Recommended)"（読み順の概要に続けて精読を解説し、判断を聞くときと最後だけ止まる。難点がなぜ難点になったかとレビュー観点の答えを添え、見つけた修正はその場で入れる。入った修正は最後に self-review へもう一度通す）/ "表示しない"（同じ工程を表示せずに通し、結果は締めで受け取る。入った修正は同じく self-review へもう一度通す）
+   - options: "表示する (Recommended)"（概要と精読の一部を出し、判断を聞くときと最後だけ止まる。難点がなぜ難点になったかとレビュー観点の答えを添え、見つけた修正はその場で入れる。入った修正は最後に self-review へもう一度通す）/ "表示しない"（同じ工程を表示せずに通し、結果は締めで受け取る。入った修正は同じく self-review へもう一度通す）
 
    どちらでも `Skill` tool で `code-review:review-guide` を `--base <BASE>` 付きで呼ぶ（読み合わせとして `--walkthrough` も付け、「表示しない」なら `--hide-guide` も付ける）。PR がまだ無い段階なので base モードで呼び、未コミットの変更まで読み順に入れる（PR モードは PR に push 済みのコミットしか見ない）。`<BASE>` は Phase 6 の self-review が冒頭で出した `base_branch=` の値を使う（同じ base から読ませる）。Phase 6 が走らなかった・値が分からないときは `--base` を付けずに `--walkthrough`（「表示しない」なら `--hide-guide` も）で呼ぶ（PR が無ければ review-guide が同じ順で base を決める）。**呼ぶ直前に** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" save` を実行する（4. で読み合わせの間に入った変更だけを数えるため。Phase 6 の記録を上書きするが、その確認は Phase 6.9 で済んでいる）。
 
-   **読み合わせは複数のターンに分かれうる**: review-guide は概要と精読の解説を続けて出し、判断を聞く精読と最後の問いでターンを終える（利用者が「1 件ずつ」と頼んだ回は 1 件ごと）。返信を受けて最後に締め（精読の外で気になるところ → `変異テスト:` / `self-review 以降の変更:` / `次の一手:` の行）を出す。`--hide-guide` の回は概要と解説を出さずに全精読を通し、締めから始まる（持ち越した確認と、精読の外の点を 1 問ずつ聞く）。進め方は review-guide に任せ、途中で次の一手やサマリを挟まない。4. 以降は締めが出てから進める
+   **読み合わせは複数のターンに分かれうる**: review-guide は全精読を確かめてから概要と解説を出し、判断を聞く精読と最後の問いでターンを終える（利用者が「1 件ずつ」と頼んだ回は 1 件ごと）。返信を受けて最後に締め（精読の外で気になるところ → `変異テスト:` / `self-review 以降の変更:` / `次の一手:` の行）を出す。`--hide-guide` の回は概要と解説を出さずに全精読を通し、締めから始まる（持ち越した確認と、精読の外の点を 1 問ずつ聞く）。進め方は review-guide に任せ、途中で次の一手やサマリを挟まない。4. 以降は締めが出てから進める
 4. **読み合わせで入った修正を self-review に通す**（3. で読み合わせた回）: review-guide は判断の材料を出すだけで self-review を起動しないので、回すのは feature-dev。まず `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-snapshot.sh" check` で 3. の直前に `save` した時点との差を取る。`changed_files` が 1 以上なら下の `あり`、0 なら `なし` として扱う（読み合わせの間に入った変更だけを数える。Phase 6.7 のコメント適用と、Phase 6.9 で self-review を回さなかった変更は数えない — そちらは 6.9 で決めた）。`snapshot=missing` / `unavailable` のときだけ、締めの `self-review 以降の変更:` の行で分岐する（6.7 / 6.9 の変更も `あり` に入る）:
    - `あり` → 締めの `次の一手:` が `決定的な検証` で始まるなら、self-review は回さずに Phase 5.3（静的オラクル）を同じ手順でもう一度回し、緑なら `次の一手:` の理由を 1 行添えて次の一手へ進む（緑以外なら Phase 5.3 Step 3 の扱い。review-guide が、読み合わせの変更は挙動を変えず解説で確かめ済みと判断した回 / GitHub issue #304）。それ以外（`self-review をもう一度` / 行が無い）なら `Skill` tool で `code-review:self-review` を呼ぶ。**引数は base だけ**（3. と同じ `<BASE>`。分からなければ引数なし）。例外は Phase 6 で `--spec=<BDD_SPEC_PATH>` を渡した回で、それも渡す（渡さないと spec-compliance reviewer が BDD spec を読まない）。Phase 6 Step 2 と違い `--embed` を付けない — 読み合わせの後は feature-dev が findings を集約しないので、self-review の Step 7（指摘の修正と、直した指摘の prior-fixes への記録）をそのまま通す。ただし Phase 3 の回答に反する指摘と渡された spec の書き換えは、phase-6.md Step 4 の 6. の「直さないもの」と同じに扱う（push の前の見直しも同じ）。`--focus` / `--rereview` / `--since` / `--prior-findings` も付けない（前回の指摘が直ったかを確かめる回ではなく、読み合わせで入った修正を含めて diff 全体を見直す回 / GitHub issue #300）。2 回目の self-review の「⚠️ 欠損観点」に `builtin-review` がある回（組み込みのレビューが起動し直しても失敗。総合判定は Needs work）は、次の一手に「2 回目の self-review は組み込みのレビューが失敗（未検査）」と添える。Step 6 の定型レポートと 6.4 の publish は Phase 6 Step 2 と同じく省かない・1 行に畳まない（GitHub issue #232 / #250）
    - `なし` → 回さずに次の一手へ

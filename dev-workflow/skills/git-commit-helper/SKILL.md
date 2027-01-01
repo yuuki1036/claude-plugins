@@ -14,10 +14,10 @@ allowed-tools:
 ---
 
 <!-- 正本依存（SSoT pin）。1.5 の締めの分岐（`次の一手:` の値・`変異テスト: 提案する` の扱い）は code-review の review-guide-format.md「回し直すかの判断」「変異テストの提案」を要約したもの（プラグイン間依存禁止のため要約で持つ）。正本が変わったら 1.5 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @675a4dde -->
+<!-- SSOT: code-review/references/review-guide-format.md#回し直すかの判断 @7e7b0314 -->
 <!-- SSOT: code-review/references/review-guide-format.md#変異テストの提案 @89619304 -->
 <!-- 正本依存（SSoT pin）。1.5 の選択肢の説明（読み合わせの進み方）は code-review の review-guide-format.md「精読の解説」を要約したもの -->
-<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @77425479 -->
+<!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @bda3de4c -->
 
 # Git Commit Helper
 
@@ -60,7 +60,7 @@ issue-workflow の軽量フローと feature-dev は、コミットの前に sel
 それ以外は `AskUserQuestion` で 1 問だけ聞く:
 - question: "コミットの前に self-review と読み合わせ（review-guide）を通しますか？"
 - header: "コミット前"
-- options: "self-review → 読み合わせ (Recommended)"（self-review で指摘を直した後、精読を続けて読み合わせ、直せるものを直す。止まるのは判断を聞くときと最後だけ）/ "self-review だけ"（読み合わせは省く）/ "このままコミット"
+- options: "self-review → 読み合わせ (Recommended)"（self-review で指摘を直した後、精読をすべて確かめて直せるものを直し、一部を解説する。止まるのは判断を聞くときと最後だけ）/ "self-review だけ"（読み合わせは省く）/ "このままコミット"
 
 無操作の自動続行（`askUserQuestionTimeout`）の回答は選ばれたものとみなさない。通常のメッセージで同じ 3 つを並べて聞き直し、ターンを終える。
 
