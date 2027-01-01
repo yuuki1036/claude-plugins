@@ -2,6 +2,27 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.59.0] - 2027-01-01
+
+### Added
+
+- 読み順ガイドを表示するか（`show_guide`）と PR を draft で作るか（`pr_draft_default`）の既定値を、マシンごとの設定ファイル `~/.config/yuuki1036-claude-plugins/defaults.json` で変えられるようにした。リポジトリの設定があれば、そちらを優先する。このファイルが無ければ、どの設定に従うかはこれまでと同じ（GitHub issue #853）
+
+### Changed
+
+- `--draft` の無い PR の作成を hook が止めたときに、従った、または読めなかった設定ファイルのパスを示すようにした。読み順ガイドの表示と PR の種別も、従ったファイルのパスを示す（GitHub issue #853）
+- PR 本文の確認を会話での指示で省いた回も、`[pr-ready]` の hook が止めたら、設定で省いた回と同じ扱いにした。会話で ready を指示していなければ draft で作る。その回のレポートには、PR の種別と、どれで決まったかを書く（GitHub issue #853）
+- `[pr-ready]` の hook が止めたのがマシンの設定で、リポジトリの規約が ready を指定していれば、ready のまま作るようにした（GitHub issue #853）
+
+### Fixed
+
+- submodule の worktree で、submodule のチェックアウトにある `pr_draft_default` を読めなかったのを直した（GitHub issue #853）
+- `pr_draft_default` の設定ファイルが UTF-16 で保存されている回と、途中のディレクトリに入る権限が無い回を、設定なしとみなしていたのを直した。読めないこととして伝える（GitHub issue #853）
+- BOM 付きの UTF-8 で保存した設定ファイルの `show_guide` を読めるようにした（GitHub issue #853）
+- 環境変数 `GIT_DIR` がある環境で、worktree からメインのチェックアウトの `show_guide` を読めなかったのを直した（GitHub issue #853）
+- 環境変数 `GIT_DIR` がある環境で、サブディレクトリから読むと、作業ツリーの `show_guide` と `pr_draft_default` を読めなかったのを直した（GitHub issue #853）
+- `pr_draft_default` の設定ファイルに JSON が 2 つ続けて書かれている回を、読めないこととして伝えるようにした（GitHub issue #853）
+
 ## [1.58.0] - 2026-12-31
 
 ### Added
