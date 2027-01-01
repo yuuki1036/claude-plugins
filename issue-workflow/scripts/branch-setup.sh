@@ -13,14 +13,18 @@
 #       main_root=<メインのチェックアウトの絶対パス> / default_branch=<既定ブランチ名。不明なら空> /
 #       ahead=<今の HEAD にあって既定ブランチに無いコミットの数。数え方と - の意味は existing の ahead と同じ> /
 #       base=<新しいブランチの起点（origin/<既定>。無ければ <既定>）。既定ブランチが不明か、手元に ref が無ければ空> /
-#       overlap=<未コミットの変更のうち、HEAD と base で中身が違うファイルの数。1 以上なら、base を起点にした
-#                git checkout は失敗しうる。--carry のファイルは cut が退けるので数えない。数えられなければ ->
+#       overlap=<未コミットの変更（base で追跡している gitignore 済みのファイルも含む）のうち、HEAD と base で中身が
+#                違うファイルの数。1 以上なら、cut は失敗しうる。--carry のファイルは cut が退けるので数えない。
+#                数えられなければ ->
 #   branch-setup.sh cut <branch> --base <ref> [--carry <path>]...
 #     → 今のチェックアウトで <ref> を起点に新しい <branch> を切り、branch= / base= と、下の carried= / diverged= を出す。
-#       切れなければ何も変えずに exit 1（--carry のファイルの staged だけは外れる）
+#       切れなければ何も変えずに exit 1（--carry のファイルの staged だけは外れる）。切った後に --carry のファイルを
+#       置けなかった回も exit 1 で、控えを消さずに場所を stderr に出す。post-checkout フックの失敗は stderr に
+#       出すだけで続ける（ブランチは切り替わっている）
 #   --carry <path>（status / cut / worktree）: 新しいブランチへ持っていくデータファイル（Issue ファイル・counter.txt など。
-#     repo の root からの相対パスか絶対パス）。gitignore されたもの・無いもの・このチェックアウトの外のものは無視する。
-#     起点の側だけが進んでいれば起点の版を使い、counter.txt は大きい方を使う:
+#     repo の root からの相対パスか絶対パス）。無いもの・このチェックアウトの外のもの・gitignore されたものは無視する
+#     （gitignore されていても、起点で追跡していれば持っていく。無視すると起点の版で上書きされる）。
+#     起点の側だけが進んでいれば起点の版を使い、counter.txt は大きい方を使う（数字だけでなければ他のファイルと同じ扱い）:
 #       carried=<今のチェックアウトの版を置いたパス>（0 行以上）/
 #       diverged=<carried のうち、起点の側にも別の変更があったパス。起点の変更は入っていない>（0 行以上）
 #   branch-setup.sh worktree <branch> --name <dir 名> [--base <ref>] [--carry <path>]...
@@ -229,37 +233,57 @@ add_carry() {
     /*) return 0 ;;
   esac
   case "/${rel}/" in */../*) die 2 "--carry に .. は使えない: $1" ;; esac
-  if [ ! -f "${root}/${rel}" ] || git -C "$root" check-ignore -q -- "$rel"; then return 0; fi
+  if [ ! -f "${root}/${rel}" ]; then return 0; fi
   CARRY="${CARRY}${rel}"$'\n'
 }
 
+# CARRY から、gitignore されていて $1（起点。空でもよい）で追跡してもいないものを外す。check-ignore が 1 より大きい
+# 値を返すのは、途中の dir がシンボリックリンクのとき（実体はこのチェックアウトの外）なので、これも外す
+filter_carry() {
+  local root rel rc kept=""
+  root=$(git rev-parse --show-toplevel)
+  while IFS= read -r rel; do
+    if [ -z "$rel" ]; then continue; fi
+    git -C "$root" check-ignore -q -- "$rel" 2>/dev/null && rc=0 || rc=$?
+    if [ "$rc" -gt 1 ]; then continue; fi
+    if [ "$rc" = 0 ] && { [ -z "$1" ] || ! git cat-file -e "${1}:${rel}" 2>/dev/null; }; then continue; fi
+    kept="${kept}${rel}"$'\n'
+  done <<< "$CARRY"
+  CARRY=$kept
+}
+
 # 未コミットの変更（未追跡を含む）のうち、HEAD と $1 で中身が違うファイルの数。ls-files は cwd からの相対パスを
-# 出すので、diff とそろえるために root で実行する
+# 出すので、diff とそろえるために root で実行する。gitignore 済みのファイルは ls-files に出ないので、$1 にだけ
+# あるパスが手元にもあるかで拾う
 overlap_count() {
-  local root changed moved
+  local root changed moved added f
   if [ -z "$1" ] || ! git rev-parse -q --verify "HEAD^{commit}" >/dev/null; then echo -; return 0; fi
   root=$(git rev-parse --show-toplevel)
   changed=$(git -C "$root" -c core.quotePath=false diff --no-renames --name-only HEAD \
             && git -C "$root" -c core.quotePath=false ls-files --others --exclude-standard) || { echo -; return 0; }
   moved=$(git -C "$root" -c core.quotePath=false diff --no-renames --name-only HEAD "$1") || { echo -; return 0; }
+  added=$(git -C "$root" -c core.quotePath=false diff --no-renames --diff-filter=A --name-only HEAD "$1") || { echo -; return 0; }
+  while IFS= read -r f; do
+    if [ -n "$f" ] && { [ -e "${root}/${f}" ] || [ -L "${root}/${f}" ]; }; then changed="${changed}"$'\n'"${f}"; fi
+  done <<< "$added"
   LC_ALL=C comm -12 <(printf '%s\n' "$changed" | LC_ALL=C sort -u) <(printf '%s\n' "$moved" | LC_ALL=C sort -u) \
     | LC_ALL=C comm -23 - <(printf '%s' "$CARRY" | LC_ALL=C sort -u) | awk 'NF { n++ } END { print n + 0 }'
 }
 
-is_number() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+# 18 桁までに限るのは、それより長いと bash の整数比較があふれるため
+is_number() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le 18 ]; }
 
-# $1（counter.txt の今の値）が $2（置き先の値。無ければ空）より大きいか
-counter_ahead() {
-  is_number "$1" || return 1
-  if ! is_number "$2"; then return 0; fi
-  [ "$((10#$1))" -gt "$((10#$2))" ]
-}
+# stdin の counter.txt の値。両端の空白だけを落とす（間の空白まで詰めると `1 2` が 12 になる）
+counter_value() { sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+
+# $1（counter.txt の今の値）が $2（置き先の値）より大きいか。どちらかが数字でなければ偽
+counter_ahead() { is_number "$1" && is_number "$2" && [ "$((10#$1))" -gt "$((10#$2))" ]; }
 
 # CARRY を一時 dir へ控え、起点 $1 の上に置くもの（PLACE）と、起点の側も変わっていたもの（DIVERGED）を決める。
-# HEAD が動く前に呼ぶ
+# HEAD が動く前に呼ぶ。起点の上に置けないパスがあれば、何も変えないうちに止まる
 STASH="" PLACE="" DIVERGED=""
 plan_carry() {
-  local root mb rel here old new
+  local root mb rel here old new mine theirs dir
   root=$(git rev-parse --show-toplevel)
   STASH=$(mktemp -d)
   mb=$(git merge-base HEAD "$1" 2>/dev/null || true)
@@ -268,43 +292,59 @@ plan_carry() {
     mkdir -p "$(dirname "${STASH}/${rel}")"
     cp -p "${root}/${rel}" "${STASH}/${rel}"
     if [ "${rel##*/}" = counter.txt ]; then
-      if counter_ahead "$(tr -d '[:space:]' < "${STASH}/${rel}")" \
-           "$(git show "${1}:${rel}" 2>/dev/null | tr -d '[:space:]' || true)"; then PLACE="${PLACE}${rel}"$'\n'; fi
-      continue
+      mine=$(counter_value < "${STASH}/${rel}")
+      theirs=$(git show "${1}:${rel}" 2>/dev/null | counter_value || true)
+      if is_number "$mine" && is_number "$theirs"; then
+        if counter_ahead "$mine" "$theirs"; then PLACE="${PLACE}${rel}"$'\n'; fi
+        continue
+      fi
     fi
     here=$(git -C "$root" hash-object -- "$rel")
     old=""
     if [ -n "$mb" ]; then old=$(git rev-parse -q --verify "${mb}:${rel}" || true); fi
     new=$(git rev-parse -q --verify "${1}:${rel}" || true)
     if [ "$here" = "$new" ] || { [ "$here" = "$old" ] && [ -n "$new" ]; }; then continue; fi
+    if [ "$(git cat-file -t "${1}:${rel}" 2>/dev/null || true)" = tree ]; then die 1 "${rel} は ${1} ではディレクトリなので置けない"; fi
+    dir=$rel
+    while [ "$dir" != "${dir%/*}" ]; do
+      dir=${dir%/*}
+      if [ "$(git cat-file -t "${1}:${dir}" 2>/dev/null || true)" = blob ]; then die 1 "${rel} を置けない（${1} では ${dir} がファイル）"; fi
+    done
     PLACE="${PLACE}${rel}"$'\n'
     if [ "$old" != "$new" ]; then DIVERGED="${DIVERGED}${rel}"$'\n'; fi
   done <<< "$CARRY"
 }
 
-# 控えから $1（チェックアウトの root）へ、$2 に並ぶパスを置く
+# 控えから $1（チェックアウトの root）へ、$2 に並ぶパスを置く。置けないものがあっても残りを置いてから 1 を返す
 put_back() {
-  local rel
+  local rel rc=0
   while IFS= read -r rel; do
     if [ -z "$rel" ]; then continue; fi
-    mkdir -p "$(dirname "${1}/${rel}")"
-    cp -p "${STASH}/${rel}" "${1}/${rel}"
+    if ! mkdir -p "$(dirname "${1}/${rel}")" || ! cp -p "${STASH}/${rel}" "${1}/${rel}"; then rc=1; fi
   done <<< "$2"
+  return "$rc"
 }
 
 place_carried() {
-  put_back "$1" "$PLACE"
+  put_back "$1" "$PLACE" || return 1
   printf '%s' "$PLACE" | sed 's/^/carried=/'
   printf '%s' "$DIVERGED" | sed 's/^/diverged=/'
 }
 
-# 途中で止まっても、退けた --carry のファイルを戻す（RESTORE_TO は cut が退けている間だけ入る）
-RESTORE_TO=""
+# 途中で止まっても、退けた --carry のファイルを戻す（RESTORE_TO は cut が退けている間だけ入る）。
+# 戻せなかったか KEEP_STASH=1 なら、控えが唯一の写しかもしれないので消さない
+RESTORE_TO="" KEEP_STASH=0
 cleanup() {
-  if [ -n "$RESTORE_TO" ]; then put_back "$RESTORE_TO" "$CARRY"; fi
-  if [ -n "$STASH" ]; then rm -rf "$STASH"; fi
+  if [ -n "$RESTORE_TO" ] && ! put_back "$RESTORE_TO" "$CARRY"; then
+    KEEP_STASH=1
+    echo "ERROR: 退けた --carry のファイルを戻せなかった。控えは ${STASH}" >&2
+  fi
+  if [ -n "$STASH" ] && [ "$KEEP_STASH" = 0 ]; then rm -rf "$STASH"; fi
 }
 trap cleanup EXIT
+
+# post-checkout フックが失敗すると、git は切り替えや worktree の作成を終えた後でも非ゼロを返す
+warn_hook() { echo "WARN: ブランチは作れたが、git が失敗を返した（post-checkout フックの失敗など）: ${1}" >&2; }
 
 cmd_cut() {
   local branch="" base="" root rel err
@@ -321,22 +361,30 @@ cmd_cut() {
   git rev-parse -q --verify "${base}^{commit}" >/dev/null || die 2 "--base の起点が無い: '${base}'"
   if git show-ref --verify -q "refs/heads/${branch}"; then die 1 "${branch} は既にある"; fi
   root=$(git rev-parse --show-toplevel)
+  filter_carry "$base"
   plan_carry "$base"
   RESTORE_TO=$root
   while IFS= read -r rel; do
     if [ -z "$rel" ]; then continue; fi
     if git cat-file -e "HEAD:${rel}" 2>/dev/null; then
-      git -C "$root" checkout -q HEAD -- "$rel"
+      err=$(git -C "$root" --literal-pathspecs checkout -q HEAD -- "$rel" 2>&1) || die 1 "${rel} を退けられなかった: ${err}"
     else
-      git -C "$root" rm -q --cached --ignore-unmatch -- "$rel"
+      # -f は、ステージした後に編集したファイルで git rm が止まるのを避ける（--cached なので手元のファイルは消えない）
+      err=$(git -C "$root" --literal-pathspecs rm -q -f --cached --ignore-unmatch -- "$rel" 2>&1) \
+        || die 1 "${rel} を退けられなかった: ${err}"
       rm -f "${root:?}/${rel}"
     fi
   done <<< "$CARRY"
-  err=$(git checkout -q --no-track -b "$branch" "$base" 2>&1) || die 1 "git checkout が失敗した: ${err}"
-  RESTORE_TO=""
+  # --no-overwrite-ignore が無いと、gitignore 済みで起点では追跡しているファイルが黙って上書きされる
+  if ! err=$(git checkout -q --no-overwrite-ignore --no-track -b "$branch" "$base" 2>&1); then
+    [ "$(git symbolic-ref -q HEAD || true)" = "refs/heads/${branch}" ] || die 1 "git checkout が失敗した: ${err}"
+    warn_hook "$err"
+  fi
+  RESTORE_TO="" KEEP_STASH=1
   echo "branch=${branch}"
   echo "base=${base}"
-  place_carried "$root"
+  place_carried "$root" || die 1 "${branch} は切れたが、--carry のファイルを置けなかった。控えは ${STASH}"
+  KEEP_STASH=0
 }
 
 cmd_status() {
@@ -361,6 +409,7 @@ cmd_status() {
   echo "ahead=$(ahead HEAD)"
   base=$(start_point "$def")
   echo "base=${base}"
+  filter_carry "$base"
   echo "overlap=$(overlap_count "$base")"
 }
 
@@ -480,6 +529,15 @@ detect_install() {
   return 0
 }
 
+# $1 に $2 の worktree を作る。残りは git worktree add の引数
+add_worktree() {
+  local path=$1 branch=$2 err
+  shift 2
+  if err=$(git worktree add -q "$@" 2>&1); then return 0; fi
+  [ "$(checked_out_at "$branch")" = "$path" ] || die 1 "git worktree add が失敗した: ${err}"
+  warn_hook "$err"
+}
+
 cmd_worktree() {
   local branch="" name="" base=""
   while [ $# -gt 0 ]; do
@@ -550,14 +608,12 @@ cmd_worktree() {
   fi
 
   if [ "$created" = 1 ]; then
-    local err
     if git show-ref --verify -q "refs/heads/${branch}"; then
-      err=$(git worktree add -q "$path" "$branch" 2>&1) || die 1 "git worktree add が失敗した: ${err}"
+      add_worktree "$path" "$branch" "$path" "$branch"
     elif git show-ref --verify -q "refs/remotes/origin/${branch}"; then
       # origin にだけあるブランチは既定ブランチから同名で切り直さず、それを追跡して取り出す（#305）。
       # 切り直すと別のマシンで積んだコミットと分岐する
-      err=$(git worktree add -q --track -b "$branch" "$path" "origin/${branch}" 2>&1) \
-        || die 1 "git worktree add が失敗した: ${err}"
+      add_worktree "$path" "$branch" --track -b "$branch" "$path" "origin/${branch}"
       used_base="origin/${branch}"
     else
       if [ -z "$base" ]; then
@@ -568,10 +624,10 @@ cmd_worktree() {
         [ -n "$base" ] || die 2 "既定ブランチ ${def} の ref が手元に無い。--base で起点を指定する"
       fi
       git rev-parse -q --verify "${base}^{commit}" >/dev/null || die 1 "--base の起点が無い: '${base}'"
+      filter_carry "$base"
       plan_carry "$base"
       fresh=1
-      err=$(git worktree add -q --no-track -b "$branch" "$path" "$base" 2>&1) \
-        || die 1 "git worktree add が失敗した: ${err}"
+      add_worktree "$path" "$branch" --no-track -b "$branch" "$path" "$base"
       used_base=$base
     fi
   fi
@@ -583,17 +639,18 @@ cmd_worktree() {
   echo "excluded=${excluded}"
   if [ "$fresh" = 0 ]; then
     # 既にあるブランチには、そのブランチで書いた進捗が入っているので上書きしない
+    filter_carry "refs/heads/${branch}"
     plan_carry HEAD
     PLACE="" DIVERGED=""
     while IFS= read -r rel; do
       if [ -z "$rel" ]; then continue; fi
       if [ ! -e "${path}/${rel}" ] || { [ "${rel##*/}" = counter.txt ] \
-           && counter_ahead "$(tr -d '[:space:]' < "${STASH}/${rel}")" "$(tr -d '[:space:]' < "${path}/${rel}")"; }; then
+           && counter_ahead "$(counter_value < "${STASH}/${rel}")" "$(counter_value < "${path}/${rel}")"; }; then
         PLACE="${PLACE}${rel}"$'\n'
       fi
     done <<< "$CARRY"
   fi
-  place_carried "$path"
+  place_carried "$path" || die 1 "worktree は作れたが、--carry のファイルを置けなかった（今のチェックアウトには残っている）"
   copy_env "$path"
   detect_install "$path"
 }

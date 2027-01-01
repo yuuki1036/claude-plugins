@@ -9,7 +9,7 @@
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @04b57a92 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#決めた後 @c7331b0e -->
 <!-- 正本依存（SSoT pin）。Step 6 の、既定ブランチを起点に切り直した回の扱いは branch-setup.md の 2 節を要約したもの。正本が変わったら Step 6 を確認して pin を打ち直す -->
-<!-- SSOT: issue-workflow/references/branch-setup.md#2 @1d950fd2 -->
+<!-- SSOT: issue-workflow/references/branch-setup.md#2 @600d0e54 -->
 
 # 軽量フロー（feature-dev を使わない一連のワークフロー）
 

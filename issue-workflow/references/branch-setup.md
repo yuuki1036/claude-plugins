@@ -18,9 +18,9 @@ Issue のブランチをまだ切っていないとき、start（Phase F7 ほか
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-setup.sh" status --carry "{Issue ファイル}"
 ```
 
-`--carry` には、新しいブランチへ持っていくデータファイルを、repo の root からの相対パスで 1 つずつ渡す: この Issue の Issue ファイル、BACKEND=local なら `{DATA_DIR}/{slug}/counter.txt`、follow-up の promote なら follow-up ファイルも。gitignore している repo でも渡してよい（スクリプトが無視する）。
+`--carry` には、新しいブランチへ持っていくデータファイルを、repo の root からの相対パスで 1 つずつ渡す: この Issue の Issue ファイル、BACKEND=local なら `{DATA_DIR}/{slug}/counter.txt`、follow-up の promote なら follow-up ファイルも。gitignore している repo でも渡してよい（起点で追跡しているファイルだけを持っていき、ほかは無視する）。
 
-出力の `dirty`（未コミットの変更の行数）・`ahead`（今の HEAD にあって既定ブランチに無いコミットの数。数えられなければ `-`）・`base`（新しいブランチの起点。既定ブランチが分からなければ空）・`overlap`（未コミットの変更のうち、`base` を起点に切るとぶつかりうるファイルの数。`--carry` のファイルは数えない。数えられなければ `-`）・`in_worktree`・`branch`・`main_root` を控える。
+出力の `dirty`（未コミットの変更の行数）・`ahead`（今の HEAD にあって既定ブランチに無いコミットの数。数えられなければ `-`）・`base`（新しいブランチの起点。既定ブランチが分からなければ空）・`overlap`（未コミットの変更と、`base` でだけ追跡している手元のファイルのうち、`base` を起点に切るとぶつかりうるものの数。`--carry` のファイルは数えない。数えられなければ `-`）・`in_worktree`・`branch`・`main_root` を控える。
 
 ## 2. 作り方を決める
 
@@ -45,11 +45,11 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-setup.sh" status --carry "{Issue フ�
   2. label: "このチェックアウトで切る" / description: "`git checkout -b {BRANCH}`（未コミットの変更はそのまま持ち越される）"。`ahead` が 1 以上なら "`{base}` を起点に切る（今のブランチのコミットは入らず、未コミットの変更は持ち越される）"
   3. label: "スキップ" / description: "ブランチは自分で作る"
 
-「このチェックアウトで切る」→ `git checkout -b {BRANCH}` を実行して終わる。`ahead` が 1 以上なら `bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-setup.sh" cut "{BRANCH}" --base "{base}"` に 1 と同じ `--carry` を付けて実行する（起点を付けないと、別の作業のコミットが新しいブランチに入る）。未コミットの変更が起点の内容とぶつかって失敗したら（exit 1。ブランチは作られず、変更も残る）、起点を外してやり直さずに git のエラーを伝える。そのうえで、worktree に作る・前の作業の上に積む・自分で片付ける、のどれにするかを聞く（未コミットの変更がこの Issue の実装なら、worktree には移らないので worktree は外す）。既存のブランチなら `git switch {BRANCH}`（origin にだけあれば、それを追跡するブランチができる。`already used by worktree at <path>` で失敗し、その path が無ければ、3 の登録だけが残った worktree の回と同じく案内して止まる）。「スキップ」→ ブランチは作らず、下の「スキップした回の案内」を出して終わる。「worktree に作って移る」→ 3 へ。
+「このチェックアウトで切る」→ `git checkout -b {BRANCH}` を実行して終わる。`ahead` が 1 以上なら `bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-setup.sh" cut "{BRANCH}" --base "{base}"` に 1 と同じ `--carry` を付けて実行する（起点を付けないと、別の作業のコミットが新しいブランチに入る）。exit 1 で stderr に「控えは {パス}」があれば、そのファイルは控えにしか無いことがある。パスを利用者に伝え、控えから戻すまで先へ進まない。exit 0 で `WARN:` が出たら、ブランチは切り替わっている（post-checkout フックの失敗など）ので、内容を伝えて続ける。それ以外の exit 1 は、未コミットの変更か `--carry` のファイルが起点の内容とぶつかった回で、ブランチは作られず、変更も残る。このときは起点を外してやり直さずに git のエラーを伝える。そのうえで、worktree に作る・前の作業の上に積む・自分で片付ける、のどれにするかを聞く（未コミットの変更がこの Issue の実装なら、worktree には移らないので worktree は外す）。既存のブランチなら `git switch {BRANCH}`（origin にだけあれば、それを追跡するブランチができる。`already used by worktree at <path>` で失敗し、その path が無ければ、3 の登録だけが残った worktree の回と同じく案内して止まる）。「スキップ」→ ブランチは作らず、下の「スキップした回の案内」を出して終わる。「worktree に作って移る」→ 3 へ。
 
-**持っていくファイル**: `{DATA_DIR}` を git で追跡している repo では、この Issue のファイルが今のブランチにしか無いか、`{base}` の側が古いことがある。上の `cut` と 3 の `worktree` に 1 と同じ `--carry` を渡すと、スクリプトが起点と比べて、要るものだけを新しいブランチへ置く（起点の側だけが進んでいれば起点の版を使い、`counter.txt` は大きい方を使う。既にあるブランチで作った worktree では、worktree に無いファイルと値が大きい `counter.txt` だけを置く）。置いたファイルは `carried=` に出て、新しいブランチの未コミットの変更になる。`diverged=` が出たら、起点の側にも別の変更があり、それは入っていない。`git diff {base} -- {path}` で見比べ、起点の側の変更を取り込んでから進む。
+**持っていくファイル**: `{DATA_DIR}` を git で追跡している repo では、この Issue のファイルが今のブランチにしか無いか、`{base}` の側が古いことがある。上の `cut` と 3 の `worktree` に 1 と同じ `--carry` を渡すと、スクリプトが起点と比べて、要るものだけを新しいブランチへ置く（起点の側だけが進んでいれば起点の版を使い、`counter.txt` は大きい方を使う。中身が数字だけでない `counter.txt` は、ほかのファイルと同じに扱う。既にあるブランチで作った worktree では、worktree に無いファイルと値が大きい `counter.txt` だけを置く）。置いたファイルは `carried=` に出て、新しいブランチの未コミットの変更になる。`diverged=` が出たら、起点の側にも別の変更があり、それは入っていない。`git diff {base} -- {path}` で見比べ、起点の側の変更を取り込んでから進む。
 
-**スキップした回の案内**（GitHub issue #392）: 「スキップ」を選んだ回で `ahead` が 1 以上なら、どの repo でも、ブランチを切るコマンドとして `git checkout --no-track -b {BRANCH} {base}` を伝える（起点を付けないと、今のブランチのコミットが入る）。聞かずにブランチを作らなかった回（issue-create の `detached` / `prunable`）は、ファイルの置き場所だけを伝える。ファイルの置き場所は、`{DATA_DIR}` を git で追跡している repo（5 の DATA_DIR の項と同じ判定）で、この skill が `{DATA_DIR}` に作った・書き換えたファイル（issue-create なら Issue ファイルと、BACKEND=local なら `counter.txt`。follow-up の promote なら Issue ファイル・`counter.txt`・follow-up ファイル）があるときだけ伝える。後で既定ブランチから切った worktree には、作った・書き換えた内容が入っていない（新しく作ったファイルは無く、既定ブランチにあるファイルは古い版のまま）。その worktree で作業するなら、各ファイルを絶対パスで挙げ、worktree の同じパスへ写してそのブランチでコミットするよう伝える（書いたチェックアウトにも同じ変更が残る）。このチェックアウトでブランチを切るなら写さなくてよい（未コミットの変更として持ち越される）。gitignore している repo ではファイルの置き場所を案内しない（移った先で起動する skill は、Phase 0 でメインのチェックアウトのデータ dir を読む）。
+**スキップした回の案内**（GitHub issue #392）: 「スキップ」を選んだ回で `ahead` が 1 以上なら、どの repo でも、ブランチを切るコマンドとして `git checkout --no-overwrite-ignore --no-track -b {BRANCH} {base}` を伝える（起点を付けないと、今のブランチのコミットが入る。`--no-overwrite-ignore` が無いと、gitignore 済みで起点では追跡しているファイルが黙って上書きされる）。聞かずにブランチを作らなかった回（issue-create の `detached` / `prunable`）は、ファイルの置き場所だけを伝える。ファイルの置き場所は、`{DATA_DIR}` を git で追跡している repo（5 の DATA_DIR の項と同じ判定）で、この skill が `{DATA_DIR}` に作った・書き換えたファイル（issue-create なら Issue ファイルと、BACKEND=local なら `counter.txt`。follow-up の promote なら Issue ファイル・`counter.txt`・follow-up ファイル）があるときだけ伝える。後で既定ブランチから切った worktree には、作った・書き換えた内容が入っていない（新しく作ったファイルは無く、既定ブランチにあるファイルは古い版のまま）。その worktree で作業するなら、各ファイルを絶対パスで挙げ、worktree の同じパスへ写してそのブランチでコミットするよう伝える（書いたチェックアウトにも同じ変更が残る）。このチェックアウトでブランチを切るなら写さなくてよい（未コミットの変更として持ち越される）。gitignore している repo ではファイルの置き場所を案内しない（移った先で起動する skill は、Phase 0 でメインのチェックアウトのデータ dir を読む）。
 
 ## 3. worktree を作る
 
@@ -64,6 +64,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-setup.sh" worktree "{BRANCH}" --name 
 - `{BRANCH}` を別の path の worktree で checkout 済みなら、作らずにその worktree を返す（`created=0`、`worktree=` がその path。メインのチェックアウトのこともある）。既存のチェックアウトなので `env_copied=` / `install=` の行は出ず、依存のインストールもしない。移るときは 5 の「既存の worktree へ移った回」に従う
 - `.claude/worktrees/{ISSUE-ID}` に別のブランチ（または detached HEAD）の worktree があれば exit 1（頼まれた `{BRANCH}` の名前で返さない）
 - `{BRANCH}` か `.claude/worktrees/{ISSUE-ID}` を、ディレクトリ（または中の `.git`）が消えて git に登録だけが残った worktree（prunable）が持っていれば、何も書き換えずに exit 1 で、stderr に登録の消し方が出る（`git worktree prune`。locked な登録は prune で消えないので unlock も、detached HEAD ならコミットを残す `git branch` も）。この回は今のチェックアウトで切るかを聞き直さない（`git switch {BRANCH}` も `already used by worktree` で失敗する）。stderr を伝え、その手順の後にやり直すよう案内して止まる。prune / unlock はこちらで打たない（一時的に見えないだけの worktree の登録も消える）
+- stderr に「worktree は作れたが、--carry のファイルを置けなかった」と出た exit 1 → worktree はあるので作り直さない。元のチェックアウトに残っているファイルを手で写してから 4 へ進む
+- exit 0 で `WARN:` が出た → worktree は作れている（post-checkout フックの失敗など）。内容を伝えて続ける
 - それ以外の exit 1 / 2 → stderr をそのまま伝え、今のチェックアウトで切るかを聞き直す
 - `install=` の行があれば、worktree の中で順に実行する（`cd "{WORKTREE}" && <コマンド>`）。失敗しても worktree は残して進め、失敗したコマンドを報告に含める
 - `.claude/worktrees/` が gitignore されていなければ、スクリプトが `.git/info/exclude` に足す（`excluded=1`）。リポジトリの `.gitignore` は触らない
@@ -83,7 +85,7 @@ worktree を作っただけでは、diff ペイン・Bash の cwd・プロジェ
 ## 5. 移した後の決まりごと
 
 - **DATA_DIR**: この skill の残りでは、`{DATA_DIR}` が相対パスなら `{main_root}/{DATA_DIR}` に読み替える（移動後の相対パスは worktree を指す）。移動後に起動する skill は、Phase 0 の backend 検出が worktree にデータ dir が無いときにメインのチェックアウトへ fallback する。移った先が隔離された worktree のセッションなら、メインのチェックアウトの `.claude/` の下への Edit / Write は Claude Code に止められる。止められたら回り込まず、書けなかった項目を報告に「DATA_DIR に未反映」として並べて進む（Phase 0 の 2。上の読み替えで書く回も同じ）。次の項の「worktree へ写す」は worktree 側への書き込みなので止められない
-- **DATA_DIR を git で追跡している repo**（`git -C "{main_root}" check-ignore -q "{DATA_DIR}"` が偽）: この skill がメイン側で作った・書き換えたファイルは、3 の `--carry` が worktree の同じパスへ写している（写したものは `carried=`）。以降の編集は worktree 側で行う（ブランチと一緒にコミットされる）。メイン側にも同じ変更が残ることを報告に書く。gitignore している repo では写さない
+- **DATA_DIR を git で追跡している repo**（`git -C "{main_root}" check-ignore -q "{DATA_DIR}"` が偽）: この skill がメイン側で作った・書き換えたファイルは、3 の `--carry` が worktree の同じパスへ写している（写したものは `carried=`）。以降の編集は worktree 側で行う（ブランチと一緒にコミットされる）。メイン側にも同じ変更が残ることを報告に書く。gitignore している repo では、起点で追跡しているファイルだけが写る
 - **session-context.md**: start の Phase CTX は `{WORKTREE}/.claude/session-context.md` に書く。code-review と issue-band は、作業しているチェックアウトの `.claude/session-context.md` を読む
 - **feature-dev へ渡す**: 続けて起動するときは、引数に「worktree: `{WORKTREE}`（作成・移動済み。新しく作らない）」を添える。feature-dev の Phase 4.8 は worktree の中として扱い、環境のセットアップと Phase 7 の publish 先の規約に従う
 - **報告**: worktree のパス・ブランチ・起点・複製した .env*（`env_copied=` の行。0 件なら「なし」）・依存のインストールの結果・作業ディレクトリを移せたか
