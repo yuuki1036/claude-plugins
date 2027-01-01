@@ -188,6 +188,40 @@ class ProcedureTest(unittest.TestCase):
         self.assertIn("本文の確認は設定（`~/.config/dev-workflow/pr-approval.json`）により省いた",
                       self.step("### 5. ", "## 厳守ルール"))
 
+    def test_only_a_diagram_blocked_by_the_leak_guard_is_not_missing(self):
+        cond = self.step("#### 設定で省く条件", "提示内容:")
+        rule = next(line for line in cond.splitlines() if "数えないのは" in line)
+        self.assertRegex(rule, r"説明図（6 行目）が `N-A: ATTACH_OK=0（public-leak-guard。…）` で、「利用者の依頼」と書いていない行だけ")
+        self.assertIn("画面（5 行目）は、同じ理由でも数える", rule)
+        for reason in ("gh-no-attach", "no-permission"):
+            self.assertNotIn(reason, rule)
+        # 条件が見る書式と語は、Step 4.93 の 6 行目が書かせる
+        gate = self.step("### 4.93 ", "### 4.95 ")
+        self.assertIn("`N-A: ATTACH_OK=0（<ATTACH_REASON>。当たったシグナル: <名前> か「利用者の依頼」）`", gate)
+        self.assertIn("シグナルに当たっていても「利用者の依頼」と書く", gate)
+
+    def test_dropped_diagram_is_shown_before_and_after(self):
+        shown = next(x for x in self.step("提示内容:", "提示後、").splitlines() if "「説明図なし: " in x)
+        self.assertIn("説明図の行が `N-A: ATTACH_OK=0` のとき", shown)
+        self.assertIn("`ATTACH_REASON` に応じた理由", shown)
+        self.assertIn("「利用者の依頼」", shown)
+        report = self.step("作成後のレポートには", "#### `--attach` 付きで")
+        line = next(x for x in report.splitlines() if "説明図を `ATTACH_OK=0` で作らなかった回" in x)
+        self.assertIn("「説明図なし: <理由>（当たったシグナル: …）」の 1 行", line)
+        self.assertIn("提示を省略した回も", line)
+        self.assertIn("図のファイルは作っていない", line)
+        self.assertIn("手動で添付する", line)
+
+    def test_skip_is_its_own_line_in_the_report(self):
+        report = self.step("作成後のレポートには", "#### `--attach` 付きで")
+        self.assertRegex(report, r"(?m)^- 設定で Step 4\.95 の質問を省いた回: 「本文の確認は設定")
+        self.assertIn("別のスキルの手順の途中から呼ばれた回も、次の手順へ進む前に出す", report)
+
+    def test_report_list_is_not_closed(self):
+        report = self.step("作成後のレポートには", "#### `--attach` 付きで")
+        self.assertRegex(report, r"(?m)^- 提示した ready から draft に変えて作った回: 変えたことと理由")
+        self.assertRegex(report, r"(?m)^- ほかの Step と references が「レポートに書く・添える」とした項目")
+
     def test_config_is_written_only_by_the_user(self):
         self.assertIn("設定のファイルは利用者だけが書く", self.step("#### 設定で省く条件", "提示内容:"))
         self.assertIn("設定ファイルを Claude の判断で作らない",
