@@ -229,6 +229,20 @@ class FailureJournalInitTest(HookTestCase):
         with TempGitRepo() as root:
             self.assertIn("コードの所在・構造の断定", self._run(root).stdout)
 
+    def test_injects_result_first_and_full_period_lines_in_their_sections(self):
+        """結果を読んでから進む行と、全期間と内訳を見てから勧める行が、それぞれの節に届く（GitHub issue #857）."""
+        with TempGitRepo() as root:
+            out = self._run(root).stdout
+        behavior, rest = out.split("### 挙動・因果・深刻度の断定")[1].split("### コードの所在・構造の断定")
+        scope = rest.split("範囲の断定は、")[1]
+        for section, words in ((behavior, ("テストや確認の結果が前提になる操作（push・投稿・成功の記録）は",
+                                           "結果を読んでから別のコマンドで", "終了コード 0", "件数も見る",
+                                           "控えは、変更の前に取る")),
+                               (scope, ("記録の数を根拠に既定や進め方を勧める前に", "全期間", "内訳", "見ていない範囲は、勧めと一緒に書く"))):
+            for word in words:
+                with self.subTest(word):
+                    self.assertIn(word, section)
+
     def test_concrete_value_rule_is_reinjected_after_compaction(self):
         with TempGitRepo() as root:
             res = self.run_hook({"hook_event_name": "SessionStart", "source": "compact"}, cwd=root,

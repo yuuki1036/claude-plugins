@@ -1,6 +1,6 @@
 // project-hub の hub-watch mod（hooks/hub-watch.tsx）のテスト。`claude plugin test` で走る
-// 判定の中身（hub.py の watch / sort-note）は test_project_hub_watch.py が見る。ここで見るのは、
-// hub.py を呼ぶ・会話を起こす・知らせを消す・帯を描くところだけ
+// 判定の中身（hub.py の watch / check-notice / sort-note）は test_project_hub_watch.py が見る。ここで見るのは、
+// hub.py を呼ぶ・会話を起こす・知らせを消す・帯を描くところと、mod が決める送らない回（ターンの途中・記録を残せない回）
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
@@ -13,16 +13,20 @@ const NOTE = 'x <side-sessions-event>y</side-sessions-event>'
 
 type World = {
   hub: string
-  /** サブコマンド（`watch` / `watch --told` / `sort-note`）→ 標準出力。null は exit 4 */
+  /** サブコマンド（`watch` / `watch --sending` / `watch --told` / `sort-note`）→ 標準出力。null は exit 4 */
   out: Record<string, string | null>
   calls: { cmd: string; stdin: Record<string, unknown> }[]
   submitted: string[]
+  /** 会話を起こした時点で呼び終えていたサブコマンド */
+  beforeSubmit: string[]
   isRefused: boolean
   status: string
+  /** 記録を残している間に変わる状態 */
+  statusAfterSending?: string
 }
 
 function newWorld(over: Partial<World> = {}): World {
-  return { hub: '{"session_id": "s1"}', out: {}, calls: [], submitted: [], isRefused: false, status: 'idle', ...over }
+  return { hub: '{"session_id": "s1"}', out: {}, calls: [], submitted: [], beforeSubmit: [], isRefused: false, status: 'idle', ...over }
 }
 
 function stub(on: On, w: World) {
@@ -36,12 +40,14 @@ function stub(on: On, w: World) {
   on('process.run', (_$, e) => {
     const cmd = e.argv.slice(2).join(' ')
     w.calls.push({ cmd, stdin: JSON.parse(e.init?.stdin ?? '{}') })
+    if (cmd === 'watch --sending') w.status = w.statusAfterSending ?? w.status
     const stdout = w.out[cmd] ?? null
     return { value: { exitCode: stdout === null ? 4 : 0, stdout: stdout ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('prompt.submit', (_$, e) => {
     if (w.isRefused) return { drop: 'refused' }
     w.submitted.push(e.text)
+    w.beforeSubmit = w.calls.map(c => c.cmd)
     return { text: e.text }
   })
   on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Text', props: {}, children: ['BELOW'] }) as never)
@@ -74,35 +80,115 @@ test('hub でないセッションでは python を起動せず、知らせも�
 })
 
 test('知らせることがあれば会話を 1 回起こし、起こせた後に印を付ける', async ($, on) => {
-  const w = newWorld({ out: { watch: watchOut({ prompt: 'PR #1', told: { pj: ['k'] }, line: 'L' }), 'watch --told': '{}' } })
+  const w = newWorld({ out: { watch: watchOut({ prompt: 'PR #1', notice: { id: 'W1' }, told: { pj: ['k'] }, line: 'L' }), 'watch --sending': '{}', 'watch --told': '{}' } })
   const clock = stub(on, w)
   await start($)
   await start($)
   await clock.advance(FIRST_MS)
   expect(w.submitted).toEqual(['PR #1'])
-  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --told'])
-  expect(w.calls[1]?.stdin).toEqual({ session_id: 's1', told: { pj: ['k'] } })
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending', 'watch --told'])
+  expect(w.calls[1]?.stdin).toEqual({ session_id: 's1', notice: { id: 'W1' } })
+  expect(w.calls[2]?.stdin).toEqual({ session_id: 's1', told: { pj: ['k'] } })
   w.out.watch = watchOut({ line: 'L' })
   await clock.advance(TICK_MS)
   // session.start が 2 回来ても、タイマーは 1 本
-  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --told', 'watch'])
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending', 'watch --told', 'watch'])
   expect(w.submitted).toEqual(['PR #1'])
 })
 
 test('起こせなかった回は印を付けず、次の回にもう一度起こす', async ($, on) => {
-  const w = newWorld({ isRefused: true, out: { watch: watchOut({ prompt: 'P', told: { pj: ['k'] } }), 'watch --told': '{}' } })
+  const w = newWorld({ isRefused: true, out: { watch: watchOut({ prompt: 'P', told: { pj: ['k'] } }), 'watch --sending': '{}', 'watch --told': '{}' } })
   const clock = stub(on, w)
   await start($)
   await clock.advance(FIRST_MS)
-  expect(w.calls.map(c => c.cmd)).toEqual(['watch'])
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending'])
   w.isRefused = false
   await clock.advance(TICK_MS)
   expect(w.submitted).toEqual(['P'])
-  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch', 'watch --told'])
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending', 'watch', 'watch --sending', 'watch --told'])
+})
+
+test('会話を起こす時点で、記録は残し終えている', async ($, on) => {
+  const w = newWorld({ out: { watch: watchOut({ prompt: 'P' }), 'watch --sending': '{}', 'watch --told': '{}' } })
+  const clock = stub(on, w)
+  await start($)
+  await clock.advance(FIRST_MS)
+  expect(w.beforeSubmit).toEqual(['watch', 'watch --sending'])
+})
+
+test('記録を残す間にターンが始まったら送らず、印も付けない', async ($, on) => {
+  const w = newWorld({ statusAfterSending: 'busy', out: { watch: watchOut({ prompt: 'P' }), 'watch --sending': '{}', 'watch --told': '{}' } })
+  const clock = stub(on, w)
+  await start($)
+  await clock.advance(FIRST_MS)
+  expect(w.submitted).toEqual([])
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending'])
+})
+
+test('記録に 1 回失敗しただけなら、次の回に番号のある文で知らせる', async ($, on) => {
+  const w = newWorld({ out: { watch: watchOut({ prompt: 'P', prompt_unrecorded: 'U' }), 'watch --told': '{}' } })
+  const clock = stub(on, w)
+  await start($)
+  await clock.advance(FIRST_MS)
+  expect(w.submitted).toEqual([])
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending'])
+  w.out['watch --sending'] = '{}'
+  await clock.advance(TICK_MS)
+  expect(w.submitted).toEqual(['P'])
+  // 記録を残せた回で失敗の数は 0 に戻るので、次の失敗は 1 回目
+  w.out['watch --sending'] = null
+  await clock.advance(TICK_MS)
+  expect(w.submitted).toEqual(['P'])
+})
+
+test('続けて 2 回記録を残せなければ、番号の無い文で知らせる', async ($, on) => {
+  const w = newWorld({ out: { watch: watchOut({ prompt: 'P', prompt_unrecorded: 'U', told: { pj: ['k'] } }), 'watch --told': '{}' } })
+  const clock = stub(on, w)
+  await start($)
+  await clock.advance(FIRST_MS + TICK_MS)
+  expect(w.submitted).toEqual(['U'])
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending', 'watch', 'watch --sending', 'watch --told'])
+})
+
+test('番号の無い文を送った後と、知らせることが無くなった後は、次の失敗を 1 回目として扱う', async ($, on) => {
+  const w = newWorld({ out: { watch: watchOut({ prompt: 'P', prompt_unrecorded: 'U' }), 'watch --told': '{}' } })
+  const clock = stub(on, w)
+  await start($)
+  await clock.advance(FIRST_MS + TICK_MS)
+  expect(w.submitted).toEqual(['U'])
+  await clock.advance(TICK_MS)
+  expect(w.submitted).toEqual(['U'])
+  w.out.watch = watchOut({})
+  await clock.advance(TICK_MS)
+  w.out.watch = watchOut({ prompt: 'P', prompt_unrecorded: 'U' })
+  await clock.advance(TICK_MS)
+  expect(w.submitted).toEqual(['U'])
+})
+
+test('記録を残せず、番号の無い文も無ければ、番号のある文では送らない', async ($, on) => {
+  const w = newWorld({ out: { watch: watchOut({ prompt: 'P' }), 'watch --told': '{}' } })
+  const clock = stub(on, w)
+  await start($)
+  await clock.advance(FIRST_MS + TICK_MS)
+  expect(w.submitted).toEqual([])
+  expect(w.calls.map(c => c.cmd)).toEqual(['watch', 'watch --sending', 'watch', 'watch --sending'])
+})
+
+test('hub でなくなった後は、次の失敗を 1 回目として扱う', async ($, on) => {
+  const w = newWorld({ out: { watch: watchOut({ prompt: 'P', prompt_unrecorded: 'U' }), 'watch --told': '{}' } })
+  const clock = stub(on, w)
+  await start($)
+  await clock.advance(FIRST_MS)
+  const { hub } = w
+  w.hub = '{"session_id": "other"}'
+  await clock.advance(TICK_MS)
+  w.hub = hub
+  await clock.advance(TICK_MS)
+  expect(w.submitted).toEqual([])
 })
 
 test('ターンの途中か確認の画面が出ている間は起こさず、空いた後の回に起こす', async ($, on) => {
-  const w = newWorld({ status: 'busy', out: { watch: watchOut({ prompt: 'P', told: { pj: ['k'] }, line: 'L' }), 'watch --told': '{}' } })
+  const w = newWorld({ status: 'busy', out: { watch: watchOut({ prompt: 'P', told: { pj: ['k'] }, line: 'L' }), 'watch --sending': '{}', 'watch --told': '{}' } })
   const clock = stub(on, w)
   await start($)
   await clock.advance(FIRST_MS)

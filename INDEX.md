@@ -19,7 +19,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [design-doc](#design-doc) | 0.7.7 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |
 | [dev-workflow](#dev-workflow) | 1.59.0 | 4 | 7 | - | Pre/PostToolUse, SessionStart | ✓ | Git コミット・PR・UI 確認・バグ診断・worktree |
 | [doc-freshness](#doc-freshness) | 0.5.9 | 1 | 1 | - | PostToolUse, SessionStart | - | frontmatter による doc 鮮度機械強制 |
-| [failure-journal](#failure-journal) | 0.14.6 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
+| [failure-journal](#failure-journal) | 0.15.0 | 2 | 2 | - | SessionStart, SubagentStart | - | 再発失敗の fingerprint 集計・retro 還流 |
 | [feature-dev](#feature-dev) | 2.36.1 | 1 | 1 | 2 | SessionStart | - | 8 phase 機能開発ワークフロー |
 | [guardrail-protect](#guardrail-protect) | 0.12.8 | - | - | - | PreToolUse, PostToolUse, Stop | - | 設定骨抜き・--no-verify・実在しない見出し参照・隔離なしの hook 実行・公開先への業務情報送信・zsh で壊れる書き方・gh run list --commit への短縮 SHA・知らない間のブランチ切り替え後の git 書き込みを機械ブロック + gh の読み取りで本文が欠ける書き方・transcript の grep 集計・設定と違う言語の応答を知らせる |
 | [issue-workflow](#issue-workflow) | 1.26.0 | 14 | 14 | 4 | 4 events | - | Issue 管理（linear/indie 統合後継・backend 自動判定） |
@@ -27,7 +27,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | [notebooklm-workflow](#notebooklm-workflow) | 0.2.12 | 2 | 2 | - | SessionStart | ✓ | NotebookLM 連携（ソース追加・Q&A） |
 | [plugin-feedback](#plugin-feedback) | 1.4.2 | 1 | 1 | - | SessionStart | - | プラグイン改善要望を GitHub Issue 化 |
 | [plugin-manager](#plugin-manager) | 1.11.12 | 1 | - | - | SessionStart, PostToolUse, UserPromptSubmit | - | プラグイン一括更新・deprecated 自動移行・後発追加通知・動いているセッションへの更新通知 |
-| [project-hub](#project-hub) | 0.28.0 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
+| [project-hub](#project-hub) | 0.29.0 | 4 | 5 | - | SessionStart, UserPromptSubmit | - | PJ の決定（living spec）と、複数の sub を 1 つの hub で束ねる段取り |
 | [spec-advisor](#spec-advisor) | 0.2.1 | 1 | 1 | - | - | - | 開発タスクから設計・計画系 spec をルーティング提案 |
 | [writing-polish](#writing-polish) | 0.13.2 | 2 | 2 | 1 | SessionStart | - | 文章を語句レベルで推敲・添削 + 計画書・報告書の組み立てレビュー |
 
@@ -146,7 +146,7 @@ PJ の決定（living spec: repo の `.claude/living-specs/<slug>.md`。旧 livi
 - **skills**: `hub`（init / repo / status / start / brief / relay / fact / todo / close-sub / mode / tracker-write / issue-dir / sidebar-group / living-spec / takeover / close / reopen）, `report`, `living-spec`（init / oq / decision / spec / status。旧 living-spec-workflow）, `living-spec-maintain`（9 段検証）, `hub-living-spec`（living spec と hub を 1 セッションで併用する決まり）
 - **dormant 連携**: `doc-freshness` 0.4.0+（living spec のファイル単位の鮮度 lint を委譲）
 - **hooks**: SessionStart（check-deps / inject-state: hub のセッションには state.md を、PJ の repo にいる未登録の作業セッションには紐付けの案内を注入。compaction の後も入れ直す）, UserPromptSubmit（notify-pending: hub のセッションに未取り込みの report があるときだけ取り込みを促す）
-- **mod**: hub-watch（hub のセッションで待っている PR を 5 分おきに見て、マージ・マージなしのクローズ・CI の失敗で会話を起こす。途中経過だけの知らせはターンを始めずに消す。帯に最後に見た時刻を出す）
+- **mod**: hub-watch（hub のセッションで待っている PR を 5 分おきに見て、マージ・マージなしのクローズ・CI の失敗で会話を起こす。知らせには照合番号を付け、送る前に残した記録と照らせる。途中経過だけの知らせはターンを始めずに消す。帯に最後に見た時刻を出す）
 
 ### spec-advisor
 開発タスクの内容から、実装着手前に書くべき設計・計画系成果物（WHAT=bdd-spec / HOW=design-doc / WHY=adr-keeper / Issue粒度=issue-design / 実装一気通貫=feature-dev）を判断して提案。判定の SSoT を `routing-rubric.md` に一元化。over-suggestion guard を先頭に置くファネルで bugfix/typo/設定変更には黙り、確信度が高い時だけ 1 文根拠で提案・迷う時のみ AskUserQuestion。dormant 判定で未導入プラグインは提案肢から除外、全て未導入なら沈黙。
