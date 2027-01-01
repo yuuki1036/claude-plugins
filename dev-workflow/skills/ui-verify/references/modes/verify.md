@@ -4,11 +4,11 @@
 
 ##### (a) ブラウザ基盤の選択
 
-**基盤は chrome-devtools**（2026-12-11 決定 / ADR-20261211182534）。Claude Browser（デスクトップアプリのブラウザ pane）は使わない。Claude in Chrome（mcp__claude-in-chrome__*）は、利用者が依頼でそれを名指ししたときだけ chrome-devtools の代わりに使う。接続は `userConfig.browser_connect` で決まる:
+**基盤は chrome-devtools**（2026-12-11 決定 / ADR-20261211182534）。Claude Browser（デスクトップアプリのブラウザ pane）は使わない。Claude in Chrome（mcp__claude-in-chrome__*）は、利用者が依頼でそれを名指ししたときだけ chrome-devtools の代わりに使う。接続は `userConfig.browser_connect`、空（未設定）ならリポジトリの `.claude/dev-workflow.json` の `browser_connect` で決まる:
 
 | `browser_connect` | 起動のされ方 | 記録の `browser` |
 |---|---|---|
-| `default`（既定） | 起動ラッパがいつも `--isolated` を付ける。起動のたびに空の一時プロファイルを作り、ブラウザを閉じると消える。別のセッションと取り合わない | `chrome-devtools(isolated)` |
+| `default`（どちらにも無い回も同じ） | 起動ラッパがいつも `--isolated` を付ける。起動のたびに空の一時プロファイルを作り、ブラウザを閉じると消える。別のセッションと取り合わない | `chrome-devtools(isolated)` |
 | `autoConnect` | 実 Chrome のログイン状態につなぐ（Chrome 144 以上。chrome-devtools-mcp が 1.7.0 未満か版が分からなければ `--isolated` に落ちる） | `chrome-devtools(autoConnect)` |
 | `userDataDir=<path>` | 指定したプロファイル（永続）。別のセッションが掴んでいれば SKILL.md の「既存のブラウザがプロファイルを掴んでいるとき」を通る | `chrome-devtools` |
 
@@ -24,7 +24,7 @@
 - tune / snap は撮影そのものが目的なので、常に chrome-devtools を使う。PR に添付するスクショは pr-creator の Step 4.5 が選ぶ: このチェックアウトが今のブランチに切り替わった後に撮った snap / verify / tune のディレクトリがあればその最新を使い、無ければ snap で撮る（判定は `scripts/pick-screenshot-dir.sh`）
 - **chrome-devtools を使う回は、最初の chrome-devtools のツール呼び出しの前に**「既存のブラウザがプロファイルを掴んでいるとき」（SKILL.md の `## MCP Tool の使い方`）の status を 1 回見る（default と `autoConnect` は `LOCK=none` が返るだけ）
 - 認証の要否は、対象 URL を開いてログイン画面（`/login` `/signin` へのリダイレクト、password 型 input）を検知して決める。事前にユーザーへ聞かない。どの基盤でもログイン画面で止まったら、ユーザーにログインを依頼して続行する（パスワードは入力しない）。default（`--isolated`）は起動のたびに空のプロファイルなので、認証が要る画面は毎回ログインを頼む（同じブラウザを閉じるまではログイン状態が残る）
-- `--autoConnect` を使うには `userConfig.browser_connect` を `autoConnect` にする（既定は `default`）。ADR-20260831 の privacy posture から既定では実プロファイルに繋がない
+- `--autoConnect` を使うには `userConfig.browser_connect` か、リポジトリの `.claude/dev-workflow.json` の `browser_connect` を `autoConnect` にする。ADR-20260831 の privacy posture から既定では実プロファイルに繋がない
 - **Claude in Chrome はスクショをファイルに保存できない**。名指しで Claude in Chrome を使う回にスクショが要るなら、E2E の操作と合否判定だけを行い、証跡は (d) で別途撮るか「証跡なし」と記録する
 - Claude in Chrome は利用者の実 Chrome プロファイルにつながる。スクショを保存しないので raw URL の懸念（ADR-20260831）は当たらないが、書き込み系は (c) の実 Chrome の歯止めの対象（ADR-20261211182534）
 - **期待ユーザーの確認**（アカウント切替対策）: E2E 起動時にユーザーへ 1 回「どのアカウントでログイン中か」を確認し、`expected_user` として verification.md に記録する。最初のケースで画面の表示ユーザー名を読み取り `signed_in_as` に記録し、`expected_user` と照合する。違えば停止して報告（自動で切り替えない）。表示名が読めない場合はその旨を記録し、意図したアカウントかを起動時に確認する。確認は利用者が自分で返した回答だけ。無操作の自動続行（askUserQuestionTimeout）の回答は確認とみなさず、`expected_user` を null のまま記録する（自動続行の回答を期待ユーザーとして書かない。2 回目以降の実行に引き継がれる）。この回は照合できないので、サマリに `期待ユーザー未確認` と書く（`--caller` の回も省かない）
