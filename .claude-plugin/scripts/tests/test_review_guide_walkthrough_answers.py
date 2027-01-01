@@ -59,14 +59,17 @@ class AnswerValuesTest(TemplateLineMixin, unittest.TestCase):
     def test_unconfirmed_is_an_answer_value(self):
         self.assertIn("「未確認」のどれか", step6(), "答えの値に未確認が無い")
         self.assertIn("未確認にする前に、手元で決められるか", step6(), "読めば決まる問いを未確認に逃がせる")
-        self.assertIn("どこを見れば", self.template_line(explain_template(), "→ 未確認:"))
+        self.assertIn("公開の文書のどれからも決まらない", step6(), "文書で分かることを未確認に逃がせる")
+        self.assertNotIn("→ 未確認:", explain_template(), "直し方の変わらない未確認を、解説に並べている（#855）")
+        self.assertIn("- 確かめられなかった点: <K> 件", closing_template(), "未確認の件数が締めから消える")
 
     def test_unconfirmed_does_not_absorb_judgement(self):
         """答えしだいでコードを変えるかが分かれる問いは「判断が要る」（このまま を含む）。未確認に逃がさない."""
         self.assertIn("仕様が未決でも「判断が要る」", step6())
 
     def test_how_it_was_checked_is_written_once_per_reading(self):
-        self.assertIn("走らせられないとは書かない", step6(), "走らせなかった理由を事実で書かせていない")
+        self.assertIn("**費用がかかる・元に戻せない・権限が無い、の 3 つだけ**", step6(), "走らせない理由を広げている（#855）")
+        self.assertIn("**`FIX_OK=0` の回**は手元のコードが対象と違うので、手元で走らせた結果を答えに使わず", step6())
         line = self.template_line(explain_template(), "確かめた手段:")
         self.assertIn("読解のみ", line)
         self.assertNotIn("読解のみ", self.template_line(explain_template(), "→ 問題なし:"),
@@ -128,7 +131,7 @@ class PacingTest(TemplateLineMixin, unittest.TestCase):
     def test_report_does_not_stop_by_default(self):
         s5 = between(flow_text(SKILL), "### 5. レポート出力", "### 6. 精読の解説")
         self.assertIn("ターンを終えずに Step 6 へ進む**（GitHub issue #826）", s5)
-        self.assertIn("`ONE_BY_ONE=1` の回だけ、レポートの末尾に読み合わせの案内を 1 行出してターンを終える", s5)
+        self.assertIn("この回だけ、前段の後にレポートだけを出し、レポートの末尾に読み合わせの案内を 1 行出してターンを終える", s5)
 
     def test_one_by_one_keeps_the_old_pacing(self):
         step0 = between(flow_text(SKILL), "### 0. 入力確定と diff 収集", "### 1. PR コンテキスト")
@@ -137,7 +140,7 @@ class PacingTest(TemplateLineMixin, unittest.TestCase):
         s = self.block("**`ONE_BY_ONE=1` の回**: ", "**`HIDE_GUIDE=1` の回**: ")
         self.assertIn("1 精読 = 1 ターン", s)
         self.assertIn("聞く問いが無くてもターンを終えて", s)
-        self.template_line(explain_template(), "次: 「次」で精読 <i+1>")
+        self.template_line(explain_template(), "次: 「次」で精読 <次に表示する番号>")
 
     def test_hide_guide_pacing_is_unchanged(self):
         s = self.block("**`HIDE_GUIDE=1` の回**: ", "**利用者の返信の扱い**")
@@ -154,17 +157,17 @@ class PacingTest(TemplateLineMixin, unittest.TestCase):
 
     def test_question_with_explanations_is_a_plain_message(self):
         s7 = step7()
-        self.assertIn("精読の解説と同じターンで聞く回は、`AskUserQuestion` を使わず", s7)
+        self.assertIn("精読の解説か「解説を出していない修正の詳細」と同じターンで聞く回は、`AskUserQuestion` を使わず", s7)
         self.assertIn("質問への答え・解説への追記・直した結果を同じターンで出す回も、同じ形で聞く", s7)
 
     def test_reply_without_an_answer_keeps_the_closing_question(self):
         s = self.block("- Step 7 の 1. で受けた", "最後の精読の後も Step 7 へ")
         self.assertIn("聞いた問いの答えが返信に無い（質問や別の指示だけ。「ほかに気になるところ」への指示や補足は、それが答えになる） → 同じ問いをもう一度示してターンを終える", s)
-        self.assertIn("質問があった回は、聞くものが残っていなくても締めへ進まない", s, "答えが締めの前に埋もれる")
+        self.assertIn("質問か解説の依頼があった回は、聞くものが残っていなくても締めへ進まない", s, "答えが締めの前に埋もれる")
 
     def test_report_is_refreshed_after_fixes(self):
         s = self.block("**出す前に見直す**", "**精読を指定して解説だけを頼まれた回**")
-        self.assertIn("レポートと解説を今のコードに合わせる", s)
+        self.assertIn("まだ出していないレポート・解説・控えを今のコードに合わせる", s)
 
     def test_single_reading_request_stops_after_it(self):
         s = self.block("**精読を指定して解説だけを頼まれた回**", "各精読で行うこと:")
@@ -195,6 +198,61 @@ class PacingTest(TemplateLineMixin, unittest.TestCase):
 
     def test_reading_without_explanation_is_answered_on_the_spot(self):
         self.assertIn("その場でコードを読んで答える", step6())
+
+
+class ShowThreeTest(TemplateLineMixin, unittest.TestCase):
+    """精読はすべて確かめ、件数で絞るのは表示だけにする（GitHub issue #855）."""
+
+    def selection(self) -> str:
+        return between(FORMAT.read_text(encoding="utf-8"), "## 表示する精読の選び方", "## 4 項目の書き方")
+
+    def test_all_readings_are_checked_before_showing(self):
+        s = between(step6(), "**先に全部を確かめ、表示する分だけを解説する**", "**止まるのは聞く問いがある精読だけ**")
+        self.assertIn("精読すべてで、下の 1.〜4. を番号順に行う。件数で切らず", s)
+        self.assertLess(s.index("**前段**"), s.index("**表示する分を選ぶ**"))
+        self.assertLess(s.index("**表示する分を選ぶ**"), s.index("**後段**"))
+
+    def test_limit_is_only_for_display(self):
+        flow = flow_text(SKILL)
+        self.assertIn("表示する精読の上限 N（省略時 3。確かめる件数は変わらない）", flow)
+        self.assertIn("をすべて取る（件数で切らない）", flow)
+        self.assertNotIn("上限超え", flow + FORMAT.read_text(encoding="utf-8"), "上限で流し読みに落とす扱いが残っている")
+
+    def test_readings_with_a_question_are_always_shown(self):
+        s = self.selection()
+        self.assertIn("N 件を超えても全部を表示する", s, "4 件目以降の判断が表示から落ちる")
+        self.assertIn("精読が N 件以下なら全部を表示し、下の手順は要らない", s, "少ない回まで重くなる")
+        self.assertIn("番号は振り直さない", s)
+
+    def test_hidden_readings_are_listed_and_can_be_asked(self):
+        self.assertIn("### ほかに難しい所", FORMAT.read_text(encoding="utf-8"))
+        s = between(step6(), "- 表示しなかった精読の解説を頼まれた", "- 切り上げ")
+        self.assertIn("止まった問いの答えには数えない", s, "解説を頼んだだけで締めへ進む")
+
+    def test_order_record_has_all_readings_and_comes_before_fixes(self):
+        s5 = between(flow_text(SKILL), "### 5. レポート出力", "### 6. 精読の解説")
+        self.assertIn("**精読をすべて番号順**", s5, "`/guide-diff N` の番号が精読の番号とずれる")
+        self.assertIn("Step 6 で修正を入れる前に済ませておく", s5, "前段の修正が締めの変更数から漏れる")
+
+    def test_split_hint_does_not_follow_the_display_limit(self):
+        self.assertIn("**精読が 5 件を超えたら**（`--top N` の値によらない）", flow_text(SKILL))
+        self.assertIn("分割の検討（精読が 5 件を超えた回だけ", FORMAT.read_text(encoding="utf-8"))
+
+    def test_fix_depending_on_an_open_question_waits(self):
+        self.assertIn("まだ答えの無い問いの答えしだいで要らなくなるか形が変わる修正は入れず", step6())
+
+    def test_fixes_without_explanation_are_shown_before_the_last_question(self):
+        s7 = step7()
+        self.assertLess(s7.index("「解説を出していない修正の詳細」を出す"), s7.index("1. **精読の外で気になるところを挙げ"))
+        self.assertIn("### 解説を出していない修正の詳細", closing_template())
+
+    def test_figure_is_optional_and_readable_as_text(self):
+        fmt = FORMAT.read_text(encoding="utf-8")
+        s = between(fmt, "### 図\n", "### コード\n")
+        self.assertIn("図にすると説明が短くなる所だけ", s)
+        self.assertIn("無ければ行ごと省く", self.template_line(explain_template(), "図: <"))
+        self.assertIn("文字のままでも読める形にする", s)
+        self.assertIn("作業ツリーの外のディレクトリ", s)
 
 
 class ClosingTest(unittest.TestCase):
@@ -431,6 +489,45 @@ class ClosingTest(unittest.TestCase):
         self.assertIn("5. **読み合わせで入れた変更を記録する**", s7)
         self.assertIn("6. **締めを出す**", s7)
         self.assertIn("6. の締めの「残った確認」", s7)
+
+
+class CheckPlaceTest(unittest.TestCase):
+    """確かめる場所と、全部を先に確かめることで生まれた隙間（GitHub issue #855）."""
+
+    def test_checks_do_not_rewrite_the_working_tree(self):
+        """作業ツリーの行を壊して戻すと、利用者の未コミットの変更まで消しうる."""
+        s6 = step6()
+        self.assertIn("**作業ツリーのファイルは、確かめるために書き換えない**", s6)
+        self.assertIn("要るファイルを `mktemp -d` のディレクトリへ写し、そこで行う", s6)
+        self.assertIn("写しの側が読み込まれたことを", s6, "写したテストが元のコードを読んでも気づけない")
+        self.assertIn("`git status --porcelain -uall`", s6, "未追跡のディレクトリの中に増えた出力が見えない")
+
+    def test_fork_code_is_not_executed(self):
+        self.assertIn("isCrossRepository", step6())
+        self.assertIn("手元が PR head でも実行しない", step6())
+
+    def test_not_running_is_not_an_answer(self):
+        """「走らせていない」と書けば済む形に戻すと、確かめられる問いが残る（#855 の発端）."""
+        self.assertNotIn("走らせていない（<事実>）", step6() + FORMAT.read_text(encoding="utf-8"))
+
+    def test_waiting_fix_is_shown_at_the_end(self):
+        """元の問いに答えが返らないと、見つけてある修正が黙って消える."""
+        self.assertEqual(closing_template().count("（精読 <i> の答え待ち）"), 2)
+
+    def test_missing_pr_head_is_not_replaced_by_the_working_tree(self):
+        self.assertIn("git cat-file -e '<headRefOid>^{commit}'", step6())
+        self.assertIn("作業ツリーの同じファイルで代えない", step6())
+
+    def test_late_answers_and_cutoff_reach_every_reading(self):
+        """前段は答えを待たずに全部を済ませるので、後から来た答えと切り上げを、済んだ分にも効かせる."""
+        s6 = step6()
+        self.assertIn("表示しない精読も含めて、控えた答えと入れた修正を補足と突き合わせる", s6)
+        self.assertIn("次の「前提の補足」と同じに突き合わせる", s6, "問いへの答えが、済んだ修正に反映されない")
+        self.assertIn("飛ばした精読の聞く問い（「直すべき（未修正）」を含む）は、すべて持ち越した確認に積む", s6)
+
+    def test_hidden_closing_counts_all_readings(self):
+        """N は表示の目安になったので、総数に使うと「精読 5/3」になる."""
+        self.assertNotIn("<i>/<N>", FORMAT.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
