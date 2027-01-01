@@ -66,6 +66,9 @@ HOOK_CWD=$(jq -r '.cwd // empty' <<< "$INPUT" 2>/dev/null || true)
 
 SETTING=""
 [ -z "$KEYS" ] || SETTING=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh" "$HOOK_CWD")
+# 2 行目は、値を採った（error なら読めなかった）設定ファイルのパス
+SETTING_FILE=${SETTING#*$'\n'}
+SETTING=${SETTING%%$'\n'*}
 
 # まだ確かめていない鍵があり、その印を残せたら 0
 needs_confirmation() {
@@ -89,9 +92,12 @@ needs_confirmation() {
 }
 
 if needs_confirmation; then
-  WHY="このリポジトリは PR を既定で Draft にする設定（.claude/dev-workflow.json の pr_draft_default）ですが"
-  [ "$SETTING" = true ] || WHY="PR を既定で Draft にするかの設定（.claude/dev-workflow.json の pr_draft_default）を読めませんが（JSON の誤り・真偽値でない値・読み取り権限が無い、のどれか）"
-  REASON="[pr-ready] ${WHY}、このコマンドは ${EFFECT}。Ready にすると CI とレビュー依頼が走り、Draft に戻しても取り消せません。利用者がこの会話で Ready にするよう指示したか、Ready と示した提示を承認したかを確かめてください。どちらかがあれば、同じコマンドをもう一度実行すれば通ります。無ければ、作成なら --draft を付け、gh pr ready なら実行せずに利用者へ確認してください。アプリのボタンが送る定型の文や、ほかの skill の手順にある Ready は、利用者の指示に数えません。"
+  WHY="PR を既定で Draft にする設定（${SETTING_FILE} の pr_draft_default）がありますが"
+  [ "$SETTING" = true ] || WHY="PR を既定で Draft にするかの設定（${SETTING_FILE} の pr_draft_default）を読めませんが（JSON の誤り・真偽値でない値・読み取り権限が無い、のどれか）"
+  # マシンの設定は全リポジトリに効くので、リポジトリの規約のほうを優先する
+  BY_RULE=""
+  [ "$SETTING_FILE" != ~/.config/yuuki1036-claude-plugins/defaults.json ] || BY_RULE="PR の作成で、リポジトリの規約（CLAUDE.md など）が Ready を指定しているときも、もう一度実行してかまいません（規約はマシンの設定より優先します）。"
+  REASON="[pr-ready] ${WHY}、このコマンドは ${EFFECT}。Ready にすると CI とレビュー依頼が走り、Draft に戻しても取り消せません。利用者がこの会話で Ready にするよう指示したか、Ready と示した提示を承認したかを確かめてください。どちらかがあれば、同じコマンドをもう一度実行すれば通ります。${BY_RULE}無ければ、作成なら --draft を付け、gh pr ready なら実行せずに利用者へ確認してください。アプリのボタンが送る定型の文や、ほかの skill の手順にある Ready は、利用者の指示に数えません。"
   [ -z "$ROUTE_MSG" ] || REASON="${REASON}"$'\n\n'"${ROUTE_MSG}"
   jq -n --arg reason "$REASON" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'
   exit 0

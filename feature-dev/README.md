@@ -182,7 +182,7 @@ code-review が無効・呼び出しの失敗のときは、従来のサマリ�
 { "show_guide": false }
 ```
 
-`false` なら表示せず、`true` なら表示して進む。どちらでも読み合わせの工程は変わらない。設定が無い回と読めない回（JSON の誤り・真偽値でない値など）は聞く。利用者がその会話で指示した回は、設定より指示を優先する。worktree に値が無ければ、メインのチェックアウトのファイルを読む。issue-workflow の軽量フローと、dev-workflow の git-commit-helper がコミットの前に提案する読み合わせも、同じファイルを読む（GitHub issue #820）。
+`false` なら表示せず、`true` なら表示して進む。どちらでも読み合わせの工程は変わらない。設定が無い回と読めない回（JSON の誤り・真偽値でない値など）は聞く。利用者がその会話で指示した回は、設定より指示を優先する。worktree に値が無ければ、メインのチェックアウトのファイルを読む。リポジトリに値が無ければ、マシンの設定 `~/.config/yuuki1036-claude-plugins/defaults.json` の `show_guide` に従う（[リポジトリ直下の README](../README.md#マシンごとの既定値)。GitHub issue #853）。issue-workflow の軽量フローと、dev-workflow の git-commit-helper がコミットの前に提案する読み合わせも、同じファイルを読む（GitHub issue #820）。
 
 ## Agents
 
