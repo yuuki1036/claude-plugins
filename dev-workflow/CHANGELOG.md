@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.60.2] - 2027-01-02
+
+### Changed
+
+- pr-creator の Step 5 が参照する code-review の説明が変わったので、中身を確かめて参照を更新した。手順は変わらない（GitHub issue #868）
+
 ## [1.60.1] - 2027-01-01
 
 ### Changed
