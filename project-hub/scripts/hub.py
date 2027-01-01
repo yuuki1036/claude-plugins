@@ -19,7 +19,7 @@ root: ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}
                                                            承認なしに送った連絡
   ingest / reports / presence / snapshot / issue / render / worktrees   hub status・brief の材料
   cross                                                    同じ repo を触る別の PJ の sub・重なり・決定（--mark 以外は読むだけ）
-  decisions / waiting / todo / close-sub                   sub の決定・待っている PR・hub の残作業・sub を閉じる
+  decisions / waiting / todo / close-sub                   決定（sub の report と hub の会話）・待っている PR・hub の残作業・sub を閉じる
   unregister                                               二重登録のうち、この PJ の登録を外す
   resolve                                                  hub → 作業側の宛先の照合（送る直前に毎回）
   hub-name                                                 今の hub の名前（作業側が hub からの連絡を見分ける）
@@ -63,7 +63,7 @@ import time
 from pathlib import Path
 
 JOURNAL_KINDS = ("relay", "brief", "start", "report", "fact", "takeover", "close", "mode", "tracker", "close_sub",
-                 "tracker_write", "sidebar_group", "sidebar", "cross", "reopen", "issue_dir")
+                 "tracker_write", "sidebar_group", "sidebar", "cross", "reopen", "issue_dir", "decision")
 # state.md の直近の journal と注入の kind 別の数から外す kind（status のたびに 1 行入り、経緯の行を押し出す）
 JOURNAL_QUIET_KINDS = ("cross",)
 # 印の無い別の PJ（初めて cross で見る PJ）の決定は、この日数より新しく journal に入ったものだけ出す
@@ -644,6 +644,17 @@ def name_problem(name) -> str | None:
     return None
 
 
+def decision_date_problem(value) -> str | None:
+    """決定の date に使えない理由。未来や実在しない日付は、後から決め直しても新しい決定として残り続ける."""
+    try:
+        day = dt.date.fromisoformat(value) if isinstance(value, str) and DATE_RE.fullmatch(value) else None
+    except ValueError:
+        day = None
+    if day is None:
+        return "実在する YYYY-MM-DD ではない"
+    return "未来の日付になっている" if day > dt.date.today() else None
+
+
 def validate_report(data, project: str, config: dict, known: bool, strict: bool = False) -> list[str]:
     """report の形の検査。strict は sub が置くときだけの検査を足す（hub の取り込みでは、版の古い sub の report を落とさない）.
 
@@ -701,6 +712,8 @@ def validate_report(data, project: str, config: dict, known: bool, strict: bool 
                 errs.append(f"decisions[{i}] に text が無い")
             elif not isinstance(d.get("date"), str) or not DATE_RE.fullmatch(d["date"]):
                 errs.append(f"decisions[{i}] の date が YYYY-MM-DD ではない")
+            elif strict and (problem := decision_date_problem(d["date"])):
+                errs.append(f"decisions[{i}] の date が{problem}")
             elif name_problem(d.get("by")):
                 errs.append(f"decisions[{i}] に by（誰が決めたか）が無い、または改行を含む")
     waiting = data.get("waiting_prs", [])
@@ -2092,13 +2105,47 @@ def decision_entries(numbered: list[tuple[int, dict]]) -> list[tuple[int, dict, 
 
 
 def decision_rows(rows: list[dict]) -> list[dict]:
-    """sub が report の decisions で知らせた PJ の決定（古い順）."""
-    return [d for _, _, d in decision_entries(list(enumerate(rows)))]
+    """PJ の決定を journal に入った順で。origin は report（sub の report）か hub（hub の会話での lead の発言 / GitHub issue #858）.
+
+    decision_entries に混ぜないのは、cross の new_decisions が別の PJ の sub の決定だけを数えるため。hub の行は
+    1 件にまとめない（A → B → A と決め直した最後の A が消えると、B が最新に見える）
+    """
+    found = [(i, {**d, "origin": "report", "ts": rows[i].get("ts")}) for i, _, d in decision_entries(list(enumerate(rows)))]
+    for i, row in enumerate(rows):
+        body = row.get("body")
+        if row.get("kind") == "decision" and isinstance(body, dict):
+            found.append((i, {"date": body.get("date"), "by": body.get("by"), "text": body.get("text"),
+                              "session_id": row.get("subject"), "name": body.get("name"),
+                              "issue": None, "file": None, "origin": "hub", "ts": row.get("ts")}))
+    return [d for _, d in sorted(found, key=lambda f: f[0])]
 
 
 def cmd_decisions(args) -> int:
-    """sub が知らせた PJ の決定の一覧。relay の前に食い違いを見る（GitHub issue #327）."""
-    emit(decision_rows(read_jsonl(project_dir(args.project) / "journal.jsonl")))
+    """PJ の決定の一覧と、lead が hub の会話で決めたことの追加（--add。stdin の {"text", "date"?, "by"?}）."""
+    pdir = project_dir(args.project)
+    if args.add:
+        hub = require_hub(pdir, args.session_id)
+        body = load_json_input(args.body_file, "decisions の本文")
+        if not isinstance(body, dict):
+            raise HubError(2, "decisions の本文が JSON のオブジェクトではない")
+        text, by = body.get("text"), body.get("by", "利用者")
+        date = body.get("date", dt.date.today().isoformat())
+        # 発言をそのまま渡せるように、複数行は断らずに 1 行へ畳む
+        text = " / ".join(filter(None, map(str.strip, text.splitlines()))) if isinstance(text, str) else ""
+        if not text:
+            raise HubError(2, "text（決定）が要る")
+        if problem := decision_date_problem(date):
+            raise HubError(2, f"date が{problem}")
+        if name_problem(by):
+            raise HubError(2, f"by（誰が決めたか）が空か文字列でない、改行・制御文字を含む、または {NAME_MAX} 字を超える")
+        # state.md を作れない状態（config.json が壊れているなど）なら、足す前に exit 2 で止める
+        render_state(pdir)
+        journal_append(pdir, "decision", hub.get("session_id"),
+                       {"text": text, "date": date, "by": by, "name": hub.get("name")})
+        write_state(pdir)
+        emit({"text": text, "date": date, "by": by, "origin": "hub"})
+        return 0
+    emit(decision_rows(read_jsonl(pdir / "journal.jsonl")))
     return 0
 
 
@@ -3145,8 +3192,11 @@ def render_state(pdir: Path) -> tuple[str, int]:
     rows_waiting = [(sid, pr) for sid, _, pr, _ in waiting_prs(rows)]
     notified = notified_waits(rows)
     pending_waits = [w for w in rows_waiting if w not in notified]
-    out += ["", "## sub の決定と待っている PR", "",
-            f"- sub が report で知らせた決定: {len(decision_rows(rows))} 件（中身は `hub.py decisions`。relay の前に食い違いを見る）",
+    decisions = decision_rows(rows)
+    from_hub = sum(d["origin"] == "hub" for d in decisions)
+    out += ["", "## 決定と待っている PR", "",
+            f"- 決定: {len(decisions)} 件（sub の report {len(decisions) - from_hub} / hub の会話 {from_hub}。"
+            "中身は `hub.py decisions`。brief・relay・質問への答え・案を勧める前に食い違いを見る）",
             f"- sub が待っている PR: {len(rows_waiting)} 件（うちマージをまだ知らせていない {len(pending_waits)} 件。"
             "中身は `hub.py waiting`）"]
 
@@ -4576,7 +4626,10 @@ def build_parser() -> argparse.ArgumentParser:
             session=False)  # mutation-ok: facts の注記と同じ
     p.add_argument("--session", help="session_id で絞る")
 
-    add("decisions", cmd_decisions, "sub が report で知らせた PJ の決定の一覧", session=False)  # mutation-ok: facts の注記と同じ
+    p = add("decisions", cmd_decisions, "PJ の決定の一覧（sub の report と hub の会話。--add は stdin の "
+                                        "{\"text\", \"date\", \"by\"} で、lead が hub の会話で決めたことを足す）")
+    p.add_argument("--add", action="store_true")
+    p.add_argument("--body-file", default="-")
     p = add("waiting", cmd_waiting, "sub が待っている PR と、マージを知らせ済みか",
             session=False)  # mutation-ok: facts の注記と同じ
     p.add_argument("--checks", metavar="SESSION_ID",
