@@ -15,6 +15,8 @@ tags: [architecture, dev-workflow, ui-verify, mcp, browser, e2e]
 
 accepted（2026-12-11）。ADR-20261020221214（verify の基盤をスクショの要否で選び、要らない回は Claude Browser → Claude in Chrome → chrome-devtools の順。chrome-devtools の既存ブラウザは利用者の確認を取ってから止める）を supersede する。
 
+2027-01-02 に、決定 3 のうち「`--autoConnect` は `browser_connect` で選んだ人だけが使う」を改めた（末尾の追記）。ほかの決定は変えていない。
+
 ## コンテキスト / 背景
 
 - 2026-12-11 決定（利用者）: 画面の操作は原則 chrome-devtools で行い、Claude Browser（デスクトップアプリのブラウザ pane）は使わない。別のセッションが既定のプロファイルを使っているときは、止めるかを確かめずに一時プロファイルで chrome-devtools を起動する（GitHub issue #684）
@@ -58,3 +60,12 @@ accepted（2026-12-11）。ADR-20261020221214（verify の基盤をスクショ�
 - 関連 Issue: GitHub issue #684（帯の表示は別の issue で扱う）
 - 関連 design doc: なし
 - 関連 knowledge: なし
+
+## 追記（2027-01-02）: リポジトリの設定だけでも `autoConnect` を使う
+
+決定 3 のうち「`--autoConnect` は `browser_connect` で選んだ人だけが使う」を、次のとおり改める（2027-01-02 決定・利用者）。一時プロファイルを既定にすることと、認証が要る画面で毎回ログインを頼むことは変えない。
+
+- **今の決定**: userConfig の `browser_connect` が未設定なら、リポジトリの `.claude/dev-workflow.json` の `browser_connect` に従う。そこが `autoConnect` なら、自分で選んでいない人の ui-verify も、ログイン済みの実 Chrome につながる。避けたい人は userConfig に `default` と書く（リポジトリの設定より優先する）。どちらにも無ければ、これまでどおり `--isolated` で起動する
+- **経緯**: 以前は userConfig の既定が `default` だったので、未設定の回も値が入り、リポジトリの設定は読まれなかった。GitHub issue #870 で既定を空にして読まれるようにした結果、決定 3 と食い違った。利用者に確かめ、実装をそのまま採ると決めた
+- **受け入れた影響**: `autoConnect` をコミットしたリポジトリでは、本人が選ばなくても実プロファイルにつながる。ADR-20260831120000 の privacy posture は、どこにも設定が無い回の既定としてだけ残る
+- **適用方法**: 読む順は `dev-workflow/scripts/lib/browser-connect.sh` にあり、`.claude-plugin/scripts/tests/test_dev_workflow_launch_chrome_devtools.py` が固定する。実 Chrome につながりうることと避け方は、`browser_connect` の説明（plugin.json）と dev-workflow の README に書いてある
