@@ -5,6 +5,12 @@ All notable changes to feature-dev plugin will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.36.2] - 2027-01-01
+
+### Changed
+
+- Phase 7 の読み合わせの説明を、code-review の新しい進み方（精読をすべて確かめ、3 件を目安に解説する）に合わせた（GitHub issue #855）
+
 ## [2.36.1] - 2027-01-01
 
 ### Changed

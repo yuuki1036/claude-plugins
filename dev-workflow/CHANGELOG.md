@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.60.1] - 2027-01-01
+
+### Changed
+
+- コミット前の提案で、読み合わせの選択肢の説明を、code-review の新しい進み方（精読をすべて確かめ、3 件を目安に解説する）に合わせた（GitHub issue #855）
+
 ## [1.60.0] - 2027-01-01
 
 ### Added
