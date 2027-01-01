@@ -13,7 +13,7 @@ Claude Code プラグインのマーケットプレイスリポジトリ。各�
 | プラグイン | version | cmd | skill | agent | hooks | mcp | 概要 |
 |-----------|---------|----:|------:|-------|-------|-----|------|
 | [adr-keeper](#adr-keeper) | 0.4.5 | 1 | 1 | - | PreToolUse, SessionStart | - | 設計判断 (ADR) を append-only 蓄積 |
-| [bdd-spec](#bdd-spec) | 0.4.4 | 3 | 3 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 + テストへの変換 |
+| [bdd-spec](#bdd-spec) | 0.4.5 | 3 | 3 | - | - | - | BDD spec 駆動の scaffold + 5 観点評価 + テストへの変換 |
 | [harness-keeper](#harness-keeper) | 3.0.0 | 2 | 4 | - | - | - | CC 設定管理・CLAUDE.md 監査・eval 回帰 |
 | [code-review](#code-review) | 2.200.1 | 6 | 6 | - | SessionStart, Stop, PreToolUse | - | 組み込みの /code-review を中核にしたコードレビュー |
 | [design-doc](#design-doc) | 0.7.7 | 2 | 2 | 1 | - | - | 技術設計書を実装に入らず作成・永続化 + 4視点レビュー |

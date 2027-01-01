@@ -48,7 +48,7 @@ grep・構造走査で確定できる決定的チェック。ほぼ confidence 1
 | 1.7 | frontmatter に `last-validated` / `phase` / `role` / `epic` が揃っている | 🟡 major |
 | 1.8 | scaffold プレースホルダ（`{...}` / `{PLACEHOLDER}` 形式）が本文に残っていない | 🔵 minor（Phase 0 の scaffold ゲートで別途扱う） |
 
-> gherkin キーワードは日英どちらでもよい（`前提/もし/ならば` も許容）。language 設定に依存せず Given/When/Then の三段が読み取れるかで判定する。
+> gherkin キーワードは日英どちらでもよい（`前提/もし/ならば` も許容）。Given/When/Then の三段が読み取れるかで判定する。
 
 ---
 

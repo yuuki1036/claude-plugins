@@ -35,7 +35,6 @@ BDD spec 駆動 (Behavior Driven Development) の user story を scaffold する
 2. 設定値:
    - `shortPath` (デフォルト `false`) — true で `{role}-{verb}-{object}` 短縮命名
    - `featuresDir` (デフォルト `features`) — story を置くルートディレクトリ
-   - `language` (デフォルト `ja`) — テンプレートの言語
 
 ---
 
