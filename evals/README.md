@@ -57,7 +57,7 @@ cases:
 | `id` | ○ | ケース識別子（ファイル内で一意） |
 | `prompt` | ○ | ユーザー入力のシミュレーション |
 | `expected_skill` | △ | 期待する呼び出し先（`plugin:skill` 形式）。inline list で `[a, b]` 列挙可。省略時は skill_invocation grader を使わない（text/behavior のみ評価） |
-| `k` | - | pass^k の k（デフォルト 3）。連続 k 回成功で PASS |
+| `k` | - | pass^k の k（デフォルト 3）。1 以上の整数で、それ以外はエラーで止まる。連続 k 回成功で PASS |
 | `tags` | - | タグ（hold-out フィルタに使用） |
 | `graders` | - | 追加 grader（後述） |
 | `wrapper` | - | `skill_json`（デフォルト）はスキル選択 JSON を要求するラッパーで包む。`none` は prompt をそのまま実行する（判定校正ケース用。`expected_skill` と併用不可） |
