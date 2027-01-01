@@ -76,6 +76,18 @@ tags: [code-review, review-triage, plugin-feedback]
 - 「agent を起動しない」: 仕分けでは今のまま。見逃しの原因調べだけが、読む係 1 体と、承認を得たときの再レビュー 1 体を起動する
 - 「計測と記録をしない」: 変えない。結果は会話と起票案だけに残す
 
+### 5. 台帳
+
+- `.claude-plugin/review-misses.json` に、見逃しを受けてレビューの手順・係・検査を直した分を残す。行の書き方の正本は `validate_plugin_quality.py` の `check_review_misses` の docstring
+- 検査は、決まりの文がファイルの HTML コメントの外にちょうど 1 回出るかと、行に書いたテストが残っていて、失敗を知らせられるかを見る。無条件に飛ばす・expectedFailure を付ける・後ろで上書きするのどれかに当たるテストは、無いものとして扱う。文の意味が保たれているかは見ない。言い換えでも止まるので、そのときに役割が残っているかを人か Claude が確かめる
+- 最初の 11 行は #269（2 行）・#298・#352・#606・#637・#665・#709・#774・#869（2 行）から起こした。プロンプトと手順書に番号が残っている issue から選んだもので、過去の見逃しの全件ではない。区分は issue の本文から読み取った値で、本文から決まらない 2 行は「記録からは決まらない」にした
+- 載せていないもの:
+  - #702 と #804 は不具合だけを直し、レビューの決まりは変えていない
+  - #269 の 1 件目（名前と中身のずれ）と #606 の 2 件目（足した import の向き）は、照合の手順を持つ係が 5ea7531b で消えた。#606 の分はシグナルと観点の表に文が残るが、それを見る係がいない
+  - #298 の兄弟のケースを数え上げる決まり、#637 の 2 件目（消したものの役割）、#638（指摘の観点を広げる）は、文が `reviewer-common.md` に残り、仕様・コメント・規約を見る 3 つの係は読む。ただし、どれもバグの見逃しで、バグを探す組み込みのレビューには渡らない
+- 対象外とした review-guide の見逃しは、原因調べの話。review-guide の決まりを直した分は台帳に載せる（#869 の 2 件目）
+- 11 行のうち 3 行（#269 の 2 件目・#606・#665）には、再発を確かめるテストが無い。決まりの文が残っていることだけを検査が見る
+
 ## 検討した代替案
 
 | 案 | 採らなかった理由 |
@@ -83,9 +95,12 @@ tags: [code-review, review-triage, plugin-feedback]
 | 新しいスキルにする | 入口が増え、「妥当」と決めた指摘を渡し直す手間が生じる。利用者が足さないと決めた |
 | 全部を agent に読ませる | 会話の記録は 1 本 9〜20MB ある。3 件の試しで、4 つの問いは機械で答えられた |
 | 区分までスクリプトで決める | 「近い指摘が出ていたか」「問題なしと読んだか」は文を読まないと決まらない |
+| 台帳で、決まりのある節を SSoT pin と同じハッシュで見る | 節のどこを直しても止まり、見逃しと関係の無い編集で台帳の打ち直しが要る |
+| 台帳を md の表にする | 決まりの文に `|` や改行前後の記号が入ると、表の切り出しが壊れる |
 | 結果を計測ストアに残す | 語彙を増やさないと決めた。台帳（2 本目の PR）が直した分を受け持つ |
 
 ## 実装ブリッジ
 
 - 触るファイル: `code-review/scripts/review-miss.sh`・`code-review/scripts/lib/review_miss.py`・`code-review/references/miss-trace-guide.md`・`code-review/references/prompts/miss-reader.md`・`code-review/skills/review-triage/SKILL.md`・`code-review/commands/review-triage.md`・`plugin-feedback/skills/feedback-issue/`・README・テスト `.claude-plugin/scripts/tests/test_code_review_review_miss.py`
+- 2 本目の PR で触るファイル: `.claude-plugin/review-misses.json`・`.claude-plugin/scripts/validate_plugin_quality.py` とそのテスト・`CLAUDE.md`・`INDEX.md`
 - 受け入れ条件は #872 の「受け入れ条件」
