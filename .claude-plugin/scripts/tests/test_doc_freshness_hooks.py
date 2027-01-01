@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import datetime
 import json
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -172,8 +174,142 @@ class StaleCheckTest(HookTestCase):
         return p
 
     def _run(self, root: Path, **extra):
+        """通知の記録は呼ぶたびに捨てる（間隔のテストだけが `_run_at` で残す）."""
+        with tempfile.TemporaryDirectory() as config_dir:
+            return self._run_at(root, Path(config_dir), **extra)
+
+    def _run_at(self, root: Path, config_dir: Path, **extra):
         return self.run_hook({"hook_event_name": "SessionStart", **extra}, cwd=root,
-                             env_extra={"CLAUDE_PROJECT_DIR": str(root)})
+                             env_extra={"CLAUDE_PROJECT_DIR": str(root),
+                                        "CLAUDE_CONFIG_DIR": str(config_dir)})
+
+    # --- 通知の間隔（GitHub issue #870）---
+    def _config_dir(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name)
+
+    def _records(self, config_dir: Path) -> list[Path]:
+        return sorted((config_dir / "doc-freshness" / "last-notified").glob("*"))
+
+    def _rewind(self, config_dir: Path, seconds: int):
+        record, = self._records(config_dir)
+        _, key = record.read_text().splitlines()
+        record.write_text(f"{int(time.time()) - seconds}\n{key}\n")
+
+    def test_second_session_within_the_interval_is_silent(self):
+        cfg = self._config_dir()
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            self.assertFired(self._run_at(root, cfg, source="startup"), "stale")
+            res = self._run_at(root, cfg, source="startup")
+            self.assertSilent(res)
+            self.assertIn(":Validation] notified within 7 days", res.stderr, "間隔の判定で黙った")
+
+    def test_default_interval_boundary_is_seven_days(self):
+        cfg = self._config_dir()
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            self._run_at(root, cfg)
+            self._rewind(cfg, 7 * 86400 - 60)
+            self.assertSilent(self._run_at(root, cfg), "7 日たつ前")
+            self._rewind(cfg, 7 * 86400)
+            self.assertFired(self._run_at(root, cfg), "stale")
+            self.assertSilent(self._run_at(root, cfg), "出し直した時刻で記録を更新する")
+
+    def test_interval_is_configurable(self):
+        cfg = self._config_dir()
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            self._run_at(root, cfg)
+            self._setup(root, {"sessionStartCheck": True, "thresholds": {"current": 1},
+                               "sessionStartIntervalDays": 2})
+            self._rewind(cfg, 2 * 86400 - 60)
+            self.assertSilent(self._run_at(root, cfg))
+            self._rewind(cfg, 2 * 86400)
+            self.assertFired(self._run_at(root, cfg), "stale")
+
+    def test_zero_interval_fires_every_session(self):
+        cfg = self._config_dir()
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            self._setup(root, {"sessionStartCheck": True, "thresholds": {"current": 1},
+                               "sessionStartIntervalDays": 0})
+            for _ in range(2):
+                self.assertFired(self._run_at(root, cfg), "stale")
+
+    def test_invalid_interval_falls_back_to_seven_days(self):
+        for value in (-1, 1.5, "abc", None, True, [0]):
+            with self.subTest(value=value), TempGitRepo() as root:
+                cfg = self._config_dir()
+                self._stale_root(root)
+                self._setup(root, {"sessionStartCheck": True, "thresholds": {"current": 1},
+                                   "sessionStartIntervalDays": value})
+                self._run_at(root, cfg)
+                res = self._run_at(root, cfg)
+                self.assertSilent(res)
+                self.assertIn("within 7 days", res.stderr)
+
+    def test_worktrees_share_the_record(self):
+        """worktree ごとに記録すると、worktree で始めるセッションでは毎回出る."""
+        cfg = self._config_dir()
+        with TempGitRepo() as root, tempfile.TemporaryDirectory() as tmp:
+            self._stale_root(root)
+            repo = TempGitRepo.at(root)
+            repo.stage()
+            repo.git("commit", "-qm", "x")
+            worktree = Path(tmp) / "wt"
+            added = repo.git("worktree", "add", "-q", str(worktree), "-b", "other")
+            self.assertEqual(added.returncode, 0, added.stderr)
+            self.assertFired(self._run_at(worktree, cfg), "stale")
+            self.assertSilent(self._run_at(root, cfg))
+            self.assertEqual(len(self._records(cfg)), 1)
+
+    def test_other_repositories_and_projects_are_counted_separately(self):
+        cfg = self._config_dir()
+        with TempGitRepo() as a, TempGitRepo() as b:
+            sub = a / "packages" / "app"
+            sub.mkdir(parents=True)
+            for root in (a, sub, b):
+                self._stale_root(root)
+                self.assertFired(self._run_at(root, cfg), "stale")
+            self.assertEqual(len(self._records(cfg)), 3)
+
+    def test_outside_git_is_counted_by_project_path(self):
+        cfg = self._config_dir()
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for root in (Path(a), Path(b)):
+                self._stale_root(root)
+                self.assertFired(self._run_at(root, cfg), "stale")
+                self.assertSilent(self._run_at(root, cfg))
+
+    def test_no_stale_docs_leaves_no_record(self):
+        """知らせなかった回を数えると、その後に期限を過ぎた文書の知らせが遅れる."""
+        cfg = self._config_dir()
+        with TempGitRepo() as root:
+            self._setup(root, {"sessionStartCheck": True})
+            self.assertSilent(self._run_at(root, cfg))
+            self.assertEqual(self._records(cfg), [])
+
+    def test_broken_or_future_record_still_fires(self):
+        for broken in ("", "abc\n", "-5\n", f"{int(time.time()) + 10 * 86400}\n"):
+            with self.subTest(record=broken), TempGitRepo() as root:
+                cfg = self._config_dir()
+                self._stale_root(root)
+                self._run_at(root, cfg)
+                record, = self._records(cfg)
+                record.write_text(broken)
+                self.assertFired(self._run_at(root, cfg), "stale")
+
+    def test_unwritable_record_still_fires(self):
+        cfg = self._config_dir()
+        (cfg / "doc-freshness").write_text("dir を作れない")
+        with TempGitRepo() as root:
+            self._stale_root(root)
+            for _ in range(2):
+                res = self._run_at(root, cfg)
+                self.assertFired(res, "stale")
+                self.assertNotIn("Unexpected", res.stderr)
 
     # --- compaction（GitHub issue #543）---
     def _stale_root(self, root: Path):
