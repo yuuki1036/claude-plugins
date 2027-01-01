@@ -4,7 +4,7 @@
 <!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @bda3de4c -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。Step 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Step 7 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @19e6ea20 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @04b57a92 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#決めた後 @c7331b0e -->
@@ -273,8 +273,8 @@ push し、CI があれば結果を確認する。**CI が緑になるまで完�
 見直すかは利用者に聞かずに、直した中身で決める（利用者がこの会話で指示していればそれに従う / GitHub issue #824）:
 
 - コードの分岐・入出力か、Claude が従う手順書（SKILL.md・references など）の動きを変えた修正が 1 つでもある（どちらか迷う修正を
-  含む）→ Step 4 の `base_branch=` の値と、hook が示した `--since=<tree>` を付けて `code-review:self-review` を起動する。修正が
-  入ったら Step 2（検証）と Step 6（コミット）を通して push する。見直しは 1 回まで（読み合わせも繰り返さない）。
+  含む）→ Step 4 の `base_branch=` の値と、hook が示した `--since=<tree>` を付けて `code-review:self-review` を起動する
+  （修正が未追跡のファイルにあれば、先に `git add` する）。修正が入ったら Step 2（検証）と Step 6（コミット）を通して push する。見直しは 1 回まで（読み合わせも繰り返さない）。
   規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正（アサーションの削除・緩和、テストの削除・skip）も見直す。
   見直しが途中で止まった回と、組み込みのレビューが失敗した回は、修正が無くても見直したものとして数えず「未検査」とする
 - テスト・コメント・説明の文書・言い回し・等価な書き換えだけ → 見直さずに、同じ push をもう一度実行する。前に見直さないと決めた後の

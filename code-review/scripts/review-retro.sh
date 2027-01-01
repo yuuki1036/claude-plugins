@@ -2099,7 +2099,8 @@ rerun_counts = {"zero": 0, "one": 0, "two_plus": 0, "at_cap": 0}
 rr_prev = {"none": 0, "rerun": 0, "stop": 0}
 # 残った = 前の Step 7 で直した行が 1 以上あり、見直しに数えられていない（push-check の「見直し済み」と同じ判定）。
 # `prev_fix` を載せるのは次の self-review で、その回の Step 1 が publish より先に見直しを記録するので、
-# 数えられるのは次の回が `--staged` か別の tree を `--since` に渡した回だけ。見直さずに push した系列は
+# 数えられるのは次の回が `--staged`・別の tree を `--since` に渡した回・修正がその回の差分に入っていなかった回
+# （GitHub issue #868）だけ。見直さずに push した系列は
 # `prev_fix` ごと載らない（2026-12-10 決定）。`changed_lines` か `rereviewed` を持たない回は「判定できない」に分ける
 rr_left = rr_left_denom = rr_left_unknown = 0
 for d in rr_rows:

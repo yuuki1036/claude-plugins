@@ -42,6 +42,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$HERE/lib/review-paths.sh"
 # shellcheck source=lib/diff-base.sh
 . "$HERE/lib/diff-base.sh"
+# shellcheck source=lib/merged-main.sh
+. "$HERE/lib/merged-main.sh"
 review_paths_init "$PR" || exit 2
 WT="$REVIEW_WT"
 
@@ -133,22 +135,33 @@ is_tree_id() {
 # `git diff <tree>` のパスと揃わない）。② の削除は、ファイルが消えたものだけを採る — 起点の tree は未追跡を
 # 含むので、いま未追跡のファイルも `git diff <tree>` には削除として出る。起点の時点で未追跡だったファイルを
 # 後で消した回も削除として入る（tree には追跡の有無が残らない。削除だけの patch で、規模を少し増やすだけ）。
-# `--name-only` はルート相対で出るのに pathspec は cwd 相対で読まれるので、git はすべて `-C "$WT"` で回す
+# `--name-only` はルート相対で出るのに pathspec は cwd 相対で読まれるので、差分を取る git は `-C "$WT"` で回す
 # （self-review は cwd がセッション起動 dir のまま。サブディレクトリからだと何にも一致せず、空の delta が成功に見える）
+#
+# 起点の tree の後に main を取り込んでいれば、その main を起点に合わせ、main だけの変更を入れない（GitHub issue #868）。
+# 合わせるには tree を作った時の HEAD が要る。分かるのは self-review の Step 7 が記録した tree だけなので、ほかの tree
+# （feature-dev の `--embed` の回など）と、main の分を決められない回は、起点の tree のまま比べる。衝突したファイルも
+# 同じ（衝突を直した行を落とさないため）
 build_delta() {
-  local paths=() p list="$DELTA_OUT.paths"
+  local paths=() p list="$DELTA_OUT.paths" record
+  DELTA_FROM=$SINCE_TREE
+  record=$(review_path fixbase)
+  if [ "$(sed -n 's/^tree=//p' "$record" 2>/dev/null | head -1)" = "$SINCE_TREE" ]; then
+    DELTA_FROM=$(with_merged_main "$SINCE_TREE" "$(sed -n 's/^head=//p' "$record" | head -1)" own) || DELTA_FROM=$SINCE_TREE
+  fi
   # 前の回の中間ファイルを消してから書く（置かれた symlink を `>` で辿らない）
   rm -f "$list" "$list.deleted" "$DELTA_OUT.tmp"
   # 1 本ずつ失敗を見る（まとめて読むと、終了ステータスは最後のコマンドのものになる）
   git $QP -C "$WT" diff --no-renames --name-only -z "${REVIEW_BASE_COMMIT}..HEAD" > "$list" 2>/dev/null || return 1
   git $QP -C "$WT" diff --no-renames --name-only -z --cached >> "$list" 2>/dev/null || return 1
   git $QP -C "$WT" diff --no-renames --name-only -z >> "$list" 2>/dev/null || return 1
-  git $QP -C "$WT" diff --no-renames --name-only -z --diff-filter=d --end-of-options "$SINCE_TREE" \
+  git $QP -C "$WT" diff --no-renames --name-only -z --diff-filter=d --end-of-options "$DELTA_FROM" \
     >> "$list" 2>/dev/null || return 1
-  git $QP -C "$WT" diff --no-renames --name-only -z --diff-filter=D --end-of-options "$SINCE_TREE" \
+  git $QP -C "$WT" diff --no-renames --name-only -z --diff-filter=D --end-of-options "$DELTA_FROM" \
     > "$list.deleted" 2>/dev/null || return 1
   while IFS= read -r -d '' p; do
-    if [ ! -e "$WT/$p" ] && [ ! -L "$WT/$p" ]; then
+    # 同じ名前のディレクトリに置き換わったファイルも消えている（`.git` を持つものは、未追跡の別のリポジトリ）
+    if [ ! -e "$WT/$p" ] && [ ! -L "$WT/$p" ] || [ -d "$WT/$p" ] && [ ! -L "$WT/$p" ] && [ ! -e "$WT/$p/.git" ]; then
       printf '%s\0' "$p" >> "$list"
     fi
   done < "$list.deleted"
@@ -159,9 +172,9 @@ build_delta() {
   if [ "${#paths[@]}" -eq 0 ]; then
     return 1
   fi
-  git $QP -C "$WT" --literal-pathspecs diff --no-renames --end-of-options "$SINCE_TREE" -- "${paths[@]}" \
+  git $QP -C "$WT" --literal-pathspecs diff --no-renames --end-of-options "$DELTA_FROM" -- "${paths[@]}" \
     > "$DELTA_OUT.tmp" 2>/dev/null || return 1
-  DELTA_NUMSTAT=$(git $QP -C "$WT" --literal-pathspecs diff --no-renames --numstat --end-of-options "$SINCE_TREE" \
+  DELTA_NUMSTAT=$(git $QP -C "$WT" --literal-pathspecs diff --no-renames --numstat --end-of-options "$DELTA_FROM" \
     -- "${paths[@]}" 2>/dev/null) || return 1
   mv "$DELTA_OUT.tmp" "$DELTA_OUT"
 }
@@ -418,6 +431,10 @@ printf '%s\n' "$DOC_ONLY_LINE" | tee "$SIZE_FILE" 2>/dev/null
     else
       echo "reviewed_scope=tracked"
     fi
+  fi
+  # prior-fixes.sh の review-started が、修正がこの差分に入っているかを決めるのに使う（GitHub issue #868）
+  if [ -n "${REVIEW_BASE_COMMIT:-}" ]; then
+    echo "diff_base=${REVIEW_BASE_COMMIT}"
   fi
   # publish が回し直しの回数（payload の `rerun` / GitHub issue #643）を prior-fixes.sh の before-fix と同じ式で
   # 数えるための起点。before-fix は `--since` の引数そのもので数えるので、delta に絞れず縮退した回にも書く。

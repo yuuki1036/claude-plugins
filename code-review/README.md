@@ -187,7 +187,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 | 組み込みを包む agent | 常に 1 体。Skill tool で組み込みの `/code-review high` を 1 回呼び、指摘の JSON 配列をそのまま返す | opus |
 | 仕様整合（spec-compliance） | Issue・session-context・PR に紐づく Issue・knowledge・repo の仕様書のどれかがある回 | opus（`--reviewer-model` で sonnet） |
 | コメント整合（comment-accuracy） | コメントの追加・変更か、挙動の変更がある回。別の箇所で読まれる形式（ファイル・DB・URL など）へ値を書いた回 | opus |
-| 規約整合（claude-md-compliance） | CLAUDE.md / AGENTS.md が規約の文書（`docs/rules/`・CONTRIBUTING・`.claude/rules/` など）を指している回。リンク先を読んで diff と照合する（GitHub issue #774） | opus |
+| 規約整合（claude-md-compliance） | CLAUDE.md / AGENTS.md が規約の文書（`docs/rules/`・CONTRIBUTING・`.claude/rules/` など）を指している回。リンク先を読んで diff と照合する（GitHub issue #774）。リンク先が判断を任せた別の文書は、指摘か修正案に関わる箇所だけを読む（GitHub issue #869） | opus |
 | コメント推敲・Markdown 推敲 | self-review だけ | opus |
 
 組み込みの指摘は important → CRITICAL / 90、nit → MINOR / 80 に写し、pre-existing は「既存の問題」の節に分けて件数に入れない。実効の報告閾値が MINOR より上の回（review の既定の `MAJOR`）は、nit を本文ではなく 🔁 付録に並べる（self-review の既定は `MINOR` なので本文に出る）。仕様ソースがある回は、Issue に記録されたスコープと決定に照らして外す・下げる（典拠の `file:line` を示せる指摘だけ）。
@@ -252,9 +252,10 @@ self-review の Step 7 で直した修正を回し直さないまま push する
 - Step 7 の `prior-fixes.sh after-fix` が、回し直すべきか（`next=`）を記録に残す。次の self-review の Step 1 が見直しの開始を記録する
 - `git push` の前の PreToolUse hook（`hooks/scripts/unreviewed-fix-guard.sh`）が `prior-fixes.sh push-check` を呼ぶ。回し直すべきなのに見直しが始まっていなければ push を止めて、`--since=<tree>` を付けた回し直しを案内する。見直すかは Claude が利用者に聞かずに決め、結果と理由を 1 行で伝える。コードの分岐・入出力か、Claude が従う手順書の動きを変えた修正は見直し、テスト・コメント・説明の文書・言い回しだけなら見直さずに push する。規約（CLAUDE.md など）の規則を変えた修正と、テストを弱めた修正も見直す。回し直しは 1 回までで、レビューを通していない行は PR を作る前の報告に残す（GitHub issue #824）
 - 案内に出るファイル数と行数には、レビューの後に取り込んだ main の変更を入れない（衝突を直した行は入る）。main の分を見分けられない回は、main の変更も数えて判定する（GitHub issue #804）
-- 同じ作業ツリーのまま push をもう一度実行すれば通す。止めた後に main を衝突なしで取り込んだだけのときも通す。回し直しの上限に達した回（`next=stop`）・記録が無い回・別のブランチに残した記録しか無い回（下の項）・作業ツリーを読めないか記録を書けない回・`--dry-run`・ブランチを消すだけの push は止めない
-- 別のブランチに残した記録は、修正を持ち越していれば使う。修正を持ったままブランチを切った回・改名した回・cherry-pick した回は止める。持ち越したかを決められない回も止める。既知の限界は `references/prior-fixes-guide.md` の 5 節（GitHub issue #804）
-- 上限に達した後、同じ `--since=<tree>` で回し直しを始めた回は、レビュー役を起動する前に止め、レビューを通していない行を示して締める。利用者が回し直しを指示した回、`--since` の無い回、`--staged` の回、別のブランチに残した記録で修正を持ち越していない回は止めない（GitHub issue #860）
+- 同じ作業ツリーのまま push をもう一度実行すれば通す。止めた後に main を衝突なしで取り込んだだけのときも通す。回し直しの上限に達した回（`next=stop`）・記録が無い回・今のブランチが修正を持っていない回（下の項）・作業ツリーを読めないか記録を書けない回・`--dry-run`・ブランチを消すだけの push は止めない
+- 見直しに数えるのは、修正がその回の差分に入っていた回だけ。未追跡のファイルにある修正は、`git add` してから見直す（GitHub issue #868）
+- 別のブランチに残した記録は、修正を持ち越していれば使う。マージの後に同じ名前で作り直したブランチでは使わない。修正を持ったままブランチを切った回・改名した回・cherry-pick した回は止める。持ち越したかを決められない回も止める。既知の限界は `references/prior-fixes-guide.md` の 5 節（GitHub issue #804）
+- 上限に達した後、同じ `--since=<tree>` で回し直しを始めた回は、レビュー役を起動する前に止め、レビューを通していない行を示して締める。利用者が回し直しを指示した回、`--since` の無い回、`--staged` の回、今のブランチが修正を持っていない回は止めない（GitHub issue #860）
 - `timeout 120 git push`・`cd <dir> && git push`・`env X=1 git push`・`/usr/bin/git push` のように、前に何か付いた push も止める
 - 既知の限界: `bash -c "git push"`・`eval "git push"`・`bash <<EOF` のように、文字列や heredoc でシェルに渡した push は止めない。`out="$(git push)"` のように、二重引用符の中やバッククォートで実行する push と、`cd "$DIR" && git push`・`git -C "$DIR" push` のように push 先が変数やコマンド置換で決まる push も止めない（GitHub issue #647）
 

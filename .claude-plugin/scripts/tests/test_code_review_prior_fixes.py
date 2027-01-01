@@ -1039,12 +1039,8 @@ class RerunLimitAtStartTest(FixBaseFixture):
         self.assertTrue(self.timing_started())
 
 
-class PushCheckMergedMainTest(FixBaseFixture):
-    """取り込んだ main の変更と別のブランチの記録を、見直していない修正に数えない（GitHub issue #804）.
-
-    直す前の作業ツリーと今の作業ツリーを丸ごと比べていたので、main を取り込むたびに main の分まで数え、
-    1 回止めた修正でもまた止まっていた。
-    """
+class MergedMainFixture(FixBaseFixture):
+    """main と origin/main を持ち、feat に 1 コミットある repo."""
 
     BODY = "".join(f"l{i}\n" for i in range(1, 21))
 
@@ -1104,6 +1100,14 @@ class PushCheckMergedMainTest(FixBaseFixture):
 
     def assertPassed(self, reason: str) -> None:
         self.assertEqual(self.check(), {"push_check": "pass", "reason": reason})
+
+
+class PushCheckMergedMainTest(MergedMainFixture):
+    """取り込んだ main の変更と別のブランチの記録を、見直していない修正に数えない（GitHub issue #804）.
+
+    直す前の作業ツリーと今の作業ツリーを丸ごと比べていたので、main を取り込むたびに main の分まで数え、
+    1 回止めた修正でもまた止まっていた。
+    """
 
     # ---- main の分を除いて数える ----
 
@@ -1572,6 +1576,561 @@ class PushCheckMergedMainTest(FixBaseFixture):
         self.fix()
         self.git("switch", "-q", "-c", "named")
         self.assertBlocked(1, 2)
+
+
+class RecordMatchesFixTest(MergedMainFixture):
+    """見直し済みの印と見直しの範囲を、実際の修正に合わせる（GitHub issue #868）."""
+
+    def new_work(self, rel: str = "src/new.ts") -> None:
+        self.write(rel, "new1\nnew2\n")
+        self.commit("new work")
+
+    def merge_feat(self, squash: bool = False) -> None:
+        """今の位置（ブランチか detached HEAD）を main へ入れ、main の上に残る."""
+        tip = self.out("rev-parse", "HEAD")
+        self.git("switch", "-q", "main")
+        if squash:
+            self.git("merge", "-q", "--squash", tip)
+            self.git("commit", "-q", "-m", "squash")
+        else:
+            self.git("merge", "-q", "--no-ff", "--no-edit", tip)
+        self.publish_main()
+
+    def triage(self, *args: str, base: str = "main", cwd: str = ".") -> str:
+        r = subprocess.run(["bash", str(TRIAGE), "--base", base, *args], cwd=self.root / cwd, capture_output=True,
+                           text=True, env=self._env(), timeout=120)
+        self.last_triage = r
+        return r.stdout
+
+    def review(self, since: str = "", base: str = "main") -> str:
+        """Step 1 と同じ順で、差分を集めてから review-started を呼ぶ."""
+        self.triage(*(("--since-tree", since) if since else ()), base=base)
+        r = self.prior("review-started", args=("--since", since) if since else ())
+        return self.kv(r.stdout)["review_started"]
+
+    def delta(self, tree: str, cwd: str = ".") -> tuple[list[str], str]:
+        out = self.triage("--since-tree", tree, cwd=cwd)
+        self.assertEqual(self.last_triage.returncode, 0, self.last_triage.stderr)
+        patch = Path(self.kv(out)["delta_file"]).read_text(encoding="utf-8")
+        return sorted(re.findall(r"^diff --git a/(\S+) ", patch, re.M)), patch
+
+    # ---- `--since` の範囲から main だけの変更を外す ----
+
+    def test_delta_leaves_out_what_only_main_changed(self):
+        self.fix()
+        tree = self.fixbase()["tree"]
+        before = self.delta(tree)
+        self.assertEqual(before[0], ["src/a.ts"])
+        self.main_adds("src/m.ts", "m\n")
+        self.main_adds("src/a.ts", self.BODY.replace("l19\n", "MAIN\n"))
+        self.merge_main()
+        files, patch = self.delta(tree)
+        self.assertEqual(files, ["src/a.ts"])
+        self.assertIn("+FIX", patch)
+        self.assertNotIn("+MAIN", patch)
+        self.assertEqual(self.kv(self.triage("--since-tree", tree))["since_tree"], tree)
+
+    def test_delta_keeps_a_file_put_back_to_main_after_the_merge(self):
+        self.write("src/a.ts", self.BODY.replace("l9\n", "OWN\n"))
+        self.commit("own line")
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY)
+        self.prior("after-fix")
+        self.commit("put back")
+        tree = self.fixbase()["tree"]
+        self.main_adds("src/m.ts", "m\n")
+        self.merge_main()
+        files, patch = self.delta(tree)
+        self.assertEqual(files, ["src/a.ts"])
+        self.assertIn("-OWN", patch)
+
+    def test_delta_shows_a_conflicted_file_as_before(self):
+        """衝突したファイルは起点の tree のまま比べる。衝突の目印の行は出さず、main だけのファイルは外す."""
+        self.write("src/a.ts", self.BODY.replace("l2\n", "OURS\n"))
+        self.commit("ours")
+        self.prior("before-fix")
+        self.write("src/own.ts", "own2\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        tree = self.fixbase()["tree"]
+        self.main_adds("src/a.ts", self.BODY.replace("l2\n", "THEIRS\n"))
+        self.main_adds("src/日本.ts", "m\n")
+        r = subprocess.run(["git", "merge", "-q", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.assertNotEqual(r.returncode, 0)
+        self.write("src/a.ts", self.BODY.replace("l2\n", "BOTH\n"))
+        self.commit("merge")
+        files, patch = self.delta(tree)
+        self.assertEqual(files, ["src/a.ts", "src/own.ts"])
+        self.assertIn("-OURS\n+BOTH\n", patch)
+        self.assertNotIn("<<<<", patch)
+        self.assertEqual([p.name for p in (self.root / ".git").glob("cr-*")], [])
+
+    def test_delta_keeps_a_deletion_given_up_in_a_conflict(self):
+        """自分が消し、main が直したファイルを main の側で残した回。起点の tree には無いので、増えた行として出る."""
+        (self.root / "src/a.ts").unlink()
+        self.commit("drop")
+        self.prior("before-fix")
+        self.write("src/own.ts", "own2\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        tree = self.fixbase()["tree"]
+        theirs = self.BODY.replace("l2\n", "THEIRS\n")
+        self.main_adds("src/a.ts", theirs)
+        subprocess.run(["git", "merge", "-q", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.write("src/a.ts", theirs)
+        self.commit("merge")
+        self.assertEqual(self.delta(tree)[0], ["src/a.ts", "src/own.ts"])
+
+    def test_delta_from_a_subdirectory_is_the_same(self):
+        self.write("src/a.ts", self.BODY.replace("l2\n", "OURS\n"))
+        self.commit("ours")
+        self.prior("before-fix")
+        self.write("src/own.ts", "own2\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        tree = self.fixbase()["tree"]
+        self.main_adds("src/a.ts", self.BODY.replace("l2\n", "THEIRS\n"))
+        subprocess.run(["git", "merge", "-q", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.write("src/a.ts", self.BODY.replace("l2\n", "BOTH\n"))
+        self.commit("merge")
+        files, patch = self.delta(tree, cwd="src")
+        self.assertEqual(files, ["src/a.ts", "src/own.ts"])
+        self.assertIn("-OURS\n+BOTH\n", patch)
+        self.assertNotIn("<<<<", patch)
+
+    def test_delta_keeps_a_file_lost_to_a_directory_of_main(self):
+        """自分のファイルと main のディレクトリが同じ名前でぶつかった回."""
+        self.write("src/foo", "mine\n")
+        self.commit("foo")
+        self.prior("before-fix")
+        self.write("src/own.ts", "own2\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        tree = self.fixbase()["tree"]
+        self.main_adds("src/foo/x.ts", "theirs\n")
+        self.git("merge", "-q", "-s", "ours", "--no-commit", "main")
+        (self.root / "src/foo").unlink()
+        self.write("src/foo/x.ts", "theirs\n")
+        self.commit("merge")
+        files, patch = self.delta(tree)
+        self.assertIn("src/foo", files)
+        self.assertIn("-mine", patch)
+        self.assertEqual([p.name for p in (self.root / ".git").glob("cr-*")], [])
+
+    def test_delta_from_a_tree_without_a_record_is_unchanged(self):
+        """HEAD が分からない tree（feature-dev が渡す起点など）では、main の分を見分けられない."""
+        self.fix()
+        tree = self.out("rev-parse", "HEAD~1^{tree}")
+        self.fixbase_path().unlink()
+        self.main_adds("src/m.ts", "m\n")
+        self.merge_main()
+        self.assertEqual(self.delta(tree)[0], ["src/a.ts", "src/m.ts"])
+
+    # ---- 同じ名前で作り直したブランチ ----
+
+    def test_a_recreated_branch_of_the_same_name_is_not_blocked(self):
+        base = self.out("rev-parse", "main")
+        for squash in (False, True):
+            with self.subTest(squash=squash):
+                self.git("switch", "-q", "-C", "main", base)
+                self.publish_main()
+                self.git("switch", "-q", "-C", "feat")
+                self.write("src/own2.ts", "own\n")
+                self.commit("own")
+                self.fix()
+                self.merge_feat(squash)
+                self.git("branch", "-D", "feat")
+                self.git("switch", "-q", "-c", "feat")
+                self.new_work()
+                self.assertPassed("other-branch")
+                # 修正と同じファイルの別の行を変えた回も、修正は main に入っている
+                body = (self.root / "src/a.ts").read_text(encoding="utf-8")
+                self.write("src/a.ts", body.replace("l19\n", "NEXT\n"))
+                self.commit("same file")
+                self.assertPassed("other-branch")
+
+    def test_another_detached_head_is_not_blocked(self):
+        for merged in (True, False):
+            with self.subTest(merged=merged):
+                self.git("switch", "-q", "--detach", "feat")
+                self.fix()
+                if merged:
+                    self.merge_feat()
+                self.git("switch", "-q", "--detach", "main")
+                self.new_work(f"src/new{merged}.ts")
+                self.assertPassed("other-branch")
+
+    def test_a_branch_that_goes_on_after_the_merge_is_not_blocked(self):
+        self.fix()
+        self.merge_feat()
+        self.git("switch", "-q", "feat")
+        self.git("merge", "-q", "--ff-only", "main")
+        self.new_work()
+        self.assertPassed("other-branch")
+
+    def test_a_fix_rewritten_on_the_same_branch_is_blocked(self):
+        """まだコミットの無いブランチ・rebase した後・detached HEAD のどれでも、書き換えた修正を見逃さない."""
+        def rewritten():
+            self.write("src/a.ts", self.BODY.replace("l2\n", "REWRITTEN\n"))
+
+        def moved():
+            self.write("src/a.ts", self.BODY)
+            self.write("src/moved.ts", "FIX\n")
+
+        def rewritten_and_moved():
+            self.write("src/a.ts", self.BODY)
+            self.write("src/moved.ts", "REWRITTEN\n")
+
+        for start in ("fresh", "detached", "rebased"):
+            for flow in (rewritten, moved, rewritten_and_moved):
+                if start == "rebased" and flow is rewritten_and_moved:
+                    continue    # 履歴も行も残らないので見分けられない
+                with self.subTest(start=start, flow=flow.__name__):
+                    if start == "rebased":
+                        self.git("switch", "-q", "-C", "feat", "main")
+                        self.write("src/own3.ts", start + flow.__name__ + "\n")
+                        self.commit("own")
+                    elif start == "fresh":
+                        self.git("switch", "-q", "-C", "fresh", "main")
+                    else:
+                        self.git("switch", "-q", "--detach", "main")
+                    self.fix(commit=False)
+                    flow()
+                    self.commit("rework")
+                    if start == "rebased":
+                        self.main_adds("src/m.ts", flow.__name__ + "\n")
+                        self.git("rebase", "-q", "main")
+                    self.assertEqual(self.check()["push_check"], "block")
+
+    def test_a_fix_partly_in_main_is_blocked(self):
+        """修正の一部だけが main に入った回は、残りをまだ持っている."""
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY.replace("l2\n", "FIX\n"))
+        self.write("src/rest.ts", "REST\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        self.main_adds("src/a.ts", self.BODY.replace("l2\n", "FIX\n"))
+        self.git("rebase", "-q", "main")
+        self.assertEqual(self.check()["push_check"], "block")
+
+    def test_a_punctuation_only_fix_is_not_taken_as_merged(self):
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY + "}\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        self.git("commit", "-q", "--amend", "-m", "own and fix")
+        self.assertEqual(self.check()["push_check"], "block")
+
+    def test_the_limit_of_a_merged_fix_does_not_stop_the_recreated_branch(self):
+        self.fix()
+        self.prior("before-fix", args=("--since", self.fixbase()["tree"]))
+        self.write("src/a.ts", self.BODY.replace("l2\n", "FIX2\n"))
+        self.assertEqual(self.kv(self.prior("after-fix").stdout)["next"], "stop")
+        self.commit("fix2")
+        args = ("--check", "--since", self.fixbase()["tree"])
+        self.assertEqual(self.kv(self.prior("review-started", args=args).stdout)["review_started"], "limit")
+        self.merge_feat()
+        self.git("branch", "-D", "feat")
+        self.git("switch", "-q", "-c", "feat")
+        self.new_work()
+        for again in (args, ("--check",), ("--check", "--staged")):
+            with self.subTest(again):
+                out = self.kv(self.prior("review-started", args=again).stdout)
+                self.assertEqual((out["review_started"], "prev_next" in out), ("check", False))
+
+    # ---- 見直し済みの印 ----
+
+    def assertMarked(self, got: str) -> None:
+        self.assertEqual(got, "marked")
+        self.assertPassed("reviewed")
+
+    def test_a_review_of_the_fix_is_marked(self):
+        for since in (True, False):
+            with self.subTest(since=since):
+                self.fix(commit=False)
+                self.assertMarked(self.review(self.fixbase()["tree"] if since else ""))
+                self.git("checkout", "-q", "--", "src/a.ts")
+
+    def test_a_review_after_merging_main_is_marked(self):
+        self.fix()
+        self.main_adds("src/m.ts", "m\n")
+        self.merge_main()
+        tree = self.fixbase()["tree"]
+        self.assertMarked(self.review(tree))
+
+    def test_a_review_on_another_branch_does_not_mark(self):
+        self.fix()
+        tree = self.fixbase()["tree"]
+        self.git("switch", "-q", "-c", "next", "main")
+        self.new_work()
+        for since in ("", tree):
+            with self.subTest(since=bool(since)):
+                self.assertEqual(self.review(since), "other-branch")
+        self.git("switch", "-q", "feat")
+        self.assertBlocked(1, 2)
+
+    def test_a_review_on_a_branch_stacked_on_the_fix_does_not_mark(self):
+        """起点が元のブランチになると、修正は差分に入らない。同じファイルの別の行を変えた回も同じ."""
+        for name, fix in (("other file", "FIX\n"), ("same file", "FIX\n"), ("only removes", "")):
+            with self.subTest(name):
+                self.git("switch", "-q", "-C", "feat", "main")
+                self.write("src/own4.ts", name + "\n")
+                self.commit("own")
+                self.prior("before-fix")
+                fixed = self.BODY.replace("l2\n", fix)
+                self.write("src/a.ts", fixed)
+                self.prior("after-fix")
+                self.commit("fix")
+                self.git("switch", "-q", "-C", "feat2")
+                if name != "other file":
+                    self.write("src/a.ts", fixed.replace("l19\n", "NEXT\n"))
+                self.new_work()
+                self.assertEqual(self.review(base="feat"), "not-in-diff")
+                self.assertEqual(self.check()["push_check"], "block")
+                # main からの差分なら、修正も入る
+                self.assertEqual(self.review(), "marked")
+
+    def test_a_review_on_a_branch_stacked_on_an_amended_fix_does_not_mark(self):
+        """amend で取り込んだ修正は、記録した時の HEAD の続きにならない."""
+        self.fix(commit=False)
+        self.git("commit", "-q", "-a", "--amend", "-m", "own and fix")
+        self.git("switch", "-q", "-c", "feat2")
+        self.write("src/a.ts", (self.root / "src/a.ts").read_text(encoding="utf-8").replace("l19\n", "NEXT\n"))
+        self.commit("next")
+        self.assertEqual(self.review(base="feat"), "not-in-diff")
+        self.assertEqual(self.review(), "marked")
+
+    def test_a_review_on_a_sibling_cut_before_the_fix_does_not_mark(self):
+        for name, fix in (("adds", "FIX\n"), ("only removes", "")):
+            with self.subTest(name):
+                self.git("switch", "-q", "feat")
+                body = self.BODY + name + "\n"
+                self.write("src/a.ts", body)
+                self.commit(name)
+                self.prior("before-fix")
+                self.write("src/a.ts", body.replace("l2\n", fix))
+                self.prior("after-fix")
+                self.commit("fix")
+                tree = self.fixbase()["tree"]
+                self.git("switch", "-q", "-C", "sibling", "feat~1")
+                self.write("src/a.ts", body.replace("l19\n", "NEXT\n"))
+                self.commit("same file")
+                for since in ("", tree):
+                    self.assertEqual(self.review(since), "not-in-diff")
+                self.git("switch", "-q", "feat")
+                self.assertEqual(self.check()["push_check"], "block")
+
+    def test_a_review_on_another_branch_without_a_default_branch_does_not_mark(self):
+        self.fix()
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.git("switch", "-q", "-c", "next", "main")
+        self.write("src/a.ts", self.BODY.replace("l19\n", "NEXT\n"))
+        self.commit("same file")
+        self.assertEqual(self.review(), "not-in-diff")
+        self.git("switch", "-q", "feat")
+        self.assertEqual(self.review(), "marked")
+
+    def test_a_fix_moved_or_dropped_later_is_marked(self):
+        for moved in (True, False):
+            with self.subTest(moved=moved):
+                self.git("switch", "-q", "-C", "feat", "main")
+                self.write("src/own5.ts", f"{moved}\n")
+                self.commit("own")
+                self.fix()
+                tree = self.fixbase()["tree"]
+                self.write("src/a.ts", self.BODY)
+                self.write("src/moved.ts" if moved else "src/own5.ts", "FIX\n")
+                if moved:
+                    for since in (tree, ""):
+                        self.assertEqual(self.review(since), "not-in-diff")
+                self.commit("rework")
+                for since in (tree, ""):
+                    self.assertEqual(self.review(since), "marked")
+
+    def test_a_fix_that_puts_a_file_back_to_a_base_other_than_main_is_marked(self):
+        feat = self.BODY.replace("l2\n", "FEAT\n")
+        self.write("src/a.ts", feat)
+        self.commit("feat")
+        self.git("switch", "-q", "-c", "feat2")
+        self.write("src/a.ts", self.BODY.replace("l2\n", "BAD\n"))
+        self.write("src/b.ts", "b\n")
+        self.commit("bad")
+        self.prior("before-fix")
+        self.write("src/a.ts", feat)
+        self.prior("after-fix")
+        self.commit("fix")
+        self.assertMarked(self.review(base="feat"))
+
+    def test_a_removed_own_line_is_marked_after_merging_the_integration_branch(self):
+        self.git("branch", "-f", "develop", "main")
+        self.git("switch", "-q", "-C", "topic", "develop")
+        self.write("src/n.ts", "keep\nbug\n")
+        self.prior("before-fix")
+        self.write("src/n.ts", "keep\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        self.git("switch", "-q", "develop")
+        self.write("src/d.ts", "d\n")
+        self.commit("develop")
+        self.git("switch", "-q", "topic")
+        self.git("merge", "-q", "--no-edit", "develop")
+        self.assertMarked(self.review(base="develop"))
+
+    def test_a_record_without_a_fix_is_marked(self):
+        self.git("switch", "-q", "-c", "fresh", "main")
+        self.write("src/a.ts", self.BODY + "own\n")
+        self.prior("before-fix")
+        self.assertEqual(self.kv(self.prior("after-fix").stdout)["next"], "none")
+        self.assertEqual(self.review(), "marked")
+
+    def test_a_review_on_a_renamed_branch_is_marked(self):
+        self.fix()
+        self.git("branch", "-m", "renamed")
+        self.assertMarked(self.review())
+
+    def test_an_empty_diff_does_not_mark(self):
+        self.git("switch", "-q", "-C", "fresh", "main")
+        self.prior("before-fix")
+        self.write("src/new.ts", "new\n")
+        self.prior("after-fix")
+        self.assertEqual(self.review(), "empty-diff")
+        self.assertIn("diff が空", self.last_triage.stderr)
+        self.assertBlocked(1, 1)
+
+    def test_a_fix_in_an_untracked_file_is_marked_only_after_it_is_added(self):
+        for both in (False, True):
+            with self.subTest(both=both):
+                self.prior("before-fix")
+                self.write(f"src/新{both}.ts", "new\n")
+                if both:
+                    self.write("src/a.ts", self.BODY.replace("l2\n", "FIX\n"))
+                self.prior("after-fix")
+                tree = self.fixbase()["tree"]
+                for since in (tree, ""):
+                    self.assertEqual(self.review(since), "not-in-diff")
+                self.git("add", "-A")
+                self.assertMarked(self.review(tree))
+
+    def test_a_fix_that_puts_a_file_back_to_main_is_marked(self):
+        """main の中身へ戻したファイルは差分に出ないが、見直すものが残っていない."""
+        self.write("src/a.ts", self.BODY.replace("l9\n", "OWN\n"))
+        self.commit("own line")
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY)
+        self.write("src/own.ts", "own2\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        self.assertMarked(self.review())
+
+    def test_a_failed_collection_still_marks(self):
+        """差分を集められなかった回は「未検査」と報告する決まりで、印は今までどおり付ける."""
+        self.fix()
+        self.assertEqual(self.review(base="no-such-ref"), "marked")
+        self.assertEqual(self.last_triage.returncode, 2)
+
+    def test_a_fix_that_only_undoes_own_work_is_blocked_on_the_same_branch(self):
+        for name in ("deletes own file", "puts back main"):
+            with self.subTest(name):
+                self.git("switch", "-q", "-C", "feat", "main")
+                self.write("src/h.ts", "helper\n")
+                self.write("src/u.ts", "use helper\n")
+                self.write("src/a.ts", self.BODY.replace("l2\n", "OWN\n"))
+                self.prior("before-fix")
+                if name == "deletes own file":
+                    (self.root / "src/h.ts").unlink()
+                else:
+                    self.write("src/a.ts", self.BODY)
+                self.prior("after-fix")
+                self.commit("work")
+                self.assertEqual(self.check()["push_check"], "block")
+
+    def test_a_review_on_a_sibling_does_not_mark_a_fix_it_cannot_tell(self):
+        own = self.BODY.replace("l2\n", "")
+        cases = (("puts back a line of main", own, self.BODY),
+                 ("puts it back and keeps own", own + "feat line\n", self.BODY + "feat line\n"),
+                 ("drops own line", self.BODY + "debug\n", self.BODY),
+                 ("shares one line", self.BODY, self.BODY + "import os\nos.check()\n"))
+        for name, before, after in cases:
+            with self.subTest(name):
+                self.git("switch", "-q", "-C", "feat", "main")
+                self.write("src/a.ts", before)
+                self.write("src/n.ts", name + "\n")
+                self.commit("own")
+                self.prior("before-fix")
+                self.write("src/a.ts", after)
+                self.prior("after-fix")
+                self.commit("fix")
+                self.git("switch", "-q", "-C", "sibling", "main")
+                self.write("src/a.ts", "import os\nos.other()\n" + self.BODY)
+                self.commit("same file")
+                self.assertIn(self.review(), ("not-in-diff", "other-branch"))
+                self.git("switch", "-q", "feat")
+                self.assertEqual(self.check()["push_check"], "block")
+
+    def test_a_fix_is_marked_after_taking_in_an_integration_branch(self):
+        cases = (("back to the base", self.BODY.replace("l2\n", "BAD\n"), self.BODY, "src/d.ts", "d\n"),
+                 ("one line in common", self.BODY, self.BODY + "import os\nos.check()\n",
+                  "src/a.ts", "import os\n" + self.BODY))
+        for name, before, after, rel, body in cases:
+            with self.subTest(name):
+                self.git("switch", "-q", "-C", "develop", "main")
+                self.write("src/dev.ts", name + "\n")
+                self.commit("develop")
+                self.git("switch", "-q", "-C", "topic")
+                self.write("src/a.ts", before)
+                self.write("src/t.ts", "t\n")
+                self.commit("topic")
+                self.prior("before-fix")
+                self.write("src/a.ts", after)
+                self.prior("after-fix")
+                self.commit("fix")
+                self.git("switch", "-q", "develop")
+                self.write(rel, body)
+                self.commit("develop goes on")
+                self.git("switch", "-q", "topic")
+                self.git("merge", "-q", "--no-edit", "develop")
+                self.assertEqual(self.review(base="develop"), "marked")
+
+    def test_a_record_whose_tree_is_gone_is_marked(self):
+        self.fix()
+        record = self.fixbase_path()
+        record.write_text(re.sub(r"(?m)^tree=.*$", "tree=" + "1" * 40, record.read_text(encoding="utf-8")),
+                          encoding="utf-8")
+        self.assertEqual(self.review(), "marked")
+
+    def test_delta_shows_own_lines_given_up_in_a_file_main_renamed(self):
+        self.write("src/a.ts", self.BODY.replace("l2\n", "OURS\n"))
+        self.commit("ours")
+        self.prior("before-fix")
+        self.write("src/a.ts", self.BODY.replace("l2\n", "OURS\n").replace("l15\n", "FIX\n"))
+        self.prior("after-fix")
+        self.commit("fix")
+        tree = self.fixbase()["tree"]
+        self.git("switch", "-q", "main")
+        self.git("mv", "src/a.ts", "src/b.ts")
+        self.write("src/b.ts", self.BODY.replace("l2\n", "THEIRS\n"))
+        self.commit("rename")
+        self.publish_main()
+        self.git("switch", "-q", "feat")
+        subprocess.run(["git", "merge", "-q", "--no-edit", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.write("src/b.ts", self.BODY.replace("l2\n", "").replace("l15\n", "FIX\n"))
+        self.commit("merge")
+        files, patch = self.delta(tree)
+        self.assertIn("src/a.ts", files)
+        self.assertIn("-OURS", patch)
+
+    # ---- 未追跡のファイルの件数 ----
+
+    def test_untracked_files_are_counted_the_same_in_any_locale(self):
+        names = ["設計", "設定", "計測", "記録", "修正", "範囲", "見直", "a", "b"]
+        self.prior("before-fix")
+        for name in names:
+            self.write(f"src/{name}.md", "x\n")
+        for loc in ("C", "en_US.UTF-8", "ja_JP.UTF-8"):
+            with self.subTest(loc):
+                r = subprocess.run(["bash", str(PRIOR), "after-fix"], cwd=self.root, capture_output=True, text=True,
+                                   env=self._env(LC_ALL=loc), timeout=60)
+                self.assertEqual(self.kv(r.stdout)["untracked_files"], str(len(names)))
 
 
 class RerunStateTest(FixBaseFixture):

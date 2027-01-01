@@ -24,12 +24,13 @@
 # 直すので、回し直しが収まらなかった（11 回続いた実例）。before-fix が直す前の作業ツリーの tree を記録し、
 # after-fix がその後に変わったファイルと行数（= レビューを通していない行）を出す。次の self-review が
 # `--since=<その tree>` で回し直した回だけ回数を 1 足し、上限（MAX_RERUNS）に来たら `next=stop` を出す。
-# 記録は作業ツリーごと（`review_path fixbase`）。ブランチを見るのは push-check だけで、before-fix / after-fix は detached HEAD でも出す。
+# 記録は作業ツリーごと（`review_path fixbase`）。ブランチを見るのは push-check と review-started だけで、before-fix / after-fix は detached HEAD でも出す。
 #
 # review-started / push-check（GitHub issue #637）: 直した修正を見直さないまま push しても止まらなかった。
 # 記録に 3 つのキーを足す。after-fix が `next=`（hook は上限を再計算しないので、上限の判定を残す）、
 # 次の self-review の Step 1 が `reviewed=1`（`--since=<記録の tree>` か、`--since` も `--staged` も無い回。
-# 後者は diff 全体を見直すので、prior-fixes-guide.md の 5 節と同じく見直しに数える。上限で止まる回は書かない）、push-check が止めた
+# 後者は diff 全体を見直すので、prior-fixes-guide.md の 5 節と同じく見直しに数える。上限で止まる回と、差分に修正が
+# 入っていない回（fix_in_review）は書かない）、push-check が止めた
 # 回の作業ツリーの tree を `blocked=`。同じ作業ツリーで 2 回目の push は通す。どのキーも before-fix が消す。
 # push-check は、記録や作業ツリーの tree を読めない回と、止めたことを書けない回を通す（fail-open）。止めるのは `next=rerun` で、見直しが始まっておらず、
 # 記録の後に作業ツリーが変わっている回だけ
@@ -40,16 +41,16 @@
 # 除く）と、上限の後に見直しが始まっていたか（`rereviewed=`）を出す。次の回は止めず、前回が上限だったことを
 # `prev_next=stop` と回数の行で出す: 記録の tree が git に無い回（変わった行を出せない）、`--over-limit` の回（利用者が
 # 回し直しを指示した回と `--embed` の回に付ける）、`--since` の無い回と `--staged` の回（回し直しでなく、全体か index を
-# 見る）。後の 2 つは、記録に `reviewed=1` があるか別のブランチの記録なら、この行を出さない。別のブランチに残した記録で、
-# 修正を持ち越していない回は止めも知らせもしない（recorded_elsewhere）。Step 1 は `--check` で先に確かめ、記録は最後に
-# 付ける（先に付けると、収集の途中でシェルごと止まった回も見直し済みになり、push-check が通す。triage-signals.sh が
-# 失敗しても Step 1 は先へ進むので、その回には付く）
+# 見る）。後の 2 つは、記録に `reviewed=1` があるか別のブランチの記録なら、この行を出さない。今のブランチが
+# 修正を持っていない回は止めも知らせもしない（recorded_elsewhere。記録の tree が無い回は確かめられないので知らせる）。Step 1 は `--check` で先に確かめ、記録は最後に
+# 付ける（先に付けると、収集の途中でシェルごと止まった回も見直し済みになり、push-check が通す。差分のファイルを
+# 作れずに失敗した回は、今のブランチに修正が無いと決まった回を除いて付く。差分が空の回には付かない）
 #
 # push-check は、直す前の作業ツリーに、その後に取り込んだ main を合わせてから今の作業ツリーと比べる（GitHub issue
 # #804）。before-fix が残す `head=` と今の HEAD から、取り込んだ main の範囲を決める。止めた回も `blocked_head=` を
 # 残し、止めた後に main を衝突なしで取り込んだだけの作業ツリーは同じものとして通す。`branch=` と、after-fix が
-# 残す `fixed=`（直した後の tree）は、別のブランチに残した記録を使わないために見る（lib/fix_carried.py）。
-# main の分を決められない回は、main を合わせずに比べる（数は多めに出るが、見逃さない）。別のブランチに修正が
+# 残す `fixed=`（直した後の tree）は、今のブランチに無い修正の記録を使わないために見る（lib/fix_carried.py）。
+# main の分を決められない回は、main を合わせずに比べる（数は多めに出るが、見逃さない）。今のブランチに修正が
 # 残っているかを決められない回も、記録を使って止める側に残す
 #
 # rerun-state（GitHub issue #643）: publish（self-review の Step 6.4）が、回し直しの回数を review:completed の
@@ -67,6 +68,8 @@ set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib/review-paths.sh
 . "$HERE/lib/review-paths.sh"
+# shellcheck source=lib/merged-main.sh
+. "$HERE/lib/merged-main.sh"
 review_paths_init "" || exit 2
 FILE=$(review_path priorfix) || exit 2
 CMD="${1:-}"
@@ -96,64 +99,6 @@ fixbase_get() {
   sed -n "s/^$1=//p" "$BASEFILE" 2>/dev/null | head -1
 }
 
-# 取り込んだ変更を「main の分」とみなす ref。手元の main はまだ push していないコミットを含みうるので、
-# リモートの既定ブランチだけを見る
-main_ref() {
-  local ref
-  for ref in "$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)" refs/remotes/origin/main refs/remotes/origin/master; do
-    if [ -n "$ref" ] && git rev-parse -q --verify "${ref}^{commit}" >/dev/null 2>&1; then
-      printf '%s' "$ref"
-      return 0
-    fi
-  done
-  return 1
-}
-
-# <その時の HEAD> と今の HEAD が、それぞれどこまで main を取り込んでいるかを `<前> <今>` で出す。
-# 1 つに決められなければ 1 を返す
-main_range() {
-  local main old new
-  if [ -z "$1" ] || ! main=$(main_ref); then
-    return 1
-  fi
-  old=$(git merge-base --all "$1" "$main" 2>/dev/null) || return 1
-  new=$(git merge-base --all HEAD "$main" 2>/dev/null) || return 1
-  # 分岐点が複数ある履歴は値が 2 行になる
-  case "$old$new" in *$'\n'*) return 1 ;; esac
-  printf '%s %s' "$old" "$new"
-}
-
-# <tree> に、<その時の HEAD> より後に取り込んだ main を合わせた tree を出す。取り込んでいなければ <tree> のまま。
-# main の分を決められなければ 1 を返す。中身どうしの衝突は目印の行が入った tree になり、直した行は差に残る。
-# 変更と削除の衝突は目印が入らず、自分の側を残すと差に出ない。それも見分けたい呼び出し側は、3 つ目の引数に
-# clean を渡す（衝突した回も 1 を返す）
-with_merged_main() {
-  local range old new commit out rc
-  range=$(main_range "$2") || return 1
-  old=${range% *}
-  new=${range#* }
-  if [ "$old" = "$new" ]; then
-    printf '%s' "$1"
-    return 0
-  fi
-  # 古い main の上へ作り直したブランチ。取り込んだのではなく減っているので、合わせられない
-  git merge-base --is-ancestor "$old" "$new" 2>/dev/null || return 1
-  # merge-tree の --merge-base に tree を渡せるかは git の版による。親を付けた commit にして、分岐点は git に引かせる
-  commit=$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x \
-    git commit-tree "$1" -p "$old" -m prior-fixes 2>/dev/null) || return 1
-  # 0 = 衝突なし / 1 = 衝突あり。どちらも 1 行目が tree。ほかの値は失敗（--write-tree の無い古い git を含む）
-  out=$(git merge-tree --write-tree "$commit" "$new" 2>/dev/null) && rc=0 || rc=$?
-  if [ "$rc" -gt 1 ]; then
-    return 1
-  fi
-  if [ "$rc" = 1 ] && [ "${3:-}" = clean ]; then
-    return 1
-  fi
-  out=${out%%$'\n'*}
-  git cat-file -e "${out}^{tree}" 2>/dev/null || return 1
-  printf '%s' "$out"
-}
-
 # numstat の出力から `changed_files=` / `changed_lines=` を出す。バイナリは `-` で数えられないので 0 として足す
 numstat_totals() {
   printf '%s\n' "$1" | awk -F'\t' 'NF {
@@ -161,21 +106,89 @@ numstat_totals() {
   } END { printf "changed_files=%d\nchanged_lines=%d\n", n, s }'
 }
 
-# 別のブランチに残した記録で、その修正が今のブランチの変更に無い（main にマージ済みの回を含む）なら 0。
-# 決められない回は 1（記録を使って判定する）
+# 記録した修正が今のブランチの変更に無い（main にマージ済みの回を含む）なら 0。決められない回は 1（記録を使って判定する）。
+# ブランチ名が記録と同じでも、マージの後に作り直したブランチかもしれないので中身を見る（GitHub issue #868）。ただし
+# 直した行を書き換えて持っていることがあるので、名前が違う回より「無い」と決める条件を厳しくする（fix_carried.py の --same-name）
 recorded_elsewhere() {
-  local fixed head range
+  local fixed head range inherited=0 flag=""
   fixed=$(fixbase_get fixed)
   head=$(fixbase_get head)
-  if [ -z "$fixed" ] || [ "$(fixbase_get branch)" = "$(git symbolic-ref -q --short HEAD 2>/dev/null)" ]; then
+  if [ -z "$fixed" ]; then
     return 1
   fi
   range=$(main_range "$head") || return 1
-  # 記録したブランチの、main にまだ無いコミットを引き継いでいる。直した行を書き換えていても修正を持ちうる
-  if [ "$head" != "${range% *}" ] && git merge-base --is-ancestor "$head" HEAD 2>/dev/null; then
+  if git merge-base --is-ancestor "$head" HEAD 2>/dev/null; then
+    # 記録したブランチの、main にまだ無いコミットを引き継いでいる。直した行を書き換えていても修正を持ちうる
+    if [ "$head" != "${range% *}" ]; then
+      return 1
+    fi
+    inherited=1
+  fi
+  if [ "$(fixbase_get branch)" = "$(git symbolic-ref -q --short HEAD 2>/dev/null)" ]; then
+    flag=--same-name
+    if [ "$inherited" = 1 ]; then
+      flag=--same-name-inherited
+    fi
+  fi
+  [ "$(python3 "$HERE/lib/fix_carried.py" ${flag:+"$flag"} "$PREV_TREE" "$fixed" "$NEW" "${range% *}" "${range#* }" 2>/dev/null)" = carried=no ]
+}
+
+# この回の差分（直前に triage-signals.sh が集めたもの）に、記録した修正が入っていなければ理由を出して 1 を返す。
+# 差分のファイルが無い回（収集に失敗した）は、今のブランチに修正が無いと決まった回を除いて 0（レビューは「未検査」と報告する）
+fix_in_review() {
+  local diff size mode base reviewed fixed head from range fork="" known=""
+  fixed=$(fixbase_get fixed)
+  # Step 7 が何も直さなかった記録と、tree が git に残っていない記録（push-check も使わない）
+  if [ "$fixed" = "$PREV_TREE" ] || ! git cat-file -e "${PREV_TREE}^{tree}" 2>/dev/null; then
+    return 0
+  fi
+  if recorded_elsewhere; then
+    echo other-branch
     return 1
   fi
-  [ "$(python3 "$HERE/lib/fix_carried.py" "$PREV_TREE" "$fixed" "$NEW" "${range% *}" "${range#* }" 2>/dev/null)" = carried=no ]
+  diff=$(review_path diff)
+  if [ ! -e "$diff" ]; then
+    return 0
+  fi
+  size=$(review_path size)
+  if [ ! -s "$diff" ]; then
+    echo empty-diff
+    return 1
+  fi
+  reviewed=$(sed -n 's/^reviewed_tree=//p' "$size" 2>/dev/null | head -1)
+  head=$(fixbase_get head)
+  from=$(with_merged_main "$PREV_TREE" "$head") || from=$PREV_TREE
+  mode=$(sed -n 's/^scope_mode=//p' "$size" 2>/dev/null | head -1)
+  base=$(sed -n 's/^diff_base=//p' "$size" 2>/dev/null | head -1)
+  range=$(main_range "$head") || range=""
+  # 修正したブランチのままなら、直した行を書き換えていてもよい。ほかのブランチ（detached HEAD を含む）では、直した行が
+  # 残っているかも見る。main の分を決められなければ、修正を持っているかも分からない
+  if [ -z "$(fixbase_get branch)" ] || [ "$(fixbase_get branch)" != "$(git symbolic-ref -q --short HEAD 2>/dev/null)" ]; then
+    if [ -z "$range" ]; then
+      echo not-in-diff
+      return 1
+    fi
+    known=${range% *}
+    if git merge-base --is-ancestor "$head" HEAD 2>/dev/null; then
+      known=$head
+    fi
+  fi
+  if [ "$mode" = delta ]; then
+    base=""
+  elif [ -z "$base" ]; then
+    echo not-in-diff
+    return 1
+  # 起点が、記録した時の HEAD までの履歴にも main にも無いコミットなら、もう修正を含んでいることがある
+  elif [ -n "$head" ] && ! git merge-base --is-ancestor "$base" "$head" 2>/dev/null \
+    && { [ -z "$range" ] || ! git merge-base --is-ancestor "$base" "${range#* }" 2>/dev/null; }; then
+    fork=$(git merge-base "$head" "$base" 2>/dev/null) || fork=$(git hash-object -t tree /dev/null)
+  fi
+  if [ "$(python3 "$HERE/lib/fix_carried.py" --reviewed "$PREV_TREE" "${fixed:-$NEW}" "$NEW" "$from" \
+    "$reviewed" "$base" "$fork" "$known" 2>/dev/null)" = reviewed=yes ]; then
+    return 0
+  fi
+  echo not-in-diff
+  return 1
 }
 
 case "$CMD" in
@@ -216,6 +229,7 @@ case "$CMD" in
       case "$PREV_RERUNS" in ''|*[!0-9]*) PREV_RERUNS=0 ;; esac
     fi
     if [ "$CMD" = review-started ]; then
+      NEW=""
       AT_STOP=0
       LIMITED=0
       REREVIEWED=0
@@ -235,7 +249,10 @@ case "$CMD" in
         elif [ "$STAGED" = 1 ] || [ -z "$SINCE" ]; then
           if [ "$REREVIEWED" = 0 ] \
             && [ "$(fixbase_get branch)" = "$(git symbolic-ref -q --short HEAD 2>/dev/null)" ]; then
-            AT_STOP=1
+            NEW=$(current_tree) || NEW=""
+            if [ -z "$NEW" ] || ! recorded_elsewhere; then
+              AT_STOP=1
+            fi
           fi
         fi
       fi
@@ -253,6 +270,10 @@ case "$CMD" in
         echo "review_started=staged"
       elif [ -n "$SINCE" ] && [ "$SINCE" != "$PREV_TREE" ]; then
         echo "review_started=other-since"
+      elif [ -z "$NEW" ] && ! NEW=$(current_tree); then
+        echo "review_started=unavailable"
+      elif ! WHY=$(fix_in_review); then
+        echo "review_started=$WHY"
       elif fixbase_set reviewed 1; then
         echo "review_started=marked"
       else
@@ -419,9 +440,10 @@ case "$CMD" in
     # numstat のパスは rename の表記と引用符を含みうるので、名前は -z で取り直して突き合わせる
     UNTRACKED=0
     if [ -n "$STAT" ]; then
-      UNTRACKED=$(comm -12 \
-        <(git diff --no-renames --name-only -z "$PREV_TREE" "$NEW" 2>/dev/null | tr '\0' '\n' | sort -u) \
-        <(git ls-files --others --exclude-standard -z 2>/dev/null | tr '\0' '\n' | sort -u) | grep -c . || true)
+      # LC_ALL=C: UTF-8 のロケールの照合順序では、日本語の別々の名前が同じとみなされ、sort -u で落ちることがある
+      UNTRACKED=$(LC_ALL=C comm -12 \
+        <(git diff --no-renames --name-only -z "$PREV_TREE" "$NEW" 2>/dev/null | tr '\0' '\n' | LC_ALL=C sort -u) \
+        <(git ls-files --others --exclude-standard -z 2>/dev/null | tr '\0' '\n' | LC_ALL=C sort -u) | grep -c . || true)
     fi
     MAX=$MAX_RERUNS
     if [ "$FILES" -eq 0 ]; then
@@ -436,7 +458,7 @@ case "$CMD" in
     fixbase_set changed_files "$FILES" || true
     fixbase_set changed_lines "$LINES" || true
     fixbase_set max_reruns "$MAX" || true
-    # push-check が別のブランチの記録かを決めるのに使う。書けなければ記録を使う側に倒れる
+    # 今のブランチが修正を持っているかを決めるのに使う。書けなければ記録を使う側に倒れる
     fixbase_set fixed "$NEW" || true
     # push-check が上限の判定を読む（hook は上限を再計算しない）。書けなくても報告は続ける
     fixbase_set next "$NEXT" || true

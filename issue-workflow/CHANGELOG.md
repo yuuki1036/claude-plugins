@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.26.2] - 2027-01-02
+
+### Changed
+
+- 軽量フローが参照する code-review の説明が変わったので、中身を確かめて参照を更新した。見直していない修正の確認で push が止まった後に見直す回は、未追跡のファイルを先に `git add` する（GitHub issue #868）
+
 ## [1.26.1] - 2027-01-01
 
 ### Changed
