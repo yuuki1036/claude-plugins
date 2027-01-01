@@ -187,7 +187,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 | 組み込みを包む agent | 常に 1 体。Skill tool で組み込みの `/code-review high` を 1 回呼び、指摘の JSON 配列をそのまま返す | opus |
 | 仕様整合（spec-compliance） | Issue・session-context・PR に紐づく Issue・knowledge・repo の仕様書のどれかがある回 | opus（`--reviewer-model` で sonnet） |
 | コメント整合（comment-accuracy） | コメントの追加・変更か、挙動の変更がある回。別の箇所で読まれる形式（ファイル・DB・URL など）へ値を書いた回 | opus |
-| 規約整合（claude-md-compliance） | CLAUDE.md / AGENTS.md が規約の文書（`docs/rules/`・CONTRIBUTING・`.claude/rules/` など）を指している回。リンク先を読んで diff と照合する（GitHub issue #774） | opus |
+| 規約整合（claude-md-compliance） | CLAUDE.md / AGENTS.md が規約の文書（`docs/rules/`・CONTRIBUTING・`.claude/rules/` など）を指している回。リンク先を読んで diff と照合する（GitHub issue #774）。リンク先が判断を任せた別の文書は、指摘か修正案に関わる箇所だけを読む（GitHub issue #869） | opus |
 | コメント推敲・Markdown 推敲 | self-review だけ | opus |
 
 組み込みの指摘は important → CRITICAL / 90、nit → MINOR / 80 に写し、pre-existing は「既存の問題」の節に分けて件数に入れない。実効の報告閾値が MINOR より上の回（review の既定の `MAJOR`）は、nit を本文ではなく 🔁 付録に並べる（self-review の既定は `MINOR` なので本文に出る）。仕様ソースがある回は、Issue に記録されたスコープと決定に照らして外す・下げる（典拠の `file:line` を示せる指摘だけ）。

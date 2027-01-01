@@ -1,5 +1,7 @@
 <!-- 正本依存（SSoT pin）。push の前に見直すかの基準は prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら「レビューを通していない修正を示す」を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#5 @1c85f828 -->
+<!-- 正本依存（SSoT pin）。「訂正の伝播前ガード」の括弧の列挙と、報告の「未確認のまま直した」の行は orchestration-optional-flows.md の 12 節を要約したもの。正本が変わったら両方を確認して pin を打ち直す -->
+<!-- SSOT: code-review/references/orchestration-optional-flows.md#12 @a5869af3 -->
 ### 7. 指摘の修正と報告
 
 **publish 済みかのガード（`--embed` / 指摘 0 件でも必ず実行する / GitHub issue #133）**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-timing.sh" publish-pending` で 6.4 の脱落を捕まえる。**下の skip 条件はこのガードには掛からない** — 本ステップの他の判定（embed / 指摘件数）より前に、レポート出力後 1 回だけ無条件で実行する。**警告が出たら他を中断して 6.4 を先に完了させる**（計測ファイルはまだ残っているので、この時点なら損失なく復旧できる。修正作業に入ってから気づいた回は `duration_min` が欠測に倒れる）。**embed 経路こそ落ちやすい**（publish の後に呼び出し元の作業が続くため）ので、ここを条件分岐の内側に入れない。
@@ -16,7 +18,7 @@
 
 **直す前の作業ツリーを記録する（GitHub issue #446）**: 最初の修正に入る前に 1 回だけ、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" before-fix` を実行する。この self-review が `--since=<tree>` を受けて起動した回は `--since <その tree>` を付ける（前回の Step 7 の報告が出した `fix_base` を渡した回し直しだけ、回数が 1 増える）。Step 7 の修正は再レビューを通らないので、この記録で直した行を下の報告に示す。出力の `fix_base=unavailable` は修正を止めずに進め、報告の「レビューを通していない修正」を「確かめられなかった」とする
 
-**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。self-review は反証の層を持たないので、**全指摘で load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
+**訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。self-review は反証の層を持たないので、**全指摘で load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・指摘の修正案か「影響」に未確認の文書があれば直す前に読む・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
 
 **直し方が 1 つに決まらない指摘だけ聞く**: 次の 3 つがすべて当てはまる指摘は直さずに残し、ほかをすべて直し終えた後で **AskUserQuestion で 1 問ずつ**聞く（まとめて 1 回にしない）:
 
@@ -62,6 +64,7 @@ JSON
 
 残した BLOCKER: <file>:<line> <要旨>（<見送った理由>）
 - 指摘: 直した X 件 / 一部だけ直した Z 件 / 見送り Y 件
+- 未確認のまま直した: <file>:<line>（<path>: <判断>）{1 件 1 行。無ければ行ごと書かない}
 - コメント推敲: 適用 X 件
 - Markdown 推敲: 適用 X 件 / 見送り Y 件 / [任意] Z 件（当てていない）
 
