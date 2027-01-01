@@ -29,6 +29,6 @@
 
 ### Phase Q3: アクション提案
 
-- Issue を選択 → `/issue-create`（ブランチは issue-create の Phase 7 で作る。worktree に分けるかもそこで決める）
+- Issue を選択 → SKILL.md の Phase 1.7 に従い、`/start {選んだ ID}` と同じに進める（`/issue-create` へ直接移らない）
 - 詳細を確認 → 利用者に `/dashboard` の入力を案内する（Skill ツールでは呼べない）
 - プロジェクト同期 → `/linear-maintain`

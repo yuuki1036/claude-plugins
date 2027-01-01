@@ -63,10 +63,12 @@
 以下を状況に応じて提案する:
 
 - 放置 Issue がある場合:
-  - 「放置 Issue に対応しませんか？ブランチ: `{type}/{SLUG-N}-{desc}`」
+  - 「放置 Issue に対応しませんか？（`/start {ID}`）」
 - backlog がある場合:
   - 「古い backlog から着手しますか？（`/start {ID}`。着手すると Phase F3.2 が in-progress に移す）見送るなら `/maintain` で canceled に（二度と取り組まないなら却下記録を残す）」
 - 新規タスクを作りたい場合:
   - 「`/issue-create` で新しいタスクを作成」
 - メンテナンスが必要な場合:
   - 「`/maintain` でプロジェクト棚卸し」
+
+返信で Issue を選んだら、SKILL.md の Phase 1.7 に従う。

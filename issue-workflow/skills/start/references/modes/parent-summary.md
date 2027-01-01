@@ -17,5 +17,6 @@
    ```
 2. 案内を表示する:
    - 「`/dashboard {ISSUE-ID}` で子 Issue の詳細進捗を確認できます」
-   - In Progress の子 Issue がある場合: 「`git checkout -b feat/{CHILD-ID}-{desc}` で作業を継続」
+   - In Progress の子 Issue がある場合: 「`/start {CHILD-ID}` で作業を継続」
    - 全子 Issue が Done の場合: 「全子 Issue 完了。親 Issue のクローズを検討してください。」
+3. 返信で子 Issue か、この親 Issue 自体の作業を選んだら、SKILL.md の Phase 1.7 に従う
