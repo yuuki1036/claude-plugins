@@ -2054,6 +2054,14 @@ class CrossProjectTest(HubTestBase):
         state = (self.pdir / "state.md").read_text(encoding="utf-8")
         self.assertNotIn("| cross |", state, "cross の行で直近の journal を埋めない")
 
+    def test_decisions_made_in_the_other_hub_are_not_shown(self):
+        self.work("pj2", SID_B, "worker-b", "#412", ["shared.txt"])
+        sid = json.loads((self.root / "pj2" / "hub.json").read_text(encoding="utf-8"))["session_id"]
+        res = self.run_hub("decisions", "--project", "pj2", "--add", stdin=json.dumps({"text": "A にする"}),
+                           env_extra={"CLAUDE_CODE_SESSION_ID": sid})
+        self.assertEqual(res.returncode, 0, res)
+        self.assertEqual(self.cross()["projects"][0]["new_decisions"], [], "別の PJ の一覧は sub の決定だけ")
+
     def test_rewritten_decisions_do_not_come_back(self):
         decision = {"text": "A にする", "date": "2026-10-29", "by": "lead"}
         self.work("pj2", SID_B, "worker-b", "#412", ["shared.txt"], decisions=[decision])
@@ -4146,6 +4154,8 @@ class DecisionsAndWaitingTest(HubTestBase):
     def test_malformed_decisions_and_waiting_prs_are_rejected(self):
         cases = [
             {"decisions": [{"text": "A にする", "date": "10/27", "by": "利用者"}]},
+            {"decisions": [{"text": "A にする", "date": "2026-99-99", "by": "利用者"}]},
+            {"decisions": [{"text": "A にする", "date": "2999-01-01", "by": "利用者"}]},
             {"decisions": [{"text": "A にする", "date": "2026-10-27"}]},
             {"decisions": [{"text": "", "date": "2026-10-27", "by": "利用者"}]},
             {"decisions": [{"date": "2026-10-27", "by": "利用者"}]},
@@ -4189,6 +4199,66 @@ class DecisionsAndWaitingTest(HubTestBase):
         self.assertEqual([(d["session_id"], d["text"]) for d in out],
                          [(SID_A, "公開は社内だけに戻す"), (SID_B, "公開は社内だけに戻す")],
                          "report 以外の行・本文が壊れた行・決定でない要素は数えない")
+
+    def decide(self, body, **kw) -> subprocess.CompletedProcess:
+        return self.run_hub("decisions", "--project", "pj", "--add", stdin=json.dumps(body), **kw)
+
+    def test_a_decision_made_in_the_hub_conversation_is_listed_with_its_origin(self):
+        hub = json.loads((self.pdir / "hub.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.decide({"text": "push の前に見直す: 「全部見直して」", "date": "2026-10-26"}).returncode, 0)
+        decision = {"text": "公開は社内だけに戻す", "date": "2026-10-27", "by": "利用者"}
+        self.assertEqual(self.report(body=report_body(decisions=[decision])).returncode, 0)
+        self.ok("ingest", "--project", "pj")
+        self.assertEqual(self.decide({"text": "T1: 「置いておく」", "date": "2026-10-28", "by": "PdM"}).returncode, 0)
+        out = self.ok("decisions", "--project", "pj")
+        self.assertEqual([(d["origin"], d["text"], d["date"], d["by"]) for d in out],
+                         [("hub", "push の前に見直す: 「全部見直して」", "2026-10-26", "利用者"),
+                          ("report", "公開は社内だけに戻す", "2026-10-27", "利用者"),
+                          ("hub", "T1: 「置いておく」", "2026-10-28", "PdM")], "記録した順に並べる")
+        self.assertEqual({k: out[0][k] for k in ("session_id", "name", "issue", "file")},
+                         {"session_id": hub["session_id"], "name": hub["name"], "issue": None, "file": None})
+        self.assertEqual((out[1]["session_id"], out[1]["issue"]), (SID_A, report_body()["issue"]),
+                         "sub の決定の欄は変えない")
+        self.assertTrue(out[1]["file"])
+        self.assertTrue(all(d["ts"] for d in out), "出典に書けるように、どの行にも記録した時刻を載せる")
+        # --add の中で state.md を作り直すので render は呼ばない
+        state = (self.pdir / "state.md").read_text(encoding="utf-8")
+        self.assertIn("決定: 3 件（sub の report 1 / hub の会話 2。", state)
+        self.assertNotIn("置いておく", state)
+
+    def test_a_decision_changed_back_stays_the_latest(self):
+        for text in ("A にする", "B にする", "A にする"):
+            self.assertEqual(self.decide({"text": text, "date": "2026-10-26"}).returncode, 0)
+        self.assertEqual([d["text"] for d in self.ok("decisions", "--project", "pj")],
+                         ["A にする", "B にする", "A にする"])
+
+    def test_a_decision_without_a_date_is_dated_today(self):
+        before = datetime.date.today().isoformat()
+        self.assertEqual(self.decide({"text": "A にする"}).returncode, 0)
+        self.assertIn(self.ok("decisions", "--project", "pj")[0]["date"], (before, datetime.date.today().isoformat()))
+
+    def test_a_decision_in_several_lines_is_folded_into_one(self):
+        self.assertEqual(self.decide({"text": "公開範囲: 「社内だけ\n\n  外部は来月」\n"}).returncode, 0)
+        self.assertEqual(self.ok("decisions", "--project", "pj")[0]["text"], "公開範囲: 「社内だけ / 外部は来月」")
+
+    def test_a_decision_is_not_written_when_state_cannot_be_rendered(self):
+        config = (self.pdir / "config.json").read_text(encoding="utf-8")
+        (self.pdir / "config.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.decide({"text": "A にする"}).returncode, 2)
+        (self.pdir / "config.json").write_text(config, encoding="utf-8")
+        self.assertEqual(self.ok("decisions", "--project", "pj"), [])
+
+    def test_malformed_or_foreign_hub_decisions_are_not_written(self):
+        for body in ({}, [], {"text": ""}, {"text": " "}, {"text": "\n"}, {"text": 1}, {"text": "a", "date": "10/27"},
+                     {"text": "a", "date": "2026-99-99"}, {"text": "a", "date": "2999-01-01"},
+                     {"text": "a", "date": None}, {"text": "a", "by": ""}, {"text": "a", "by": "x\ny"}):
+            with self.subTest(body=body):
+                res = self.decide(body)
+                self.assertEqual(res.returncode, 2, res)
+                self.assertNotIn("Traceback", res.stderr)
+        res = self.decide({"text": "a"}, env_extra={"CLAUDE_CODE_SESSION_ID": SID_B})
+        self.assertEqual(res.returncode, 3, "hub でないセッションは足せない")
+        self.assertEqual(self.ok("decisions", "--project", "pj"), [])
 
     def test_a_waiting_pr_is_notified_once_and_drops_when_done(self):
         self.assertEqual(self.report(body=report_body(state="blocked", waiting_prs=["#12", "o/x#3"])).returncode, 0)
