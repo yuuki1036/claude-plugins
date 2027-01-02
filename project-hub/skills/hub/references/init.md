@@ -2,7 +2,7 @@
 
 1. `hub.py projects` で同名の PJ が無いことを確かめる。あれば init せず、その行が `repo_hub: true` なら別の名前を付けるよう伝える（takeover も reopen も案内しない。通常の PJ を作るつもりで repo hub を引き継がない）。それ以外は active なら `takeover`、closed なら `reopen` を案内して終える。PJ を定義せずに repo 全体を束ねたいと言われたら、init ではなく `repo` を案内する
 2. 設定を決める。利用者の言葉と環境から埋め、埋まらないものだけを 1 つずつ聞く:
-   - tracker: `github`（`--tracker-repo <owner/name>`。cwd の repo なら `gh repo view --json nameWithOwner`）か `linear`（`--tracker-team` / `--tracker-project`）か `local`（issue-workflow の local backend。`--tracker-dir <{DATA_DIR}/<slug>>`。repo の `.claude/indie/<slug>/` で、cwd が worktree ならメインのチェックアウト側のパス。slug が 1 つだけならそれ、複数なら利用者に聞く）。任意で `--milestone`（github / linear。linear の repo hub との重なりは project で決まり、milestone では範囲を切れない）
+   - tracker: `github`（`--tracker-repo <owner/name>`。cwd の repo なら `gh repo view --json nameWithOwner`）か `linear`（`--tracker-team` / `--tracker-project`。project は ID や slug ではなく、Linear の表示どおりの名前を渡す。Issue の project の名前と完全一致で比べる）か `local`（issue-workflow の local backend。`--tracker-dir <{DATA_DIR}/<slug>>`。repo の `.claude/indie/<slug>/` で、cwd が worktree ならメインのチェックアウト側のパス。slug が 1 つだけならそれ、複数なら利用者に聞く）。任意で `--milestone`（github / linear。linear の repo hub との重なりは project で決まり、milestone では範囲を切れない）
    - repos: `--repo <path>[=<base>]`（複数可）。既定は cwd の repo の toplevel。base を省くと `origin/HEAD` が指すブランチ（無ければ `origin/main` → `origin/master`）。どれも無ければ止まるので、利用者に base を聞いて `=<base>` で渡す。repo に実在しない base は弾かれる
    - 前置き・締め（`--approval-prefix` / `--approval-suffix`）: 送る本文の前後に付ける定型文。言われなければ空でよい（後から config.json で直せる）
    - トラッカーへの書き込み（`--tracker-write`）: `with_approval`（既定。lead の承認を取って、起票・本文の直しをする。tracker `local` では使えず `never` が既定）/ `never`（hub はトラッカーに書かない）。lead が hub に書かせたくないと言ったときだけ `never` にする。聞かなくてよい（後から `tracker-write` で直せる）

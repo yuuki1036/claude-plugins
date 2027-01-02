@@ -2899,9 +2899,9 @@ def cmd_snapshot(args) -> int:
     if args.source == "prs":
         branches = registered_branches(pdir, config, repo) if args.registered_branches else None
         data = normalize_prs(body, branches)
-    elif args.source == "tracker" and is_repo_hub(config) and tracker_kind(config) == "github" \
+    elif args.source == "tracker" and is_repo_hub(config) and tracker_kind(config) in PJ_SCOPES \
             and isinstance(body, list):
-        data, extra = drop_pj_milestones(pdir, config, body)
+        data, extra = drop_pj_issues(pdir, config, body)
     # 取得の上限に届いていたら、窓の外に出た分が黙って消えている可能性がある（除く前の件数で見る）
     truncated = bool(args.limit and raw_count is not None and raw_count >= args.limit)
     record_snapshot(pdir, key, ok=True, data=data, truncated_at=args.limit if truncated else None)
@@ -2910,48 +2910,72 @@ def cmd_snapshot(args) -> int:
     return 0
 
 
-def pj_milestones(pdir: Path, config: dict) -> dict[str, str]:
-    """repo hub と同じ repo・同じ GitHub repo の tracker を持つ active な通常の PJ の milestone → PJ 名."""
+# repo hub の表から PJ の範囲を除くときの、tracker ごとの違い。
+# field: 範囲を持つ欄（PJ の config の tracker と Issue の行で同じ名前） / name: その欄がオブジェクトで来たときの名前のキー /
+# out: excluded に出す欄（linear の `project` は PJ 名の欄とぶつかるので変える） / lack・hint: 除けない行の warning の文面
+PJ_SCOPES = {
+    "github": {"field": "milestone", "name": "title", "out": "milestone", "lack": "milestone の無い行",
+               "hint": "gh issue list の --json に milestone を入れる"},
+    "linear": {"field": "project", "name": "name", "out": "tracker_project",
+               "lack": "project の欄が無いか名前を読めない行",
+               "hint": "tracker の応答から project の名前を取り直す。取れていない行を null で埋めない"},
+}
+
+
+def pj_scopes(pdir: Path, config: dict, kind: str) -> dict[str, str]:
+    """repo hub と同じ repo・同じ種類の tracker を持つ active な通常の PJ の範囲（milestone / project の名前）→ PJ 名.
+
+    github は tracker の repo が repo hub と同じ PJ だけを見る。
+    linear は report の振り分け（issue_in_scope）と同じく team を見ない。report が PJ に行く Issue を repo hub の表に残さないため。
+    PJ の hub は team でも絞って取るので、PJ と違う team の Issue はどちらの表にも出ない（excluded の件数には入る）
+    """
     mine = set(repo_commons(config))
-    tracker_repo = config["tracker"].get("repo")
+    field = PJ_SCOPES[kind]["field"]
     out = {}
     for other, other_config, _ in scan_projects():
         if other == pdir or other_config is None or not is_active(other_config) or is_repo_hub(other_config):
             continue
         tracker = other_config.get("tracker")
-        if not isinstance(tracker, dict) or tracker.get("kind") != "github" \
-                or not same_github_repo(tracker.get("repo"), tracker_repo) \
-                or not isinstance(tracker.get("milestone"), str) or not tracker["milestone"]:
+        if not isinstance(tracker, dict) or tracker.get("kind") != kind \
+                or not isinstance(tracker.get(field), str) or not tracker[field]:
+            continue
+        if kind == "github" and not same_github_repo(tracker.get("repo"), config["tracker"].get("repo")):
             continue
         if mine & set(repo_commons(other_config)):
-            out.setdefault(tracker["milestone"], other.name)
+            out.setdefault(tracker[field], other.name)
     return out
 
 
-def drop_pj_milestones(pdir: Path, config: dict, rows: list) -> tuple[list, dict]:
-    """repo hub の Issue の表から、同じ repo の PJ の範囲（milestone）に入る Issue を除く（その PJ の hub の受け持ち）.
+def drop_pj_issues(pdir: Path, config: dict, rows: list) -> tuple[list, dict]:
+    """repo hub の Issue の表から、同じ repo の PJ の範囲に入る Issue を除く（その PJ の hub の受け持ち）.
 
-    行の milestone は `gh issue list --json milestone` の形（{"title": …}）か、title の文字列か null
+    各行の milestone / project の欄は、オブジェクト（例: `gh issue list --json milestone` の {"title": …}）か、名前の文字列か null
     """
-    owners = pj_milestones(pdir, config)
+    kind = tracker_kind(config)
+    owners = pj_scopes(pdir, config, kind)
     if not owners:
         return rows, {}
+    scope = PJ_SCOPES[kind]
+    field = scope["field"]
     kept, excluded, missing = [], {}, 0
     for row in rows:
-        if not isinstance(row, dict) or "milestone" not in row:
+        name = row.get(field) if isinstance(row, dict) else None
+        if isinstance(name, dict):
+            name = name.get(scope["name"])
+            unreadable = not isinstance(name, str)
+        else:
+            unreadable = not isinstance(row, dict) or field not in row
+        if unreadable:
             missing += 1
             kept.append(row)
-            continue
-        title = row["milestone"].get("title") if isinstance(row["milestone"], dict) else row["milestone"]
-        if isinstance(title, str) and title in owners:
-            excluded[title] = excluded.get(title, 0) + 1
+        elif isinstance(name, str) and name in owners:
+            excluded[name] = excluded.get(name, 0) + 1
         else:
             kept.append(row)
-    extra = {"excluded": [{"project": owners[m], "milestone": m, "count": n} for m, n in sorted(excluded.items())]}
+    extra = {"excluded": [{"project": owners[m], scope["out"]: m, "count": n} for m, n in sorted(excluded.items())]}
     if missing:
-        # milestone を取らずに渡すと、PJ の Issue が黙って repo hub の表に残る
-        extra["warning"] = (f"milestone の無い行が {missing} 件あり、同じ repo の PJ の範囲を除けていない"
-                            "（gh issue list の --json に milestone を入れる）")
+        # 範囲の欄を取らずに渡すと、PJ の Issue が黙って repo hub の表に残る
+        extra["warning"] = f"{scope['lack']}が {missing} 件あり、同じ repo の PJ の範囲を除けていない（{scope['hint']}）"
     return kept, extra
 
 
@@ -4852,7 +4876,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tracker-repo", help="github: owner/name")
     p.add_argument("--tracker-dir", help="local: issue-workflow の {DATA_DIR}/<slug>（issues/ を持つ dir）")
     p.add_argument("--tracker-team", help="linear: team")
-    p.add_argument("--tracker-project", help="linear: project")
+    p.add_argument("--tracker-project", help="linear: project の名前（ID や slug ではない。大文字と小文字も Linear の表示どおり）")
     p.add_argument("--milestone")
     p.add_argument("--repo", action="append",
                    help="<path>[=<base>]（複数可。base の既定は origin/HEAD が指すブランチ。repo に実在すること）")

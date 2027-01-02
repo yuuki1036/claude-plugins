@@ -1,6 +1,6 @@
 ## repo
 
-PJ を定義せずに、cwd の repo を常設の hub（repo hub）で束ねる。範囲はその repo の open Issue のうち、同じ repo のどの PJ の範囲（milestone）にも入らないもの。止めるときは `close`、再開は `reopen`。PJ 名は `hub.py` が決める（`repo-<メインのチェックアウトの名前>`）ので、lead に聞かない。
+PJ を定義せずに、cwd の repo を常設の hub（repo hub）で束ねる。範囲はその repo の open Issue のうち、同じ repo のどの PJ の範囲（github は milestone、linear は project）にも入らないもの。止めるときは `close`、再開は `reopen`。PJ 名は `hub.py` が決める（`repo-<メインのチェックアウトの名前>`）ので、lead に聞かない。
 
 1. tracker を決める。init の 2 の tracker の決め方をそのまま使い、`--milestone` は付けない。github で `gh repo view --json nameWithOwner` を使ったときは、`git remote get-url origin` の owner/name（URL の最後の 2 段。末尾の `.git` を外す）と比べる。origin と upstream の両方がある fork の clone では、`gh repo view` が upstream を返す（gh 2.100.0 で確かめた）。食い違えば、どちらの Issue を束ねるかを 1 問だけ lead に聞く（origin が GitHub でなければ比べない）。repos・前置き・締め・トラッカーへの書き込み・サイドバー・承認の方式は init と同じ既定で、聞かない。living spec は結ばない
 2. ListAgents から自分の名前を取り、`hub.py init --repo-hub --name '<名前>' --tracker <…>` を cwd の repo で実行する（cwd が worktree でも、`hub.py` がメインのチェックアウトを repo にする）。`--project` は付けない
