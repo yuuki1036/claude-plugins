@@ -2832,117 +2832,75 @@ class SeverityThresholdPublishTest(ScriptTestBase):
 class ThresholdSourcePublishTest(ScriptTestBase):
     """publish が報告閾値の出どころ（`severity_threshold_source`）を機械判定する（GitHub issue #277）.
 
-    v2.140.0（#275）から doc だけの diff は既定の MAJOR が MINOR に下がるが、payload は実効値しか
-    持たず、利用者が選んだ MINOR と自動の MINOR を区別できなかった。入力は triage-signals.sh が書く
-    `doc_only=` の一時ファイルと、user settings の `pluginConfigs`。
+    `severity_threshold` だけでは、利用者が選んだ MINOR と既定の MINOR を区別できない。入力は user settings の
+    `pluginConfigs`。規則は review と self-review で同じ（#882）。
     """
 
-    def _size_file(self) -> Path:
-        proc = subprocess.run(
-            ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; '
-                           'review_path size', "_", str(PLUGIN)],
-            cwd=self.root, capture_output=True, text=True, env=self._env())
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        return Path(proc.stdout.strip())
+    SKILLS = ("code-review:review", "code-review:self-review")
 
     def _settings(self, configs: dict) -> None:
         d = self.review_config / "cc-config"
         d.mkdir(exist_ok=True)
         (d / "settings.json").write_text(json.dumps({"pluginConfigs": configs}), encoding="utf-8")
 
-    def _source(self, threshold: str, doc_only: int | None = None, plugin: str = "code-review:review",
-                **payload_extra) -> str | None:
-        # 既定の規則は review と self-review で違う（#297）。下の既存ケースは review の規則
-        if doc_only is not None:
-            self._size_file().write_text("doc_only=%d\n" % doc_only, encoding="utf-8")
+    def _user(self, value: str) -> None:
+        self._settings({"code-review@m": {"options": {"review_severity_threshold": value}}})
+
+    def _source(self, threshold: str, plugin: str = "code-review:review", **payload_extra) -> str | None:
         r = self.publish(dict(BASE_PAYLOAD, severity_threshold=threshold, **payload_extra), plugin)
         self.assertEqual(r.returncode, 0, r.stderr)
         return self.last_payload().get("severity_threshold_source")
 
-    def test_a_default_run_is_default(self):
-        self.assertEqual(self._source("MAJOR", doc_only=0), "default")
+    def test_an_unset_run_at_minor_is_default(self):
+        for plugin in self.SKILLS:
+            with self.subTest(plugin):
+                self.assertEqual(self._source("MINOR", plugin), "default")
 
-    def test_a_doc_only_run_lowered_to_minor_is_doc_only(self):
-        self.assertEqual(self._source("MINOR", doc_only=1), "doc_only")
-
-    def test_an_explicit_major_is_still_lowered_by_doc_only(self):
-        """明示の MAJOR も「既定の MAJOR」として下げる規則（orchestration-guide `## 2`）."""
-        self._settings({"code-review@m": {"options": {"review_severity_threshold": "MAJOR"}}})
-        self.assertEqual(self._source("MINOR", doc_only=1), "doc_only")
-
-    def test_an_explicit_major_on_code_is_user_config(self):
-        self._settings({"code-review@m": {"options": {"review_severity_threshold": "MAJOR"}}})
-        self.assertEqual(self._source("MAJOR", doc_only=0), "user_config")
-
-    def test_a_user_minor_is_user_config_even_on_docs(self):
-        """利用者が MINOR を選んだ回は doc_only でも利用者の選択（下げる規則は効いていない）."""
-        self._settings({"code-review@m": {"options": {"review_severity_threshold": "MINOR"}}})
-        self.assertEqual(self._source("MINOR", doc_only=1), "user_config")
-
-    def test_a_user_critical_is_not_lowered(self):
-        self._settings({"code-review@m": {"options": {"review_severity_threshold": "CRITICAL"}}})
-        self.assertEqual(self._source("CRITICAL", doc_only=1), "user_config")
+    def test_an_explicit_value_is_user_config(self):
+        for value in ("CRITICAL", "MAJOR", "MINOR"):
+            self._user(value)
+            for plugin in self.SKILLS:
+                with self.subTest(value=value, plugin=plugin):
+                    self.assertEqual(self._source(value, plugin), "user_config")
 
     def test_a_threshold_that_breaks_the_rule_is_unknown(self):
         """規則と実効値が食い違う回はどちらにも寄せない."""
-        cases = {"doc_only-not-applied": ("MAJOR", 1, None),
-                 "lowered-on-code": ("MINOR", 0, None),
-                 "user-critical-ignored": ("MAJOR", 0, "CRITICAL")}
-        for name, (threshold, doc_only, user) in cases.items():
-            with self.subTest(name):
-                self._settings({} if user is None else
-                               {"code-review@m": {"options": {"review_severity_threshold": user}}})
-                self.assertEqual(self._source(threshold, doc_only=doc_only), "unknown")
-
-    def test_without_the_size_file_only_a_lowered_minor_is_unknown(self):
-        """triage を経ていない回: MAJOR は下げていないと言えるが、MINOR は下げたかどうか分からない."""
-        self.assertEqual(self._source("MAJOR"), "default")
-        self.assertEqual(self._source("MINOR"), "unknown")
+        cases = {"default-not-applied": ("MAJOR", None),
+                 "user-major-lowered": ("MINOR", "MAJOR"),
+                 "user-critical-ignored": ("MAJOR", "CRITICAL")}
+        for name, (threshold, user) in cases.items():
+            self._settings({}) if user is None else self._user(user)
+            for plugin in self.SKILLS:
+                with self.subTest(name, plugin=plugin):
+                    self.assertEqual(self._source(threshold, plugin), "unknown")
 
     def test_conflicting_marketplaces_are_not_guessed(self):
-        self._settings({"code-review@a": {"options": {"review_severity_threshold": "MINOR"}},
-                        "code-review@b": {"options": {"review_severity_threshold": "CRITICAL"}},
-                        # 名前の前方一致で拾わない
-                        "code-review-x@a": {"options": {"review_severity_threshold": "MINOR"}}})
-        self.assertEqual(self._source("MAJOR", doc_only=0), "default")
+        self._settings({"code-review@a": {"options": {"review_severity_threshold": "MAJOR"}},
+                        "code-review@b": {"options": {"review_severity_threshold": "CRITICAL"}}})
+        self.assertEqual(self._source("MINOR"), "default")
 
     def test_other_plugins_and_entries_without_the_key_are_skipped(self):
-        """別プラグインの値を拾わない / キーを持たないエントリを「値が食い違う」に数えない."""
-        self._settings({"other@m": {"options": {"review_severity_threshold": "MINOR"}}})
-        self.assertEqual(self._source("MINOR", doc_only=1), "doc_only")
+        """別プラグインの値を拾わない（名前の前方一致も）/ キーを持たないエントリを「値が食い違う」に数えない."""
+        self._settings({"other@m": {"options": {"review_severity_threshold": "MAJOR"}},
+                        "code-review-x@a": {"options": {"review_severity_threshold": "MAJOR"}}})
+        self.assertEqual(self._source("MINOR"), "default")
         self._settings({"code-review@a": {"options": {}},
-                        "code-review@b": {"options": {"review_severity_threshold": "MINOR"}}})
-        self.assertEqual(self._source("MINOR", doc_only=1), "user_config")
+                        "code-review@b": {"options": {"review_severity_threshold": "MAJOR"}}})
+        self.assertEqual(self._source("MAJOR"), "user_config")
 
     def test_an_out_of_vocabulary_user_value_is_ignored(self):
-        """CC は userConfig の文字列を検証しない。`minor` を利用者の選択として採ると doc_only の回が unknown に化ける."""
-        self._settings({"code-review@m": {"options": {"review_severity_threshold": "minor"}}})
-        self.assertEqual(self._source("MINOR", doc_only=1), "doc_only")
+        """CC は userConfig の文字列を検証しない。`major` を利用者の選択として採ると既定の回が unknown に化ける."""
+        self._user("major")
+        self.assertEqual(self._source("MINOR"), "default")
 
     def test_a_broken_settings_file_is_ignored(self):
         d = self.review_config / "cc-config"
         d.mkdir(exist_ok=True)
         (d / "settings.json").write_text("{", encoding="utf-8")
-        self.assertEqual(self._source("MINOR", doc_only=1), "doc_only")
+        self.assertEqual(self._source("MINOR"), "default")
 
     def test_a_caller_written_source_is_discarded(self):
-        self.assertEqual(self._source("MAJOR", doc_only=0, severity_threshold_source="user_config"),
-                         "default")
-
-    def test_self_review_defaults_to_minor_on_code_diffs(self):
-        """self-review は userConfig が未設定なら diff の種類を問わず MINOR が既定（#297）."""
-        sr = "code-review:self-review"
-        self.assertEqual(self._source("MINOR", doc_only=0, plugin=sr), "default")
-        self.assertEqual(self._source("MINOR", doc_only=1, plugin=sr), "default")
-        self.assertEqual(self._source("MINOR", plugin=sr), "default")
-        self.assertEqual(self._source("MAJOR", doc_only=0, plugin=sr), "unknown", "既定を適用し損ねた回")
-
-    def test_self_review_respects_an_explicit_user_value(self):
-        """self-review でも userConfig を明示すればその値（MAJOR の明示も下げない）."""
-        sr = "code-review:self-review"
-        self._settings({"code-review@m": {"options": {"review_severity_threshold": "MAJOR"}}})
-        self.assertEqual(self._source("MAJOR", doc_only=0, plugin=sr), "user_config")
-        self.assertEqual(self._source("MINOR", doc_only=0, plugin=sr), "unknown")
+        self.assertEqual(self._source("MINOR", severity_threshold_source="user_config"), "default")
 
     def test_no_source_without_a_threshold(self):
         p = json.loads(json.dumps(BASE_PAYLOAD))
@@ -3317,7 +3275,7 @@ class ReviewedTreePublishTest(ScriptTestBase):
     def test_self_review_carries_the_tree(self):
         for tree in (self.TREE, "a" * 64):
             with self.subTest(tree=tree):
-                got = self._tree("doc_only=0\nreviewed_tree=%s\nscope_mode=full\n" % tree)
+                got = self._tree("reviewed_tree=%s\nscope_mode=full\n" % tree)
                 self.assertEqual(got.get("reviewed_tree"), tree)
 
     def test_pr_review_does_not_carry_the_tree(self):
@@ -3330,7 +3288,7 @@ class ReviewedTreePublishTest(ScriptTestBase):
                 self.assertNotIn("reviewed_tree", self._tree("reviewed_tree=%s\n" % tree))
 
     def test_caller_value_is_discarded_and_no_gap_is_raised(self):
-        for text in (None, "doc_only=0\n"):
+        for text in (None, "review_kinds=\n"):
             with self.subTest(text=text):
                 got = self._tree(text, reviewed_tree=self.TREE)
                 self.assertNotIn("reviewed_tree", got)
@@ -3413,7 +3371,7 @@ class SelfReviewRecordTest(ScriptTestBase):
 
     def test_no_record_for_pr_review_or_without_a_tree(self):
         for text, plugin in (("reviewed_tree=%s\n" % self.TREE, "code-review:review"),
-                             ("doc_only=0\n", "code-review:self-review"),
+                             ("review_kinds=\n", "code-review:self-review"),
                              ("reviewed_tree=%s\n" % self.TREE.upper(), "code-review:self-review")):
             with self.subTest(plugin=plugin, text=text):
                 self._tree(text, plugin=plugin)
@@ -3455,7 +3413,7 @@ class ReviewScopePublishTest(ScriptTestBase):
         # delta の回は surface を問わず skeptic を起動するので、起動しなかった理由は no-surface ではない（#638）
         p = {k: (dict(v) if isinstance(v, dict) else v) for k, v in BASE_PAYLOAD.items()}
         p["recall_skeptic"] = {"fired": False, "surface": False, "skip_reason": None}
-        self._size_file().write_text("doc_only=0\nscope_mode=delta\ndelta_lines=3\ndelta_size_tier=small\n",
+        self._size_file().write_text("scope_mode=delta\ndelta_lines=3\ndelta_size_tier=small\n",
                                      encoding="utf-8")
         self.assertEqual(self.publish(p).returncode, 0)
         got = self.last_payload()
@@ -3463,17 +3421,17 @@ class ReviewScopePublishTest(ScriptTestBase):
         self.assertIn("payload:recall_skeptic.skip_reason", got["measurement_gaps"])
 
     def test_a_delta_run_carries_its_size(self):
-        got = self._scope("doc_only=0\nscope_mode=delta\ndelta_lines=12\ndelta_size_tier=small\n")
+        got = self._scope("scope_mode=delta\ndelta_lines=12\ndelta_size_tier=small\n")
         self.assertEqual(got, {"schema": 1, "mode": "delta", "delta_lines": 12, "delta_size_tier": "small"})
 
     def test_a_full_run_carries_only_the_mode(self):
         """full の回に delta の行が混ざっていても載せない（delta の値は delta の回だけ）."""
-        got = self._scope("doc_only=0\nscope_mode=full\ndelta_lines=12\ndelta_size_tier=small\n")
+        got = self._scope("scope_mode=full\ndelta_lines=12\ndelta_size_tier=small\n")
         self.assertEqual(got, {"schema": 1, "mode": "full"})
 
     def test_no_scope_line_means_no_review_scope(self):
         """行が無い回（旧版の triage・triage を経ていない回）は載せない。gap も立てない."""
-        for text in ("doc_only=0\n", None, "doc_only=0\nscope_mode=partial\n"):
+        for text in ("review_kinds=\n", None, "scope_mode=partial\n"):
             with self.subTest(text=text):
                 self.assertIsNone(self._scope(text))
                 self.assertNotIn("payload:review_scope", self.last_payload().get("measurement_gaps") or [])
@@ -3532,12 +3490,12 @@ class ReviewKindsPublishTest(ScriptTestBase):
     def test_both_skills_carry_the_kinds(self):
         for plugin in ("code-review:self-review", "code-review:review"):
             with self.subTest(plugin=plugin):
-                got = self._kinds("doc_only=0\nreview_kinds=implementation,document\nscope_mode=full\n", plugin)
+                got = self._kinds("review_kinds=implementation,document\nscope_mode=full\n", plugin)
                 self.assertEqual(got["review_kinds"], ["implementation", "document"])
 
     def test_an_empty_value_is_an_empty_list(self):
         """diff のファイルがすべて生成物・vendor の回."""
-        self.assertEqual(self._kinds("doc_only=0\nreview_kinds=\nscope_mode=full\n")["review_kinds"], [])
+        self.assertEqual(self._kinds("review_kinds=\nscope_mode=full\n")["review_kinds"], [])
 
     def test_order_and_duplicates_are_normalized(self):
         for value, want in (("document,implementation,document", ["implementation", "document"]),
@@ -3548,7 +3506,7 @@ class ReviewKindsPublishTest(ScriptTestBase):
 
     def test_no_line_means_no_kinds_and_no_gap(self):
         """行が無い回（旧版の triage・triage を経ていない回・numstat を取れなかった回）."""
-        for text in (None, "doc_only=0\nscope_mode=full\n"):
+        for text in (None, "scope_mode=full\n"):
             with self.subTest(text=text):
                 got = self._kinds(text)
                 self.assertNotIn("review_kinds", got)
@@ -3564,7 +3522,7 @@ class ReviewKindsPublishTest(ScriptTestBase):
             for value in ("code", "Implementation", "implementation,", ",document", "implementation, document",
                           "implementation;document", "実装"):
                 with self.subTest(plugin=plugin, value=value):
-                    self._size_file().write_text("doc_only=0\nreview_kinds=%s\n" % value, encoding="utf-8")
+                    self._size_file().write_text("review_kinds=%s\n" % value, encoding="utf-8")
                     base = self.REVIEW if plugin.endswith(":review") else BASE_PAYLOAD
                     r = self.publish(base, plugin)
                     self.assertNotEqual(r.returncode, 0)
@@ -3632,25 +3590,25 @@ class PlanGapPublishTest(ScriptTestBase):
         return self.last_payload()["measurement_gaps"]
 
     def test_self_review_without_a_plan_is_a_gap(self):
-        for size in ("doc_only=0\nscope_mode=full\n",
-                     "doc_only=0\nscope_mode=delta\ndelta_files=1\ndelta_lines=0\ndelta_size_tier=small\n"):
+        for size in ("scope_mode=full\n",
+                     "scope_mode=delta\ndelta_files=1\ndelta_lines=0\ndelta_size_tier=small\n"):
             with self.subTest(size=size):
                 self.assertIn("plan", self._gaps(size, plan=False))
 
     def test_self_review_with_a_plan_is_not_a_gap(self):
-        self.assertNotIn("plan", self._gaps("doc_only=0\nscope_mode=full\n", plan=True))
+        self.assertNotIn("plan", self._gaps("scope_mode=full\n", plan=True))
 
     def test_self_review_runs_that_skip_the_plan_or_cannot_be_judged_stay_silent(self):
         """delta が空の回は構成を plan で決めないので、呼ぶはずの回に数えない（#535）。旧版の size ファイル（行が無い）は判定しない."""
-        for size in ("doc_only=0\nscope_mode=delta\ndelta_files=0\ndelta_lines=0\ndelta_size_tier=small\n",
-                     "doc_only=0\nscope_mode=delta\ndelta_lines=3\ndelta_size_tier=small\n",
-                     "doc_only=0\nscope_mode=delta\ndelta_files=x\n",
-                     "doc_only=0\n", None):
+        for size in ("scope_mode=delta\ndelta_files=0\ndelta_lines=0\ndelta_size_tier=small\n",
+                     "scope_mode=delta\ndelta_lines=3\ndelta_size_tier=small\n",
+                     "scope_mode=delta\ndelta_files=x\n",
+                     "review_kinds=\n", None):
             with self.subTest(size=size):
                 self.assertNotIn("plan", self._gaps(size, plan=False))
 
     def test_review_without_a_plan_is_a_gap_only_in_default_mode(self):
-        size = "doc_only=0\nscope_mode=full\n"
+        size = "scope_mode=full\n"
         self.assertIn("plan", self._gaps(size, False, "code-review:review", review_mode="default"))
         self.assertNotIn("plan", self._gaps(size, True, "code-review:review", review_mode="default"))
         for mode in ("emergency", "doc-review", "dba", "supply-chain", "skip"):
@@ -3659,7 +3617,7 @@ class PlanGapPublishTest(ScriptTestBase):
 
     def test_review_without_a_mode_is_a_payload_gap_not_a_plan_gap(self):
         """`review_mode` を書き忘れた回は plan を判定せず、`payload:review_mode` を立てる."""
-        gaps = self._gaps("doc_only=0\nscope_mode=full\n", False, "code-review:review")
+        gaps = self._gaps("scope_mode=full\n", False, "code-review:review")
         self.assertNotIn("plan", gaps)
         self.assertIn("payload:review_mode", gaps)
         self.assertIsNone(self.last_payload()["plan_expected"])
@@ -3670,7 +3628,7 @@ class PlanGapPublishTest(ScriptTestBase):
     def test_plan_expected_carries_the_judgement(self):
         """retro の分母になる。true / false / 判定できない回は null。呼び出し側の値は捨てる."""
         for size, plugin, extra, want in (
-                ("doc_only=0\nscope_mode=full\n", "code-review:self-review", {}, True),
+                ("scope_mode=full\n", "code-review:self-review", {}, True),
                 ("scope_mode=delta\ndelta_files=0\n", "code-review:self-review", {}, False),
                 ("scope_mode=delta\ndelta_lines=3\n", "code-review:self-review", {}, None),
                 (None, "code-review:self-review", {"plan_expected": True}, None),
@@ -3695,7 +3653,7 @@ class PlanGapPublishTest(ScriptTestBase):
     def test_review_mode_is_kept_for_review_and_dropped_for_self_review(self):
         self._gaps(None, False, "code-review:review", review_mode="dba")
         self.assertEqual(self.last_payload().get("review_mode"), "dba")
-        self._gaps("doc_only=0\nscope_mode=full\n", False, review_mode="default")
+        self._gaps("scope_mode=full\n", False, review_mode="default")
         p = self.last_payload()
         self.assertNotIn("review_mode", p, "self-review にモードを載せている")
         self.assertIn("plan", p["measurement_gaps"], "self-review の判定が review_mode に引きずられている")
@@ -3731,7 +3689,7 @@ class PlanGapPublishTest(ScriptTestBase):
         self.assertEqual(set(re.findall(r'"([^"]+)"', m.group(1))), modes)
 
     def test_the_plan_gap_is_warned_about(self):
-        self._path("size").write_text("doc_only=0\nscope_mode=full\n", encoding="utf-8")
+        self._path("size").write_text("scope_mode=full\n", encoding="utf-8")
         r = self.publish(BASE_PAYLOAD)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stderr, r"計測マーカーの欠測: [^\n]*\bplan\b")
@@ -4528,7 +4486,7 @@ class RetroFixture(ScriptTestBase):
 
     #: 真の空振りの ⚠️ を判定する版（retro の `REMEDIED_SINCE` / #324）。版を書かない行はこの版で
     #: publish した回にする。打ち手より前の回を作るときは行に `plugin_version` を書く（`None` で版なし）
-    PLUGIN_VERSION = "2.158.0"
+    PLUGIN_VERSION = "2.202.0"
 
     def _events(self, rows: list[dict]) -> None:
         (self.root / ".claude").mkdir(exist_ok=True)
@@ -9891,14 +9849,14 @@ class RetroAppendixLayerTest(RetroFixture):
                       self._out(), "境界ちょうどで鳴っていない")
 
     def test_the_signal_names_the_remedy_window(self):
-        """⚠️ は打ち手（#297）を入れた版以上の回で判定したと名乗る（#324）."""
+        """⚠️ は打ち手（#297・#882）を入れた版以上の回で判定したと名乗る（#324）."""
         rows = [self._row("opus-4-8", 0, 0) for _ in range(5)] \
              + [self._row("opus-4-8", 1, 0) for _ in range(5)] \
-             + [dict(self._row("opus-4-8", 1, 0), plugin_version=v) for v in ("2.157.9", None)]
+             + [dict(self._row("opus-4-8", 1, 0), plugin_version=v) for v in ("2.201.9", None)]
         self._events(rows)
         sig = self.signals(self._out())
         self.assertIn("真の空振り率（報告 0 件かつ付録推奨 0）が 50%（`opus-4-8` 層 / 5/10）", sig)
-        self.assertIn("**打ち手（#297）を入れた 2.158.0 以上の回で判定**"
+        self.assertIn("**打ち手（#297・#882）を入れた 2.202.0 以上の回で判定**"
                       "（それより前・版なしの 2 件は判定から外した）（表は累計 / #324）", sig)
 
     def test_runs_before_the_remedy_do_not_ring(self):
@@ -9911,17 +9869,17 @@ class RetroAppendixLayerTest(RetroFixture):
         self.assertNotIn("真の空振り率", self.signals(out))
         self.assertIn("⚠️ から外した: 過去の層 0 件 / 決定済み 0 件 / 打ち手済み 1 件", out)
         self.assertIn("打ち手済みは累計なら鳴るが、打ち手を入れた版以上の回では鳴らない信号: "
-                      "真の空振り率（2.158.0 以上・#297） / #324", out)
+                      "真の空振り率（2.202.0 以上・#297・#882） / #324", out)
         j = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)
         self.assertEqual((j["appendix_by_gen"]["opus-4-8"]["n"], j["appendix_by_gen"]["opus-4-8"]["true_silent"]),
                          (21, 11), "表を累計で出していない")
         self.assertEqual(j["signals_excluded"]["remedied"],
-                         [{"signal": "真の空振り率", "since": "2.158.0", "issue": "#297"}])
+                         [{"signal": "真の空振り率", "since": "2.202.0", "issue": "#297・#882"}])
 
     def test_the_remedy_version_itself_is_judged(self):
-        """境界: 2.158.0 ちょうどの回は判定に入る（版を数値で比べる。2.158.10 も入る）."""
+        """境界: 2.202.0 ちょうどの回は判定に入る（版を数値で比べる。2.202.10 も入る）."""
         rows = [dict(self._row("opus-4-8", 0, 0), plugin_version=v)
-                for v in ("2.158.0", "2.158.10", "2.159.0", "3.0.0", "2.158.0")] \
+                for v in ("2.202.0", "2.202.10", "2.203.0", "3.0.0", "2.202.0")] \
              + [self._row("opus-4-8", 1, 0) for _ in range(5)]
         self._events(rows)
         out = self._out()
@@ -9966,8 +9924,8 @@ class RetroAppendixLayerTest(RetroFixture):
     def test_minor_threshold_runs_do_not_dilute_the_main_layer(self):
         """MINOR 閾値の回を世代の行に混ぜない（GitHub issue #277）.
 
-        混ぜると 3/20 = 15% で鳴らないが、MAJOR の回だけなら 3/10 = 30% で鳴る。v2.140.0 から
-        doc だけの diff は自動で MINOR になるので、docs の回が増えるだけで #210 の回復サインを満たしてしまう.
+        混ぜると 3/20 = 15% で鳴らないが、MAJOR の回だけなら 3/10 = 30% で鳴る。旧版は
+        doc だけの diff を自動で MINOR にしていたので、docs の回が増えるだけで #210 の回復サインを満たしてしまう.
         """
         rows = [self._row("opus-4-8", 0, 0) for _ in range(3)] \
              + [self._row("opus-4-8", 1, 0) for _ in range(7)] \
@@ -9975,23 +9933,32 @@ class RetroAppendixLayerTest(RetroFixture):
         self._events(rows)
         out = self._out()
         self.assertIn("真の空振り率（報告 0 件かつ付録推奨 0）が 30%（`opus-4-8` 層 / 3/10）", out)
-        self.assertIn("閾値が既定でない 10 件は判定から外した（#277）", out)
+        self.assertIn("主層でない閾値の 10 件は判定から外した（#277）", out)
         self.assertIn("| opus-4-8（閾値 MINOR） | 10 |", out)
         j = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)
         self.assertEqual(j["appendix_by_gen"]["opus-4-8"]["n"], 10)
         self.assertEqual(j["appendix_by_gen"]["opus-4-8（閾値 MINOR）"]["n"], 10)
 
-    def test_self_review_default_minor_runs_stay_in_the_main_layer(self):
-        """self-review の既定 MINOR（`severity_threshold_source: default`）で走った回は主層に置く（#297）.
+    def test_default_minor_runs_stay_in_the_main_layer(self):
+        """既定の MINOR（`severity_threshold_source: default`）で走った回は主層に置く（#297・#882）.
 
-        外すと既定を変えた日から self-review の主層が空になり、#210 の回復サインが読めなくなる.
+        外すと既定を変えた日から主層が空になり、#210 の回復サインが読めなくなる.
         """
-        rows = [dict(self._row("opus-4-8", 1, 0), severity_threshold="MINOR",
-                     severity_threshold_source="default") for _ in range(10)]
-        self._events(rows)
+        for plugin in ("code-review:review", "code-review:self-review"):
+            with self.subTest(plugin):
+                self._events([dict(self._row("opus-4-8", 1, 0), severity_threshold="MINOR", _plugin=plugin,
+                                   severity_threshold_source="default") for _ in range(10)])
+                j = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)
+                self.assertEqual(j["appendix_by_gen"]["opus-4-8"]["n"], 10)
+                self.assertNotIn("opus-4-8（閾値 MINOR）", j["appendix_by_gen"])
+
+    def test_past_doc_only_runs_stay_in_their_own_layer(self):
+        """旧版が doc だけの diff で MINOR に下げた回（出どころ `doc_only`）は、今も別の行で読む（#882）."""
+        self._events([dict(self._row("opus-4-8", 1, 0), severity_threshold="MINOR",
+                           severity_threshold_source="doc_only") for _ in range(10)])
         j = json.loads(self.run_script(RETRO, "--json", env=self._env()).stdout)
-        self.assertEqual(j["appendix_by_gen"]["opus-4-8"]["n"], 10)
-        self.assertNotIn("opus-4-8（閾値 MINOR）", j["appendix_by_gen"])
+        self.assertEqual(j["appendix_by_gen"]["opus-4-8（閾値 MINOR）"]["n"], 10)
+        self.assertNotIn("opus-4-8", j["appendix_by_gen"])
 
     def test_a_minor_threshold_layer_never_fires(self):
         """主層でない閾値の層は ⚠️ の判定に入れない（累計にも入れない）."""
@@ -10079,7 +10046,7 @@ class RetroAppendixLayerTest(RetroFixture):
         self._events(rows)
         sig = self.signals(self._out())
         self.assertIn("真の空振り率（報告 0 件かつ付録推奨 0）が 50%（`opus-4-8` 層 / 5/10）", sig)
-        self.assertIn("閾値が既定でない 2 件は判定から外した（#277）", sig)
+        self.assertIn("主層でない閾値の 2 件は判定から外した（#277）", sig)
         self.assertIn("effort が high 未満の 3 件は判定から外した（#284）", sig)
 
     def test_a_minor_threshold_run_is_not_split_again_by_effort(self):
