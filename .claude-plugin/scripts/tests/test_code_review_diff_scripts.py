@@ -617,7 +617,7 @@ class TriageSinceTreeTest(DiffScriptTestBase):
         self.assertIn("+++ b/src/b.ts", patch)
         self.assertNotIn("src/a.ts", patch)
         self.assertEqual(self.without_tree(self.size_file().read_text(encoding="utf-8")),
-                         "doc_only=0\nreview_kinds=implementation\nscope_mode=delta\ndelta_files=1\ndelta_lines=3\ndelta_size_tier=small\n")
+                         "review_kinds=implementation\nscope_mode=delta\ndelta_files=1\ndelta_lines=3\ndelta_size_tier=small\n")
 
     def test_delta_is_not_limited_to_the_80_listed_files(self):
         """`## files` は 80 件で打ち切る表示なので、絞り込みには使わない."""
@@ -726,7 +726,7 @@ class TriageSinceTreeTest(DiffScriptTestBase):
         self.assertEqual(self.section(out, "## delta"), [])
         self.assertFalse(patch.exists(), "前の回の delta の patch が残っている")
         self.assertEqual(self.without_tree(self.size_file().read_text(encoding="utf-8")),
-                         "doc_only=0\nreview_kinds=implementation\nscope_mode=full\n")
+                         "review_kinds=implementation\nscope_mode=full\n")
 
     def test_a_failed_run_leaves_no_size_file_or_patch_of_the_previous_run(self):
         self.write("src/a.ts", "x\n")
@@ -1316,20 +1316,6 @@ class TriageSignalTest(DiffScriptTestBase):
         self.write("docs/g.md", "plain\n")
         self.assertNotIn("behavior-change", self.sig(self.digest(), "## focus-signals"))
 
-    def test_doc_only_is_1_when_every_file_is_a_doc(self):
-        """doc だけの diff で実効の報告閾値を MINOR に下げる判定（GitHub issue #275）."""
-        self.write("docs/spec.md", "rule\n")
-        self.write("README.md", "intro\n")
-        self.assertEqual(self.kv(self.digest(), "## size").get("doc_only"), "1")
-
-    def test_doc_only_is_0_with_any_non_doc_file(self):
-        for extra in ("src/a.ts", "tests/a.test.ts", "package-lock.json"):
-            with self.subTest(extra=extra):
-                self.write("docs/spec.md", "rule\n")
-                f = self.write(extra, "x\n")
-                self.assertEqual(self.kv(self.digest(), "## size").get("doc_only"), "0")
-                f.unlink()
-
     def _size_file(self) -> Path:
         proc = subprocess.run(
             ["bash", "-c", '. "$1/scripts/lib/review-paths.sh"; review_paths_init ""; review_path size',
@@ -1337,8 +1323,8 @@ class TriageSignalTest(DiffScriptTestBase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return Path(proc.stdout.strip())
 
-    def test_doc_only_is_handed_to_publish(self):
-        """publish が報告閾値の出どころを決めるのに使う（GitHub issue #277）。前回の値は残さない."""
+    def test_size_file_does_not_keep_the_previous_run(self):
+        """size ファイルは毎回書き直す（前の diff の値を publish に読ませない）."""
         # TMPDIR がリポジトリの中にあり、2 回目の digest が 1 回目の一時ファイルを `add -A` で拾わないように
         with open(self.root / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
             f.write("tmp/\n")
@@ -1346,11 +1332,11 @@ class TriageSignalTest(DiffScriptTestBase):
         self.write("docs/spec.md", "rule\n")
         self.digest()
         self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")),
-                         "doc_only=1\nreview_kinds=document\nscope_mode=full\n")
+                         "review_kinds=document\nscope_mode=full\n")
         self.write("src/a.ts", "x\n")
         self.digest()
         self.assertEqual(self.without_tree(size.read_text(encoding="utf-8")),
-                         "doc_only=0\nreview_kinds=implementation,document\nscope_mode=full\n")
+                         "review_kinds=implementation,document\nscope_mode=full\n")
 
     # ---- 実効報告閾値（`## threshold` / GitHub issue #657）----------------------------
     # 期待値は orchestration-guide `## 2` の規則からテスト側で書く（lib の関数で作らない）
@@ -1380,17 +1366,18 @@ class TriageSignalTest(DiffScriptTestBase):
         self.assertEqual(res.returncode, 0, res.stderr)
         return res.stdout
 
-    def test_threshold_of_a_default_self_review_is_minor(self):
-        """self-review の既定は diff の種類を問わず MINOR（#297）。review の既定の MAJOR を当てない."""
+    def _ignore_tmp(self) -> None:
         # TMPDIR がリポジトリの中にあり、`add -A` が一時ファイルを拾うと doc だけの diff にならない
         with open(self.root / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
             f.write("tmp/\n")
+
+    def test_threshold_of_a_default_self_review_is_minor(self):
+        """self-review の既定は diff の種類を問わず MINOR（#297）."""
+        self._ignore_tmp()
         for path in ("src/a.ts", "docs/spec.md"):
             with self.subTest(path=path):
                 f = self.write(path, "x\n")
-                out = self.digest()
-                self.assertEqual(self.kv(out, "## size")["doc_only"], "1" if path.endswith(".md") else "0")
-                self.assertEqual(self.kv(out, "## threshold"),
+                self.assertEqual(self.kv(self.digest(), "## threshold"),
                                  {"severity_threshold": "MINOR", "severity_threshold_source": "default"})
                 f.unlink()
 
@@ -1401,51 +1388,61 @@ class TriageSignalTest(DiffScriptTestBase):
                          {"severity_threshold": "MAJOR", "severity_threshold_source": "user_config"})
 
     def test_threshold_ignores_an_unreadable_user_config(self):
-        """語彙外の値・JSON でない settings は未設定と同じ（publish と同じ読み方）."""
+        """語彙外の値・食い違う値・JSON でない settings は未設定と同じ（publish と同じ読み方）."""
         d = self.review_config / "cc-config"
         d.mkdir(exist_ok=True)
         self.write("src/a.ts", "x\n")
-        for body in ('{"pluginConfigs": {"code-review@m": {"options": {"review_severity_threshold": "major"}}}}',
-                     "{not json"):
+        configs = lambda *vs: json.dumps({"pluginConfigs": {  # noqa: E731
+            "code-review@m%d" % i: {"options": {"review_severity_threshold": v}} for i, v in enumerate(vs)}})
+        for body in (configs("major"), configs("MAJOR", "CRITICAL"), "{not json"):
             with self.subTest(body=body):
                 (d / "settings.json").write_text(body, encoding="utf-8")
                 self.assertEqual(self.kv(self.digest(), "## threshold"),
                                  {"severity_threshold": "MINOR", "severity_threshold_source": "default"})
 
-    def test_threshold_of_a_doc_only_review_is_lowered_to_minor(self):
-        """review は doc だけの diff で既定の MAJOR を MINOR に下げる（#275）."""
+    def test_threshold_accepts_the_same_value_from_two_marketplaces(self):
+        d = self.review_config / "cc-config"
+        d.mkdir(exist_ok=True)
+        (d / "settings.json").write_text(json.dumps({"pluginConfigs": {
+            k: {"options": {"review_severity_threshold": "MAJOR"}} for k in ("code-review@a", "code-review@b")}}),
+            encoding="utf-8")
+        self.write("src/a.ts", "x\n")
+        self.assertEqual(self.kv(self.digest(), "## threshold"),
+                         {"severity_threshold": "MAJOR", "severity_threshold_source": "user_config"})
+
+    def test_threshold_of_a_default_review_on_code_is_minor(self):
+        """review の既定も MINOR（#882）。コードの PR でも軽い指摘を本文に出す."""
+        self._ignore_tmp()
+        self.write("src/a.ts", "x\n")
+        self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
+                         {"severity_threshold": "MINOR", "severity_threshold_source": "default"})
+
+    def test_threshold_of_a_default_review_on_docs_is_minor(self):
+        """doc だけの PR も既定のまま（出どころに doc_only は出ない / #882）."""
+        self._ignore_tmp()
         self.write("docs/spec.md", "rule\n")
         self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
-                         {"severity_threshold": "MINOR", "severity_threshold_source": "doc_only"})
+                         {"severity_threshold": "MINOR", "severity_threshold_source": "default"})
 
-    def test_threshold_of_a_review_lowers_an_explicit_major_on_docs(self):
-        """明示した MAJOR も既定と同じに下げる（出どころは doc_only）."""
+    def test_threshold_of_a_review_keeps_an_explicit_major_on_docs(self):
+        """設定した MAJOR は doc だけの PR でも下げない（#882）."""
+        self._ignore_tmp()
         self._user_threshold("MAJOR")
         self.write("docs/spec.md", "rule\n")
         self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
-                         {"severity_threshold": "MINOR", "severity_threshold_source": "doc_only"})
+                         {"severity_threshold": "MAJOR", "severity_threshold_source": "user_config"})
 
-    def test_threshold_of_a_review_on_code_stays_major(self):
-        self.write("docs/spec.md", "rule\n")
-        self.write("src/a.ts", "x\n")
-        self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
-                         {"severity_threshold": "MAJOR", "severity_threshold_source": "default"})
-
-    def test_threshold_of_a_review_keeps_an_explicit_critical_on_docs(self):
-        """明示した MAJOR 以外の値は doc だけの diff でも下げない."""
+    def test_threshold_of_a_review_keeps_an_explicit_critical(self):
         self._user_threshold("CRITICAL")
-        self.write("docs/spec.md", "rule\n")
+        self.write("src/a.ts", "x\n")
         self.assertEqual(self.kv(self._pr_digest(), "## threshold"),
                          {"severity_threshold": "CRITICAL", "severity_threshold_source": "user_config"})
 
     def test_threshold_cli_rejects_malformed_arguments(self):
-        """引数の数・サブコマンド・skill のどれかが違えば usage を出して exit 2（triage は節ごと出さない側に倒れる）."""
+        """引数の数かサブコマンドが違えば usage を出して exit 2（triage は節ごと出さない側に倒れる）."""
         lib = PLUGIN / "scripts" / "lib" / "severity_threshold.py"
         settings = str(self.root / "none.json")
-        for args in (["effective", settings, "0"],
-                     ["effective", settings, "0", "review", "extra"],
-                     ["other", settings, "0", "review"],
-                     ["effective", settings, "0", "pr"]):
+        for args in (["effective"], ["effective", settings, "extra"], ["other", settings]):
             with self.subTest(args=args):
                 res = subprocess.run(["python3", str(lib), *args], capture_output=True, text=True,
                                      env=self._env(), timeout=30)

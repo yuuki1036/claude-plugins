@@ -1,6 +1,6 @@
 <!-- 正本依存（SSoT pin）。この Step の本文が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える。`--update-ssot-pins` は repo 全体の pin を一括で打ち直すので、全消費サイトを確認したときだけ使う -->
 <!-- SSOT: code-review/references/orchestration-guide.md#3.5 @9ec85aa6 -->
-<!-- SSOT: code-review/references/orchestration-guide.md#2 @11ebf3e5 -->
+<!-- SSOT: code-review/references/orchestration-guide.md#2 @8e956905 -->
 <!-- SSOT: code-review/references/orchestration-guide.md#4 @f2c5add8 -->
 <!-- SSOT: code-review/references/triage-guide.md#3 @499b6809 -->
 <!-- SSOT: code-review/references/triage-guide.md#2.6 @c3c7fa1f -->
@@ -34,7 +34,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/fetch-past-reviews.sh" --pr <PR番号> --bas
 |---|---|---|
 | `## meta` | `diff_file=` / **`agent_ctx_file=`** / **`ledger_file=`**（`finding_ledger` の入力ファイル。publish の直前に書く / #677。agent へは渡さない）の**パス**、base ref、`models=`（**実行世代** / #210。引けなければ行ごと出ない） | 仕様整合・コメント整合・規約整合の reviewer へ渡す。**ただし `models=` と `ledger_file=` は渡さない** — `models=` は世代を伝えるとレビュー挙動が変わりうる（#210 のスコープ外）。人が回す前に見るための表示。`ledger_file=` はオーケストレーターが締めで書く先 |
 | `## size` | `core_files` / `core_lines` / `size_tier` / `md_ratio` / `generated_ratio` / `migration_files` | レポート冒頭と payload の `size_tier` |
-| `## threshold` | `severity_threshold=`（実効報告閾値）/ `severity_threshold_source=`（出どころ）。python3 が無い回は節ごと出ない | Step 4 の共通ブロックの `{{SEVERITY_THRESHOLD}}`・Step 6 手順 6 の実効値・報告閾値の行の注記（orchestration-guide.md `## 2`） |
+| `## threshold` | `severity_threshold=`（実効報告閾値）/ `severity_threshold_source=`（出どころ）。python3 が無い回は節ごと出ない | Step 4 の共通ブロックの `{{SEVERITY_THRESHOLD}}`・Step 6 手順 6 の実効値（orchestration-guide.md `## 2`） |
 | `## files` | 変更ファイルの `class`(core/test/doc/gen) × review の種類（`implementation` / `instruction` / `document`。gen は `-` / triage-guide.md `## 2.6`）× 増減行数 | 仕様整合・コメント整合・規約整合の担当ファイル（種類の列は記録用で、構成の判定には使わない） |
 | `## focus-signals` | 観点判定表（triage-guide.md `## 3`）のヒット数と根拠ファイル | Step 3 のコメント整合の起動判定（`comment-accuracy`・`behavior-change`・`format-write`・`format-write-omitted` の行だけを見る） |
 | `## surface` | high-risk surface 判定（`db-write` / `money-numeric` / `authz`） | payload の `recall_skeptic.surface` に写すだけ（起動には使わない） |

@@ -930,20 +930,11 @@ elif payload.get("severity_threshold") is None:
 
 # ---- 閾値の出どころ（GitHub issue #277） ----------------------------------------
 # 判定の規則は `lib/severity_threshold.py` の `threshold_source`。呼び出し側が書いた値は捨てる
-# （`invocation` と同じく機械判定だけを載せる）。読めないものは欠測として扱い、gap は立てない —
-# 実効値（層別キー）は生きていて、出どころは #275 の効果測定にしか使わない
+# （`invocation` と同じく機械判定だけを載せる）。読めないものは欠測として扱う。実効値（層別キー）は残るので
+# gap は立てない
 payload.pop("severity_threshold_source", None)
-def _read_doc_only(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            m = re.search(r"^doc_only=([01])$", f.read(), re.M)
-    except OSError:
-        return None
-    return int(m.group(1)) if m else None
 _source = threshold_source(payload.get("severity_threshold"),
-                           read_user_threshold(os.environ["REVIEW_USER_SETTINGS"]),
-                           _read_doc_only(os.environ["REVIEW_SIZE_FILE"]),
-                           "self-review" if os.environ.get("REVIEW_PLUGIN", "").endswith(":self-review") else "review")
+                           read_user_threshold(os.environ["REVIEW_USER_SETTINGS"]))
 if _source is not None:
     payload["severity_threshold_source"] = _source
 

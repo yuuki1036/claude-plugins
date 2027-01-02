@@ -195,7 +195,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 | 規約整合（claude-md-compliance） | CLAUDE.md / AGENTS.md が規約の文書（`docs/rules/`・CONTRIBUTING・`.claude/rules/` など）を指している回。リンク先を読んで diff と照合する（GitHub issue #774）。リンク先が判断を任せた別の文書は、指摘か修正案に関わる箇所だけを読む（GitHub issue #869） | opus |
 | コメント推敲・Markdown 推敲 | self-review だけ | opus |
 
-組み込みの指摘は important → CRITICAL / 90、nit → MINOR / 80 に写し、pre-existing は「既存の問題」の節に分けて件数に入れない。実効の報告閾値が MINOR より上の回（review の既定の `MAJOR`）は、nit を本文ではなく 🔁 付録に並べる（self-review の既定は `MINOR` なので本文に出る）。仕様ソースがある回は、Issue に記録されたスコープと決定に照らして外す・下げる（典拠の `file:line` を示せる指摘だけ）。
+組み込みの指摘は important → CRITICAL / 90、nit → MINOR / 80 に写し、pre-existing は「既存の問題」の節に分けて件数に入れない。報告閾値の既定は `MINOR` なので、nit も本文に出る。`review_severity_threshold` で閾値を上げた review では、nit を本文ではなく 🔁 付録に並べる。仕様ソースがある回は、Issue に記録されたスコープと決定に照らして外す・下げる（典拠の `file:line` を示せる指摘だけ）。
 
 旧版の Phase 0 トリアージ（explorer・観点別 reviewer・specialist）と動的ラウンド（meta-reviewer・冷や読み skeptic・反証レイヤー）は、どちらの skill も起動しない。これらの層のプロンプトと、userConfig の `enable_meta_reviewer` / `enable_adversarial_verify` / `enable_recall_skeptic` は消した（GitHub issue #712）。payload の `adversarial_verify` / `recall_skeptic` / `meta_reviewer` は `skip_reason: "builtin"` で記録を続ける。
 
@@ -206,7 +206,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 - **confidence（確信度）** — 指摘が事実として正しい確率（0-100）。reviewer が diff・ファイル Read・explorer 結果でどれだけ裏付けられるか
 - **severity（重大度）** — 指摘が当たっていた場合の影響の大きさ。BLOCKER / CRITICAL / MAJOR / MINOR の 4 段階
 
-単一軸（confidence のみ）では「重大だが不確実」（race condition の疑い）と「軽微だが確実」（typo）を区別できなかった。2 軸化により、重大な疑いは不確実でも人間に届け、軽微な指摘はほぼ確実な時だけ出す非対称運用ができる。
+単一軸（confidence のみ）では「重大だが不確実」（race condition の疑い）と「軽微だが確実」（typo）を区別できなかった。2 軸化により、重大な疑いは不確実でも人間に届け、軽微な指摘は十分に確かな時だけ出す非対称運用ができる。
 
 ### 報告マトリクス
 
@@ -215,10 +215,10 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 | **BLOCKER** | skip | 報告 | 報告 | 報告 |
 | **CRITICAL** | skip | skip | 報告 | 報告 |
 | **MAJOR** | skip | skip | skip | 報告 |
-| **MINOR** | skip | skip | skip | 報告 |
+| **MINOR** | skip | skip | 報告 | 報告 |
 
 - BLOCKER は confidence 60+ で報告（見落としの代償が大きいため不確実でも人間判断を促す）
-- MAJOR / MINOR は confidence 95+ のみ報告（根拠の薄い nitpick を自動除外）。報告閾値を `MINOR` に下げた回は MINOR を 80+ で報告する
+- MAJOR は confidence 95+、MINOR は 80+ で報告（根拠の薄い nitpick を自動除外）。報告閾値を `MAJOR` 以上に上げた回は、MINOR を本文に出さない
 
 仕様整合・コメント整合・規約整合の指摘の confidence は複数エージェント検出・CLAUDE.md 記載（+20）等で加減算する（explorer の裏付け・冗長ペア合意は GitHub issue #712 より前の review の規則）。組み込みの指摘は写し替えの値に、review では PR の会話のタグの加減算と降格、仕様ソースによる外し・下げだけを掛ける（self-review はスコープの判定だけ）。根拠が個人的好みのみの指摘は 40 で、repo で検証できない外部状態に依拠する指摘は 75 で上限クランプする。詳細は `references/scoring-guide.md` を参照。
 
@@ -230,7 +230,7 @@ review と self-review は同じ形で動く（self-review は GitHub issue #691
 
 | キー | デフォルト | 説明 |
 |------|-----------|------|
-| `review_severity_threshold` | review は `MAJOR`・self-review は `MINOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR）。実効値は triage-signals.sh が決める（self-review は Step 1、review は Step 2） |
+| `review_severity_threshold` | `MINOR` | 報告対象の最低 severity（BLOCKER / CRITICAL / MAJOR / MINOR）。review と self-review の両方に効く（`MAJOR` にすると self-review の軽い指摘も本文から外れ、組み込みのレビューの分は付録にも出ない）。実効値は triage-signals.sh が決める（self-review は Step 1、review は Step 2） |
 
 ## Event Bus 連携
 
