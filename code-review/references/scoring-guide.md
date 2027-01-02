@@ -1,4 +1,5 @@
-<!-- SSOT: code-review/references/prompts/reviewer-common.md#2軸スコアリング @4568fefe -->
+<!-- SSOT: code-review/references/prompts/reviewer-common.md#2軸スコアリング @aef5f5bb -->
+<!-- SSOT: code-review/references/orchestration-guide.md#2 @8e956905 -->
 # 2軸スコアリングガイド（confidence × severity）
 
 ## 設計思想
@@ -8,7 +9,7 @@
 1. **confidence (確信度)** — *指摘が事実として正しい確率*。0-100。reviewer が証拠（diff・ファイル Read）でどれだけ裏付けられるか
 2. **severity (重大度)** — *指摘が現実に与える影響の大きさ*。BLOCKER / CRITICAL / MAJOR / MINOR の 4 段階。「もしこの指摘が当たっていた場合に何が起きるか」で判定
 
-2 軸化により **「BLOCKER は不確実でも報告」「MINOR はほぼ確実な時だけ報告」** という非対称な報告ルールを表現できる（単一軸で起きるジレンマの整理: `design-notes/scoring-rationale.md`）。
+2 軸化により **「BLOCKER は不確実でも報告」「MINOR は十分に確かな時だけ報告」** という非対称な報告ルールを表現できる（単一軸で起きるジレンマの整理: `design-notes/scoring-rationale.md`）。
 
 ---
 
@@ -79,22 +80,22 @@ reviewer が証拠（diff、ファイル Read、ドキュメント参照）を�
 | **BLOCKER** | skip | **報告** | **報告** | **報告** |
 | **CRITICAL** | skip | skip | **報告** | **報告** |
 | **MAJOR** | skip | skip | skip | **報告** |
-| **MINOR** | skip | skip | skip | **報告** |
+| **MINOR** | skip | skip | **報告** | **報告** |
 
 ### 設計意図
 
 - **BLOCKER は confidence 60+ で報告**: 不確実でも「人間に確認してもらう価値がある」という判断。見落とした時の代償が大きすぎるため
 - **CRITICAL は confidence 80+ で報告**: 従来の閾値を踏襲。妥当な確信度があれば報告
 - **MAJOR は confidence 95+ で報告**: 確信度が低いと「正しい判断」と区別できないノイズになりがち
-- **MINOR は confidence 95+ で報告**: ほぼ確実な時のみ。それ以下は nitpick として除外。**実効報告閾値が `MINOR` の回だけは 80+**（下の節）
+- **MINOR は confidence 80+ で報告**: 根拠の薄いものは nitpick として除外。実効報告閾値が `MAJOR` 以上の回は、表によらず後段の足切りで外れる（下の節）
 
 ### 実効報告閾値が MINOR の回（GitHub issue #295）
 
-実効報告閾値（orchestration-guide.md `## 2`。userConfig `review_severity_threshold: MINOR`、self-review の既定、または doc だけの diff で下げた回）が `MINOR` の回は、**MINOR 行を confidence 80+ で通す**（CRITICAL と同じ帯）。BLOCKER / CRITICAL / MAJOR の行は変えない。
+実効報告閾値（orchestration-guide.md `## 2`。既定か、userConfig `review_severity_threshold: MINOR`）が `MINOR` の回は、**MINOR 行を confidence 80+ で通す**（CRITICAL と同じ帯）。BLOCKER / CRITICAL / MAJOR の行は変えない。
 
-- **閾値を MINOR に下げるのは MINOR を本文で読むため**だが、95+ のままでは閾値を下げても本文に届かなかった。reviewer は閾値に合わせて MINOR の本文を書いて返す（`## below-threshold` は 0 件になる）のに、後段のマトリクスで 95 未満が全部 🔁 付録へ落ち、指摘件数「MINOR 0 件」・Step 7 で直すものなし、で終わる（実測: 閾値を MINOR に下げた self-review で confidence 40〜85 の MINOR 9 件がすべて付録へ落ちた）。上の「書かせて捨てる」組み合わせを、閾値を下げた回にだけ作っていた
+- **閾値を MINOR に下げるのは MINOR を本文で読むため**だが、95+ だけを通していた頃は、閾値を下げても本文に届かなかった。reviewer は閾値に合わせて MINOR の本文を書いて返す（`## below-threshold` は 0 件になる）のに、後段のマトリクスで 95 未満が全部 🔁 付録へ落ち、指摘件数「MINOR 0 件」・Step 7 で直すものなし、で終わる（実測: 閾値を MINOR に下げた self-review で confidence 40〜85 の MINOR 9 件がすべて付録へ落ちた）。書かせて捨てる組み合わせを、閾値を下げた回にだけ作っていた
 - **80 で切る理由**: 根拠の無い好みは 40、repo で検証できない外部状態に依拠する指摘（`[unverified]`）は 75 で頭打ちになるので、どちらも 80 では通らない。組み込みの nit（MINOR / 80 で写す）と、file:line で裏付けた MINOR が通る
-- **閾値が `MAJOR` 以上の回は 95+ のまま**（`MINOR` は閾値で足切りされるので、この行は効かない。review の既定がこれ。self-review の既定は `MINOR` / #297）
+- **閾値が `MAJOR` 以上の回は、MINOR の行は効かない**（閾値で足切りされる。userConfig で上げた回だけ）
 
 ### surface-aware 閾値（high-risk surface に限る recall 補正 / ADR-20260703204045）
 
@@ -105,7 +106,7 @@ reviewer が証拠（diff、ファイル Read、ドキュメント参照）を�
 | **BLOCKER** | 60+ | 60+（変更なし） |
 | **CRITICAL** | 80+ | **70+** |
 | **MAJOR** | 95+ | **85+** |
-| **MINOR** | 95+（実効閾値 MINOR の回は 80+） | 通常 surface と同じ（変更なし） |
+| **MINOR** | 80+（実効閾値が `MAJOR` 以上の回は足切りで外れる） | 通常 surface と同じ（変更なし） |
 
 - **目的**: high-risk surface では CRITICAL 見落としのコストが nit 偽陽性のコストを大きく上回るため、その層に限って recall を優先する（見落としコストが偽陽性コストを上回る層の非対称扱い）。低リスク surface の noise は据え置く
 - **効かせる箇所は適用順序の手順 7 の一点のみ**（下記「適用順序」参照）。precision の本丸（手順 3〜6 = 加減算 / `[unverified] min75` / `≤40 好みクランプ`）は**不変**。緩和は報告マトリクスのフィルタ段でのみ適用する
@@ -164,7 +165,7 @@ reviewer が付与した confidence を、以下のルールで、オーケス�
 
 ### 上限クランプ: 好みベース指摘の抑制（principles over personal preference）
 
-各指摘に **CLAUDE.md / style guide / 計測データ / file:line で示せる具体的な不具合** のいずれの根拠も無く、reviewer 個人のスタイル選好に過ぎない場合は **confidence を 40 で上限クランプ**する（報告マトリクス上 MINOR/MAJOR は 95+ でないと出ないため、実質的に自動除外される）。
+各指摘に **CLAUDE.md / style guide / 計測データ / file:line で示せる具体的な不具合** のいずれの根拠も無く、reviewer 個人のスタイル選好に過ぎない場合は **confidence を 40 で上限クランプ**する（報告マトリクス上 MINOR は 80+、MAJOR は 95+ でないと出ないため、実質的に自動除外される）。
 
 - 目的: LLM レビュー最大の弱点である「根拠なき好みベースの偽陽性」を機械的に刈り取る（Google eng-practices "The Standard": 技術的事実とデータは意見・個人的好みに優先する）
 - 同等に有効な代替実装が複数あり、純粋に好みが割れるだけのケースは著者の選択を尊重し、このクランプを適用する
@@ -225,7 +226,7 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 |---|---|---|---|
 | ② | **スコアリングの加減算** — 上記「confidence スコア加減算ルール」の減算、および手順 4（未検証 75）／手順 5（好み・拡張提案 40）の上限クランプ | 手順 3〜5 | 記録する |
 | ③ | **最初から閾値未満** — 加減算を受けず、reviewer の付けた (severity, confidence) のままマトリクスを通らない（例: spec-compliance が 70〜80 で出した MAJOR） | 手順 1（reviewer の自己較正） | 記録する。reviewer は severity の閾値でしか列挙を絞らないので、MAJOR の 60〜94 はこの経路で落ちる |
-| ④ | **組み込みの nit** — 写し替えた MINOR / 80 が実効閾値（review の既定の `MAJOR`）で落ちた（review のみ）か、Issue の決定で下げた（self-review と review）。もともと MINOR の規約整合・`[読み戻し]` の指摘を、同じ判定で下げたものも含む（GitHub issue #774・#709） | review の Step 6 の手順 6.5 / self-review の Step 4 | 記録する（GitHub issue #712）。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
+| ④ | **組み込みの nit** — 写し替えた MINOR / 80 が、userConfig で `MINOR` より上げた実効閾値で落ちた（review のみ）か、Issue の決定で下げられた（self-review と review）。もともと MINOR の規約整合・`[読み戻し]` の指摘を、同じ判定で下げたものも含む（GitHub issue #774・#709） | review の Step 6 の手順 6.5 / self-review の Step 4 | 記録する（GitHub issue #712）。組み込みは件数行を返さないので、閾値未満でも契約 (a) の対象外として付録に載せる |
 
 - **severity は問わない**。`[unverified]` の 75 クランプで CRITICAL が、好みクランプの 40 で任意の severity が落ちうる
 - **記録するのは「reviewer が列挙した指摘」と、review の組み込みの指摘（PR の会話のタグの加減算・降格で落ちたものは ② として）、④ の組み込みの nit だけ**。`## below-threshold` に件数だけ返った閾値未満は指摘として存在しないので対象外（`pre_adjust_counts` 側で数える。報告 0 件の回に限り件数だけ通知する → 「閾値未満の件数通知」）
@@ -252,15 +253,15 @@ severity の頻繁な上書きは reviewer のキャリブレーションを崩�
 
 `plugin.json` の `userConfig` で報告閾値をユーザーがカスタマイズ可能:
 
-- `review_severity_threshold` (string, 未設定時は review が "MAJOR"・self-review が "MINOR" / #297): 報告対象の最低 severity。`BLOCKER` / `CRITICAL` / `MAJOR` / `MINOR` のいずれか
+- `review_severity_threshold` (string, 未設定時は "MINOR" / #297・#882): 報告対象の最低 severity。`BLOCKER` / `CRITICAL` / `MAJOR` / `MINOR` のいずれか
 
-`review_severity_threshold = "CRITICAL"` を設定すると MAJOR 以下を完全に除外（厳しめ運用）。`"MINOR"` にすると全 severity を報告対象にし、MINOR は confidence 80+ で報告する（緩め運用。上の「実効報告閾値が MINOR の回」）。review の既定の `"MAJOR"` は上記マトリクス通り（self-review の既定は `"MINOR"`）。
+`review_severity_threshold = "CRITICAL"` を設定すると MAJOR 以下を除外（厳しめ運用）。`"MAJOR"` にすると MINOR を本文から外す（マトリクスの後段の足切り）。既定の `"MINOR"` は全 severity を報告対象にし、MINOR は confidence 80+ で報告する（上の「実効報告閾値が MINOR の回」）。
 
 ### 実効閾値を reviewer に伝える（GitHub issue #117）
 
 **実効値を `{{SEVERITY_THRESHOLD}}` として reviewer プロンプトに注入する**（規約の正本は `${CLAUDE_PLUGIN_ROOT}/references/prompts/reviewer-common.md` の「実効報告閾値」）。閾値未満の指摘は reviewer が本文を書かず `## below-threshold` に件数だけ返す。
 
-- 報告マトリクスと `review_severity_threshold` は**直列に掛かる 2 段のフィルタ**で、既定 `MAJOR` では MINOR が構造的にほぼ全滅する（実測: 調整前 60 → 報告 9 件 = 85% 破棄。うち confidence 95+ が 7 件）。reviewer は実効値を知らされていなかったため抑制もできず、**書かせて捨てるという最も損な組み合わせ**になっていた
+- 報告マトリクスと `review_severity_threshold` は**直列に掛かる 2 段のフィルタ**なので、実効値を知らない reviewer は、後で捨てられる本文を書いてしまう（実測: `design-notes/scoring-rationale.md`「閾値を reviewer に伝える理由」）
 - **`pre_adjust_counts` は `## below-threshold` の件数を足して求める**（`orchestration-measurement.md ## 16`）。足さないと「reviewer が検出しなかった」と「閾値未満なので列挙しなかった」が 0 に潰れ、**この issue の根拠になった計測そのものが今後取れなくなる**
 - **足した件数は `below_threshold_counts` にも再掲する**（同 `## 16` / GitHub issue #146）。合算だけでは **(a) 本文を書いてから捨てた**（出力トークンの純損失）と **(b) 件数だけ返した**（既に節約できている）が分離できず、**閾値注入が効いているのかどうかを判定できない**（実測: 検出 342 → 報告 91 = 26.6% の内訳が読めなかった）
 - **抑制は列挙だけで、判定は従来どおり**。閾値未満を理由にした severity の繰り上げは較正の破壊として扱う（reviewer 側にも明記済み）

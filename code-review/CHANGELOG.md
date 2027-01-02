@@ -2,6 +2,20 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [2.202.0] - 2027-01-02
+
+### Changed
+
+- review の報告閾値の既定を `MAJOR` から `MINOR` に変えた。ほかの人の PR でも、軽い指摘が本文に出る（self-review は前から `MINOR`）。緊急レビュー（`--emergency`）も同じ（GitHub issue #882）
+  - 軽い指摘を本文から外すには、userConfig の `review_severity_threshold` に `MAJOR` を設定する。設定した値はどれもそのまま使い、`MAJOR` は文書だけの PR でも保つ（前は `MINOR` に下げていた）。設定は self-review にも効くので、self-review の軽い指摘も本文から外れる（組み込みのレビューの軽い指摘は、review では付録に並ぶが、self-review では付録にも出ない）
+  - 軽い指摘だけの PR は、総合判定が Approve から Approve with nits に変わる。指摘の精査の確認も出て、返答の下書きで「全件」を選ぶと軽い指摘も入る
+  - 計測の記録の `severity_threshold_source` に、`doc_only` は新しく出ない。過去の記録は今までどおり読める。既定のまま走った review は、self-review と同じく集計の主層に入る。真の空振り率の ⚠️ は、review の既定が変わったこの版以上の回だけで判定する
+  - 報告マトリクスの表の MINOR の行を、既定の動き（confidence 80 以上で報告）に合わせた
+
+### Removed
+
+- `triage-signals.sh` の `## size` から `doc_only=` の行を消した。閾値の判定に使わなくなり、ほかに読む所が無かった（GitHub issue #882）
+
 ## [2.201.0] - 2027-01-02
 
 ### Added
