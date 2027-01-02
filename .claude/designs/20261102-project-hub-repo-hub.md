@@ -276,7 +276,7 @@ skill に `repo` サブコマンドを足す。引数なしの `init` を repo h
    - (a) tracker の判定は `gh repo view` の既定に任せ、利用者が違えば `--tracker-repo` で直す — pros: 変更なし / cons: 気づかないと範囲の判定が外れる
    - (b) init のときに origin の owner/name と食い違えば利用者に聞く — pros: 気づける / cons: 手順が増える
    - 方向性: (b)。確定タイミング: Issue 1a の実装時に gh の挙動を確かめて決める
-10. **linear の repo hub で、status の表から同じ repo の PJ の Issue（project）を除く**（1a は github の milestone だけを除く）
+10. **（解決済み・2027-01-02）linear の repo hub で、status の表から同じ repo の PJ の Issue（project）を除く**（1a は github の milestone だけを除く）。(a) を採った（GitHub #385）。決めた細部は下の「実装で決めたこと（GitHub #385・2027-01-02）」
    - (a) 呼ぶ側が Issue の project を渡し、hub.py が PJ の project の Issue を除く — pros: github と同じ形 / cons: Linear MCP の出力の形に合わせる
    - (b) 今のまま（表に PJ の Issue も並ぶ）— pros: 変更なし / cons: repo hub の表が PJ の Issue で埋まる
    - 方向性: (a)。確定タイミング: linear の repo hub を使い始めたとき（1b の範囲には入れない）
@@ -290,7 +290,7 @@ skill に `repo` サブコマンドを足す。引数なしの `init` を repo h
 - repo hub の init で PJ 名がぶつかったときは、相手が同じ repo の通常の PJ か別の repo の PJ かを文面で分け、どちらも takeover を案内しない
 - tracker local の検査は `.claude/indie` ではなく `--tracker-dir` で行い、`git check-ignore` に加えて `git ls-files` で追跡中のファイルが無いかも見る（ignore したパスを force-add したファイルは check-ignore に出ない）。repo の外の dir は見ない。worktree の中の dir は止める（本体の check-ignore では `.claude/worktrees/` の ignore に当たって通り、worktree を消すと tracker が切れる）
 - reopen は hub のセッションが違えば takeover を兼ねる（閉じた PJ を戻すのはたいてい新しい会話。journal の takeover の行に `reason: reopen`）。移ったセッションは journal の `close_sub` に `{"result": "moved", "to_project": …, "at": …}` で残し、その後にこの PJ で report を置くまで作業中から外す（`worktrees` の `working`・cross・サイドバーのグループ・`waiting`・state.md の sub 表と待っている PR・PR の照合）。「その後に report を置いた」は inbox に置いた時刻と `at` で比べる（close の時点で inbox に残っていた report を reopen の後に取り込んでも、作業中に戻さない）。移ったとみなすのは、別の PJ の登録が close より後に更新されたものだけ（close より前からあった登録は、その PJ の作業を終えてから来たセッション）。repo hub の reopen は、init と同じく読めない config があれば止める。別の PJ の登録が読めなければ、止めずに `unknown` に出す
-- `snapshot --source tracker` の milestone での除外は github だけ。除く対象は、tracker の repo が repo hub と同じで milestone を持つ、同じ repo の active な通常の PJ。除く PJ があるのに milestone の無い行があれば warning を出す。linear の project での除外は後に回す（下の未解決事項 10）
+- `snapshot --source tracker` の milestone での除外は github だけ。除く対象は、tracker の repo が repo hub と同じで milestone を持つ、同じ repo の active な通常の PJ。除く PJ があるのに milestone の無い行があれば warning を出す。linear の project での除外は後に回し、GitHub #385 で入れた（上の未解決事項 10）
 - README の「main に直接コミットする repo とは両立しない」「更新後は作業中のセッションを開き直す」は、強制と振り分けの説明なので Issue 1b で書く（#357 の本文には無いので、1b に着手するときに範囲へ入れる）
 - 1b が入るまでの間、同じ repo に repo hub と PJ hub がどちらも active だと、`--project` の無い report は PJ が決まらず exit 1 で止まる（今の `detect_project`。誤った宛先には置かない）
 - tracker local の PJ に `--milestone` を付けると、repo hub の有無によらず止める。ゴールの「repo hub の無い repo では今の挙動を変えない」の例外で、値は以前から読まれていなかった（local の範囲は slug で決まり、milestone では切れない）
@@ -314,6 +314,14 @@ skill に `repo` サブコマンドを足す。引数なしの `init` を repo h
 - init / reopen / set-tracker-write / set-sidebar-group / set-issue-dir の設定値を理由にした exit 3 は、stdout にも理由のコード（`status`）と文面（`reason`）を出す。分岐はコードで決める
 - 送る前に `refresh-hub` で hub.json の名前を今の題に直し、受ける側は受けるたびに `hub-name` で今の名前を引いて照合する。既定名（`default_name: true`）の名前は照合に使わない
 - `resolve --hub` は外した（通知先は report が決めており、使い道が無かった）
+
+## 実装で決めたこと（GitHub #385・2027-01-02）
+
+- 除く対象は、tracker が linear で project を持つ、同じ repo の active な通常の PJ。project の名前の完全一致で比べ、team は見ない。report の振り分け（`issue_in_scope`）にそろえ、report が PJ に行く Issue を repo hub の表に残さないため
+- 制約: PJ の hub は team でも絞って Issue を取るので、PJ と違う team の Issue が同じ名前の project に入ると、どちらの表にも出ない。気づく手がかりは `excluded` の件数。塞ぐなら、表と report の振り分けの両方で team を比べる
+- 行の欄は `project`（名前の文字列か `{"name": …}` か null）。`excluded` の `project` は PJ 名に使っているので、Linear の project の名前は `tracker_project` に出す
+- 除く PJ があるのに `project` の欄が無い行と、オブジェクトなのに名前を読めない行は、残して warning を出す。古い手順で project を渡さない回も止めない
+- Linear MCP の `list_issues` が project をどの形で返すか（欄の名前、project の無い Issue で欄が無くなるか null になるか）は未確認。手順書の側で「名前か null を必ず入れる」と決めて形の違いを吸収し、どの Issue にも欄が無い回だけは欄を省いて warning に任せる
 
 ## 実装ブリッジ (Implementation Bridge)
 
