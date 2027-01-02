@@ -1,15 +1,27 @@
 // update-all mod の純粋な部分（CLI の出力の読み取りと、報告の組み立て）。手順の正本は commands/update-all.md
 
-export type Installed = { id: string; name: string; marketplace: string; version: string; installPath: string }
+export type Installed = {
+  id: string
+  name: string
+  marketplace: string
+  version: string
+  installPath: string
+  /** user / project / local / managed。CLI が出さなければ空 */
+  scope: string
+  /** project / local scope で入れた先のプロジェクト */
+  projectPath: string
+}
 
 export type MarketplaceEntry = { name: string; version: string | null; supersededBy: string | null }
 
 export type Row = {
   id: string
+  scope: string
+  projectPath: string
   before: string
   after: string | null
-  /** 更新済み / 変更なし / エラー / 未反映 */
-  result: 'updated' | 'unchanged' | 'error' | 'stale'
+  /** stale は未反映、gone は入れた先のディレクトリが無い */
+  result: 'updated' | 'unchanged' | 'error' | 'stale' | 'gone'
   /** 未反映のとき marketplace にある版 */
   latest?: string
   changelog?: string
@@ -38,9 +50,21 @@ export function parseInstalled(stdout: string): Installed[] | null {
       marketplace: p.id.slice(at + 1),
       version: typeof p.version === 'string' ? p.version : '?',
       installPath: typeof p.installPath === 'string' ? p.installPath : '',
+      scope: typeof p.scope === 'string' ? p.scope : '',
+      projectPath: typeof p.projectPath === 'string' ? p.projectPath : '',
     })
   }
   return out
+}
+
+/** 更新の前後の行を突き合わせる鍵。同じ id が複数の scope に入っていると、一覧に 1 件ずつ出る */
+export function installKey(p: Installed): string {
+  return JSON.stringify([p.id, p.scope, p.projectPath])
+}
+
+/** 報告に出す入れた先（`user`、`project: /path` など） */
+export function placeLabel(p: { scope: string; projectPath: string }): string {
+  return [p.scope, p.projectPath].filter(s => s !== '').join(': ')
 }
 
 /** marketplace.json の plugins[]（名前・版・後継） */
@@ -127,6 +151,7 @@ const RESULT_LABEL: Record<Row['result'], string> = {
   unchanged: '変更なし',
   error: 'エラー',
   stale: '未反映',
+  gone: '対象外（ディレクトリが無い）',
 }
 
 /** 読み直しを頼む hub 系のセッション（project-hub の hub.json 1 つ。同じ会話が複数の PJ を兼ねることがある） */
@@ -183,23 +208,37 @@ export function report(
   const out = [scope, '', '## プラグイン更新結果', '', '| プラグイン | Before | After | 結果 |', '|-----------|--------|-------|------|']
   for (const r of rows) {
     const result = r.result === 'stale' ? `未反映（marketplace: ${r.latest}）` : RESULT_LABEL[r.result]
-    out.push(`| ${r.id} | ${r.before} | ${r.after ?? '-'} | ${result} |`)
+    // 同じ id が複数の scope に入っていると行が並ぶので、user 以外は入れた先を添える
+    const where = r.scope === '' || r.scope === 'user' ? '' : `（${placeLabel(r)}）`
+    out.push(`| ${r.id}${where} | ${r.before} | ${r.after ?? '-'} | ${result} |`)
   }
-  const stale = rows.filter(r => r.result === 'stale')
-  if (stale.length > 0) {
-    out.push('', '未反映のプラグインは `claude plugin update <name@marketplace>` を実行して、もう一度確かめる（キャッシュは消さない）')
+  const retry = rows.filter(r => r.result === 'stale' || r.result === 'error')
+  if (retry.length > 0) {
+    out.push('', 'エラー・未反映のプラグインは、次を実行して理由を確かめる（キャッシュは消さない）:', '')
+    for (const r of retry) {
+      out.push(`- \`claude plugin update ${r.id}${r.scope === '' ? '' : ` --scope ${r.scope}`}\`${r.projectPath === '' ? '' : `（${r.projectPath} で実行する）`}`)
+    }
+  }
+  const gone = rows.filter(r => r.result === 'gone')
+  if (gone.length > 0) {
+    out.push('', '入れた先のディレクトリが無いものは更新していない。一覧から消すには、同じ場所に空のディレクトリを作り、そこで次を実行する（ほかの場所に入っていなければ、保存した設定・秘密の値・データ dir も消える）:', '')
+    for (const r of gone) out.push(`- \`claude plugin uninstall ${r.id} --scope ${r.scope}\`（${r.projectPath} で実行する）`)
   }
   if (migrations.length > 0 || skippedMigrations.length > 0) {
     out.push('', '### 移行（deprecated → 後継）', '')
     for (const m of migrations) {
-      out.push(m.ok ? `- ${m.from.join(', ')} → ${m.to} へ移行しました（uninstall → install）` : `- ${m.from.join(', ')} → ${m.to} の移行に失敗: ${m.detail}`)
+      const pair = `${m.from.join(', ')} → ${m.to}`
+      if (!m.ok) out.push(`- ${pair} の移行に失敗: ${m.detail}`)
+      else if (m.detail !== '') out.push(`- ${pair}: 後継は入った。${m.detail}`)
+      else out.push(`- ${pair} へ移行しました（install → uninstall）。旧プラグインに保存した設定は後継に引き継がれない`)
     }
     for (const s of skippedMigrations) out.push(`- 移行候補（auto_migrate=false のためスキップ）: ${s}`)
   }
   const updated = rows.filter(r => r.result === 'updated')
   if (updated.length > 0) {
     out.push('', '### 更新内容')
-    for (const r of updated) {
+    // 同じ id を複数の場所で同じ版に上げた回は、同じ内容を繰り返さない
+    for (const r of new Map(updated.map(u => [JSON.stringify([u.id, u.before, u.after]), u])).values()) {
       out.push('', `#### ${r.id.slice(0, r.id.lastIndexOf('@'))} (${r.before} → ${r.after})`, '', r.changelog ?? 'CHANGELOG なし')
     }
   }

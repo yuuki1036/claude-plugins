@@ -13,17 +13,19 @@
 
 **mods が有効な環境（Claude Code 2.1.287 以降）では、モデルを呼ばずにその場で実行する**（`hooks/update-all.ts`）。手順は同じで、トークンを使わず、手順の取り違えも起きない。実行中は状態行に進み具合が出る。mods が無効な環境・`claude` CLI を呼べない環境では、今までどおりモデルが手順を実行する。
 
+更新は `claude plugin update` で行い、保存した userConfig（秘密の値を含む）・プラグインのデータ dir・無効にしてある状態は更新の後も残る。新しい版で無くなった項目の値は `settings.json` にそのまま残る。版が同じなら更新しないので、作者が版を上げずに変えた中身は届かない。取り直すには手で `claude plugin uninstall` → `install` を実行する（保存した設定は消える）。
+
 更新実行時、自作マーケットプレイスに登録済みだが未インストールのプラグインがあれば併せて通知する（後発追加の取りこぼし防止。deprecated（`_superseded_by` 付き）は提案から除外。`update-all` は更新専用のため自動導入はしない）。
 
 ## deprecated プラグインの自動移行（auto-migrate）
 
 marketplace エントリに `_superseded_by: "<後継名>"` を持つ deprecated プラグインがインストールされている場合、`/update-all` は更新の代わりに**自動移行**する:
 
-1. 同一後継を持つ deprecated 群を全て uninstall
-2. 後継プラグインを install（既に install 済みなら uninstall のみ = 併存解消）
-3. 後継の install 失敗時は旧プラグインを再 install してロールバック
+1. 旧プラグインの入っている scope・プロジェクトごとに、後継プラグインを install（同じ場所に install 済みなら省く）
+2. 同一後継を持つ deprecated 群を全て uninstall
+3. 後継の install に 1 か所でも失敗したら旧プラグインには触らず、そのまま更新の対象にする（uninstall は利用者が保存した設定も消すので、後継が入るまで外さない）
 
-併存が禁止されているプラグイン群（hook 二重発火・トリガー衝突）を中間状態なしで入れ替えるための機構。`~/.claude/plugin-manager/config.json` の `auto_migrate: false` で無効化できる（既定は有効）。
+併存が禁止されているプラグイン群（hook 二重発火・トリガー衝突）をまとめて入れ替えるための機構。旧プラグインの設定値は後継へ引き継がない。`~/.claude/plugin-manager/config.json` の `auto_migrate: false` で無効化できる（既定は有効）。
 
 ## SessionStart 通知
 
@@ -45,7 +47,7 @@ marketplace エントリに `_superseded_by: "<後継名>"` を持つ deprecated
 
 `/update-all` で project-hub が更新されたら、動いている hub 系のセッション（project-hub の hub のように、ほかのセッションを束ねる常設のセッション）に「新しい版の SKILL.md を読み直す」依頼を送り、送った宛先と送れなかった理由を結果に出す（GitHub #460）。hub はほかのセッションへの連絡や report の取り込みを担うので、古い手順のまま動き続けると影響が大きい。上の hook が知らせるのは hub 自身が次に発言したときだけなので、update-all の側からも頼む。
 
-- 送るのは自作マーケットプレイスの project-hub が更新されたときだけ（2026-11-18 決定。`--all` で入る別マーケットプレイスの同名プラグインは数えない）。ほかのプラグインの skill の更新は、上の hook が各セッションの次の発言で知らせる
+- 送るのは自作マーケットプレイスの project-hub が更新されたときだけ（2026-11-18 決定。`--all` で入る別マーケットプレイスの同名プラグインは数えない）。user scope に入っていれば、その分が更新されたときだけ送る。ほかのプラグインの skill の更新は、上の hook が各セッションの次の発言で知らせる
 - 宛先は project-hub のデータの置き場所（`$PROJECT_HUB_DIR`。無ければ `${CLAUDE_CONFIG_DIR:-~/.claude}/project-hub`）の `<PJ>/` で、`config.json` が `status: active` である PJ の `hub.json` の会話（同じ会話は 1 回だけ）。`session_id` → 会話の ID（`host_session_id`）→ 名前の順に、届くまで試す。hub の会話で `/update-all` を打った回は、自分自身には送らない
 - project-hub のファイルは読むだけで、project-hub には依存しない。置き場所が無い環境では何もしない。読むファイルは `docs/shared-state.md` に載せてある
 
