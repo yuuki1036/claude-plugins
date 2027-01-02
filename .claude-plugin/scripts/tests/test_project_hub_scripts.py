@@ -4053,7 +4053,7 @@ class StandingTest(HubTestBase):
         self.ok("ingest", "--project", "pj")
         self.assertEqual(self.send(waiting_pr="#7").returncode, 0)
         told = {w["session_id"]: w["notified"] for w in self.ok("waiting", "--project", "pj") if w["pr"] == "#7"}
-        self.assertEqual(told, {SID_A: True, SID_B: True, SID_C: False})
+        self.assertEqual(told, {SID_B: True, SID_C: False}, "同じ会話の待ちは、後に report した登録の 1 行だけ")
         self.report(sid=SID_HUB_2, name="another", self_ref="n1", body={**report_body(), "waiting_prs": ["#7"]})
         self.ok("ingest", "--project", "pj")
         self.record(session=SID_C, to={"name": "other", "ref": "o1"}, waiting_pr="#7")
@@ -4069,9 +4069,71 @@ class StandingTest(HubTestBase):
             return json.loads(res.stdout)[0]["ci"]["record"]
 
         self.assertEqual(self.record(session=SID_B, to={"name": "updater", "ref": "u1", "host": SUB_HOST},
-                                     ci_failure=unsent(SID_A)).returncode, 0)
-        self.assertEqual((unsent(SID_A), unsent(SID_B)), (None, None))
+                                     ci_failure=unsent(SID_B)).returncode, 0)
+        self.assertIsNone(unsent(SID_B))
         self.assertIsNotNone(unsent(SID_C))
+
+    def test_a_conversation_rewound_after_the_message_is_told_again(self):
+        self.add()
+        host = {"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST}
+        view = json.dumps({"number": 12, "state": "OPEN", "headRefOid": "a" * 40, "statusCheckRollup": [
+            {"__typename": "CheckRun", "name": "validate", "workflowName": "CI", "status": "COMPLETED",
+             "conclusion": "FAILURE", "startedAt": "2026-12-01T00:00:00Z", "detailsUrl": "https://example.com/1"}]})
+
+        def waiting(sid: str) -> tuple:
+            rows = {(w["session_id"], w["pr"]): w["notified"] for w in self.ok("waiting", "--project", "pj")}
+            res = self.run_hub("waiting", "--project", "pj", "--checks", sid, stdin=view)
+            return rows, json.loads(res.stdout)[0]["ci"]["record"]
+
+        body = {**report_body(), "pr": 12, "waiting_prs": ["#7"]}
+        self.report(name="updater", self_ref="u1", body=body, env_extra=host)
+        self.ok("ingest", "--project", "pj")
+        to = {"name": "updater", "ref": "u1", "host": SUB_HOST}
+        self.record(session=SID_A, to=to, waiting_pr="#7")
+        self.record(session=SID_A, to=to, ci_failure=waiting(SID_A)[1])
+        rows, ci = waiting(SID_A)
+        self.assertEqual((rows[(SID_A, "#7")], ci), (True, None), "対照")
+        self.desktop(SUB_HOST, SID_B, "updater")
+        self.report(sid=SID_B, name="updater", self_ref="u1", body=body, env_extra=host)
+        self.ok("ingest", "--project", "pj")
+        rows, ci = waiting(SID_B)
+        self.assertEqual(rows, {(SID_B, "#7"): False, (SID_B, "#12"): False})
+        self.assertIsNotNone(ci)
+
+    def test_the_ref_is_not_recorded_while_another_conversation_has_the_same_title(self):
+        other = "local_cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        self.add()
+        self.desktop(other, SID_B, "updater", isArchived=True)
+        self.assertEqual(self.find("--standing", "S1")[1]["ref"], "u1", "対照: archive 済みの会話は一覧に出ない")
+        self.desktop(other, SID_B, "updater")
+        code, out = self.find("--standing", "S1")
+        self.assertEqual((code, out["ref"]), (0, None))
+
+    def test_a_finished_destination_is_seen_by_its_name(self):
+        self.add()
+        host = {"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST}
+        self.report(name="updater", self_ref="u1", env_extra=host)
+        self.ok("ingest", "--project", "pj")
+        reopened = [agent("updater", "u2")]
+        self.assertEqual(self.find("--standing", "S1", agents=reopened)[1]["status"], "needs_lead", "対照")
+        self.report(name="updater", self_ref="u1", body=report_body(state="done"), env_extra=host)
+        self.ok("ingest", "--project", "pj")
+        self.assertEqual(self.find("--standing", "S1", agents=reopened)[0], 0)
+
+    def test_a_row_registered_in_another_project_is_not_the_destination(self):
+        self.add()
+        pdir2 = self.init(project="pj2", session_id=SID_HUB_2, name="hub-two")
+        self.assertEqual(self.find("--standing", "S1")[0], 0, "対照")
+        self.register(pdir2, SID_B, "updater", ref="u1")
+        self.assertEqual(self.find("--standing", "S1")[1]["status"], "needs_lead")
+
+    def test_the_users_words_sent_by_the_ref_clear_the_misuse_after_the_ref_changes(self):
+        self.add()
+        for _ in range(3):
+            self.send("source", sources=["a.md:1"])
+        self.record("lead", to={"name": "updater", "ref": "u1"})
+        for agents in ([agent("updater", "u2")], [agent("updater", "u1"), agent("updater", "x9")]):
+            self.assertEqual(self.find("--standing", "S1", agents=agents)[0], 0, agents)
 
     def test_the_users_words_sent_by_the_ref_clear_the_misuse(self):
         self.add()
