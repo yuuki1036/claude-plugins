@@ -2918,7 +2918,8 @@ PJ_SCOPES = {
                "hint": "gh issue list の --json に milestone を入れる"},
     "linear": {"field": "project", "name": "name", "out": "tracker_project",
                "lack": "project の欄が無いか名前を読めない行",
-               "hint": "tracker の応答から project の名前を取り直す。取れていない行を null で埋めない"},
+               "hint": "project の名前を入れて渡し直す。一部の Issue だけ応答に欄が無いなら、その行は null にする。"
+                       "どの Issue にも無いなら、取れていないおそれがあるので null で埋めない"},
 }
 
 
@@ -2927,7 +2928,7 @@ def pj_scopes(pdir: Path, config: dict, kind: str) -> dict[str, str]:
 
     github は tracker の repo が repo hub と同じ PJ だけを見る。
     linear は report の振り分け（issue_in_scope）と同じく team を見ない。report が PJ に行く Issue を repo hub の表に残さないため。
-    PJ の hub は team でも絞って取るので、PJ と違う team の Issue はどちらの表にも出ない（excluded の件数には入る）
+    PJ の hub は team でも絞って取るので、PJ と違う team の Issue はどちらの表にも出ない（excluded の件数に入るのは、repo hub が取得した分だけ）
     """
     mine = set(repo_commons(config))
     field = PJ_SCOPES[kind]["field"]
@@ -2964,7 +2965,7 @@ def drop_pj_issues(pdir: Path, config: dict, rows: list) -> tuple[list, dict]:
             name = name.get(scope["name"])
             unreadable = not isinstance(name, str)
         else:
-            unreadable = not isinstance(row, dict) or field not in row
+            unreadable = not isinstance(row, dict) or field not in row or not isinstance(name, (str, type(None)))
         if unreadable:
             missing += 1
             kept.append(row)

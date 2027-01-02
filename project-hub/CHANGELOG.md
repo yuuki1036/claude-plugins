@@ -2,14 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
-## [0.32.0] - 2027-01-02
+## [0.32.1] - 2027-01-02
 
 ### Added
 
 - tracker が linear の repo hub の `status` で、同じ repo の active な PJ の project に入る Issue を表から除くようにした。除いた PJ と件数は `excluded` に出る（GitHub issue #385）
-  - project の名前の完全一致で比べ、team は見ない（report の宛先の決め方と同じ）。PJ と違う team の Issue が同じ名前の project に入ると PJ の表にも出ないので、`excluded` の件数で気づく
-  - Issue の行に `project` の欄が無いか名前を読めなければ、残して `warning` を出す
-  - PJ の config の `tracker.project` が ID や slug なら除かれない。Linear の表示どおりの名前に直す
+  - project の名前の完全一致で比べ、team は見ない（report の宛先の決め方と同じ）。PJ と違う team の Issue が同じ名前の project に入ると PJ の表にも出ない。気づく手がかりは `excluded` の件数で、repo hub が取得した分だけが入る
+  - Issue の行に `project` の欄が無いか、名前を読めなければ、残して `warning` を出す
+  - PJ の config の `tracker.project` が ID や slug なら、その PJ の Issue は除かれない。Linear の表示どおりの名前に直す
 
 ## [0.31.1] - 2027-01-02
 
