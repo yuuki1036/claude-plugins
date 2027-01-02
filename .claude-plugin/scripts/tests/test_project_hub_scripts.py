@@ -6205,9 +6205,10 @@ class RepoHubCrossAndSnapshotTest(RepoHubTestBase):
         out = self.snapshot(self.hub_name, rows)
         self.assertIn("project の欄が無いか名前を読めない行が 2 件", out["warning"])
         self.assertEqual(self.stored(self.hub_name), ["ABC-1", "ABC-2"], "除けないなら残す")
-        out = self.snapshot(self.hub_name, [{"id": "ABC-4", "project": {"id": "x"}}, {"id": "ABC-5", "project": None}])
-        self.assertIn("project の欄が無いか名前を読めない行が 1 件", out["warning"], "名前を読めない行を黙って残す")
-        self.assertEqual(self.stored(self.hub_name), ["ABC-4", "ABC-5"])
+        out = self.snapshot(self.hub_name, [{"id": "ABC-4", "project": {"id": "x"}}, {"id": "ABC-5", "project": None},
+                                            {"id": "ABC-6", "project": 123}, {"id": "ABC-7", "project": ["Auth"]}])
+        self.assertIn("project の欄が無いか名前を読めない行が 3 件", out["warning"], "名前を読めない行を黙って残す")
+        self.assertEqual(self.stored(self.hub_name), ["ABC-4", "ABC-5", "ABC-6", "ABC-7"])
 
     def test_linear_truncation_counts_the_rows_before_dropping(self):
         self.make_linear_projects()
