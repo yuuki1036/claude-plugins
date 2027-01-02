@@ -797,6 +797,16 @@ class SetSessionTitleTest(HookTestCase):
             self.assertNotIn("Unexpected", res.stderr)
             self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["sessionTitle"], "TEAM-3: 後ろの ID")
 
+    def test_a_later_word_shaped_like_an_id_does_not_hide_the_issue(self):
+        repo = TempGitRepo()
+        with repo as root:
+            repo.branch("fix/TEAM-3-read-UTF-8")
+            p = root / ".claude" / "indie" / "team" / "issues" / "TEAM-3.md"
+            p.parent.mkdir(parents=True)
+            p.write_text("---\nid: TEAM-3\ntitle: 前の ID\n---\n")
+            res = self.run_hook({"prompt": "作業する"}, cwd=root)
+            self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["sessionTitle"], "TEAM-3: 前の ID")
+
     def test_ignores_the_copy_in_archive(self):
         """maintain 系が archive/ に置いた同じ名前の控えを掴まない（GitHub issue #422）."""
         repo = TempGitRepo()

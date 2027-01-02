@@ -181,6 +181,12 @@ class StatusTest(RepoTestCase):
         self.write("a.txt", "mine")
         self.assertEqual(self.status()["overlap"], ["1"])
 
+    def test_overlap_ignores_a_file_of_the_base_that_is_not_here(self):
+        git(self.root, "checkout", "-q", "-b", "feat/OTHER-1-x")
+        git(self.root, "rm", "-q", "a.txt")
+        git(self.root, "commit", "-q", "-m", "rm")
+        self.assertEqual(self.status()["overlap"], ["0"])
+
     def test_dirty_counts_modified_and_untracked(self):
         (self.root / "a.txt").write_text("changed")
         self.write("new.txt")
@@ -372,6 +378,19 @@ class CarryTest(RepoTestCase):
         wt = Path(out["worktree"][0])
         self.assertEqual(out["carried"], [self.COUNTER])
         self.assertEqual((self.read(self.ISSUE, wt), self.read(self.COUNTER, wt)), ("progress\n", "8\n"))
+
+    def test_existing_branch_keeps_a_counter_that_is_ahead_or_not_a_number(self):
+        for n, theirs in enumerate(("9\n", "\n", "9 # next\n")):
+            with self.subTest(theirs=theirs):
+                branch, name = f"feat/TEAM-{n + 1}-x", f"TEAM-{n + 1}"
+                git(self.root, "checkout", "-qb", branch)
+                self.commit("progress", {self.COUNTER: theirs})
+                git(self.root, "checkout", "-q", "main")
+                self.write(self.COUNTER, "8\n")
+                out = self.worktree(branch, name, *self.carry())
+                self.assertNotIn("carried", out)
+                self.assertEqual(self.read(self.COUNTER, Path(out["worktree"][0])), theirs)
+                git(self.root, "checkout", "-q", "--", self.COUNTER)
 
     def test_ignored_missing_and_outside_files_are_skipped(self):
         self.commit("ignore", {".gitignore": "secret/\n"})

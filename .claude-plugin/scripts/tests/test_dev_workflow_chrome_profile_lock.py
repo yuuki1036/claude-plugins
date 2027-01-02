@@ -442,6 +442,29 @@ class ProfileDirSourceTest(ProfileLockBase):
         _, out = self.run_script("status", cwd=self.tmp / "wt")
         self.assertEqual(out["DIR_SOURCE"], "autoConnect")
 
+    def test_an_empty_value_in_a_worktree_falls_back_to_the_main_checkout(self):
+        self.require_jq()
+        main = self.config("autoConnect")
+        self.git(main, "init", "-q")
+        self.git(main, "commit", "-q", "--allow-empty", "-m", "init")
+        wt = self.tmp / "wt"
+        self.git(main, "worktree", "add", "-q", str(wt))
+        (wt / ".claude").mkdir()
+        (wt / ".claude" / "dev-workflow.json").write_text('{"browser_connect": ""}')
+        _, out = self.run_script("status", cwd=wt)
+        self.assertEqual(out["DIR_SOURCE"], "autoConnect")
+
+    def test_config_above_the_repository_is_not_read(self):
+        self.require_jq()
+        above = self.config("autoConnect")
+        repo = above / "repo"
+        (repo / "src").mkdir(parents=True)
+        self.git(repo, "init", "-q")
+        _, out = self.run_script("status", cwd=repo / "src")
+        self.assertEqual(out["DIR_SOURCE"], "isolated")
+        _, out = self.run_script("status", cwd=above)
+        self.assertEqual(out["DIR_SOURCE"], "autoConnect")
+
     def test_broken_config_is_reported_only_when_it_has_the_key(self):
         self.require_jq()
         cwd = self.config("autoConnect")
