@@ -4,8 +4,9 @@
 # pr-creator の Step 1 と、hook の pr-create-check.sh が呼ぶ（読み方を 1 つにして、skill と hook の判断をずらさない）。
 #
 # 使い方: pr-draft-default.sh [<作業ツリーの中の dir>]（省略時は cwd）
-# 出力: 1 行目は true / false / unset（設定が無い）/ error（書いてあるのに読めない: JSON の誤り・真偽値でない値・読み取り権限が無い・jq が無い）。
+# 出力: 1 行目は true / false / unset（設定が無い。呼び出し側が Draft として扱う）/ error（書いてあるのに読めない: JSON の誤り・真偽値でない値・読み取り権限が無い・jq が無い）。
 #       2 行目は値を採ったファイル（error なら読めなかったファイル）のパス。unset では出ない
+#       unset を true に寄せないのは、呼び出し側が「設定でなく既定で決まった」と示せるようにするため
 # exit: 常に 0
 #
 # 作業ツリーのルート → メインのチェックアウト（どちらも .claude/dev-workflow.json）→ マシンの設定
