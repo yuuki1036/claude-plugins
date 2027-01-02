@@ -202,6 +202,27 @@ class TraceTest(ReviewMissBase):
         self.assertEqual(len(r["targets"][0]["opened"]["main"]), 1)
         self.assertEqual([m["text"] for m in out["mentions"]], ["app.py は後で直す"])
 
+    def test_a_subdirectory_reads_the_log_and_the_files_of_the_root(self) -> None:
+        # LINE は、レビューの時点では別のファイルにあった行
+        moved_from = self.commit({"app.py": "start = 1\n", "old.py": LINE + "\n"}, "2026-12-20T09:40:00Z")
+        self.event(1, 30, reviewed_tree=self.git("rev-parse", moved_from + "^{tree}"))
+        self.session([(3, "assistant", [text("始める")])])
+        args = ("trace", "--projects-dir", str(self.home / "projects"), "--default-branch", "trunk",
+                "--pr", "7", "--line", "app.py:3@" + self.head)
+        sub = self.root / "sub"
+        (self.root / ".claude").mkdir()
+        sub.mkdir()
+        (self.root / ".claude" / "events.jsonl").write_text(self.events.read_text(encoding="utf-8"), encoding="utf-8")
+        outs = []
+        self.call(*args)    # gh の stub が読むファイルを作る
+        for cwd in (self.root, sub):
+            res = subprocess.run(["bash", str(SCRIPT), *args], cwd=cwd, capture_output=True, text=True, env=self.env,
+                                 timeout=60)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            outs.append(json.loads(res.stdout))
+        self.assertIn("別のファイルに同じ行がある", outs[0]["rounds"][0]["targets"][0]["scope"]["basis"])
+        self.assertEqual(outs[1], outs[0])
+
     def test_main_display_is_not_counted_as_agent(self) -> None:
         self.event(1, 30)
         self.session([(3, "assistant", [use("m1", "Read", file_path="/w/app.py")]), (3, "user", [result("m1", "3\t" + LINE)])])

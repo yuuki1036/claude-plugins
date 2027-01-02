@@ -680,6 +680,9 @@ class ReassignedVariableTest(CommandTableTest):
                     "for i in 1 2; do R=%s; %s; done" % (PRIV_SLUG, use),
                     "for i in 1 2; do true; done; R=%s; %s" % (PRIV_SLUG, use))
 
+    def test_an_assignment_in_a_pipe_does_not_stay(self):
+        self.blocked('B=AcmeCorp; true | B=ok; gh issue comment 1 %s -b "$B"' % PUB)
+
     def test_an_assignment_before_the_command_does_not_change_its_own_arguments(self):
         use = "gh issue create -R $R " + SEND
         self.blocked("R=%s; R=%s %s" % (PUB_SLUG, PRIV_SLUG, use), "R=%s; env R=%s %s" % (PUB_SLUG, PRIV_SLUG, use),
@@ -1076,8 +1079,15 @@ class ArrayArgumentTest(CommandTableTest):
         self.blocked(parse % '-R) A+=(-R "$2");;' + send, cwd=self.priv)
         self.passed('mapfile -t F < l; gh issue comment 1 -b "x ${F[@]} y"', cwd=self.priv)
 
+    def test_an_array_too_large_to_follow_names_a_repository_only_if_an_element_may(self):
+        grow = "".join('[ -n "$L" ] && A+=(--label "l%d"); ' % k for k in range(8))
+        start = "A=(-t t -b AcmeCorp); " + grow
+        self.passed(start + self.CREATE, start + 'B=("${A[@]}"); gh issue create "${B[@]}"', cwd=self.priv)
+        self.blocked('mapfile -t B < list; A=(-t t -b AcmeCorp "${B[@]}"); ' + grow + self.CREATE, cwd=self.priv)
+
     def test_a_growing_array_is_bounded(self):
-        self.passed("A=(x x); " + 'A=("${A[@]}" "${A[@]}"); ' * 30 + "true")
+        # gh も git も無いコマンドは、配列を読む前に通る
+        self.passed("A=(x x); " + 'A=("${A[@]}" "${A[@]}"); ' * 30 + "gh pr list")
 
     def test_many_conditional_arguments(self):
         add = '[ -n "$L" ] && A+=(--label "l%d"); '
@@ -1100,6 +1110,14 @@ class ArrayArgumentTest(CommandTableTest):
         self.blocked(self.UNREAD + self.CREATE, cwd=self.priv)
         self.passed(self.UNREAD + "gh issue create -R %s \"${A[@]}\"" % PRIV_SLUG,
                     self.UNREAD + "gh api repos/%s/issues \"${A[@]}\"" % PRIV_SLUG)
+
+    def test_a_plain_value_written_like_an_array(self):
+        self.blocked('B=--body=AcmeCorp; gh issue create -t t -b ok "${B[@]}"')
+        self.passed('B=--body=ok; gh issue create -t t "${B[@]}"')
+
+    def test_an_unreadable_value_assigned_to_an_array_name(self):
+        self.passed('A=(x); A=$(cat list); gh pr list "${A[@]}"')
+        self.blocked('A=(-b ok); A=$(cat list); gh pr comment 1 "${A[@]}"')
 
     def test_an_empty_declared_array_does_not_settle_other_expansions(self):
         self.blocked('declare -a X; gh issue create %s -t t "${ARGS[@]:1}"' % PUB)
@@ -1230,6 +1248,7 @@ class FunctionCallTest(CommandTableTest):
                     "[[ $b =~ (#[0-9]+) ]] && gh issue comment 1 -b ok",
                     "[[ $b =~ ^([a-z]+)/([a-z]+)#([0-9]+)$ ]] && gh issue comment 1 -b ok",
                     "T=$([[ $b =~ [(] ]] && echo b); gh issue comment 1 -b ok")
+        self.passed("[[ $b =~ ^(ls|gh issue create -b AcmeCorp) ]]; ls")
         self.passed("\n".join(["T=$([[ $b =~ [(] ]] && echo b)"] * 40 + ["git status"]))
 
     def test_a_group_that_runs_in_its_own_shell_does_not_move_the_destination(self):
@@ -1243,7 +1262,8 @@ class FunctionCallTest(CommandTableTest):
             "if enter; then ls; fi && true & true", "main() { { enter; } && true & }; main")),
             enter + "main() { enter | tee log%s; }; main" % send, enter + "main() { { enter; } | cat%s; }; main" % send,
             enter + "main() { enter & gh issue comment 1 -b AcmeCorp; }; main",
-            "main() { cd %s | cat%s; }; main" % (self.priv, send))
+            "main() { cd %s | cat%s; }; main" % (self.priv, send),
+            enter + "{ { true && { enter; }%s; }; }" % send)
         self.passed(*(enter + form for form in (
             "{ echo a; enter; }" + send, "{ echo a; { echo b; enter; }; }" + send, "{ make | cat; enter; }" + send,
             "{ enter%s; } 2>&1 | tail -5" % send, "if echo a; enter; then make; fi" + send,
