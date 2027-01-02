@@ -39,7 +39,7 @@ Phase 0 で記録した対象プラグインの `name@marketplace` から、マ�
 claude plugin marketplace update <marketplace-name>
 ```
 
-**`~/.claude/plugins/cache/` は消さない**（GitHub issue #271）。`${CLAUDE_PLUGIN_ROOT}` は版ごとのディレクトリ（`cache/<marketplace>/<plugin>/<version>/`）を指し、実行中のセッションは起動時に読んだ旧版のパスを使い続ける。CLI は更新・アンインストールのとき旧版に `.orphaned_at` を付けて **14 日後に自分で消す**ので、その間は実行中のセッションが壊れない（公式: Plugin loading reference「Cleanup of previous versions」）。以前はここで marketplace のキャッシュを丸ごと `rm -rf` しており、並行セッションの skill が手順の途中で `No such file or directory` になっていた。新しい版は別ディレクトリに入るので、旧版が残っていても install の反映は妨げない。反映されなかった回は Phase 4 で検知する
+**`~/.claude/plugins/cache/` は消さない**（GitHub issue #271）。`${CLAUDE_PLUGIN_ROOT}` は版ごとのディレクトリ（`cache/<marketplace>/<plugin>/<version>/`）を指し、実行中のセッションは起動時に読んだ旧版のパスを使い続ける。CLI は更新・アンインストールのとき旧版に `.orphaned_at` を付けて **14 日後に自分で消す**ので、その間は実行中のセッションが壊れない（公式: Plugin loading reference「Cleanup of previous versions」）。以前はここで marketplace のキャッシュを丸ごと `rm -rf` しており、並行セッションの skill が手順の途中で `No such file or directory` になっていた。新しい版は別ディレクトリに入るので、旧版が残っていても更新の反映は妨げない。反映されなかった回は Phase 4 で検知する
 
 ### Phase 2: 対象プラグイン一覧とバージョンの記録
 
@@ -47,6 +47,8 @@ Phase 0 で実行した `claude plugin list` の出力を再利用し、Phase 0 
 
 - `name@marketplace` 形式の識別子
 - 現在のバージョン（Before バージョンとして保持する）
+- Scope（Phase 2.5・3 で渡す）。user 以外のものは、入れた先のプロジェクトも `claude plugin list --json` の `projectPath` で控える
+- `projectPath` のディレクトリが無いもの（消した worktree など）は、Phase 2.5・3 の対象から外し、Phase 5 に「対象外（ディレクトリが無い）」と出す。冒頭の件数にも数えない
 
 > `claude plugin list` の出力例:
 > ```
@@ -66,42 +68,37 @@ marketplace が後継プラグインを宣言している deprecated プラグ�
 jq -r '.plugins[] | select(._superseded_by) | "\(.name)	\(._superseded_by)"' "$MP_JSON"
 ```
 
-3. **後継ごとにグループ化して移行を原子的に実行する**（同一後継を持つ deprecated 群は、後継の hook・トリガーと衝突するため「全部 uninstall → 後継を 1 回 install」の順序を厳守。片方だけ uninstall した中間状態で止めない）:
-   1. グループ内の deprecated プラグインを全て uninstall する（Phase 3-1 と同じフォールバック chain を使う）
-   2. 後継 `<successor>@<marketplace>` が未インストールなら install する（既にインストール済みなら uninstall のみで完了 = 併存状態の解消）
-   3. **ロールバック**: 後継の install に失敗した場合、直前に uninstall した deprecated 群を元のバージョンで再 install し、エラーとして報告する（プラグインが 1 つも無い状態で放置しない）
-4. 移行したプラグインは Phase 3 の更新対象から除外する。
+3. **後継ごとにグループ化して移行を原子的に実行する**（順序は「後継を install → 同一後継を持つ deprecated 群を全部 uninstall」。uninstall は利用者が保存した userConfig・秘密の値・データ dir も消すので、後継が入ったと分かるまで旧プラグインに触らない / GitHub issue #881。後継の hook・トリガーと衝突するため、一部だけ uninstall した状態で止めない）:
+   1. Phase 2 の一覧の旧プラグイン 1 件ごとに、同じ scope・同じ `projectPath` に後継 `<successor>@<marketplace>` があるかを見て、無ければ `claude plugin install <successor>@<marketplace> --scope <scope>` で入れる（`projectPath` があるものは、そのディレクトリに移って実行する。同じ場所は 1 回でよい）。後継が別の場所にだけあると、旧プラグインを外した場所では両方とも使えなくなる。user scope にあっても省かない（project scope の設定はチームで共有され、ほかの人の user scope に後継があるとは限らない）。どの場所にもあれば、次の手順 2 だけで完了 = 併存状態の解消。managed scope の旧プラグインは管理者が入れたもので CLI では入れ替えられないので、移行せず Phase 3 で更新し、移行できないことを Phase 5 に出す
+   2. グループ内の deprecated プラグインを全て uninstall する。Phase 2 の一覧の 1 件ごとに次の順で試し、成功したら次の 1 件に移る（`projectPath` があるものは、そのディレクトリに移って実行する）:
+      1. `claude plugin uninstall <name@marketplace> --scope <scope>`
+      2. `~/.claude/plugins/installed_plugins.json` を読み込み、`scope` と `projectPath` が一致する 1 件だけを削除して書き戻す（手動削除フォールバック。ほかの scope やプロジェクトの記録は残す）
+
+      最後に `claude plugin list --json` を取り直し、まだ残っているものがあれば、移行が終わっておらず、後継と併存していることを、残った場所（scope と `projectPath`）を添えて Phase 5 に出す。一覧を取り直せなければ、外れたかを確かめられなかったと出す
+   3. **後継の install に 1 か所でも失敗した場合**: deprecated 群は uninstall せずに残し、失敗した場所を添えて移行の失敗として報告する。先に後継が入った場所があれば、そこでは併存していることも出す。残した群は Phase 3 の更新対象に含める
+4. 移行したプラグインは Phase 3 の更新対象から除外する（uninstall できずに残ったものも除外する）。
 5. 移行結果（deprecated 群 → 後継、uninstall/install の成否）を Phase 5 の報告に渡す。
 
 > 例: deprecated なプラグインが `_superseded_by: "<後継>"` を宣言していれば、それがインストール済みのマシンでは update-all 実行時に自動で後継へ移行される（旧 linear-workflow / indie-workflow → issue-workflow がこの経路で移行された）。
 
-### Phase 3: 各プラグインの再インストール
+### Phase 3: 各プラグインの更新
 
 CLI の競合を避けるため順次実行（並列不可）。
-各プラグインに対して以下を実行する:
-
-#### 3-1. アンインストール（フォールバック付き）
-
-以下の順で試行し、いずれかが成功したら 3-2 に進む:
-
-1. `claude plugin uninstall <name@marketplace>`
-2. 失敗した場合: `claude plugin uninstall <name@marketplace> --scope user`
-3. 失敗した場合: `claude plugin uninstall <name@marketplace> --scope project`
-4. すべて失敗した場合: `~/.claude/plugins/installed_plugins.json` を読み込み、該当プラグインのエントリを JSON から削除して書き戻す（手動削除フォールバック）
-
-#### 3-2. インストール
+`<scope>` は Phase 2 の一覧の `Scope`。同じプラグインが複数の scope に入っていれば、一覧の 1 件ごとに実行する。`--scope` を省くと 1 つの scope しか更新されない。`projectPath` があるものは、そのディレクトリに移って実行する。ほかの場所では、別のプロジェクトの分が更新される。各プラグインに対して以下を実行する:
 
 ```bash
-claude plugin install <name@marketplace>
+claude plugin update <name@marketplace> --scope <scope>
 ```
 
-- install が失敗した場合はエラーとして記録し、次のプラグインに進む
+- 失敗した場合はエラーとして記録し、次のプラグインに進む。Phase 5 に、同じコマンドを手で実行して理由を確かめるよう添える
+- **`uninstall` → `install` で更新しない。失敗したときの代わりにも使わない**（GitHub issue #881）。同じプラグインの最後の 1 つを uninstall すると、利用者が保存した userConfig（`settings.json` の `pluginConfigs`）・秘密の値（Keychain か `.credentials.json`）・プラグインのデータ dir が消える。無効にしてあったプラグインは install で有効に戻る。秘密の値は CLI で読み出せないので、控えて戻すこともできない。`update` はどれも残す
+- 版が同じなら `update` は何もしない。作者が版を上げずに中身を変えた分は届かず、「変更なし」になる
 
 ### Phase 4: 更新後バージョンの取得
 
-`claude plugin list` を実行し、各プラグインの更新後バージョン（After）を取得する。
+`claude plugin list --json` を実行し、各プラグインの更新後バージョン（After）を取得する。Phase 2 の一覧と 1 件ずつ、`id`・`scope`・`projectPath` の 3 つで突き合わせる（`--json` を付けない出力には、プロジェクトのパスが出ない）。
 
-**反映の確認**: After を、Phase 1 で再取得した marketplace の `marketplace.json`（Phase 2.5 と同じ `~/.claude/plugins/marketplaces/<mp-name>/.claude-plugin/marketplace.json`）にある版と突き合わせる。一致しない（marketplace の方が新しい）プラグインは「反映されていない」として Phase 5 の表の結果欄に `未反映（marketplace: <版>）` と出し、手動の対処（`claude plugin update <name@marketplace>` を実行して再確認）を添える。**キャッシュを消して直そうとしない**（実行中のセッションが参照している版を消すことになる / #271）
+**反映の確認**: After を、Phase 1 で再取得した marketplace の `marketplace.json`（Phase 2.5 と同じ `~/.claude/plugins/marketplaces/<mp-name>/.claude-plugin/marketplace.json`）にある版と突き合わせる。一致しない（marketplace の方が新しい）プラグインは「反映されていない」として Phase 5 の表の結果欄に `未反映（marketplace: <版>）` と出し、手動の対処（`claude plugin update <name@marketplace> --scope <scope>` を実行して再確認。`projectPath` があるものは、そのディレクトリで実行する）を添える。**キャッシュを消して直そうとしない**（実行中のセッションが参照している版を消すことになる / #271）
 
 ```bash
 jq -r --arg n "<plugin-name>" '.plugins[] | select(.name == $n) | .version // empty' "$MP_JSON"
@@ -169,7 +166,7 @@ fi
 
 ### Phase 4.8: hub 系セッションへの読み直し依頼
 
-Phase 4 で **自作マーケットプレイスの project-hub（`project-hub@<Phase 0 の自作マーケットプレイス名>`）が「更新済み」になった回だけ**行う（それ以外の更新では何もせず、Phase 5 にこの節を出さない。2026-11-18 決定）。hub 系のセッション（project-hub の hub のように、ほかのセッションを束ねる常設のセッション）は、更新前に読んだ SKILL.md と同梱スクリプトの手順で動き続けるからである（GitHub issue #460）。`--all` で入る別マーケットプレイスの同名プラグインは、hub が使う project-hub ではないので数えない。ほかのプラグインの skill の更新は、各セッションの stale-skill hook が次の発言で知らせる。
+Phase 4 で **自作マーケットプレイスの project-hub（`project-hub@<Phase 0 の自作マーケットプレイス名>`）が「更新済み」になった回だけ**行う（それ以外の更新では何もせず、Phase 5 にこの節を出さない。2026-11-18 決定）。hub 系のセッション（project-hub の hub のように、ほかのセッションを束ねる常設のセッション）は、更新前に読んだ SKILL.md と同梱スクリプトの手順で動き続けるからである（GitHub issue #460）。`--all` で入る別マーケットプレイスの同名プラグインは、hub が使う project-hub ではないので数えない。user scope に project-hub が入っていれば、その行が更新済みの回だけ行う（1 つのプロジェクトの分だけが上がっても、ほかの hub は古い版を読んでいない）。ほかのプラグインの skill の更新は、各セッションの stale-skill hook が次の発言で知らせる。
 
 1. **宛先を集める**: project-hub のデータの置き場所（`$PROJECT_HUB_DIR`。無ければ `${CLAUDE_CONFIG_DIR:-~/.claude}/project-hub`）の `<PJ>/` ごとに `config.json` と `hub.json` を読み、`config.json` の `status` が `active` の PJ の `hub.json` から `session_id`・`host_session_id`・`name` を取る。`session_id` が同じものは 1 件にまとめる（1 つの会話が複数の PJ を兼ねることがある）。置き場所が無ければ何もせず（project-hub が入っていない環境でも止めない）、ファイルを読めない PJ は飛ばす。glob ではなく `find` で列挙する（zsh は一致の無い glob をエラーにする）
 
@@ -204,11 +201,22 @@ done
 | name@marketplace | 1.0.0 | 1.1.0 | 更新済み |
 | name@marketplace | 1.0.0 | 1.0.0 | 変更なし |
 | name@marketplace | 1.0.0 | - | エラー |
-| name@marketplace | 1.0.0 | 1.0.0 | 未反映（marketplace: 1.1.0） |
+| name@marketplace（project: /path/to/project） | 1.0.0 | 1.0.0 | 未反映（marketplace: 1.1.0） |
+| name@marketplace（project: /path/to/removed） | 1.0.0 | - | 対象外（ディレクトリが無い） |
+
+エラー・未反映のプラグインは、次を実行して理由を確かめる（キャッシュは消さない）:
+
+- `claude plugin update name@marketplace --scope project`（/path/to/project で実行する）
+
+入れた先のディレクトリが無いものは更新していない。一覧から消すには、同じ場所に空のディレクトリを作り、そこで次を実行する（ほかの場所に入っていなければ、保存した設定・秘密の値・データ dir も消える）:
+
+- `claude plugin uninstall name@marketplace --scope project`（/path/to/removed で実行する）
 
 ### 移行（deprecated → 後継）
 
-- <deprecated-plugin> → <後継> へ移行しました（uninstall → install）
+- <deprecated-plugin> → <後継> へ移行しました（install → uninstall）。旧プラグインに保存した設定は後継に引き継がれない
+- <deprecated-plugin> → <後継>: 後継は入った。移行は終わっていない。<deprecated-plugin>（project: /path/to/project）は uninstall できず、後継と併存している
+- <deprecated-plugin> → <後継> の移行に失敗: <後継> を project: /path/to/project に install できなかったので、旧プラグインを残した。先に入った場所（user）では、後継と併存している
 - 反映には Claude Code の再起動が必要です
 
 ### 更新内容
@@ -242,10 +250,12 @@ done
 結果の判定ルール:
 - Before と After のバージョンが異なる → **更新済み**
 - Before と After のバージョンが同じ → **変更なし**
-- install に失敗した → **エラー**（After は `-` と表示）
+- update に失敗した → **エラー**（After は `-` と表示）
+- `projectPath` のディレクトリが無い → **対象外（ディレクトリが無い）**（After は `-` と表示）
+- scope が user 以外のものは、プラグイン名の後ろに scope と `projectPath` を添える
 
 「移行」セクションは Phase 2.5 で移行（または移行候補の検出）が 1 件以上ある場合のみ表示する。
-「更新内容」セクションは更新済みプラグインが1つ以上ある場合のみ表示する。
+「更新内容」セクションは更新済みプラグインが1つ以上ある場合のみ表示する。同じプラグインを複数の場所で同じ版に上げたときは、1 回だけ出す。
 全プラグインが「変更なし」の場合はこのセクションを省略する。
 末尾の「動いているセッションには、…」の行も、更新済みが 1 つ以上ある場合のみ表示する（再起動しないで動き続けるセッションには、plugin-manager の stale-skill hook が次の発言で読み直す SKILL.md を知らせる）。
 

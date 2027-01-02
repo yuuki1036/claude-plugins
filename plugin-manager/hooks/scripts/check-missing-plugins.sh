@@ -114,7 +114,7 @@ done
 [ "${#filtered[@]}" -eq 0 ] && [ "${#migrate_hints[@]}" -eq 0 ] && exit 0
 
 if [ "${#migrate_hints[@]}" -gt 0 ]; then
-  safe_hook_emit "ℹ️  deprecated プラグインの後継が未インストールです。直接 install せず /update-all を実行してください（旧プラグインを uninstall してから後継を install する自動移行が走ります。併存は hook 二重発火・トリガー衝突の原因）:"
+  safe_hook_emit "ℹ️  deprecated プラグインの後継が未インストールです。直接 install せず /update-all を実行してください（後継を install してから旧プラグインを uninstall する自動移行が走ります。併存は hook 二重発火・トリガー衝突の原因）:"
   for plugin in "${migrate_hints[@]}"; do
     safe_hook_emit "  - ${plugin}"
   done
