@@ -9,7 +9,7 @@
 - `detect-web-project.sh` — フラグの**立て方だけでなく消し方**（Web でなくなった時）
 - `ui-verify-gate.sh` / `ui-change-reminder.sh` — 3 値フラグ（unverified / verified-local / verified-snap）
 - `commit-route-check.sh` — 知らせるだけなので、transcript から判定できない回はすべて黙る
-- `pr-create-check.sh` — 設定の無い repo では止めない。止めるのは印を残せた 1 回だけ
+- `pr-create-check.sh` — `pr_draft_default` が false の所では止めない。止めるのは印を残せた 1 回だけ
 - `tdd-phase-gate.sh` — opt-in なので**既定で絶対に鳴らない**ことが第一の仕様
 
 実行: python3 .claude-plugin/scripts/run-tests.py
@@ -1172,6 +1172,8 @@ class PrCreateCheckTest(HookTestCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.home = Path(home.name)
+        # 経路の知らせだけを見るテストで Ready の確かめが働かないよう、止めない設定を置く（_config で置くリポジトリの設定が優先する）
+        self._machine('{"pr_draft_default": false}')
         # 既定は pr-creator を通った回（Ready の確かめだけを見る）
         self.entries = [self.human("PR 作って"), self.skill("dev-workflow:pr-creator")]
 
@@ -1402,17 +1404,56 @@ class PrCreateCheckTest(HookTestCase):
                 self.assertPasses(self._run(cmd))
         self.assertDenied(self._run("gh pr create --title x"))
 
-    def test_passes_without_the_setting(self):
-        self.assertPasses(self._run("gh pr create"))
+    def assertStoppedByDefault(self, session: str, command: str = "gh pr create"):
+        """設定なしの回は 1 回止め、設定でなく既定で決まったことと、Ready を既定にする書き方を示す."""
+        res = self._run(command, session=session)
+        for phrase in ("[pr-ready]", "pr_draft_default の設定はありません", "ほかの項目を残して", '{ "pr_draft_default": false }',
+                       f"{self.home}/.config/yuuki1036-claude-plugins/defaults.json", ".claude/dev-workflow.json"):
+            self.assertDenied(res, phrase)
+        self.assertNotIn("がありますが", self._reason(res))
+        self.assertNotIn("読めません", self._reason(res))
+        self.assertPasses(self._run(command, session=session))
+
+    def test_stops_once_without_the_setting(self):
+        (self.home / ".config" / "yuuki1036-claude-plugins" / "defaults.json").unlink()
+        self.assertStoppedByDefault("none")
+        self.assertStoppedByDefault("none", "gh pr ready")
+        self.assertPasses(self._run("gh pr create --draft", session="draft"))
         # 最後の 2 つは、設定として読めないが、`pr_draft_default` を書いていないファイル
-        for text in ("{}", '{"pr_draft_default": false}', '{"pr_draft_default": null}', '', '{"lint": {},}', '[]'):
+        for i, text in enumerate(("{}", '{"pr_draft_default": null}', '', '{"lint": {},}', '[]')):
             with self.subTest(text=text):
                 self._config(text)
-                self.assertPasses(self._run("gh pr create"))
-                self.assertPasses(self._run("gh pr ready"))
+                self.assertStoppedByDefault(f"s{i}")
+
+    def test_tells_that_another_repository_is_not_read(self):
+        """設定は作業ディレクトリのものしか読まないので、移動や -R のある回は、対象の設定を確かめるよう伝える."""
+        phrase = "そのリポジトリの設定は見ていません"
+        self._machine("{}")
+        for i, cmd in enumerate(("cd ../other && gh pr create --fill", "gh pr create -R o/r --fill", "gh pr ready 1 --repo o/r")):
+            with self.subTest(cmd=cmd):
+                res = self._run(cmd, session=f"s{i}")
+                self.assertDenied(res, phrase)
+                self.assertDenied(res, "いまの作業ディレクトリのリポジトリの")
+                self.assertDenied(res, "そこの規約が Draft を指定しておらず")
+        for i, cmd in enumerate(("gh pr create --fill", 'gh pr ready "1"')):
+            with self.subTest(cmd=cmd):
+                res = self._run(cmd, session=f"t{i}")
+                self.assertDenied(res, "[pr-ready]")
+                self.assertNotIn(phrase, self._reason(res))
+
+    def test_passes_when_ready_is_the_default(self):
+        machine = self.home / ".config" / "yuuki1036-claude-plugins" / "defaults.json"
+        for cmd in ("gh pr create", "gh pr ready"):
+            with self.subTest(cmd=cmd):
+                self.assertPasses(self._run(cmd))
+        machine.unlink()
+        self._config('{"pr_draft_default": false}')
+        for cmd in ("gh pr create", "gh pr ready"):
+            with self.subTest(cmd=cmd):
+                self.assertPasses(self._run(cmd))
 
     def test_unreadable_setting_is_not_taken_as_unset(self):
-        """読めないファイルを設定なしと見なすと、Draft を既定にした repo で黙って Ready になる."""
+        """読めない設定を飛ばすと、マシンの設定が false の所で、Draft を指定した repo の PR が黙って Ready になる."""
         for i, text in enumerate(('{"pr_draft_default": true,}', '{"pr_draft_default": "true"}',
                                   '{"pr_draft_default": 1}', '["pr_draft_default"]')):
             with self.subTest(text=text):
@@ -1430,7 +1471,7 @@ class PrCreateCheckTest(HookTestCase):
 
     # --- マシンの設定（#853） ---
     def test_repository_wins_over_the_machine(self):
-        """片方だけ・両方の組み合わせ（どちらも無い回は test_passes_without_the_setting）."""
+        """片方だけ・両方の組み合わせ（どちらも無い回は test_stops_once_without_the_setting）."""
         machine = self._machine('{"pr_draft_default": true}')
         self.assertDenied(self._run("gh pr create", session="s1"), f"{machine} の pr_draft_default")
         self._config('{"pr_draft_default": false}')
@@ -1456,11 +1497,11 @@ class PrCreateCheckTest(HookTestCase):
                 self.assertDenied(res, "読めません")
                 self.assertDenied(res, str(machine))
 
-    def test_machine_file_without_the_key_passes(self):
-        for text in ("", "{}", '{"pr_draft_default": null}', '{"show_guide": true,}'):
+    def test_machine_file_without_the_key_is_stopped_by_default(self):
+        for i, text in enumerate(("", "{}", '{"pr_draft_default": null}', '{"show_guide": true,}')):
             with self.subTest(text=text):
                 self._machine(text)
-                self.assertPasses(self._run("gh pr create"))
+                self.assertStoppedByDefault(f"s{i}")
 
     def test_encoding_of_the_machine_file(self):
         """BOM 付きの UTF-8 は読む。UTF-16 は項目の有無を判断できないので、読めないとして止める."""
@@ -1491,7 +1532,7 @@ class PrCreateCheckTest(HookTestCase):
             self.assertDenied(self._run("gh pr create"), "読めません")
             hidden.chmod(0o755)
         (hidden / "defaults.json").unlink()
-        self.assertPasses(self._run("gh pr create", session="s2"))
+        self.assertStoppedByDefault("s2")
 
     def test_two_json_documents_are_unreadable(self):
         self._machine('{"pr_draft_default": false}{"pr_draft_default": true}')
@@ -1519,8 +1560,10 @@ class PrCreateCheckTest(HookTestCase):
                                      env={**scrub(), "HOME": str(self.home), "LC_ALL": locale})
                 self.assertEqual(res.stdout, "unset\n")
 
-    def test_only_the_machine_setting_yields_to_the_repository_rule(self):
+    def test_the_machine_setting_and_the_default_yield_to_the_repository_rule(self):
         phrase = "リポジトリの規約（CLAUDE.md など）が Ready を指定しているときも"
+        self._machine("{}")
+        self.assertDenied(self._run("gh pr create", session="s0"), phrase)
         self._machine('{"pr_draft_default": true}')
         self.assertDenied(self._run("gh pr create", session="s1"), phrase)
         self._config('{"pr_draft_default": true}')
