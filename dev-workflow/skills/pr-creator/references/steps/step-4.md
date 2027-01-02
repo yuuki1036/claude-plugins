@@ -17,7 +17,7 @@
 
 リポジトリに PR テンプレートがあれば本文はそれに従い、ない場合は概要 / 変更点 / 図で見る要点（Step 4.6 で作ったときだけ）/ レビューしてほしいところ / 動作確認 / Screenshots / 備考 の構成を使う。
 
-本文の書き方は `${CLAUDE_PLUGIN_ROOT}/skills/pr-creator/references/description-guide.md` に従う。
+本文の書き方は `${CLAUDE_PLUGIN_ROOT}/skills/pr-creator/references/description-guide.md` に従う。文書も変えた PR の扱いは、同ガイドの「変更点」に従う。
 
 **動作確認セクションは `.claude/verification/<branch>.md` から生成する**（ui-verify の verify モードと backend モードが残す結果）。あれば差分から想像で書かず、記録を材料にする:
 

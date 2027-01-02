@@ -72,7 +72,8 @@ list_changed() {
   git -C "$TOPLEVEL" ls-files --others --exclude-standard -z || return 1
 }
 RAW=$(list_changed | tr '\0' '\n') || unknown "git の差分を取れない"
-CHANGED=$(printf '%s\n' "$RAW" | sed '/^$/d' | sort -u)
+# LC_ALL=C を外さない: en_US.UTF-8 などの照合では、別々の日本語名が 1 つにまとめられる
+CHANGED=$(printf '%s\n' "$RAW" | sed '/^$/d' | LC_ALL=C sort -u)
 
 if [ -z "$CHANGED" ]; then
   N=0

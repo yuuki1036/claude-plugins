@@ -32,7 +32,7 @@ mods が有効な端末・Desktop では、同じ scan → 承認 → reap を�
 
 - 現リポに複数の worktree（開発用・レビュー残骸・agent worktree）が溜まっている
 - `git worktree list` に prunable な残骸（dir を消したが git 管理に残っている）がある
-- PC 全体を横断したい（`--all [root]`。root の既定は環境変数 `DEV_WORKFLOW_WORKTREE_GC_ROOT` → `.claude/dev-workflow.json` の `worktree_gc_root` → `$HOME`）
+- PC 全体を横断したい（`--all [root]`。root の既定は userConfig の `worktree_gc_root` → 環境変数 `DEV_WORKFLOW_WORKTREE_GC_ROOT` → `.claude/dev-workflow.json` の `worktree_gc_root` → `$HOME`）
 - review 残骸（`.claude/worktrees/` 配下・detached）が溜まっている。HEAD に紐づく PR が merged / closed なら reap 候補に載る
 - PR の無い worktree でも、clean で全コミットが push 済みなら reap 候補に載る（`pushed-clean`。損失リスクが無い）
 - 調査だけで完結し PR を作らなかった Issue の worktree が残っている。ブランチ名の Issue ID（`TEAM-1` 型）を Linear で引き、Done / Canceled なら reap 候補に載る（Step 1.5）
@@ -60,8 +60,19 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/worktree-gc/scan.sh"
 - 各行のフィールドと分類規則（安全ゲート・verdict）の正本は [references/classification.md](references/classification.md)
 - `verdict: "keep"` の行はそのまま保持。`verdict: "reap"` の行が削除候補
 - `lsof` が無い環境では `--no-lsof` を付ける（`live_pids` を unknown 扱いにし保守的に keep）。`${CLAUDE_EFFORT}` が `low` / `medium` のときは省略してよい（対象が少数なら lsof は軽いので既定では回す）
-- ユーザーが横断を求めたら `--all [root]` を付ける（root 省略時の既定は上の「適用範囲」）。`${CLAUDE_EFFORT}` が `xhigh` / `max` なら `--depth 6` で走査を広げる（分類ロジックは effort で変えない）。リポごとに `gh pr list` を 1 回叩くので、リポ数 × 1〜2 秒かかる
+- ユーザーが横断を求めたら `--all [root]` を付ける（root 省略時の既定は上の「適用範囲」。userConfig の値の渡し方は下の「走査する場所の設定」）。`${CLAUDE_EFFORT}` が `xhigh` / `max` なら `--depth 6` で走査を広げる（分類ロジックは effort で変えない）。リポごとに `gh pr list` を 1 回叩くので、リポ数 × 1〜2 秒かかる
 - detached な worktree（review 残骸）は HEAD の sha から PR を引く（`gh api commits/<sha>/pulls`）。gh が無い / 引けないときは従来どおり keep に倒れる
+
+#### 走査する場所の設定（`--all` で root を省いた回だけ）
+
+userConfig の `worktree_gc_root` の値: `${user_config.worktree_gc_root}`
+
+- 値がある → `DEV_WORKFLOW_WORKTREE_GC_ROOT='<値>'` を前に付けて `scan.sh` を呼ぶ。userConfig の値は Bash の環境に無いので、付けないと使われない。値はシングルクォートで囲み、値の中の `'` は `'\''` に置き換える。Step 1.5 と Step 4 で `scan.sh` を呼び直すときも同じ値を付ける
+- 空（未設定）か、`${user_config` で始まるまま（置き換わらなかった） → 何も付けずに呼ぶ。環境変数に `''` を渡すと、利用者が自分で設定した環境変数を消してしまう
+
+```bash
+DEV_WORKFLOW_WORKTREE_GC_ROOT='<値>' bash "${CLAUDE_PLUGIN_ROOT}/scripts/worktree-gc/scan.sh" --all
+```
 
 ### Step 1.5: Issue 状態の取り込み（Linear MCP が使えるときのみ）
 
@@ -77,7 +88,7 @@ jq -n --arg id "TEAM-1" --arg state "Done" --arg type "completed" \
 # 複数件は `jq -s 'add'` でまとめる
 ```
 
-4. `scan.sh --issue-status /tmp/wtgc-issues.json` で再 scan する（`--all` 等の他オプションは 1 回目と同じにする）。閉じている Issue の行は `no-pr-*` が外れて `issue-closed:<ID>:<状態>` が付き、open の行は keep のまま `issue-open:<ID>:<状態>` が付く
+4. `scan.sh --issue-status /tmp/wtgc-issues.json` で再 scan する（`--all` 等の他オプションと、前に付けた環境変数は 1 回目と同じにする）。閉じている Issue の行は `no-pr-*` が外れて `issue-closed:<ID>:<状態>` が付き、open の行は keep のまま `issue-open:<ID>:<状態>` が付く
 
 ### Step 2: 分類表の提示
 
@@ -103,7 +114,7 @@ scan の出力を読み、**削除候補（reap）と保持（keep）を理由�
 承認された reap 行だけを `reap.sh` に stdin で渡す。**scan が出した行をそのまま渡す**（行を選ぶことはあっても書き換えない）。
 
 ```bash
-# 承認された行だけを reap に渡す（例: scan 出力を保存し、承認で絞ってから流す）
+# 承認された行だけを reap に渡す（例: scan 出力を保存し、承認で絞ってから流す。引数と環境変数は Step 1 と同じにする）
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/worktree-gc/scan.sh" > /tmp/wtgc-scan.jsonl
 # reap は verdict=reap 以外の行を exit 2 で拒否するので、承認で絞った reap 行だけを渡す
 jq -c 'select(.verdict=="reap")' /tmp/wtgc-scan.jsonl \

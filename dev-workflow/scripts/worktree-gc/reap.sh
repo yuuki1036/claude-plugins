@@ -146,7 +146,8 @@ done <<< "$SORTED"
 
 # prune は repo ごとに 1 回（remove 後の残骸回収）
 if [ "$DRY" != "1" ]; then
-  printf '%s' "$PRUNE_REPOS" | tr '|' '\n' | sort -u | while IFS= read -r repo; do
+  # LC_ALL=C を外さない: en_US.UTF-8 などの照合では、別々の日本語名が 1 つにまとめられる
+  printf '%s' "$PRUNE_REPOS" | tr '|' '\n' | LC_ALL=C sort -u | while IFS= read -r repo; do
     git ${repo:+-C "$repo"} worktree prune 2>/dev/null || true
   done
 fi
