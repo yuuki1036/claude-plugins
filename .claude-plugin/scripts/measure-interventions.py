@@ -73,7 +73,8 @@ continue・routine が多い所は、人が止まった工程を押し進めて�
   （1 つの attachment に複数のプラグインの注入が並ぶ）。帰属は (a) 本文の先頭の `[<plugin>]`・`## <plugin>:`・
   見出しの括弧書きの名前・名前で始まる文（`<plugin> の…`）がマーケットプレイスのプラグインに一致すれば、その名前
   (b) attachment.command を repo の `<plugin>/hooks/hooks.json` の command と args をつないだ文字列で引く
-  （git の履歴で消えたプラグインを含め、複数のプラグインが同じ command を持てば引かない。浅い clone では履歴を
+  （git の履歴で消えたプラグインを含め、複数のプラグインが同じ command を持てば引かない。今のツリーにも、消えたプラグインの
+  最後の版にも無い command は、過去の版で引く。浅い clone では履歴を
   読めず今のツリーだけで引くので、stderr に WARN を出す）
   (c) どちらでもなければ (unattributed)。帰属不明は推測で割り振らず、件数を出す
 - hook_failures — hook の失敗を種類 × plugin × hookEvent で数える（#798）。失敗しても作業は止まらず、ほかのどこにも
@@ -81,7 +82,11 @@ continue・routine が多い所は、人が止まった工程を押し進めて�
   hook_non_blocking_error は not_found（stderr に `run /plugin to reinstall`。プラグインの置き場所が無く起動できない）→
   python_error（stderr に `Traceback`）→ other（どちらでもない）の順 /
   hook_cancelled は timedOut が true なら cancelled_timeout、false なら cancelled（多くは人の中断で、interrupt:turn にも
-  数えられている）、欄が無ければ cancelled_unknown /
+  数えられている）、欄が無ければ cancelled_unknown。guardrail-protect の入口が検査を自分で打ち切った回
+  （stderr に `秒で終わらないので打ち切った` の行）も、型によらず cancelled_timeout。入口は 1 回で 1 件なので、検査を 1 本ずつ
+  登録していた頃（1 回の Bash で最大 8 件）の件数とは比べられない（前後で
+  比べるなら、時間切れが 1 件以上あった Bash の回数を使う）。操作を止めた回は hook の記録が残らず、ここでは数えない
+  （理由は tool_result に残り、hook-block に入る）/
   hook_success は、stderr に予期しない失敗の行（safe-hook.sh の `[<plugin>:<hook>:Unexpected]` か、hook が自分で出す
   `[<plugin>:<hook>] Unexpected:`）があれば unexpected
   （ERR trap で途中で落ちた回と、検出器の失敗などを hook が自分で報告した回の両方。行の本文では分けない）。
@@ -219,6 +224,9 @@ OWN_PLUGIN_PATH = re.compile(r"/(?:yuuki1036-)?claude-plugins/")
 # 名前は `<plugin>:<hook>`。1 語だけのものは、プラグインでない hook（auto-quality-check）か、プラグイン名
 # （guardrail-protect の public-leak-guard.sh が自分で出す行）
 HOOK_UNEXPECTED = re.compile(r"^\[([A-Za-z0-9_.-]+)(:[A-Za-z0-9_.-]+)?(?::Unexpected\]|\] Unexpected:)", re.M)
+# guardrail-protect の入口（bash-guards.sh）が、期限までに終わらない検査を打ち切ったときに出す行（#884）
+GUARDS_PLUGIN = "guardrail-protect"
+GUARD_CUT_OFF = re.compile(r"^\[guardrail-protect\] [a-z-]+: \d+ 秒で終わらないので打ち切った", re.M)
 # safe-hook.sh の、名前を付けていない hook の名前
 UNNAMED_HOOK = "unknown"
 PROJECT_COMMAND = re.compile(r"\$\{?CLAUDE_PROJECT_DIR\b")
@@ -454,6 +462,33 @@ def removed_hooks_files(root: Path) -> list[tuple[str, str]]:
     return out
 
 
+def past_hooks_files(root: Path) -> list[tuple[str, str]]:
+    """git の履歴にある `<plugin>/hooks/hooks.json` の全部の版の (plugin, 中身)。git で読めなければ空."""
+    try:
+        log = subprocess.run(
+            ["git", "-C", str(root), "log", "--diff-filter=AM", "--format=%x00%H", "--name-only", "--",
+             ":(glob)*/hooks/hooks.json"], capture_output=True, text=True, timeout=30)
+        refs = [(name.split("/")[0], f"{sha}:{name}")
+                for sha, _, names in (c.partition("\n") for c in log.stdout.split("\0")[1:])
+                for name in filter(None, (n.strip() for n in names.splitlines()))]
+        if log.returncode != 0 or not refs:
+            return []
+        cat = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], capture_output=True, timeout=30,
+                             input="".join(f"{ref}\n" for _, ref in refs).encode())
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out, rest = [], cat.stdout
+    for plugin, _ in refs:
+        head, _, rest = rest.partition(b"\n")
+        fields = head.split()
+        if len(fields) != 3 or fields[1] != b"blob":
+            continue
+        size = int(fields[2])
+        out.append((plugin, rest[:size].decode("utf-8", "replace")))
+        rest = rest[size + 1:]
+    return out
+
+
 def shallow_warning(root: Path) -> str | None:
     """浅い clone なら WARN の文を返す."""
     try:
@@ -463,11 +498,12 @@ def shallow_warning(root: Path) -> str | None:
         return None
     if res.stdout.strip() != "true":
         return None
-    return ("WARN: 浅い clone のため、消えたプラグインの hooks.json を git の履歴から読めません。"
+    return ("WARN: 浅い clone のため、消えたプラグインと、今あるプラグインの過去の版の hooks.json を git の履歴から読めません。"
             "hook の注入と失敗の持ち主は今のツリーだけで決まります（`git fetch --unshallow` の後に数え直す）")
 
 
-def load_hook_commands(root: Path | None = None, removed: list[tuple[str, str]] | None = None) -> dict[str, str]:
+def load_hook_commands(root: Path | None = None, removed: list[tuple[str, str]] | None = None,
+                       past: list[tuple[str, str]] | None = None) -> dict[str, str]:
     """hooks.json の command（+ args）→ プラグイン名。複数のプラグインが同じ command を持つものは除く.
 
     hooks.json は exec 形式（command が "bash"、スクリプトは args）なので、つないでから引く。
@@ -475,6 +511,8 @@ def load_hook_commands(root: Path | None = None, removed: list[tuple[str, str]] 
     git の履歴で消えたプラグインの hooks.json も持ち主に数える（indie-workflow / linear-workflow は issue-workflow と
     同じ inject-rules.sh などの command を持っていた。今のツリーだけで引くと、その出力が issue-workflow に入る。
     そのため issue-workflow の注入は、本文の名前でしか帰属しない）。
+    今のツリーにも、消えたプラグインの最後の版にも無い command は、過去の版から引く（guardrail-protect の
+    Bash の hook は 8 本から 1 本になった / #884。引かないと、変わる前の記録の持ち主が分からず前後を比べられない）。
     """
     root = root or REPO_ROOT
     owners: dict[str, set[str]] = collections.defaultdict(set)
@@ -492,6 +530,16 @@ def load_hook_commands(root: Path | None = None, removed: list[tuple[str, str]] 
             continue
         for cmd in hook_commands_of(data):
             owners[cmd].add(plugin)
+    former: dict[str, set[str]] = collections.defaultdict(set)
+    for plugin, body in past_hooks_files(root) if past is None else past:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            continue
+        for cmd in hook_commands_of(data):
+            if cmd not in owners:
+                former[cmd].add(plugin)
+    owners.update(former)
     return {cmd: next(iter(ps)) for cmd, ps in owners.items() if len(ps) == 1}
 
 
@@ -554,6 +602,10 @@ def not_found_plugin(stderr: str) -> str | None:
 
 def hook_failure(att: dict, commands: dict[str, str], market: frozenset[str]) -> tuple[str, str] | None:
     """hook の記録 1 行の失敗の（種類（HOOK_FAILURES のキー）, 持ち主）。失敗でなければ None."""
+    if att.get("type") in ("hook_success", "hook_non_blocking_error"):
+        owner = command_owner(att, commands)
+        if owner in (GUARDS_PLUGIN, UNATTRIBUTED) and GUARD_CUT_OFF.search(attachment_text(att.get("stderr"))):
+            return "cancelled_timeout", GUARDS_PLUGIN
     if att.get("type") == "hook_success":
         plugin = unexpected_plugin(att, commands, market)
         return ("unexpected", plugin) if plugin else None

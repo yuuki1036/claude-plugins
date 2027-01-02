@@ -14,6 +14,7 @@
 # fail-open: jq / python3 が無ければ Unexpected を通知して通す（守るのは集計の正しさで、安全性ではない）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/bash-guard-filters.sh"
 safe_hook_init "guardrail-protect:transcript-count-guard"
 
 command -v jq      >/dev/null 2>&1 || safe_hook_error Unexpected "jq not installed; transcript-count-guard skipped"
@@ -29,15 +30,8 @@ if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
 fi
 [ -z "$cmd" ] && safe_hook_error Validation "no command in tool_input"
 
-# 安価な事前フィルタ: 全 Bash 呼び出しに効くので、当たりえないコマンドでは python を起動しない
-case "$cmd" in
-  *.claude/projects*) ;;
-  *) exit 0 ;;
-esac
-case "$cmd" in
-  *grep*|*rg*) ;;
-  *) exit 0 ;;
-esac
+# 安価な事前フィルタ: 当たりえないコマンドでは python を起動しない
+prefilter_matched || transcript_count_relevant "$cmd" || exit 0
 
 detection=$(printf '%s' "$cmd" | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-transcript-count.py") && rc=0 || rc=$?
 if [ "$rc" -ne 0 ]; then

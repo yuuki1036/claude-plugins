@@ -18,6 +18,7 @@
 # 通知する（ガードが黙って無効化されるのを防ぐ / `pre-commit-guard.sh` と同じ方針）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/bash-guard-filters.sh"
 safe_hook_init "guardrail-protect:gh-ref-guard"
 
 command -v jq      >/dev/null 2>&1 || safe_hook_error Unexpected "jq not installed; guard cannot inspect command"
@@ -37,10 +38,7 @@ fi
 [ -z "$cmd" ] && safe_hook_error Validation "no command in tool_input"
 
 # 安価な事前フィルタ: `gh` の文字列を含まなければ即 exit 0（トークン判定より先に安く弾く）
-case "$cmd" in
-  *gh*) ;;
-  *) exit 0 ;;
-esac
+prefilter_matched || gh_ref_relevant "$cmd" || exit 0
 
 # **トークン境界で判定する。** 部分文字列 glob（`*gh*issue*create*`）は
 # `hi(gh)light ... issue ... create` のような **gh を呼んでいないコマンドを block** する

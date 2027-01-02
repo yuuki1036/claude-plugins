@@ -20,13 +20,11 @@
 # 安全性ではない（止められなくても、壊れたコマンドが失敗するだけ）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/bash-guard-filters.sh"
 safe_hook_init "guardrail-protect:zsh-trap-guard"
 
 shell_path="${CLAUDE_CODE_SHELL:-${SHELL:-}}"
-case "${shell_path##*/}" in
-  zsh|zsh-*) ;;
-  *) exit 0 ;;
-esac
+bash_tool_shell_is_zsh || exit 0
 
 command -v jq      >/dev/null 2>&1 || safe_hook_error Unexpected "jq not installed; zsh-trap-guard skipped"
 command -v python3 >/dev/null 2>&1 || safe_hook_error Unexpected "python3 not installed; zsh-trap-guard skipped"
@@ -43,16 +41,8 @@ if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
 fi
 [ -z "$cmd" ] && safe_hook_error Validation "no command in tool_input"
 
-# 安価な事前フィルタ: どの規則にも当たりえないコマンドは python を起動しない。
-# 規則を足したら、ここにも当たる形を足すこと（漏れると検出器に届かない）
-prefilter='\$[A-Za-z_0-9]+:|(^|[^A-Za-z0-9_])(path|status)([^A-Za-z0-9_]|$)|(^|[[:space:]])=[^[:space:]]|-[^[:space:]]*[][*?]|(^|[^A-Za-z0-9_])-i?(name|path|wholename|regex|lname)[[:space:]]|echo|PIPESTATUS'
-# パイプと `$?` は別の行にあることが多いので、行ごとに見る grep でなくコマンド全体で見る。
-# `*'|'*'$?'*` とまとめると、`|` の多い長いコマンドで所要時間が長さの 2 乗で伸びる
-reads_exit_status=0
-case "$cmd" in *'$?'*|*'${?'*|*'$status'*|*'${status'*) case "$cmd" in *'|'*) reads_exit_status=1 ;; esac ;; esac
-if [ "$reads_exit_status" -eq 0 ]; then
-  grep -Eq -- "$prefilter" <<< "$cmd" || exit 0
-fi
+# 安価な事前フィルタ: どの規則にも当たりえないコマンドは python を起動しない
+prefilter_matched || zsh_trap_relevant "$cmd" || exit 0
 
 detection=$(printf '%s' "$cmd" | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-zsh-traps.py" "$transcript")
 [ -n "$detection" ] || exit 0

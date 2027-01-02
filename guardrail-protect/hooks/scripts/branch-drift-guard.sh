@@ -11,6 +11,7 @@
 # 止めたときは記録を今のブランチに更新する — 意図を確かめたうえでの再実行は通す。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/bash-guard-filters.sh"
 safe_hook_init "guardrail-protect:branch-drift-guard"
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/session-branch.sh"
 
@@ -24,10 +25,7 @@ if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
 fi
 [ -n "$cmd" ] || safe_hook_error Validation "no command in tool_input"
 
-# git の書き込み（ブランチの履歴・remote を動かすもの）。`git -C <dir>` は別の作業ツリーを
-# 指しうるので対象にしない（照合元はこの作業ツリーの記録だけ）
-WRITE_RE='(^|[;&|({[:space:]])git([[:space:]]+-c[[:space:]]+[^[:space:]]+)*[[:space:]]+(commit|merge|push|pull|rebase|reset|cherry-pick|revert|am)([[:space:]]|$)'
-printf '%s\n' "$cmd" | grep -qE -e "$WRITE_RE" || exit 0
+prefilter_matched || branch_drift_relevant "$cmd" || exit 0
 
 sid=$(jq -r '.session_id // empty' <<< "$input" 2>/dev/null || true)
 dir=$(jq -r '.cwd // empty' <<< "$input" 2>/dev/null || true)
