@@ -3,7 +3,8 @@
 `gh pr create` を実行する直前に、生成した body から gitignored パスを検出して fail-fast する。一度 PR が public になると内部パス参照は外部から見えてしまうため、文書ルール（厳守ルール参照）だけでなく機械チェックで橋渡しする。
 
 ```bash
-# $pr_body に生成済みの PR 本文、$ATTACH に Step 4.5 / 4.6 の添付パスが入っている前提
+# $pr_body に生成済みの PR 本文、$ATTACH に Step 4.5 / 4.6 の添付パスが入っている前提。
+# Step 4.3 の「本文をファイルで扱う回」は pr_body=$(cat <控えた body.md のパス>) で入れる
 # 0) --attach で URL に書き換わる参照 `](<ATTACH のパス>)` だけを検査対象から外す。
 #    ATTACH に入れ忘れた参照はローカルパスのまま公開されるので、ここで外さず (1)(2) に掛ける
 check_body=$pr_body
