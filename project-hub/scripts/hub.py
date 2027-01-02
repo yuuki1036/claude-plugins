@@ -2927,8 +2927,8 @@ def pj_scopes(pdir: Path, config: dict, kind: str) -> dict[str, str]:
     """repo hub と同じ repo・同じ種類の tracker を持つ active な通常の PJ の範囲（milestone / project の名前）→ PJ 名.
 
     github は tracker の repo が repo hub と同じ PJ だけを見る。
-    linear は report の振り分け（issue_in_scope）と同じく team を見ない。report が PJ に行く Issue を repo hub の表に残さないため。
-    PJ の hub は team でも絞って取るので、PJ と違う team の Issue はどちらの表にも出ない（excluded の件数に入るのは、repo hub が取得した分だけ）
+    linear は team を見ない。report の振り分け（issue_in_scope）で PJ に行く Issue を repo hub の表に残さないため。
+    PJ の hub は team でも絞って取るので、PJ と違う team の Issue はどちらの表にも出ない
     """
     mine = set(repo_commons(config))
     field = PJ_SCOPES[kind]["field"]
@@ -2960,13 +2960,12 @@ def drop_pj_issues(pdir: Path, config: dict, rows: list) -> tuple[list, dict]:
     field = scope["field"]
     kept, excluded, missing = [], {}, 0
     for row in rows:
-        name = row.get(field) if isinstance(row, dict) else None
-        if isinstance(name, dict):
-            name = name.get(scope["name"])
-            unreadable = not isinstance(name, str)
-        else:
-            unreadable = not isinstance(row, dict) or field not in row or not isinstance(name, (str, type(None)))
-        if unreadable:
+        has_field = isinstance(row, dict) and field in row
+        value = row[field] if has_field else None
+        name = value.get(scope["name"]) if isinstance(value, dict) else value
+        unreadable = value is not None and not isinstance(name, str)
+        # 名前を読めない行を数えるのは linear だけ（github の出力は変えない / GitHub issue #385）
+        if not has_field or (unreadable and kind == "linear"):
             missing += 1
             kept.append(row)
         elif isinstance(name, str) and name in owners:
