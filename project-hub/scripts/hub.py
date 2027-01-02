@@ -20,6 +20,7 @@ root: ${PROJECT_HUB_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/project-hub}
   ingest / reports / presence / snapshot / issue / render / worktrees   hub status・brief の材料
   cross                                                    同じ repo を触る別の PJ の sub・重なり・決定（--mark 以外は読むだけ）
   decisions / waiting / todo / close-sub                   決定（sub の report と hub の会話）・待っている PR・hub の残作業・sub を閉じる
+  standing                                                 lead が前もって確認なしでよいと決めた連絡（宛先と用件）
   unregister                                               二重登録のうち、この PJ の登録を外す
   resolve                                                  hub → 作業側の宛先の照合（送る直前に毎回）
   hub-name                                                 今の hub の名前（作業側が hub からの連絡を見分ける）
@@ -63,7 +64,7 @@ import time
 from pathlib import Path
 
 JOURNAL_KINDS = ("relay", "brief", "start", "report", "fact", "takeover", "close", "mode", "tracker", "close_sub",
-                 "tracker_write", "sidebar_group", "sidebar", "cross", "reopen", "issue_dir", "decision")
+                 "tracker_write", "sidebar_group", "sidebar", "cross", "reopen", "issue_dir", "decision", "standing")
 # state.md の直近の journal と注入の kind 別の数から外す kind（status のたびに 1 行入り、経緯の行を押し出す）
 JOURNAL_QUIET_KINDS = ("cross",)
 # 印の無い別の PJ（初めて cross で見る PJ）の決定は、この日数より新しく journal に入ったものだけ出す
@@ -78,6 +79,12 @@ SEND_BASES = ("lead", "source", "routine", "brief")
 KIND_BASES = {"relay": ("lead", "source", "routine"), "brief": ("brief",), "start": ("brief",)}
 # 同じ sub へ、lead の言葉の伝達を挟まずに続けて送ってよい hub の判断の連絡（答え・段取り）の数（往復が止まらなくなるのを防ぐ）
 AUTO_STREAK_MAX = 3
+# lead が前もって確認なしでよいと決めた宛先（standing）は上の数で止めない代わりに、短い間に続いたら往復とみなして止める
+# （答えか CI の失敗の知らせを --standing で送った宛先では、上の数でも止める）。
+# プラグインの更新を頼む会話（1 つ）への連絡は、2026-12-11 からの 42 件で 1 時間に多くて 2 件だった（1 台の journal）
+STANDING_BURST_MAX = 5
+STANDING_BURST_WINDOW = dt.timedelta(hours=1)
+STANDING_TOPIC_MAX = 200
 # report の形の版。hub と sub で入っている project-hub の版がずれうる（marketplace 版と inline 版）。
 # 2 で questions を、3 で decisions・waiting_prs を足した。1・2 は足した欄が無いだけなので受ける
 REPORT_SCHEMA = 3
@@ -107,8 +114,10 @@ RESOLVE_TTL = 1800
 RESOLVE_ID_RE = re.compile(r"[0-9a-f]{8}")
 # record は SendMessage の後に走るので、引き継げない回も送り直させない
 RESOLVE_RECORD_RETRY = ("送った連絡は送り直さない。この送信をまだ記録していなければ、--from-resolve と --resolve-id を外して記録する。"
-                        "to は送った宛先を出した resolve の出力の name・ref から作る（rule が host_session なら host も入れる）。"
-                        "その resolve を --session で引いたときだけ、その値を session に入れる")
+                        "to は送った宛先を出した resolve の出力の name・ref から作る"
+                        "（rule が host_session か standing なら host も入れる）。"
+                        "rule が standing の段取りの連絡なら、出力の standing の id を JSON の standing に入れる。"
+                        "session に入れるのは、その resolve を --session で引いたときの値か、rule が standing の出力の session だけ")
 # どれも fullmatch で使う（re.match + `$` は末尾の改行 1 つを通す）
 PROJECT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
@@ -136,6 +145,7 @@ CI_STARTED_RE = re.compile(r"(?!0001)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 CI_NOT_RUN = ("CANCELLED", "SKIPPED", "STALE")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 TODO_ID_RE = re.compile(r"T(\d+)")
+STANDING_ID_RE = re.compile(r"S(\d+)")
 # issue-workflow の local backend の Issue ファイル名（`{DATA_DIR}/<slug>/issues/ABC-12.md`）
 LOCAL_ISSUE_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 # issue-workflow の status 5 値（issue-workflow/skills/maintain/SKILL.md）のうち閉じたもの。
@@ -306,6 +316,19 @@ def desktop_dirs() -> list[Path]:
     return dirs
 
 
+def desktop_record(host: str) -> dict | None:
+    """Desktop の、会話 host の記録。無い・読めなければ None."""
+    for base in desktop_dirs():
+        for path in sorted((base / "claude-code-sessions").glob(f"*/*/{host}.json")):
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(rec, dict) and rec.get("sessionId") == host:
+                return rec
+    return None
+
+
 def desktop_cli_session(host: str) -> str | None:
     """Desktop の記録で、会話 host に今つないでいる CLI の session_id。記録が無い・読めなければ None.
 
@@ -314,16 +337,8 @@ def desktop_cli_session(host: str) -> str | None:
     `cliSessionId` も session_id も替わらず、替わったのは rewind の回だけだった）。形が変わった・替わらないなら
     None か前の値になり、開き直しの自動の引き継ぎが効かなくなるだけで、別のセッションには引き継がない
     """
-    for base in desktop_dirs():
-        for path in sorted((base / "claude-code-sessions").glob(f"*/*/{host}.json")):
-            try:
-                rec = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(rec, dict) and rec.get("sessionId") == host:
-                cli = rec.get("cliSessionId")
-                return cli if isinstance(cli, str) and SESSION_ID_RE.fullmatch(cli) else None
-    return None
+    cli = (desktop_record(host) or {}).get("cliSessionId")
+    return cli if isinstance(cli, str) and SESSION_ID_RE.fullmatch(cli) else None
 
 
 def verified_host(sid: str) -> str | None:
@@ -1371,8 +1386,11 @@ def cmd_set_mode(args) -> int:
     journal_append(pdir, "mode", args.mode, {"from": previous})
     # state.md の冒頭の通知の扱いは方式で変わり、注入はそれをそのまま出すので、ここで作り直す
     write_state(pdir)
+    # auto でない間は state.md に出ないので、auto に戻すとまた効くことを lead に見せる
+    standing = [{k: a[k] for k in ("id", "name", "topic")}
+                for a in active_standing(read_jsonl(pdir / "journal.jsonl"))] if args.mode == "auto" else []
     emit({"project": args.project, "approval_mode": args.mode, "previous": previous,
-          "mode_notice": mode_notice(args.mode)})
+          "mode_notice": mode_notice(args.mode), **({"standing": standing} if standing else {})})
     return 0
 
 
@@ -1779,7 +1797,8 @@ def cmd_facts(args) -> int:
 def cmd_record(args) -> int:
     """brief / relay / start の送った全文・宛先・送信の結果を journal に残す.
 
-    stdin の JSON: {subject, text, to?, error?, session?, sources?, started?, waiting_pr?, ci_failure?}。
+    stdin の JSON: {subject, text, to?, error?, session?, sources?, started?, waiting_pr?, ci_failure?,
+    standing?}。
     `--basis` は承認なしに送った連絡の根拠（ADR-20261025152955）。`--basis source` は sources が無ければ書かない。
     `--text-file` は text を JSON に入れずにファイルで渡す（長い brief を JSON の文字列に書き直さない）。
     `--from-resolve --resolve-id <id>` は、id の合う直前の resolve が決めた宛先（to・session）を引き継ぎ、使った後に消す
@@ -1830,10 +1849,16 @@ def cmd_record(args) -> int:
             age = float("inf")
         if age > RESOLVE_TTL:  # mutation-ok(1): ts は秒単位で age は小数を持つので、ちょうど TTL に一致する回は作れない
             raise HubError(2, f"引き継ぐ resolve の結果が古い（{RESOLVE_TTL // 60} 分を超えた）。" + RESOLVE_RECORD_RETRY)
+        if body.get("standing") not in (None, last.get("standing")):
+            raise HubError(2, "JSON の standing が、引き継ぐ resolve の結果と違う（確認なしの連絡は --standing で引いて送る）。"
+                              + RESOLVE_RECORD_RETRY)
         body["to"], body["session"] = last.get("to"), last.get("session")
+        # brief は往復の上限に数えないので、--standing で引いた宛先でも standing を持たせない
+        body["standing"] = last.get("standing") if args.kind == "relay" else None
     subject, text, to, error = body.get("subject"), body.get("text"), body.get("to"), body.get("error")
     session, sources, started = body.get("session"), body.get("sources"), body.get("started")
     waiting_pr, ci_failure = body.get("waiting_pr"), body.get("ci_failure")
+    standing = body.get("standing")
     if not isinstance(subject, str) or not subject.strip():
         raise HubError(2, "subject（Issue ID か宛先）が無い")
     if not isinstance(text, str) or not text.strip():
@@ -1859,6 +1884,17 @@ def cmd_record(args) -> int:
                                        and valid_ci_failure(ci_failure)):
         raise HubError(2, "ci_failure は relay の、waiting --checks の出力の ci.record の値。session（宛先の登録）も要り、"
                           "waiting_pr とは一緒に渡さない")
+    if standing is not None:
+        known = next((a for a in load_standing(read_jsonl(pdir / "journal.jsonl")) if a["id"] == standing), None)
+        # 上限に数えない送信になるので、記録した宛先と違う送信には付けさせない
+        if args.kind != "relay" or known is None or known["host"] != (to or {}).get("host"):
+            raise HubError(2, "standing は、宛先（to.host）が合う hub.py standing の id。relay にだけ付ける")
+    # standing が許すのは段取りの連絡だけで、CI の失敗の知らせは上限に数え続ける（ADR-20261226080029 の決定 5）。
+    # 送った後なので断らずに、standing を外してふだんの連絡として残す
+    standing_dropped = standing is not None and (args.basis != "routine" or ci_failure is not None)
+    dropped_id = standing if standing_dropped else None
+    if standing_dropped:
+        standing = None
     if args.kind == "tracker":
         if tracker_kind(config) == "local":
             raise HubError(3, "tracker local の PJ では hub はトラッカーに書かない（ADR-20261027014506 の決定 5）")
@@ -1878,8 +1914,10 @@ def cmd_record(args) -> int:
     if approval_mode(config)[0] == "auto" and args.result == "accepted" and args.kind != "tracker":
         if args.basis is None:
             raise HubError(2, "承認なしに送る PJ では、送った連絡の record に --basis が要る")
-        if args.basis in ("source", "routine") and not session and not (to and to.get("ref")):
-            raise HubError(2, "basis source / routine には session（宛先の登録）か to.ref が要る（往復の上限を数える）")
+        # standing を外した送信は、ref も登録も無くても残す（宛先の会話の ID があるので、standing の歯止めには数える）
+        if args.basis in ("source", "routine") and not session and not standing and not standing_dropped \
+                and not (to and to.get("ref")):
+            raise HubError(2, "basis source / routine には session（宛先の登録）・to.ref・standing のどれかが要る（往復の上限を数える）")
     if started is not None and not (args.kind == "start" and isinstance(started, dict)
                                     and not set(started) - {"id", "name", "effort"}
                                     and all(isinstance(started.get(k), str) and started[k].strip()
@@ -1889,13 +1927,18 @@ def cmd_record(args) -> int:
                           "渡した effort。渡さなかったら effort を省く）か null")
     row = {"text": text, "to": to, "result": args.result, "error": error}
     for key, value in (("basis", args.basis), ("session", session), ("sources", sources),
-                       ("started", started), ("waiting_pr", waiting_pr), ("ci_failure", ci_failure)):
+                       ("started", started), ("waiting_pr", waiting_pr), ("ci_failure", ci_failure),
+                       ("standing", standing), ("standing_dropped", dropped_id)):
         if value is not None:
             row[key] = value
     journal_append(pdir, args.kind, subject, row)
     if args.from_resolve:
         resolve_path.unlink(missing_ok=True)  # mutation-ok: 直前の read_obj で読めたファイル。消えているのは別プロセスとの競合のときだけ
-    emit({"kind": args.kind, "subject": subject, "result": args.result, "basis": args.basis})
+    out = {"kind": args.kind, "subject": subject, "result": args.result, "basis": args.basis}
+    if standing_dropped:
+        out["warning"] = ("確認なしでよいと決めた連絡（standing）は、CI の失敗の知らせを除く段取り（basis routine）だけ。"
+                          f"この送信は standing を付けずに、basis {args.basis} のふだんの連絡として記録した")
+    emit(out)
     return 0
 
 
@@ -1906,24 +1949,143 @@ def is_auto(row: dict) -> bool:
             and body.get("result") == "accepted")
 
 
-def auto_streak(rows: list[dict], session: str | None, ref: str | None) -> int:
-    """同じ sub へ、basis lead の relay を挟まずに続けて送った basis source / routine の relay の数.
+def sent_relays(rows: list[dict]) -> list[tuple[dict, dict, dict]]:
+    """届いた relay の (行, body, 宛先)."""
+    return [(row, body, body["to"] if isinstance(body.get("to"), dict) else {}) for row in rows
+            if row.get("kind") == "relay" and isinstance(body := row.get("body"), dict)
+            and body.get("result") == "accepted"]
 
-    宛先は登録の session か、記録した to.ref のどちらかが合えば同じ sub とみなす
+
+def auto_streak(rows: list[dict], session: str | None, ref: str | None, host: str | None = None) -> tuple[int, bool]:
+    """同じ sub へ、basis lead の relay を挟まずに続けて送った basis source / routine の relay の数と、その中に
+    --standing で送った答えか CI の失敗の知らせ（record が standing を外した行）があるか.
+
+    宛先は登録の session・記録した to.ref・会話の ID のどれかが合えば同じ sub とみなす（会話の ID は、session か ref の
+    合う行に残るものも使う）。standing の連絡は数えない
     """
-    count = 0
-    for row in rows:
-        body = row.get("body") if isinstance(row.get("body"), dict) else {}
-        if row.get("kind") != "relay" or body.get("result") != "accepted":
-            continue
-        to = body.get("to") if isinstance(body.get("to"), dict) else {}
-        if not ((session and body.get("session") == session) or (ref and to.get("ref") == ref)):
+    def direct(body: dict, to: dict) -> bool:
+        return bool((session and body.get("session") == session) or (ref and to.get("ref") == ref))
+
+    relays = sent_relays(rows)
+    hosts = {to["host"] for _, body, to in relays if to.get("host") and direct(body, to)} | ({host} if host else set())
+    count, misused = 0, False
+    for _, body, to in relays:
+        if not (direct(body, to) or to.get("host") in hosts):
             continue
         if body.get("basis") == "lead":
-            count = 0
-        elif body.get("basis") in ("source", "routine"):
+            count, misused = 0, False
+        elif body.get("basis") in ("source", "routine") and not body.get("standing"):
             count += 1
+            misused = misused or bool(body.get("standing_dropped"))
+    return count, misused
+
+
+def load_standing(rows: list[dict]) -> list[dict]:
+    """lead が前もって確認なしでよいと決めた連絡（standing の add / revoke の行から。取り消したものも
+    含む。古い順）."""
+    found: dict[str, dict] = {}
+    for row in rows:
+        body = row.get("body")
+        if row.get("kind") != "standing" or not isinstance(body, dict):
+            continue
+        if body.get("op") == "add" and isinstance(body.get("id"), str) and isinstance(body.get("host"), str):
+            found[body["id"]] = {**{k: body.get(k) for k in ("id", "host", "name", "topic", "quote", "date")},
+                                 "revoked": None}
+        elif body.get("op") == "revoke" and body.get("id") in found:
+            found[body["id"]]["revoked"] = row.get("ts")
+    return list(found.values())
+
+
+def active_standing(rows: list[dict]) -> list[dict]:
+    return [a for a in load_standing(rows) if not a["revoked"]]
+
+
+def standing_burst(rows: list[dict], host: str, session: str | None, hits: list[dict]) -> int:
+    """直近の STANDING_BURST_WINDOW に、lead の言葉の伝達を挟まずに同じ宛先へ送った basis source / routine の数.
+
+    --ref で送った行は会話の ID を持たないので、この会話へ送った行に残る ref でも結び付ける。一覧の同じ名前の行
+    （hits）が 2 つ以上ある間は、どれが宛先か決まらないので、数えるのは候補の ref すべて、0 に戻すのは宛先と
+    確かめられた行だけにする
+    """
+    since = parse_ts(now()) - STANDING_BURST_WINDOW
+    relays = sent_relays(rows)
+    sure = {to["ref"] for _, _, to in relays if to.get("host") == host and to.get("ref")}
+    if len(hits) == 1:
+        sure.add(hits[0]["ref"])
+    maybe = sure | {a["ref"] for a in hits}
+    count = 0
+    for row, body, to in relays:
+        same = to.get("host") == host or bool(session and body.get("session") == session)
+        if body.get("basis") == "lead":
+            if same or to.get("ref") in sure:
+                count = 0
+        elif body.get("basis") in ("source", "routine") and (same or to.get("ref") in maybe):
+            ts = parse_ts(row.get("ts"))
+            count += ts is None or ts >= since
     return count
+
+
+def cmd_standing(args) -> int:
+    """lead が前もって確認なしでよいと決めた連絡（宛先と用件）の一覧・追加（--add）・取り消し（--revoke）.
+
+    宛先は会話の ID（local_…）で持つ。ref は開き直すたびに変わり、名前は別のセッションも名乗れる
+    """
+    pdir = project_dir(args.project)
+    if args.add or args.revoke is not None:
+        hub = require_hub(pdir, args.session_id)
+    rows = read_jsonl(pdir / "journal.jsonl")
+    if args.add:
+        if approval_mode(load_config(pdir))[0] != "auto":
+            raise HubError(3, "確認なしの宛先を記録できるのは、承認なしに送る PJ（approval.mode: auto）だけ")
+        own = verified_host(hub["session_id"])
+        if own is None:
+            raise HubError(3, "会話の ID へ送れるのは Desktop の hub だけなので、確認なしの宛先を記録できない")
+        body = load_json_input(args.body_file, "standing の本文")
+        if not isinstance(body, dict):
+            raise HubError(2, "standing の本文が JSON のオブジェクトではない")
+        host, topic, quote = body.get("host"), body.get("topic"), body.get("quote")
+        date = body.get("date", dt.date.today().isoformat())
+        if not (isinstance(host, str) and HOST_ID_RE.fullmatch(host)):
+            raise HubError(2, "host（宛先の会話の ID。local_…）が要る")
+        record = desktop_record(host)
+        if record is None or record.get("isArchived") is True or name_problem(record.get("title")):
+            raise HubError(2, f"{host} の会話が Desktop の記録に無い（archive 済み・題が無い・題が長すぎるか改行などを含むものも含む）")
+        if host == own:
+            raise HubError(2, "host がこの hub の会話")
+        topic = topic.strip() if isinstance(topic, str) else ""
+        if topic.splitlines() != [topic]:
+            raise HubError(2, "topic（どの用件か。1 行）が要る")
+        if len(topic) > STANDING_TOPIC_MAX:
+            raise HubError(2, f"topic が {STANDING_TOPIC_MAX} 字を超える（state.md に全文が出るので、短くする）")
+        quote = " / ".join(filter(None, map(str.strip, quote.splitlines()))) if isinstance(quote, str) else ""
+        if not quote:
+            raise HubError(2, "quote（lead がこの会話で言ったこと）が要る")
+        if problem := decision_date_problem(date):
+            raise HubError(2, f"date が{problem}")
+        same = next((a for a in active_standing(rows) if (a["host"], a["topic"]) == (host, topic)), None)
+        if same:
+            raise HubError(2, f"同じ宛先と用件の記録が {same['id']} にある")
+        numbers = [int(m.group(1)) for a in load_standing(rows) if (m := STANDING_ID_RE.fullmatch(a["id"]))]
+        row = {"op": "add", "id": f"S{max([0, *numbers]) + 1}", "host": host, "name": record["title"],
+               "topic": topic, "quote": quote, "date": date}
+    elif args.revoke is not None:
+        if not any(a["id"] == args.revoke for a in active_standing(rows)):
+            raise HubError(2, f"有効な記録に {args.revoke} が無い")
+        row = {"op": "revoke", "id": args.revoke}
+    else:
+        listed = []
+        for a in load_standing(rows):
+            if args.all or not a["revoked"]:
+                record = desktop_record(a["host"]) or {}
+                listed.append({**a, "current_name": record.get("title"), "archived": record.get("isArchived") is True})
+        emit(listed)
+        return 0
+    # state.md を作れない状態（config.json が壊れているなど）なら、書く前に止める
+    render_state(pdir)
+    journal_append(pdir, "standing", hub.get("session_id"), row)
+    write_state(pdir)
+    emit(row)
+    return 0
 
 
 def cmd_sent(args) -> int:
@@ -2149,13 +2311,23 @@ def cmd_decisions(args) -> int:
     return 0
 
 
-def notified_waits(rows: list[dict]) -> dict[tuple, str | None]:
-    """待っていた PR のマージを知らせ済みの (session, PR) → 最初に知らせた時刻（journal の ts）."""
+def same_conversation(regs: list[dict], sid: str | None) -> set[str | None]:
+    """sid と、同じ会話の登録の session_id（巻き戻した会話は、前と後の登録が残る）."""
+    host = next((registered_host(r) for r in regs if r["session_id"] == sid), None)
+    return {sid} | {r["session_id"] for r in regs if host and registered_host(r) == host}
+
+
+def notified_waits(rows: list[dict], regs: list[dict]) -> dict[tuple, str | None]:
+    """待っていた PR のマージを知らせ済みの (session, PR) → 最初に知らせた時刻（journal の ts）.
+
+    同じ会話の登録には、どれか 1 つへ知らせた時点で届いている
+    """
     done: dict[tuple, str | None] = {}
     for row in rows:
         body = row.get("body") if isinstance(row.get("body"), dict) else {}
         if row.get("kind") == "relay" and body.get("result") == "accepted" and body.get("waiting_pr"):
-            done.setdefault((body.get("session"), body["waiting_pr"]), row.get("ts"))
+            for sid in same_conversation(regs, body.get("session")):
+                done.setdefault((sid, body["waiting_pr"]), row.get("ts"))
     return done
 
 
@@ -2281,10 +2453,10 @@ def stopped_checks(rollup) -> dict[str, list[dict]]:
     return out
 
 
-def ci_status(rows: list[dict], sid: str, pr: str, view) -> dict:
+def ci_status(rows: list[dict], sids: set[str | None], pr: str, view) -> dict:
     """sub 自身の PR の止まったチェック（stopped_checks の 3 つ）と、まだ sub に知らせていない失敗（record。無ければ None）.
 
-    知らせ済みは、同じ sub・PR・commit で届けた失敗の名前・workflow・開始時刻の組で見る（時刻が無ければ URL）。URL で見ないのは、
+    sids は sub の登録の session_id（same_conversation）。知らせ済みは、同じ sub・PR・commit で届けた失敗の名前・workflow・開始時刻の組で見る（時刻が無ければ URL）。URL で見ないのは、
     1 つだけ回し直しても、ほかのジョブの URL まで変わるため。notified_at は、今も残る失敗を含む最後の
     連絡の時刻（GitHub issue #797）
     """
@@ -2308,7 +2480,7 @@ def ci_status(rows: list[dict], sid: str, pr: str, view) -> dict:
     for row in rows:
         body = row.get("body") if isinstance(row.get("body"), dict) else {}
         told = body.get("ci_failure")
-        if (row.get("kind") == "relay" and body.get("result") == "accepted" and body.get("session") == sid
+        if (row.get("kind") == "relay" and body.get("result") == "accepted" and body.get("session") in sids
                 and valid_ci_failure(told) and (told["pr"], told["head"]) == (pr, head)):
             keys = {key(f) for f in told["failed"]}
             sent |= keys
@@ -2325,7 +2497,8 @@ def cmd_waiting(args) -> int:
     `gh pr view --json number,state,headRefOid,statusCheckRollup` から判定した ci を足す."""
     pdir = project_dir(args.project)
     rows = read_jsonl(pdir / "journal.jsonl")
-    done = notified_waits(rows)
+    regs = load_registrations(pdir)[0]
+    done = notified_waits(rows, regs)
     out = [{"session_id": sid, "name": body.get("name"), "issue": body.get("issue"),
             "pr": pr, "own": own, "notified": (sid, pr) in done, "notified_at": done.get((sid, pr))}
            for sid, body, pr, own in waiting_prs(rows)]
@@ -2334,7 +2507,8 @@ def cmd_waiting(args) -> int:
         if not out:
             raise HubError(2, "--checks の session に、待っている自身の PR が無い"
                               "（waiting の own: true の行の session_id を渡す）")
-        out[0]["ci"] = ci_status(rows, args.checks, out[0]["pr"], load_json_input(None, "gh pr view の出力"))
+        out[0]["ci"] = ci_status(rows, same_conversation(regs, args.checks), out[0]["pr"],
+                                 load_json_input(None, "gh pr view の出力"))
     emit(out)
     return 0
 
@@ -2418,7 +2592,7 @@ def cmd_close_sub(args) -> int:
         raise HubError(3, f"この sub の最新の report は done ではない（{state}）。閉じるのは done を報告した sub だけ"
                           "（自分の PR のマージを知らせたのに done が来ない sub を lead が閉じると決めたなら --force）")
     if state != "done":
-        notified = notified_waits(rows)
+        notified = notified_waits(rows, load_registrations(pdir)[0])
         if not any(sid == args.session and own and (sid, pr) in notified for sid, _, pr, own in waiting_prs(rows)):
             raise HubError(3, f"この sub の最新の report は done ではない（{state}）。--force で閉じられるのは、"
                               "自分の PR のマージを知らせたのに done が来ない sub だけ")
@@ -3189,8 +3363,14 @@ def render_state(pdir: Path) -> tuple[str, int]:
     # hub が自分の言葉で書いたものなので本文を載せる（sub の文面をそのまま写さない。hub の skill の todo の節 = skills/hub/references/todo.md）
     out += [f"- {cell(t['id'])} {cell(t['text'], None)}" for t in todos[:TABLE_MAX]] or ["（なし）"]
     out += more_rows(todos, "`hub.py todo`")
+    standing = active_standing(rows) if approval_mode(config)[0] == "auto" else []
+    if standing:
+        out += ["", "## 確認なしにしている連絡", ""]
+        out += [f"- {cell(a['id'])} {cell(a['name'])}（{cell(a['host'])}）: {cell(a['topic'], None)}"
+                f" — {cell(a['date'])}「{cell(a['quote'])}」" for a in standing[:TABLE_MAX]]
+        out += more_rows(standing, "`hub.py standing`")
     rows_waiting = [(sid, pr) for sid, _, pr, _ in waiting_prs(rows)]
-    notified = notified_waits(rows)
+    notified = notified_waits(rows, load_registrations(pdir)[0])
     pending_waits = [w for w in rows_waiting if w not in notified]
     decisions = decision_rows(rows)
     from_hub = sum(d["origin"] == "hub" for d in decisions)
@@ -3256,7 +3436,7 @@ def save_resolve(out: dict) -> None:
     out["resolve_id"] = secrets.token_hex(4)
     write_json(RESOLVE_CTX["pdir"] / "last_resolve.json",
                {"ts": now(), "resolve_id": out["resolve_id"], "to": to, "send_to": out["to"],
-                "session": RESOLVE_CTX["session"]})
+                "session": RESOLVE_CTX["session"], "standing": out.get("standing")})
 
 
 def clear_resolve() -> None:
@@ -3283,6 +3463,86 @@ def registered_host(reg: dict | None) -> str | None:
     return host if isinstance(host, str) and HOST_ID_RE.fullmatch(host) else None
 
 
+def standing_hint(guard: dict, hosts: list[str]) -> dict:
+    """上限で止めた宛先に、確認なしでよいと決めた用件があれば添える（用件が合えば --standing で引き直せる）."""
+    found = [{"id": a["id"], "topic": a["topic"], "host": a["host"]}
+             for a in active_standing(guard["rows"]) if a["host"] in hosts]
+    return {"standing": found} if found else {}
+
+
+def rows_named(name: str, host: str, agents: list[dict], regs: list[dict]) -> list[dict]:
+    """一覧のうち名前が name の行。登録から host 以外の会話と分かる行は除く."""
+    # 会話の ID の無い登録（CLI など）も、host に今つながっている session のものでなければ別の会話とみなす
+    cli = desktop_cli_session(host)
+    others = {r.get("ref") for r in regs if registered_host(r) != host and r.get("session_id") != cli}
+    return [a for a in agents if a["name"] == name and a["ref"] not in others]
+
+
+def resolve_standing(pdir: Path, hub: dict, standing_id: str, agents: list[dict], rows: list[dict],
+                     lead: bool) -> int:
+    """standing の連絡の宛先を、名前でなく記録した会話の ID で決める.
+
+    一覧の行は、会話が動いているか（無ければ、送ると Desktop が再開する）・表示・歯止めの数え方にだけ使う。lead の言葉の
+    伝達（lead）は確認なしの連絡ではないので、回数の歯止めを掛けず、standing も付けない。一覧に見えない宛先は lead でも
+    needs_lead で返す
+    """
+    approval = next((a for a in active_standing(rows) if a["id"] == standing_id), None)
+    if approval is None:
+        raise HubError(2, f"確認なしにしている連絡に {standing_id} が無い（取り消したものを含む）")
+    host = approval["host"]
+    own_host = verified_host(hub["session_id"])
+    if own_host is None:
+        return unresolved("会話の ID へ送れるのは Desktop の hub だけ", standing=standing_id)
+    if host == own_host:
+        # 記録した後に、宛先の会話が hub を引き継いだ
+        return unresolved("記録した宛先が、この hub の会話", standing=standing_id)
+    record = desktop_record(host)
+    if record is None or record.get("isArchived") is True:
+        return unresolved("記録した宛先の会話が Desktop に無い（archive 済みを含む）", standing=standing_id,
+                          name=approval["name"])
+    title = record.get("title")
+    name = approval["name"] if name_problem(title) else title
+    regs = load_registrations(pdir)[0]
+    own = [r for r in regs if registered_host(r) == host]
+    # 巻き戻した会話は登録が 2 つ残る。今つながっている session の登録、無ければ新しい方を使う
+    cli = desktop_cli_session(host)
+    reg = max(own, key=lambda r: (r["session_id"] == cli, str(r.get("updated") or "")), default=None)
+    session = reg["session_id"] if reg else None
+    if reg:
+        row = ref_row(reg, agents)
+        hits = [row] if row else []
+    else:
+        # 登録が無ければ名前でしか見られない。ref は開き直すたびに変わるので、前に送った時の ref は条件にしない
+        hits = rows_named(name, host, agents, regs)
+    ref = hits[0]["ref"] if len(hits) == 1 else None
+    if RESOLVE_CTX is not None:
+        RESOLVE_CTX["session"] = session
+    out = {"status": "ok", "name": name, "ref": ref, "to": host, "host": host, "rule": "standing",
+           "session": session, "standing": None if lead else standing_id, "topic": approval["topic"]}
+    if not hits:
+        emit({**out, "status": "needs_lead",
+              "reason": "宛先の会話が一覧に見えない。送ると Desktop がその会話を再開する。lead が送ってよいと言えば、"
+                        "出力の to へ送る"})
+        return 1
+    streak, misused = auto_streak(rows, session, ref, host)
+    if not lead and misused and streak >= AUTO_STREAK_MAX:
+        emit({**out, "status": "auto_limit", "streak": streak,
+              "reason": "質問への答えか CI の失敗の知らせを --standing で送っていて、lead の言葉の伝達を挟まずに "
+                        f"{streak} 回続いた。送らずに lead に出す（続けてよければ、その旨を lead の言葉としてこの宛先へ"
+                        f"伝えると数え直しになる。宛先は --standing {standing_id} --lead で引く）"})
+        return 1
+    burst = standing_burst(rows, host, session, hits)
+    if burst >= STANDING_BURST_MAX and not lead:
+        emit({**out, "status": "auto_limit", "streak": burst,
+              "reason": f"確認なしにしている宛先だが、{STANDING_BURST_WINDOW.seconds // 60} 分の間に {burst} 回続いた。"
+                        "往復が始まっていないか、送らずに lead に確かめてもらう（続けてよければ、その旨を lead の言葉として"
+                        f"この宛先へ伝えると数え直しになる。宛先は --standing {standing_id} --lead で引く）"})
+        return 1
+    save_resolve(out)
+    emit(out)
+    return 0
+
+
 def resolved_host(reg: dict, host: str, by_ref: dict | None, guard: dict | None) -> int:
     """Desktop の hub から、登録の会話の ID（local_…）へ送る（GitHub issue #316 / ADR-20261027002221）.
 
@@ -3304,9 +3564,10 @@ def resolved_host(reg: dict, host: str, by_ref: dict | None, guard: dict | None)
                             "言えば、出力の to へ送る"})
             return 1
         if not guard["lead"]:
-            streak = auto_streak(guard["rows"], guard["session"], ref)
+            streak = auto_streak(guard["rows"], guard["session"], ref, host)[0]
             if streak >= AUTO_STREAK_MAX:
                 emit({"status": "auto_limit", "name": name, "ref": ref, "streak": streak,
+                      **standing_hint(guard, [host]),
                       "reason": f"lead の言葉の伝達を挟まずに、この sub へ hub の判断の連絡が {streak} 回続いた。"
                                 "送らずに lead に出す（続けてよければ、その旨を lead の言葉としてこの sub へ伝えると"
                                 "数え直しになる）"})
@@ -3332,9 +3593,15 @@ def resolved(hit: dict, rule: str, expect_ref: str | None, agents: list[dict],
                             "lead に宛先を確かめてもらい、選ばれた行の ref で引き直す（--ref）"})
             return 1
         if not guard["lead"]:
-            streak = auto_streak(guard["rows"], guard["session"], hit["ref"])
+            streak = auto_streak(guard["rows"], guard["session"], hit["ref"])[0]
             if streak >= AUTO_STREAK_MAX:
+                # 同じ名前の行が他にもあれば、止めた宛先が standing の会話とは限らないので添えない
+                hosts = [a["host"] for a in active_standing(guard["rows"])
+                         if (desktop_record(a["host"]) or {}).get("title") == hit["name"]
+                         and sum(b["name"] == hit["name"] for b in agents) == 1
+                         and rows_named(hit["name"], a["host"], agents, guard["regs"])]
                 emit({"status": "auto_limit", "name": hit["name"], "ref": hit["ref"], "streak": streak,
+                      **standing_hint(guard, hosts),
                       "reason": f"lead の言葉の伝達を挟まずに、この sub へ hub の判断の連絡が {streak} 回続いた。"
                                 "送らずに lead に出す（続けてよければ、その旨を lead の言葉としてこの sub へ伝えると"
                                 "数え直しになる）"})
@@ -3382,15 +3649,23 @@ def cmd_resolve(args) -> int:
         raise HubError(2, "--session が空")
     if args.ref is not None and not REF_RE.fullmatch(args.ref):
         raise HubError(2, "--ref は ListAgents の [ref]（英数字）")
+    if args.standing is not None:
+        if approval_mode(config)[0] != "auto":
+            raise HubError(2, "--standing は承認なしに送る PJ（approval.mode: auto）でだけ使う")
+        if args.issue or args.expect_ref:
+            raise HubError(2, "--standing と --issue・--expect-ref は一緒に渡さない")
     # 承認なしに送る PJ では、宛先が決まった後に歯止めを掛ける（--session でも --ref でも）
     guard = None
     if approval_mode(config)[0] == "auto":
-        guard = {"rows": read_jsonl(pdir / "journal.jsonl"), "session": args.session, "lead": args.lead}
+        guard = {"rows": read_jsonl(pdir / "journal.jsonl"), "session": args.session, "lead": args.lead,
+                 "regs": load_registrations(pdir)[0]}
     try:
         agents = load_agents(args.agents_file, args.peer_count, args.raw)
     except HubError as e:
         emit({"status": "parse_failed", "reason": str(e)})
         return 2
+    if args.standing is not None:
+        return resolve_standing(pdir, hub, args.standing, agents, guard["rows"], args.lead)
     if args.ref is not None:
         # lead が候補から選んだ行。名前は変わりうるので ref で引き、今の名前を返す
         hits = [a for a in agents if a["ref"] == args.ref]
@@ -3968,7 +4243,7 @@ def watch_project(pdir: Path, config: dict, views: dict, deadline: float) -> dic
     rows += [{"kind": "report", "subject": data["session_id"], "body": data, "source": name}
              for name, data in inbox_reports(pdir, config) if data is not None and name not in seen]
     regs = {r["session_id"]: r for r in load_registrations(pdir)[0]}
-    merged_told = notified_waits(rows)
+    merged_told = notified_waits(rows, list(regs.values()))
     told = set(read_watch(pdir)["told"])
     out: dict = {"prs": set(), "failed": [], "ok": 0, "lines": [], "told": [], "live": [], "reopened": set(),
                  "events": {kind: [] for kind in NOTICE_EVENTS}}
@@ -3991,7 +4266,7 @@ def watch_project(pdir: Path, config: dict, views: dict, deadline: float) -> dic
             # 「#12」と「owner/name#12」は、URL が同じなら同じ PR
             key = view.get("url") or key
             if own:
-                ci = ci_status(rows, sid, pr, view)
+                ci = ci_status(rows, same_conversation(list(regs.values()), sid), pr, view)
                 state, record = ci["state"], ci["record"]
             else:
                 state, record = view.get("state"), None
@@ -4601,7 +4876,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("record", cmd_record,
             "brief / relay / start の全文・宛先・送信の結果と、トラッカーへの書き込みを journal に残す"
             "（{\"subject\", \"text\", \"to\", \"error\", \"session\", \"sources\", \"started\", \"waiting_pr\","
-            " \"ci_failure\"} を stdin の JSON で）")
+            " \"ci_failure\", \"standing\"} を stdin の JSON で）")
     p.add_argument("--kind", choices=("brief", "relay", "start", "tracker"), required=True,
                    help="tracker はトラッカーへの書き込み（tracker_write が with_approval の PJ だけ）")
     p.add_argument("--result", choices=SEND_RESULTS, required=True)
@@ -4629,6 +4904,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("decisions", cmd_decisions, "PJ の決定の一覧（sub の report と hub の会話。--add は stdin の "
                                         "{\"text\", \"date\", \"by\"} で、lead が hub の会話で決めたことを足す）")
     p.add_argument("--add", action="store_true")
+    p.add_argument("--body-file", default="-")
+    p = add("standing", cmd_standing, "lead が前もって確認なしでよいと決めた連絡（--add は stdin の "
+                                      "{\"host\", \"topic\", \"quote\", \"date\"}・--revoke <id>・既定は有効な一覧）")
+    action = p.add_mutually_exclusive_group()
+    action.add_argument("--add", action="store_true")
+    action.add_argument("--revoke", help="取り消す記録の id（S1 など）")
+    p.add_argument("--all", action="store_true", help="一覧に取り消したものも含める")
     p.add_argument("--body-file", default="-")
     p = add("waiting", cmd_waiting, "sub が待っている PR と、マージを知らせ済みか",
             session=False)  # mutation-ok: facts の注記と同じ
@@ -4688,6 +4970,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("resolve", cmd_resolve, "ListAgents から抜き出した JSON で宛先を 1 件に決める（送る直前に毎回）")
     target = p.add_mutually_exclusive_group(required=True)
     target.add_argument("--session", help="hub → 作業側（登録の session_id）")
+    target.add_argument("--standing", help="lead が前もって確認なしでよいと決めた連絡の id（S1 など）。その用件の段取りの"
+                                           "連絡か、--lead を付けてその宛先へ lead の言葉を伝えるときに付ける。"
+                                           "連続の上限には数えず、短い間に続いたら止める（質問への答えか CI の失敗の"
+                                           "知らせを --standing で送った宛先では、連続の上限でも止める）")
     target.add_argument("--ref", help="lead が候補から選んだ行の ref（登録名でも Issue ID でも決まらないとき）")
     p.add_argument("--issue", help="登録名で引けないときに照合する Issue ID")
     p.add_argument("--expect-ref", help="承認の画面に出した ref。違えば送らない")
