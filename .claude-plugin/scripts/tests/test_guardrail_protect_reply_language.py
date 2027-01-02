@@ -94,17 +94,122 @@ class ReplyLanguageCheckTest(HookTestCase):
         self.user_settings({"language": "japanese"})
         self.assertFired(self.stop(EN + "\n\n```bash\ngit push -u origin feat/x\n```\n"))
 
+    def test_english_with_japanese_quotes_and_links_is_noticed(self):
+        """引用・リンクの文字に日本語が入っていても、地の文が英語なら知らせる."""
+        self.user_settings({"language": "japanese"})
+        cases = {
+            "quote": "The layer rate now appears under 「層ごとの発火の割合をまとめた表」 in the report. " + EN,
+            "double_corner": "I renamed 『通知の文面を見直す会話』 a moment ago. " + EN,
+            "blockquote": "You wrote:\n\n> 通知の文面を直した。次はテストを足す。\n\n" + EN,
+            "nested": "I renamed 「通知の「文面」を見直したときの会話」 a moment ago. " + EN,
+            "ascii_quote": 'I renamed "通知の文面を見直す会話" a moment ago. ' + EN,
+            "curly_quote": "You wrote “通知の文面を直した。” a moment ago. " + EN,
+            "bracket_link": "See [[WIP] 通知の文面を見直した記録](https://example.com/docs/a) for the background. " + EN,
+            "link": "I started [通知の文面を見直す会話](#local_0000) a moment ago. " + EN,
+            "link_url": "See [通知の文面を見直した記録](https://example.com/docs/a) for the background. " + EN,
+        }
+        for rule, msg in cases.items():
+            with self.subTest(rule=rule):
+                self.assertFired(self.stop(msg))
+
+    def test_english_with_a_little_bare_japanese_is_noticed(self):
+        """引用符の無い日本語の語が少し混じっただけの英語の応答も知らせる."""
+        self.user_settings({"language": "japanese"})
+        self.assertFired(self.stop("The heading まとめ stays as it is. " + " ".join([EN] * 3)))
+
+    def test_english_ending_a_line_with_colon_after_japanese_is_noticed(self):
+        """英単語の多い行は、日本語の語とコロンで終わっていても日本語の行と数えない."""
+        self.user_settings({"language": "japanese"})
+        for line in ("The まとめ section now says:", "I renamed the heading to まとめ:"):
+            with self.subTest(line=line):
+                self.assertFired(self.stop(line + "\n" + " ".join([EN] * 3)))
+
+    def test_english_under_japanese_heading_is_noticed(self):
+        """見出しの名前だけが日本語の英語の応答も知らせる."""
+        self.user_settings({"language": "japanese"})
+        self.assertFired(self.stop("## まとめ\n\n" + " ".join([EN] * 4)))
+
+    def test_japanese_line_weight_boundary(self):
+        """日本語の字数が英単語の数の 2 倍なら日本語の行と数えず、1 字多ければ数える."""
+        self.user_settings({"language": "japanese"})
+        rest = "\n" + " ".join(["word"] * 200)
+        self.assertFired(self.stop("直す PR" + rest))
+        self.assertQuiet(self.stop("直した PR" + rest))
+
+    def test_english_table_is_noticed(self):
+        """引用のほかにかなが 1 字も無ければ、表の中の英単語も数える."""
+        self.user_settings({"language": "japanese"})
+        rows = "\n".join("| The parser works again | It was fixed today |" for _ in range(8))
+        for intro in ("Here is the result.", "Here is the result for 「通知の文面」."):
+            with self.subTest(intro=intro):
+                self.assertFired(self.stop(intro + "\n\n| item | note |\n|---|---|\n" + rows))
+
+    def test_kana_weight_boundary(self):
+        """かなの字数の 20 倍が英単語の数と同じなら黙り、1 語多ければ知らせる."""
+        self.user_settings({"language": "japanese"})
+        self.assertQuiet(self.stop("の " + " ".join(["word"] * 20)))
+        self.assertFired(self.stop("の " + " ".join(["word"] * 21)))
+
     # --- 黙る ---
     def test_japanese_reply_is_quiet(self):
         self.user_settings({"language": "japanese"})
         self.assertQuiet(self.stop(JA))
 
     def test_japanese_reply_with_many_identifiers_is_quiet(self):
-        """識別子・英語のツール名が多くても、かなが 1 字あれば日本語の応答として扱う."""
+        """識別子・英語のツール名がどれだけ多くても、日本語の文が 1 つあれば日本語の応答として扱う."""
         self.user_settings({"language": "japanese"})
         msg = ("validate_plugin_quality machine layer run tests mutation nightly report state "
                "receipt log publish guard branch drift record zsh trap gh read guard を回した。")
         self.assertQuiet(self.stop(msg))
+        self.assertQuiet(self.stop(" ".join(["word"] * 200) + " を回した。"))
+
+    def test_japanese_reply_with_table_and_quotes_is_quiet(self):
+        """表・識別子・引用・リンクが多く、英単語がかなより多い日本語の応答では鳴らさない."""
+        self.user_settings({"language": "japanese"})
+        rows = "\n".join(f"| plugin alpha beta {n} | updated | latest version |" for n in range(8))
+        cases = {
+            "table": "更新した\n\n| name | status | note |\n|---|---|---|\n" + rows,
+            "quotes": "「更新の結果」と「次にやること」を直した。" + " ".join(["skill name"] * 15),
+            "links": "[通知の文面](#local_0000) と [設計の記録](#local_0001) を見た。" + " ".join(["skill name"] * 15),
+        }
+        for form, msg in cases.items():
+            with self.subTest(form=form):
+                self.assertQuiet(self.stop(msg))
+
+    def test_short_japanese_sentence_with_long_english_is_quiet(self):
+        """短い日本語の行に、英文の引用・一覧・除けない形のコードが続く応答では鳴らさない."""
+        self.user_settings({"language": "japanese"})
+        words = " ".join(["word"] * 200)
+        items = "\n".join("- fix the broken parser in the module" for _ in range(24))
+        links = "\n".join(f"- [設定の読み込みを直す](https://example.com/{n}) merged after review" for n in range(8))
+        cases = {
+            "blockquote": "英語の返信の案です。\n\n> " + words,
+            "blockquote_after_noun": "返信の案\n\n> " + words,
+            "list": "マージした。\n" + items,
+            "links": "2 件です。\n" + links,
+            "colon": "マージしたもの:\n" + items,
+            "wide_colon": "**マージしたもの：**\n" + items,
+            "question": "the draft reply text for you でよいですか？\n" + items,
+            "exclamation": "the draft reply text for you を直した！\n" + items,
+            "half_width": "直した!\n" + items,
+            "no_period": "PR を出した\n" + items,
+            "reference": "直した（#420）\n" + items,
+            "label": "残りの PR:\n" + items,
+            "kanji_only": "修正完了。\n" + links,
+            "two_quotes": '"foo" を直した。残りは "bar"\n' + items,
+            "tilde_fence": "直した。\n~~~\n" + words + "\n~~~",
+            "open_fence": "直した。\n```\n" + words,
+            "indented": "直した。\n\n    " + words,
+            "compact_table": "更新した。\n" + "\n".join(["|src/a updated to the latest version|"] * 20),
+        }
+        for form, msg in cases.items():
+            with self.subTest(form=form):
+                self.assertQuiet(self.stop(msg))
+
+    def test_japanese_inside_table_still_counts(self):
+        """表の中のかなも、日本語の応答の根拠として数える."""
+        self.user_settings({"language": "japanese"})
+        self.assertQuiet(self.stop("| 名前 | 更新しました |\n|---|---|\n\n" + " ".join(["word"] * 20)))
 
     def test_reply_in_katakana_only_is_quiet(self):
         self.user_settings({"language": "japanese"})
@@ -126,6 +231,11 @@ class ReplyLanguageCheckTest(HookTestCase):
         self.user_settings({"language": "japanese"})
         self.assertQuiet(self.stop(" ".join(["word"] * 14)))
         self.assertFired(self.stop(" ".join(["word"] * 15)))
+
+    def test_short_english_around_japanese_quote_is_quiet(self):
+        """日本語の語が混じっていても、英単語が閾値に届かない短い応答は判定しない."""
+        self.user_settings({"language": "japanese"})
+        self.assertQuiet(self.stop("Renamed 「通知の文面」 as planned."))
 
     def test_one_letter_words_are_not_counted(self):
         self.user_settings({"language": "japanese"})
