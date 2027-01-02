@@ -774,6 +774,129 @@ class FixBaseTest(FixBaseFixture):
                 self.assertEqual(self.prior("before-fix", args=args).returncode, 2)
 
 
+class RerunCountWithoutSinceTest(FixBaseFixture):
+    """before-fix の `--since` を付け忘れても回数が 0 に戻らない（GitHub issue #895）.
+
+    回数が 0 に戻ると `next=rerun` が出て、見直しが上限を超えて回る。review-started が残した tree で数える。
+    """
+
+    def started(self, *args: str) -> None:
+        r = self.prior("review-started", args=args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def before(self, *args: str) -> str:
+        return self.kv(self.prior("before-fix", args=args).stdout)["reruns"]
+
+    def test_the_tree_of_the_started_review_is_used(self):
+        first = self.fix_round(edit="v1")
+        self.started("--since", first["fix_base"])
+        second = self.fix_round(edit="v2")
+        self.assertEqual((second["reruns"], second["next"]), ("1", "stop"))
+
+    def test_a_review_that_is_not_marked_is_counted_too(self):
+        """印（reviewed）を付けない回でも、`--since` を渡した before-fix と同じに数える."""
+        self.write("src/a.ts", "v0\n")
+        first = self.fix_round(edit="v1")
+        self.started("--since", first["fix_base"], "--staged")
+        self.assertNotIn("reviewed", self.fixbase())
+        self.assertEqual(self.before(), "1")
+
+    def test_a_whole_review_starts_over(self):
+        """`--since` の無い全体の self-review は 0 に戻す。途中でやめた見直しの tree も使わない."""
+        first = self.fix_round(edit="v1")
+        self.started("--since", first["fix_base"])
+        self.started()
+        second = self.fix_round(edit="v2")
+        self.assertEqual((second["reruns"], second["next"]), ("0", "rerun"))
+
+    def test_a_whole_review_after_an_unfinished_step7_starts_over(self):
+        first = self.fix_round(edit="v1")
+        self.assertEqual(self.before("--since", first["fix_base"]), "1")
+        self.started()
+        self.assertEqual(self.before(), "0")
+
+    def test_a_given_since_wins_over_the_recorded_one(self):
+        first = self.fix_round(edit="v1")
+        self.started("--since", first["fix_base"])
+        self.assertEqual(self.before("--since", "0" * 40), "0")
+
+    def test_a_review_from_another_tree_starts_over(self):
+        self.fix_round(edit="v1")
+        self.started("--since", "0" * 40)
+        self.assertEqual(self.before(), "0")
+
+    def test_a_since_that_is_not_a_tree_id_adds_no_key(self):
+        """改行を含む値をそのまま書くと、`reviewed=1` の行が紛れて push が通る."""
+        self.fix_round(edit="v1")
+        self.started("--since", "zzz\nreviewed=1")
+        self.assertEqual(self.fixbase()["since"], "")
+        self.assertNotIn("reviewed", self.fixbase())
+        self.assertEqual(self.kv(self.prior("push-check").stdout)["push_check"], "block")
+
+    def test_calling_before_fix_again_keeps_the_count(self):
+        """after-fix の前の呼び直しは、引数の有無と間の編集によらず回数を変えない."""
+        for again in ((), ("--since",)):
+            for edited in (False, True):
+                with self.subTest(again=again, edited=edited):
+                    self.fixbase_path().unlink(missing_ok=True)
+                    self.write("src/a.ts", "v0\n")
+                    first = self.fix_round(edit="v1")
+                    self.started("--since", first["fix_base"])
+                    self.assertEqual(self.before(), "1")
+                    if edited:
+                        self.write("src/a.ts", "half\n")
+                    args = ("--since", first["fix_base"]) if again else ()
+                    self.assertEqual(self.before(*args), "1")
+                    self.write("src/a.ts", "v2\n")
+                    self.assertEqual(self.kv(self.prior("after-fix").stdout)["next"], "stop")
+
+    def test_calling_before_fix_again_in_the_first_round_stays_zero(self):
+        self.assertEqual((self.before(), self.before()), ("0", "0"))
+
+    def test_calling_before_fix_again_with_the_recorded_tree_keeps_the_count(self):
+        """直した分を元に戻すと、1 回目が記録した tree と `--since` が同じになる."""
+        self.write("src/a.ts", "v0\n")
+        tree = self.kv(self.prior("before-fix").stdout)["fix_base"]
+        self.assertEqual(self.before("--since", tree), "0")
+        self.write("src/a.ts", "v1\n")
+        self.prior("after-fix")
+        self.write("src/a.ts", "v0\n")
+        self.started("--since", tree)
+        self.assertEqual((self.before(), self.before("--since", tree)), ("1", "1"))
+
+    def test_a_tree_that_cannot_be_recorded_is_reported(self):
+        """黙って進むと before-fix が 0 に戻す。知らせれば、Step 7 が `--since` を付けて数えられる."""
+        tree = self.fix_round(edit="v1")["fix_base"]
+        bindir = self.root / "tmp" / "nomktemp"
+        bindir.mkdir(parents=True)
+        stub = bindir / "mktemp"
+        stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        stub.chmod(0o755)
+        env = self._env(CLAUDE_CODE_SESSION_ID="s1", PATH=f"{bindir}{os.pathsep}{self._env()['PATH']}")
+        out = subprocess.run(["bash", str(PRIOR), "review-started", "--since", tree], cwd=self.root,
+                             capture_output=True, text=True, env=env, timeout=60).stdout
+        self.assertEqual(self.kv(out).get("since_recorded"), "unavailable", out)
+        self.assertNotIn("since", self.fixbase())
+        self.assertEqual(self.before("--since", tree), "1")
+
+    def test_a_fix_after_the_limit_without_a_review_starts_over(self):
+        """上限で止まった回は見直しを始めていないので、続く修正の数え方を変えない."""
+        second = self.stopped_round()
+        self.started("--since", second["fix_base"])
+        self.started("--check", "--since", second["fix_base"])
+        self.assertNotIn("since", self.fixbase())
+        self.assertEqual(self.before(), "0")
+
+    def test_check_does_not_record_the_tree(self):
+        first = self.fix_round(edit="v1")
+        self.started("--check", "--since", first["fix_base"])
+        self.assertNotIn("since", self.fixbase())
+
+    def test_no_record_stays_without_a_record(self):
+        self.started("--since", "0" * 40)
+        self.assertEqual(self.fixbase(), {})
+
+
 
 class PushCheckTest(FixBaseFixture):
     """直した修正を見直さないまま push したら 1 回止める（GitHub issue #637）.
@@ -844,6 +967,7 @@ class PushCheckTest(FixBaseFixture):
     def test_review_started_with_the_recorded_tree_counts_as_reviewed(self):
         for args in (lambda t: ("--since", t), lambda t: ("--since=" + t,), lambda t: ()):
             with self.subTest(args=args(":")):
+                self.fixbase_path().unlink(missing_ok=True)
                 a = self.fix_round(edit="v-%d" % id(args))
                 r = self.prior("review-started", args=args(a["fix_base"]))
                 self.assertEqual(r.stdout.strip(), "review_started=marked")
@@ -1079,7 +1203,8 @@ class MergedMainFixture(FixBaseFixture):
         self.git("merge", "-q", "--no-edit", "main")
 
     def fix(self, commit: bool = True) -> None:
-        """a.ts を 1 行直す Step 7（追加 1・削除 1）."""
+        """a.ts を 1 行直す Step 7（追加 1・削除 1）. 前の見直しの続きに数えないよう、記録は消してから始める."""
+        self.fixbase_path().unlink(missing_ok=True)
         self.prior("before-fix")
         self.write("src/a.ts", self.BODY.replace("l2\n", "FIX\n"))
         self.assertEqual(self.kv(self.prior("after-fix").stdout)["next"], "rerun")
@@ -1926,6 +2051,7 @@ class RecordMatchesFixTest(MergedMainFixture):
                 body = self.BODY + name + "\n"
                 self.write("src/a.ts", body)
                 self.commit(name)
+                self.fixbase_path().unlink(missing_ok=True)
                 self.prior("before-fix")
                 self.write("src/a.ts", body.replace("l2\n", fix))
                 self.prior("after-fix")
@@ -2032,6 +2158,7 @@ class RecordMatchesFixTest(MergedMainFixture):
     def test_a_fix_in_an_untracked_file_is_marked_only_after_it_is_added(self):
         for both in (False, True):
             with self.subTest(both=both):
+                self.fixbase_path().unlink(missing_ok=True)
                 self.prior("before-fix")
                 self.write(f"src/新{both}.ts", "new\n")
                 if both:
