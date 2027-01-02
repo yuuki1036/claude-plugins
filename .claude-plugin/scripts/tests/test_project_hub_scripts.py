@@ -6167,6 +6167,55 @@ class RepoHubCrossAndSnapshotTest(RepoHubTestBase):
         self.assertEqual(out["excluded"], [{"project": "auth", "milestone": "v2", "count": 1}])
         self.assertEqual(self.stored(self.hub_name), ["#2"])
 
+    LINEAR = ("--tracker", "linear", "--tracker-team", "ABC")
+
+    def make_linear_projects(self) -> None:
+        self.assertEqual(self.repo_hub(tracker=self.LINEAR).returncode, 0)
+        self.assertEqual(self.plain("auth", "--tracker-project", "Auth", tracker=self.LINEAR).returncode, 0)
+
+    def test_linear_repo_hub_drops_issues_in_a_project(self):
+        self.make_linear_projects()
+        self.assertEqual(self.plain("team2", "--tracker-project", "Billing",
+                                    tracker=("--tracker", "linear", "--tracker-team", "XYZ")).returncode, 0)
+        self.assertEqual(self.plain("gh", "--milestone", "GH").returncode, 0)
+        self.assertEqual(self.plain("old", "--tracker-project", "Old", tracker=self.LINEAR).returncode, 0)
+        self.ok("close", "--project", "old", env_extra={"CLAUDE_CODE_SESSION_ID": SID_HUB_2})
+        self.assertEqual(self.plain("far", "--tracker-project", "Far", tracker=self.LINEAR,
+                                    repo=self.other_repo(self.tmp / "far")).returncode, 0)
+        rows = [{"id": "ABC-1", "project": "Auth"}, {"id": "ABC-2", "project": None},
+                {"id": "ABC-3", "project": {"id": "x", "name": "Auth"}}, {"id": "ABC-4", "project": "auth"},
+                {"id": "ABC-5", "project": "Old"}, {"id": "ABC-6", "project": "Far"},
+                {"id": "ABC-7", "project": "Billing"}, {"id": "ABC-8", "project": "GH"}]
+        out = self.snapshot(self.hub_name, rows)
+        self.assertEqual(out["excluded"], [{"project": "auth", "tracker_project": "Auth", "count": 2},
+                                           {"project": "team2", "tracker_project": "Billing", "count": 1}],
+                         "team は見ない（report の振り分けと同じ判定）")
+        self.assertNotIn("warning", out)
+        self.assertEqual(self.stored(self.hub_name), ["ABC-2", "ABC-4", "ABC-5", "ABC-6", "ABC-8"],
+                         "名前が完全一致しない・closed・別の repo・tracker が違う PJ の範囲は除かない")
+        out = self.snapshot("auth", rows)
+        self.assertEqual((out["count"], "excluded" in out), (8, False), "対照: 通常の PJ の表は今のまま")
+
+    def test_linear_rows_without_a_project_warn_only_when_something_should_be_dropped(self):
+        self.assertEqual(self.repo_hub(tracker=self.LINEAR).returncode, 0)
+        rows = [{"id": "ABC-1"}, {"id": "ABC-2", "milestone": "Auth"}, {"id": "ABC-3", "project": "Auth"}]
+        out = self.snapshot(self.hub_name, rows)
+        self.assertEqual((out["count"], "warning" in out, "excluded" in out), (3, False, False))
+        self.assertEqual(self.plain("auth", "--tracker-project", "Auth", tracker=self.LINEAR).returncode, 0)
+        out = self.snapshot(self.hub_name, rows)
+        self.assertIn("project の欄が無いか名前を読めない行が 2 件", out["warning"])
+        self.assertEqual(self.stored(self.hub_name), ["ABC-1", "ABC-2"], "除けないなら残す")
+        out = self.snapshot(self.hub_name, [{"id": "ABC-4", "project": {"id": "x"}}, {"id": "ABC-5", "project": None}])
+        self.assertIn("project の欄が無いか名前を読めない行が 1 件", out["warning"], "名前を読めない行を黙って残す")
+        self.assertEqual(self.stored(self.hub_name), ["ABC-4", "ABC-5"])
+
+    def test_linear_truncation_counts_the_rows_before_dropping(self):
+        self.make_linear_projects()
+        rows = [{"id": "ABC-1", "project": "Auth"}, {"id": "ABC-2", "project": None}]
+        out = self.ok("snapshot", "--project", self.hub_name, "--source", "tracker", "--limit", "2",
+                      stdin=json.dumps(rows), env_extra={"CLAUDE_CODE_SESSION_ID": SID_HUB})
+        self.assertEqual((out["count"], out["truncated"]), (1, True))
+
 
 class RepoHubRouteTest(RepoHubTestBase):
     """report の宛先の振り分け・二重登録の禁止・base のブランチの上での編集の強制（ADR-20261102144903 / GitHub issue #357）."""
@@ -6945,6 +6994,12 @@ class RepoHubTextTest(unittest.TestCase):
     def test_status_passes_milestone_for_the_repo_hub(self):
         s = self.skill()
         self.assertIn("repo hub では `--json` に `milestone` も入れ", s, "PJ の Issue が repo hub の表に並ぶ")
+
+    def test_status_passes_the_linear_project_for_the_repo_hub(self):
+        s = self.skill()
+        self.assertIn('各行に `"project": "<Issue の project の名前か null>"` を必ず入れて渡す', s,
+                      "PJ の Issue が linear の repo hub の表に並ぶ")
+        self.assertNotIn("PJ の project での除外がまだ無い", s)
 
     def test_descriptions_match_and_stay_under_the_budget(self):
         command = (ROOT / "project-hub" / "commands" / "hub.md").read_text(encoding="utf-8")
