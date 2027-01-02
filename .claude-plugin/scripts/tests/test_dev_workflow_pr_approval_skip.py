@@ -4,7 +4,7 @@
 - `pr-approval-skip.py` は、利用者のホームの設定に base リポジトリが載っている回だけ `skip` を出す。
   設定が無い・載っていない回は `ask`、書いてあるのに決められない回は `error` で、どちらも確認が残る
 - 作業中のリポジトリのファイルや、HOME・XDG_CONFIG_HOME・GH_REPO では `skip` にならない
-- 手順の文書が、省く条件と、省いた回にも提示と報告を残すことを書いている
+- 手順の文書が、省く条件と、省いた回は本文を会話に出さず作成後に要点を伝えることを書いている
 
 実行: python3 .claude-plugin/scripts/run-tests.py
 """
@@ -170,7 +170,7 @@ class ProcedureTest(unittest.TestCase):
         return text[i:text.index(end, i)]
 
     def test_conditions_are_written(self):
-        cond = self.step("#### 設定で省く条件", "提示内容:")
+        cond = self.step("#### 設定で省く条件", "\n提示内容（聞く回は")
         self.assertIn("scripts/pr-approval-skip.py", cond)
         self.assertIn("1 つでも外れたら聞く", cond)
         for word in ("`未撮影`・`未作成`", "`ATTACH_OK=0`", "`ATTACH` が空", "Step 4.9 の機械検証", "食い違いが残っていない",
@@ -179,17 +179,45 @@ class ProcedureTest(unittest.TestCase):
                 self.assertIn(word, cond)
         self.assertRegex(cond, r"何も出なければ[^\n]*実パス[^\n]*再実行し、それでも出なければ `error` と同じに扱う")
         self.assertRegex(cond, r"`error` なら、設定を読めなかったこと[^\n]*聞く")
-        self.assertRegex(cond, r"`git push` か `gh pr create` を hook[^\n]*が止めた回は[^\n]*聞く")
+        self.assertRegex(cond, r"`git push` か `gh pr create` を hook[^\n]*が止めた回は[^\n]*下の提示内容を出して聞く")
         self.assertRegex(cond, r"Step 5 で「未検査のファイルと行数」を伝えた回も聞く")
 
-    def test_skipped_round_still_shows_and_reports(self):
-        cond = self.step("#### 設定で省く条件", "提示内容:")
-        self.assertIn("下の提示内容（body は全文）を会話に出し", cond)
-        self.assertIn("本文の確認は設定（`~/.config/dev-workflow/pr-approval.json`）により省いた",
-                      self.step("### 5. ", "## 厳守ルール"))
+    def test_skipped_round_reports_after_creation_without_showing(self):
+        cond = self.step("#### 設定で省く条件", "\n提示内容（聞く回は")
+        self.assertIn("下の提示内容（title と body を含む）を会話に出さず、同じターンのまま Step 5 へ進む", cond)
+        report = self.step("作成後のレポートには", "#### `--attach` 付きで")
+        items = report.split("- 設定で Step 4.95 の確認を省いた回（")[1].split("\n- ")[0]
+        for word in ("要点（3 行まで）", "本文を写さず", "base ブランチと種別",
+                     "「本文の確認は設定（`~/.config/dev-workflow/pr-approval.json`）により省いた」"):
+            with self.subTest(word=word):
+                self.assertIn(word, items)
+
+    def test_polish_does_not_put_the_body_in_the_conversation(self):
+        polish = self.step("### 4.3 ", "### 4.9 ")
+        self.assertIn('python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/pr-approval-skip.py"', polish)
+        self.assertIn("会話での明示で確認を省く回は除く", polish)
+        self.assertIn("推敲済みの全文は返答に書かず、このファイルに書き戻す", polish)
+        self.assertRegex(polish, r"mktemp -d [^\n]*出力されたパスを控える")
+        self.assertRegex(polish, r"末尾がそれ以外の回は失敗として 4\. へ進む[^\n]*`draft\.md` を `body\.md` にコピーして元案に戻す")
+
+    def test_round_that_asks_shows_the_full_body_first(self):
+        text = self.step("### 4.95 ", "### 5. ")
+        self.assertIn("**最終版の title と body 全文をチャットに提示し、ユーザーの明示的な承認を得る**", text)
+        self.assertIn("提示内容（聞く回は、必ず全部を会話に出してから質問する）:", text)
+        self.assertRegex(text, r"省くと決めた後に聞くことになった回[^\n]*質問の前に下の提示内容を全文出す")
+        step5 = self.step("### 5. ", "## 厳守ルール")
+        self.assertEqual(step5.count("PR を作る前に Step 4.95 の提示内容を出して聞く"), 2)
+
+    def test_only_the_verified_body_is_published(self):
+        cond = self.step("#### 設定で省く条件", "\n提示内容（聞く回は")
+        self.assertRegex(cond, r"作成に使うのは、ここで条件を満たした title・body・base・種別だけ")
+        self.assertIn("検証済みの body と違うものを、聞かずに公開しない", self.step("### 5. ", "## 厳守ルール"))
+        # 検査と作成が同じファイルを読む
+        self.assertIn("pr_body=$(cat <控えた body.md のパス>)", self.step("### 4.9 ", "### 4.93 "))
+        self.assertIn("`--body-file <控えた body.md の絶対パス>`", self.step("### 5. ", "## 厳守ルール"))
 
     def test_only_a_diagram_blocked_by_the_leak_guard_is_not_missing(self):
-        cond = self.step("#### 設定で省く条件", "提示内容:")
+        cond = self.step("#### 設定で省く条件", "\n提示内容（聞く回は")
         rule = next(line for line in cond.splitlines() if "数えないのは" in line)
         self.assertRegex(rule, r"説明図（6 行目）が `N-A: ATTACH_OK=0（public-leak-guard。…）` で、「利用者の依頼」と書いていない行だけ")
         self.assertIn("画面（5 行目）は、同じ理由でも数える", rule)
@@ -200,30 +228,31 @@ class ProcedureTest(unittest.TestCase):
         self.assertIn("`N-A: ATTACH_OK=0（<ATTACH_REASON>。当たったシグナル: <名前> か「利用者の依頼」）`", gate)
         self.assertIn("シグナルに当たっていても「利用者の依頼」と書く", gate)
 
-    def test_dropped_diagram_is_shown_before_and_after(self):
-        shown = next(x for x in self.step("提示内容:", "提示後、").splitlines() if "「説明図なし: " in x)
+    def test_dropped_diagram_is_shown_when_asking_and_after(self):
+        shown = next(x for x in self.step("\n提示内容（聞く回は", "提示後、").splitlines() if "「説明図なし: " in x)
         self.assertIn("説明図の行が `N-A: ATTACH_OK=0` のとき", shown)
         self.assertIn("`ATTACH_REASON` に応じた理由", shown)
         self.assertIn("「利用者の依頼」", shown)
         report = self.step("作成後のレポートには", "#### `--attach` 付きで")
         line = next(x for x in report.splitlines() if "説明図を `ATTACH_OK=0` で作らなかった回" in x)
         self.assertIn("「説明図なし: <理由>（当たったシグナル: …）」の 1 行", line)
-        self.assertIn("提示を省略した回も", line)
+        self.assertIn("提示を省いた回も", line)
         self.assertIn("図のファイルは作っていない", line)
         self.assertIn("手動で添付する", line)
 
     def test_skip_is_its_own_line_in_the_report(self):
         report = self.step("作成後のレポートには", "#### `--attach` 付きで")
-        self.assertRegex(report, r"(?m)^- 設定で Step 4\.95 の質問を省いた回: 「本文の確認は設定")
+        self.assertRegex(report, r"(?m)^- 設定で Step 4\.95 の確認を省いた回（途中で聞いて承認を得た回は除く）: ")
+        self.assertRegex(report, r"(?m)^  - 「本文の確認は設定")
         self.assertIn("別のスキルの手順の途中から呼ばれた回も、次の手順へ進む前に出す", report)
 
     def test_report_list_is_not_closed(self):
         report = self.step("作成後のレポートには", "#### `--attach` 付きで")
-        self.assertRegex(report, r"(?m)^- 提示した ready から draft に変えて作った回: 変えたことと理由")
+        self.assertRegex(report, r"(?m)^- ready の予定から draft に変えて作った回: 変えたことと理由")
         self.assertRegex(report, r"(?m)^- ほかの Step と references が「レポートに書く・添える」とした項目")
 
     def test_config_is_written_only_by_the_user(self):
-        self.assertIn("設定のファイルは利用者だけが書く", self.step("#### 設定で省く条件", "提示内容:"))
+        self.assertIn("設定のファイルは利用者だけが書く", self.step("#### 設定で省く条件", "\n提示内容（聞く回は"))
         self.assertIn("設定ファイルを Claude の判断で作らない",
                       flow_text(PR_CREATOR).split("## 厳守ルール")[1])
 
