@@ -318,9 +318,10 @@ skill に `repo` サブコマンドを足す。引数なしの `init` を repo h
 ## 実装で決めたこと（GitHub #385・2027-01-02）
 
 - 除く対象は、tracker が linear で project を持つ、同じ repo の active な通常の PJ。project の名前の完全一致で比べ、team は見ない。report の振り分け（`issue_in_scope`）にそろえ、report が PJ に行く Issue を repo hub の表に残さないため
-- 制約: PJ の hub は team でも絞って Issue を取るので、PJ と違う team の Issue が同じ名前の project に入ると、どちらの表にも出ない。気づく手がかりは `excluded` の件数。塞ぐなら、表と report の振り分けの両方で team を比べる
+- 制約: PJ の hub は team でも絞って Issue を取るので、PJ と違う team の Issue が同じ名前の project に入ると、どちらの表にも出ない。気づく手がかりは `excluded` の件数で、repo hub が取得した分だけが入る。塞ぐなら、表と report の振り分けの両方で team を比べる
+- 制約: PJ の config の `tracker.project` が ID や slug だと除かれず、warning も出ない。該当が 0 件の正常な回と区別できないので出力では知らせず、init の手順と CHANGELOG で、Linear の表示どおりの名前にするよう案内する
 - 行の欄は `project`（名前の文字列か `{"name": …}` か null）。`excluded` の `project` は PJ 名に使っているので、Linear の project の名前は `tracker_project` に出す
-- 除く PJ があるのに `project` の欄が無い行と、オブジェクトなのに名前を読めない行は、残して warning を出す。古い手順で project を渡さない回も止めない
+- 除く PJ があるのに `project` の欄が無い行と、名前を読めない行（名前の無いオブジェクト・数値・配列）は、残して warning を出す。古い手順で project を渡さない回も止めない
 - Linear MCP の `list_issues` が project をどの形で返すか（欄の名前、project の無い Issue で欄が無くなるか null になるか）は未確認。手順書の側で「名前か null を必ず入れる」と決めて形の違いを吸収し、どの Issue にも欄が無い回だけは欄を省いて warning に任せる
 
 ## 実装ブリッジ (Implementation Bridge)
