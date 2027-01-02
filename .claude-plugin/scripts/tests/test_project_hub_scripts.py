@@ -3686,6 +3686,462 @@ class RawListAgentsTest(HubTestBase):
                          "抜き出しが合わなければ何も書かない")
 
 
+class StandingTest(HubTestBase):
+    """利用者が前もって確認なしでよいと決めた宛先への段取りの連絡は、3 回続いても止めない（GitHub issue #878）.
+
+    宛先は会話の ID で持つ。名前は別のセッションも名乗れ、ref は開き直すたびに変わる
+    """
+
+    TOPIC = "版を上げた PR のマージ後の更新の依頼"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.pdir = self.init(mode="auto")
+        self.desktop(HUB_HOST, SID_HUB, "hub-session")
+        self.desktop(SUB_HOST, SID_A, "updater")
+        self.agents = [agent("updater", "u1")]
+
+    def desktop(self, host: str, cli: str, title: str, **extra) -> None:
+        path = self.tmp / "desktop" / "claude-code-sessions" / "acct" / "org" / f"{host}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"sessionId": host, "cliSessionId": cli, "title": title, **extra}),
+                        encoding="utf-8")
+
+    def hub(self, *args: str, body=None, host: str | None = HUB_HOST, sid: str = SID_HUB):
+        env = {"CLAUDE_CODE_SESSION_ID": sid}
+        if host:
+            env["CLAUDE_CODE_HOST_SESSION_ID"] = host
+        return self.run_hub(args[0], "--project", "pj", *args[1:], env_extra=env,
+                            stdin=None if body is None else json.dumps(body))
+
+    def add(self, **over):
+        body = {"host": SUB_HOST, "topic": self.TOPIC, "quote": "いちいち確認しなくていいよ。",
+                "date": "2026-12-01", **over}
+        return self.hub("standing", "--add", body={k: v for k, v in body.items() if v is not None})
+
+    def find(self, *target: str, agents: list | None = None, **kw) -> tuple[int, dict]:
+        agents = self.agents if agents is None else agents
+        res = self.hub("resolve", *target, "--peer-count", str(len(agents)), body=agents, **kw)
+        return res.returncode, json.loads(res.stdout)
+
+    def send(self, basis: str = "routine", target: tuple[str, ...] = ("--standing", "S1"), **extra):
+        code, out = self.find(*target)
+        self.assertEqual(code, 0, out)
+        return self.hub("record", "--kind", "relay", "--result", "accepted", "--basis", basis, "--from-resolve",
+                        "--resolve-id", out["resolve_id"], body={"subject": "更新", "text": "t", **extra})
+
+    def age_journal(self, seconds: int) -> None:
+        rows = self.journal(self.pdir)
+        for row in rows:
+            ts = datetime.datetime.strptime(row["ts"], "%Y-%m-%dT%H:%M:%SZ") - datetime.timedelta(seconds=seconds)
+            row["ts"] = ts.strftime("%Y-%m-%dT%H:%M:%SZ")
+        (self.pdir / "journal.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def test_an_approval_is_recorded_shown_and_revoked(self):
+        res = self.add(quote="1 行目\n2 行目")
+        self.assertEqual(res.returncode, 0, res)
+        listed = self.ok("standing", "--project", "pj")
+        self.assertEqual([(a["id"], a["host"], a["name"], a["topic"], a["quote"], a["date"], a["revoked"])
+                          for a in listed],
+                         [("S1", SUB_HOST, "updater", self.TOPIC, "1 行目 / 2 行目", "2026-12-01", None)])
+        state = (self.pdir / "state.md").read_text(encoding="utf-8")
+        for part in ("## 確認なしにしている連絡", "S1", SUB_HOST, self.TOPIC, "2026-12-01「1 行目 / 2 行目」"):
+            self.assertIn(part, state)
+        self.assertEqual(self.hub("standing", "--revoke", "").returncode, 2, "空の id を一覧の表示と取り違えない")
+        self.assertEqual(self.hub("standing", "--revoke", "S1").returncode, 0)
+        self.assertEqual(self.ok("standing", "--project", "pj"), [])
+        self.assertTrue(self.ok("standing", "--project", "pj", "--all")[0]["revoked"])
+        self.assertNotIn("確認なしにしている連絡", (self.pdir / "state.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.hub("standing", "--revoke", "S1").returncode, 2, "取り消したものは二度取り消せない")
+        res = self.find_raw("--standing", "S1")
+        self.assertEqual((res.returncode, res.stdout), (2, ""), "取り消した記録では宛先を引けない")
+        self.assertEqual(json.loads(self.add().stdout)["id"], "S2", "番号は使い回さない")
+
+    def find_raw(self, *target: str):
+        return self.hub("resolve", *target, "--peer-count", "1", body=self.agents)
+
+    def test_incomplete_or_unknown_approvals_are_refused(self):
+        archived = "local_cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        self.desktop(archived, SID_B, "old", isArchived=True)
+        for over in ({"host": None}, {"host": "updater"}, {"host": "local_dddddddd"}, {"host": archived},
+                     {"host": HUB_HOST}, {"topic": None}, {"topic": " "}, {"topic": "a\nb"}, {"quote": None},
+                     {"quote": " \n "}, {"date": "2026-02-30"}):
+            with self.subTest(over=over):
+                self.assertEqual(self.add(**over).returncode, 2)
+        self.assertEqual(self.journal(self.pdir), [])
+        self.assertEqual(self.add().returncode, 0, "対照")
+        self.assertEqual(self.add().returncode, 2, "同じ宛先と用件は 1 件だけ")
+        self.assertEqual(self.add(topic="別の用件").returncode, 0)
+
+    def test_only_the_desktop_hub_records_an_approval(self):
+        body = {"host": SUB_HOST, "topic": "t", "quote": "q"}
+        for label, kw in (("作業側", {"sid": SID_A, "host": SUB_HOST}), ("CLI の hub", {"host": None})):
+            with self.subTest(label):
+                self.assertEqual(self.hub("standing", "--add", body=body, **kw).returncode, 3)
+        self.add()
+        self.assertEqual(self.hub("standing", "--revoke", "S1", sid=SID_A, host=SUB_HOST).returncode, 3)
+        self.assertEqual(len(self.ok("standing", "--project", "pj")), 1)
+
+    def test_approved_routine_messages_pass_the_limit_of_three(self):
+        self.add()
+        for _ in range(4):
+            self.assertEqual(self.send().returncode, 0)
+        code, out = self.find("--standing", "S1")
+        self.assertEqual((code, out["status"], out["to"], out["rule"], out["topic"]),
+                         (0, "ok", SUB_HOST, "standing", self.TOPIC), out)
+        row = self.journal(self.pdir)[-1]["body"]
+        self.assertEqual((row["standing"], row["to"], row["session"] if "session" in row else None),
+                         ("S1", {"name": "updater", "ref": "u1", "host": SUB_HOST}, None))
+
+    def test_approved_messages_do_not_use_up_the_limit_of_answers(self):
+        self.add()
+        for _ in range(3):
+            self.send()
+        for _ in range(3):
+            self.assertEqual(self.send("source", ("--ref", "u1"), sources=["a.md:1"]).returncode, 0)
+        code, out = self.find("--ref", "u1")
+        self.assertEqual((code, out["status"], out["streak"]), (1, "auto_limit", 3), "答えは今までどおり 3 回で止まる")
+        self.assertEqual(out["standing"], [{"id": "S1", "topic": self.TOPIC, "host": SUB_HOST}], "用件が合えば引き直せるように添える")
+
+    def test_an_answer_sent_through_an_approval_counts_as_an_ordinary_one(self):
+        self.add()
+        for _ in range(3):
+            res = self.send("source", sources=["a.md:1"])
+            self.assertEqual(res.returncode, 0, "送った後なので記録は断らない")
+            self.assertIn("warning", json.loads(res.stdout))
+        self.assertNotIn("standing", self.journal(self.pdir)[-1]["body"])
+        self.assertEqual(self.find("--ref", "u1")[1]["status"], "auto_limit")
+
+    def test_a_burst_within_an_hour_stops_until_the_user_speaks(self):
+        self.add()
+        for _ in range(5):
+            self.assertEqual(self.send().returncode, 0)
+        code, out = self.find("--standing", "S1")
+        self.assertEqual((code, out["status"], out["streak"]), (1, "auto_limit", 5))
+        self.assertNotIn("resolve_id", out)
+        self.age_journal(3500)
+        self.assertEqual(self.find("--standing", "S1")[0], 1, "1 時間の内側")
+        self.age_journal(200)
+        self.assertEqual(self.find("--standing", "S1")[0], 0, "1 時間を過ぎた分は数えない")
+        self.age_journal(-3700)
+        self.assertEqual(self.find("--standing", "S1")[0], 1)
+        code, out = self.find("--ref", "u1", "--lead")
+        self.assertEqual(code, 0, out)
+        self.hub("record", "--kind", "relay", "--result", "accepted", "--basis", "lead", "--from-resolve",
+                 "--resolve-id", out["resolve_id"], body={"subject": "更新", "text": "続けてよい"})
+        self.assertEqual(self.find("--standing", "S1")[0], 0, "利用者の言葉を伝えると数え直す")
+
+    def test_the_burst_counts_every_message_to_the_same_conversation(self):
+        self.add()
+        self.assertEqual(self.report(name="updater", self_ref="u1", env_extra={
+            "CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST}).returncode, 0)
+        targets = ({"to": {"name": "updater", "ref": "u1"}}, {"to": {"name": "x", "ref": "z9"}, "session": SID_A},
+                   {"to": {"name": "x", "ref": "h3", "host": SUB_HOST}})
+        for extra in (*targets, {"to": {"name": "x", "ref": "h3"}}, {"to": {"name": "x", "ref": "q8"}}):
+            self.hub("record", "--kind", "relay", "--result", "accepted", "--basis", "routine",
+                     body={"subject": "更新", "text": "t", **extra})
+        self.assertEqual(self.find("--standing", "S1")[0], 0, "別の宛先の 1 件は数えない（4 件）")
+        self.hub("record", "--kind", "relay", "--result", "failed", "--basis", "routine",
+                 body={"subject": "更新", "text": "t", **targets[0]})
+        self.assertEqual(self.find("--standing", "S1")[0], 0, "届かなかった送信は数えない")
+        self.assertEqual(self.send().returncode, 0)
+        self.assertEqual(self.journal(self.pdir)[-1]["body"]["session"], SID_A, "登録のある宛先は session も残す")
+        self.assertEqual(self.find("--standing", "S1")[1]["status"], "auto_limit")
+
+    def test_another_session_under_the_same_name_does_not_receive_it(self):
+        self.add()
+        code, out = self.find("--standing", "S1", agents=[agent("updater", "u1"), agent("updater", "x9")])
+        self.assertEqual((code, out["to"], out["ref"]), (0, SUB_HOST, None), "名前が重なっても会話の ID へ送る")
+        self.desktop(SUB_HOST, SID_A, "更新係")
+        code, out = self.find("--standing", "S1", agents=[agent("更新係", "u7"), agent("updater", "x9")])
+        self.assertEqual((code, out["to"], out["name"], out["ref"]), (0, SUB_HOST, "更新係", "u7"),
+                         "改名と開き直しの後も、今の題で同じ会話を引く")
+        code, out = self.find("--standing", "S1", agents=[agent("updater", "x9")])
+        self.assertEqual((code, out["status"], out["to"]), (1, "needs_lead", SUB_HOST),
+                         "元の名前を名乗る別のセッションを、宛先が動いている印とみなさない")
+
+    def test_an_unseen_destination_goes_to_the_user_and_can_be_recorded_after_that(self):
+        self.add()
+        code, out = self.find("--standing", "S1", agents=[])
+        self.assertEqual((code, out["status"]), (1, "needs_lead"))
+        to = {"name": "updater", "ref": None, "host": SUB_HOST}
+        body = {"subject": "更新", "text": "t", "to": to}
+        args = ("record", "--kind", "relay", "--result", "accepted", "--basis", "routine")
+        self.assertEqual(self.hub(*args, body={**body, "standing": "S1"}).returncode, 0)
+        self.assertEqual(self.hub(*args, body=body).returncode, 2, "対照: ref も session も無い段取りは数えられない")
+
+    def test_an_archived_destination_or_a_cli_hub_is_unresolved(self):
+        self.add()
+        self.assertEqual(self.find("--standing", "S1", host=None)[1]["status"], "unresolved")
+        self.assertFalse(self.ok("standing", "--project", "pj")[0]["archived"])
+        self.desktop(SUB_HOST, SID_A, "updater", isArchived=True)
+        self.assertTrue(self.ok("standing", "--project", "pj")[0]["archived"])
+        self.assertEqual(self.find("--standing", "S1")[1]["status"], "unresolved")
+
+    def test_the_record_takes_only_an_approval_of_that_destination(self):
+        self.add()
+        args = ("record", "--kind", "relay", "--result", "accepted", "--basis", "routine")
+        to = {"name": "updater", "ref": "u1", "host": SUB_HOST}
+        for extra in ({"standing": "S9", "to": to}, {"standing": "S1", "to": {"name": "x", "ref": "x1"}},
+                      {"standing": "S1", "to": {**to, "host": HUB_HOST}}, {"standing": "S1", "to": None}):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.hub(*args, body={"subject": "s", "text": "t", **extra}).returncode, 2)
+        res = self.hub("record", "--kind", "brief", "--result", "accepted", "--basis", "brief",
+                       body={"subject": "s", "text": "t", "to": to, "standing": "S1"})
+        self.assertEqual(res.returncode, 2)
+
+    def test_the_approval_is_only_for_the_automatic_project_and_alone(self):
+        self.add()
+        for extra in (("--issue", "#1"), ("--expect-ref", "u1")):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.find_raw("--standing", "S1", *extra).returncode, 2)
+        self.ok("set-mode", "--project", "pj", "--mode", "number")
+        self.assertEqual(self.find_raw("--standing", "S1").returncode, 2, "承認を取る PJ の承認は省かない")
+        self.assertEqual(self.add(topic="別の用件").returncode, 3)
+        self.assertNotIn("確認なしにしている連絡", (self.pdir / "state.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.hub("standing", "--revoke", "S1").returncode, 0, "取り消しはどの方式でもできる")
+
+    def test_a_registered_destination_gets_the_hint_too(self):
+        self.add()
+        self.assertEqual(self.report(name="updater", self_ref="u1", env_extra={
+            "CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST}).returncode, 0)
+        self.assertEqual(self.find("--session", SID_A)[0], 0)
+        for _ in range(3):
+            self.assertEqual(self.send(target=("--session", SID_A)).returncode, 0)
+        code, out = self.find("--session", SID_A)
+        self.assertEqual((code, out["status"], [a["id"] for a in out["standing"]]), (1, "auto_limit", ["S1"]))
+        self.assertEqual(self.find("--standing", "S1")[0], 0)
+        self.hub("standing", "--revoke", "S1")
+        self.assertNotIn("standing", self.find("--session", SID_A)[1])
+
+    def record(self, basis: str = "routine", **body):
+        return self.hub("record", "--kind", "relay", "--result", "accepted", "--basis", basis,
+                        body={"subject": "更新", "text": "t", **body})
+
+    def test_the_users_words_restart_the_count_even_when_the_name_is_shared(self):
+        self.add()
+        for _ in range(5):
+            self.send()
+        shared = [agent("updater", "u1"), agent("updater", "x9")]
+        self.assertEqual(self.find("--standing", "S1", agents=shared)[1]["status"], "auto_limit")
+        code, out = self.find("--standing", "S1", "--lead", agents=shared)
+        self.assertEqual((code, out["status"], out["to"], out["standing"]), (0, "ok", SUB_HOST, None), out)
+        res = self.hub("record", "--kind", "relay", "--result", "accepted", "--basis", "lead", "--from-resolve",
+                       "--resolve-id", out["resolve_id"], body={"subject": "更新", "text": "続けてよい"})
+        self.assertNotIn("warning", json.loads(res.stdout))
+        self.assertEqual(self.find("--standing", "S1", agents=shared)[0], 0)
+
+    def test_messages_sent_by_ref_are_counted_after_the_name_is_shared_or_the_ref_changes(self):
+        self.add()
+        for _ in range(5):
+            self.record(to={"name": "updater", "ref": "u1"})
+        shared = [agent("updater", "u1"), agent("updater", "x9")]
+        self.assertEqual(self.find("--standing", "S1", agents=shared)[1]["status"], "auto_limit")
+        self.record("lead", to={"name": "updater", "ref": "x9"})
+        self.assertEqual(self.find("--standing", "S1", agents=shared)[1]["status"], "auto_limit",
+                         "別の会話かもしれない相手への言葉では数え直さない")
+        reopened = [agent("updater", "u2")]
+        self.assertEqual(self.find("--standing", "S1", agents=reopened)[0], 0, "対照: 結び付ける行が無い")
+        self.record(to={"name": "updater", "ref": "u1", "host": SUB_HOST})
+        self.assertEqual(self.find("--standing", "S1", agents=reopened)[1]["status"], "auto_limit")
+
+    def test_a_ci_failure_still_counts_toward_the_limit_of_three(self):
+        self.add()
+        self.report(name="updater", self_ref="u1", env_extra={"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST})
+        failure = {"pr": "#12", "head": "a" * 40, "failed": [
+            {"name": "validate", "workflow": None, "url": None, "started_at": None}]}
+        for _ in range(3):
+            res = self.send(ci_failure=failure)
+            self.assertEqual(res.returncode, 0, res)
+            self.assertIn("warning", json.loads(res.stdout))
+        self.assertEqual(self.find("--session", SID_A)[1]["status"], "auto_limit")
+
+    def test_an_answer_without_a_ref_is_still_recorded(self):
+        self.add()
+        shared = [agent("updater", "u1"), agent("updater", "x9")]
+        _, out = self.find("--standing", "S1", agents=shared)
+        res = self.hub("record", "--kind", "relay", "--result", "accepted", "--basis", "source", "--from-resolve",
+                       "--resolve-id", out["resolve_id"], body={"subject": "s", "text": "t", "sources": ["a.md:1"]})
+        self.assertEqual(res.returncode, 0, res)
+        self.assertNotIn("standing", self.journal(self.pdir)[-1]["body"])
+
+    def test_a_row_known_to_be_another_conversation_is_not_the_destination(self):
+        other = "local_cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        self.add()
+        self.desktop(other, SID_B, "updater")
+        self.report(sid=SID_B, name="updater", self_ref="x9", env_extra={"CLAUDE_CODE_HOST_SESSION_ID": other})
+        self.assertEqual(self.find("--standing", "S1", agents=[agent("updater", "x9")])[1]["status"], "needs_lead")
+        self.assertEqual(self.find("--standing", "S1")[0], 0, "対照")
+
+    def test_a_registered_destination_is_seen_by_its_ref(self):
+        self.add()
+        self.report(name="updater", self_ref="u1", env_extra={"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST})
+        self.assertEqual(self.find("--standing", "S1")[0], 0)
+        self.assertEqual(self.find("--standing", "S1", agents=[agent("updater", "x9")])[1]["status"], "needs_lead")
+
+    def test_a_rewound_conversation_is_recorded_under_its_current_session(self):
+        self.add()
+        for sid in (SID_A, SID_B):
+            self.desktop(SUB_HOST, sid, "updater")
+            self.report(sid=sid, name="updater", self_ref="u1", env_extra={"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST})
+        self.send()
+        self.assertEqual(self.journal(self.pdir)[-1]["body"]["session"], SID_B)
+        self.desktop(SUB_HOST, SID_A, "updater")
+        self.send()
+        self.assertEqual(self.journal(self.pdir)[-1]["body"]["session"], SID_A)
+
+    def test_the_hint_is_not_given_when_the_name_is_shared(self):
+        self.add()
+        for _ in range(3):
+            self.record(to={"name": "updater", "ref": "x9"})
+        shared = [agent("updater", "u1"), agent("updater", "x9")]
+        code, out = self.find("--ref", "x9", agents=shared)
+        self.assertEqual((code, out["status"]), (1, "auto_limit"))
+        self.assertNotIn("standing", out)
+
+    def test_answers_sent_as_a_standing_message_stop_at_three(self):
+        self.add()
+        for i in range(3):
+            _, out = self.find("--standing", "S1")
+            self.assertEqual(out["status"], "ok", i)
+            res = self.hub("record", "--kind", "relay", "--result", "accepted", "--basis", "source", "--from-resolve",
+                           "--resolve-id", out["resolve_id"], body={"subject": "s", "text": "t", "sources": ["a.md:1"]})
+            self.assertEqual(res.returncode, 0, res)
+        code, out = self.find("--standing", "S1")
+        self.assertEqual((code, out["status"], out["streak"]), (1, "auto_limit", 3), out)
+        self.assertEqual(self.find("--standing", "S1", "--lead")[0], 0)
+        self.record("lead", to={"name": "updater", "ref": "u1", "host": SUB_HOST})
+        self.assertEqual(self.find("--standing", "S1")[0], 0)
+        for _ in range(3):
+            self.record(to={"name": "updater", "ref": "u1", "host": SUB_HOST})
+        self.assertEqual(self.find("--standing", "S1")[0], 0, "ふだんの段取りが 3 回続いただけでは止めない")
+
+    def test_the_users_words_sent_by_the_conversation_id_restart_the_ordinary_count(self):
+        self.add()
+        self.record(to={"name": "updater", "ref": "u1", "host": SUB_HOST})
+        for _ in range(2):
+            self.record(to={"name": "updater", "ref": "u1"})
+        self.assertEqual(self.find("--ref", "u1")[1]["status"], "auto_limit")
+        self.record("lead", to={"name": "updater", "ref": None, "host": SUB_HOST})
+        self.assertEqual(self.find("--ref", "u1")[0], 0)
+
+    def test_a_registered_row_without_a_conversation_id_is_not_the_destination(self):
+        self.add()
+        self.report(sid=SID_B, name="updater", self_ref="x9")
+        self.assertEqual(self.find("--standing", "S1", agents=[agent("updater", "x9")])[1]["status"], "needs_lead")
+
+    def test_a_merge_told_to_a_rewound_conversation_is_not_told_again(self):
+        self.add()
+        host = {"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST}
+        self.report(name="updater", self_ref="u1", body={**report_body(), "waiting_prs": ["#5"]}, env_extra=host)
+        self.desktop(SUB_HOST, SID_B, "updater")
+        self.report(sid=SID_B, name="updater", self_ref="u1", env_extra=host)
+        self.ok("ingest", "--project", "pj")
+        self.assertEqual(self.send(waiting_pr="#5").returncode, 0)
+        self.assertEqual([(w["session_id"], w["notified"]) for w in self.ok("waiting", "--project", "pj")],
+                         [(SID_A, True)])
+
+    def test_a_merge_or_ci_failure_is_told_once_per_conversation(self):
+        self.add()
+        host = {"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST}
+        for sid, name, env in ((SID_C, "other", None), (SID_A, "updater", host), (SID_B, "updater", host)):
+            if env:
+                self.desktop(SUB_HOST, sid, "updater")
+            res = self.report(sid=sid, name=name, self_ref="u1" if env else "o1", env_extra=env,
+                              body={**report_body(), "pr": 12, "waiting_prs": ["#7"]})
+            self.assertEqual(res.returncode, 0, res)
+        self.ok("ingest", "--project", "pj")
+        self.assertEqual(self.send(waiting_pr="#7").returncode, 0)
+        told = {w["session_id"]: w["notified"] for w in self.ok("waiting", "--project", "pj") if w["pr"] == "#7"}
+        self.assertEqual(told, {SID_A: True, SID_B: True, SID_C: False})
+        self.report(sid=SID_HUB_2, name="another", self_ref="n1", body={**report_body(), "waiting_prs": ["#7"]})
+        self.ok("ingest", "--project", "pj")
+        self.record(session=SID_C, to={"name": "other", "ref": "o1"}, waiting_pr="#7")
+        told = {w["session_id"]: w["notified"] for w in self.ok("waiting", "--project", "pj") if w["pr"] == "#7"}
+        self.assertEqual((told[SID_C], told[SID_HUB_2]), (True, False), "会話の ID の無い登録どうしを同じ会話とみなさない")
+
+        view = json.dumps({"number": 12, "state": "OPEN", "headRefOid": "a" * 40, "statusCheckRollup": [
+            {"__typename": "CheckRun", "name": "validate", "workflowName": "CI", "status": "COMPLETED",
+             "conclusion": "FAILURE", "startedAt": "2026-12-01T00:00:00Z", "detailsUrl": "https://example.com/1"}]})
+
+        def unsent(sid: str):
+            res = self.run_hub("waiting", "--project", "pj", "--checks", sid, stdin=view)
+            return json.loads(res.stdout)[0]["ci"]["record"]
+
+        self.assertEqual(self.record(session=SID_B, to={"name": "updater", "ref": "u1", "host": SUB_HOST},
+                                     ci_failure=unsent(SID_A)).returncode, 0)
+        self.assertEqual((unsent(SID_A), unsent(SID_B)), (None, None))
+        self.assertIsNotNone(unsent(SID_C))
+
+    def test_the_users_words_sent_by_the_ref_clear_the_misuse(self):
+        self.add()
+        self.send("source", sources=["a.md:1"])
+        self.record("lead", to={"name": "updater", "ref": "u1"})
+        for _ in range(3):
+            self.record(to={"name": "updater", "ref": "u1"})
+        self.assertEqual(self.find("--standing", "S1")[0], 0)
+
+    def test_one_misuse_keeps_the_ordinary_limit_on(self):
+        self.add()
+        self.send("source", sources=["a.md:1"])
+        for _ in range(2):
+            self.record(to={"name": "updater", "ref": "u1"})
+        self.assertEqual(self.find("--standing", "S1")[1]["status"], "auto_limit")
+
+    def test_the_session_is_given_to_record_by_hand(self):
+        self.add()
+        host = {"CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST}
+        self.report(name="updater", self_ref="u1", env_extra=host)
+        self.assertEqual(self.find("--standing", "S1")[1]["session"], SID_A)
+        _, out = self.find("--standing", "S1", agents=[agent("other", "z1")])
+        self.assertEqual((out["status"], out["session"]), ("needs_lead", SID_A))
+
+    def test_a_standing_id_that_was_not_resolved_is_refused(self):
+        self.add()
+        self.assertEqual(self.send(target=("--ref", "u1"), standing="S1").returncode, 2)
+        self.assertEqual(self.send(standing="S1").returncode, 0, "対照")
+
+    def test_the_hub_does_not_send_to_itself_after_a_takeover(self):
+        self.add()
+        res = self.run_hub("takeover", "--project", "pj", "--name", "updater",
+                           env_extra={"CLAUDE_CODE_SESSION_ID": SID_A, "CLAUDE_CODE_HOST_SESSION_ID": SUB_HOST})
+        self.assertEqual(res.returncode, 0, res)
+        _, out = self.find("--standing", "S1", sid=SID_A, host=SUB_HOST)
+        self.assertEqual(out["status"], "unresolved")
+        self.assertIn("この hub の会話", out["reason"])
+
+    def test_returning_to_auto_shows_the_approvals_that_come_back(self):
+        self.assertNotIn("standing", json.loads(self.hub("set-mode", "--mode", "auto").stdout))
+        self.add()
+        self.assertNotIn("standing", json.loads(self.hub("set-mode", "--mode", "number").stdout))
+        self.assertEqual(json.loads(self.hub("set-mode", "--mode", "auto").stdout)["standing"],
+                         [{"id": "S1", "name": "updater", "topic": self.TOPIC}])
+
+    def test_a_brief_to_the_destination_is_recorded(self):
+        self.add()
+        _, out = self.find("--standing", "S1")
+        res = self.hub("record", "--kind", "brief", "--result", "accepted", "--basis", "brief", "--from-resolve",
+                       "--resolve-id", out["resolve_id"], body={"subject": "s", "text": "t"})
+        self.assertEqual(res.returncode, 0, res)
+        self.assertNotIn("standing", self.journal(self.pdir)[-1]["body"])
+
+    def test_the_topic_is_shown_whole_and_compared_without_spaces(self):
+        topic = "更新の依頼" * 15 + "（major は除く）"
+        self.assertEqual(self.add(topic=topic).returncode, 0)
+        self.assertIn(topic, (self.pdir / "state.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.add(topic=topic + " ").returncode, 2)
+        self.assertEqual(self.add(topic=" ").returncode, 2)
+        self.assertEqual(self.add(topic="あ" * 200).returncode, 0)
+        self.assertEqual(self.add(topic="い" * 201).returncode, 2)
+
+    def test_the_list_in_the_state_is_bounded(self):
+        for i in range(31):
+            self.assertEqual(self.add(topic=f"用件{i}", quote="長" * 200).returncode, 0)
+        state = (self.pdir / "state.md").read_text(encoding="utf-8")
+        self.assertIn("ほか 1 件", state)
+        self.assertNotIn("長" * 61, state)
+
+
 class RecordFromResolveTest(HubTestBase):
     """record は resolve_id の合う直前の resolve の宛先を引き継ぎ、本文はファイルで受けられる（GitHub issue #328 / #732）."""
 
