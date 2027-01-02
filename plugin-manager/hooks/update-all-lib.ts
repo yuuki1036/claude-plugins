@@ -20,8 +20,8 @@ export type Row = {
   projectPath: string
   before: string
   after: string | null
-  /** stale は未反映、gone は入れた先のディレクトリが無い */
-  result: 'updated' | 'unchanged' | 'error' | 'stale' | 'gone'
+  /** stale は未反映、gone は入れた先のディレクトリが無い、unrefreshed は一覧を取り直せず新しい版の有無が分からない、unread は更新後の版を読めなかった */
+  result: 'updated' | 'unchanged' | 'error' | 'stale' | 'gone' | 'unrefreshed' | 'unread'
   /** 未反映のとき marketplace にある版 */
   latest?: string
   changelog?: string
@@ -55,6 +55,17 @@ export function parseInstalled(stdout: string): Installed[] | null {
     })
   }
   return out
+}
+
+/**
+ * マーケットプレイスを持たない出所（組み込み・~/.claude/skills・--plugin-dir・claude.ai から同期したもの）。
+ * どれも予約名で、同じ名前のマーケットプレイスは登録できない（CC 2.1.358 で確認）
+ */
+const SOURCES_WITHOUT_MARKETPLACE = new Set(['builtin', 'skills-dir', 'inline', 'synced'])
+
+/** CLI で更新できるか。マーケットプレイスを持たないものは `update` も `marketplace update` も必ず失敗する */
+export function isUpdatable(p: Installed): boolean {
+  return !SOURCES_WITHOUT_MARKETPLACE.has(p.marketplace)
 }
 
 /** 更新の前後の行を突き合わせる鍵。同じ id が複数の scope に入っていると、一覧に 1 件ずつ出る */
@@ -152,6 +163,8 @@ const RESULT_LABEL: Record<Row['result'], string> = {
   error: 'エラー',
   stale: '未反映',
   gone: '対象外（ディレクトリが無い）',
+  unrefreshed: '未確認（一覧を取り直せなかった）',
+  unread: '未確認（更新後の版を読めなかった）',
 }
 
 /** 読み直しを頼む hub 系のセッション（project-hub の hub.json 1 つ。同じ会話が複数の PJ を兼ねることがある） */
@@ -196,7 +209,49 @@ export function hubRereadText(row: Row, installPath: string): string {
   ].join('\n')
 }
 
-/** Phase 5 の報告（commands/update-all.md のフォーマット）。hubNotices は project-hub を更新しなかった回は null */
+export type RefreshFailure = { marketplace: string; stderr: string; stdout: string }
+
+const REASON_MAX = 300
+
+function clip(line: string): string {
+  const chars = [...line]
+  return chars.length > REASON_MAX ? `${chars.slice(0, REASON_MAX).join('')}…` : line
+}
+
+/**
+ * CLI が出した失敗の理由を 1 行にまとめる。`✘` の行（無ければ最初の行）だけだと、GitHub でも SSH の URL でも
+ * 「SSH authentication failed」としか読めず、原因を取り違える。HTTPS の失敗（`HTTPS (` の行）か、無ければ git の出力
+ * （`ssh:` / `fatal:` の行）をつなぐ。stdout には `Updating marketplace: …` の進捗しか出ないので、stderr が空の回だけ使う
+ */
+export function failureReason(stderr: string, stdout: string): string {
+  const lines = (stderr.trim() !== '' ? stderr : stdout).split('\n').map(l => l.trim())
+  const marked = lines.findIndex(l => l.startsWith('✘'))
+  const [head, ...rest] = lines.slice(Math.max(marked, 0))
+    .map(l => l.replace(/^✘\s*/, '').replace(/^Failed to update marketplace\(s\):\s*/, ''))
+    .filter(l => l !== '')
+  if (head === undefined) return '理由は出力されなかった'
+  const detail = rest.find(l => l.startsWith('HTTPS (')) ?? rest.find(l => /^(ssh|fatal):/.test(l))
+  return detail === undefined ? clip(head) : `${clip(head)} / ${clip(detail)}`
+}
+
+/** 報告の先頭に置く、一覧の取り直しに失敗した知らせ */
+export function refreshNotice(failures: RefreshFailure[], isAll: boolean): string {
+  const reasons = failures.map(f => ({ marketplace: f.marketplace, reason: failureReason(f.stderr, f.stdout) }))
+  return [
+    '⚠️ 次のマーケットプレイスの一覧を取り直せなかった。手元の一覧が古いままのことがあるので、「更新済み」でも最新とは限らない:',
+    '',
+    ...reasons.map(r => `- ${r.marketplace}: ${r.reason}`),
+    '',
+    `やり直すには、次が成功するのを確かめてから \`/update-all${isAll ? ' --all' : ''}\` をもう一度実行する:`,
+    '',
+    // 登録が消えていると marketplace update は何度やっても失敗する
+    ...reasons.map(r => /^Marketplace '.*' not found/.test(r.reason)
+      ? `- \`claude plugin marketplace add <登録元>\`（${r.marketplace} の登録が無い）`
+      : `- \`claude plugin marketplace update ${r.marketplace}\``),
+  ].join('\n')
+}
+
+/** Phase 5 の報告（commands/update-all.md のフォーマット）。hubNotices は project-hub を更新しなかった回は null。unreadAfter は更新後の一覧を読めなかった回だけ渡す */
 export function report(
   scope: string,
   rows: Row[],
@@ -204,6 +259,7 @@ export function report(
   skippedMigrations: string[],
   missing: string[],
   hubNotices: HubNotice[] | null = null,
+  unreadAfter: { isHubUnknown: boolean } | null = null,
 ): string {
   const out = [scope, '', '## プラグイン更新結果', '', '| プラグイン | Before | After | 結果 |', '|-----------|--------|-------|------|']
   for (const r of rows) {
@@ -218,6 +274,10 @@ export function report(
     for (const r of retry) {
       out.push(`- \`claude plugin update ${r.id}${r.scope === '' ? '' : ` --scope ${r.scope}`}\`${r.projectPath === '' ? '' : `（${r.projectPath} で実行する）`}`)
     }
+  }
+  if (unreadAfter !== null) {
+    out.push('', '更新後の一覧（`claude plugin list --json`）を読めず、更新後の版と、未インストールの自作プラグインの有無を確かめられなかった。更新は済んでいることがあるので、`claude plugin list` で版を確かめる。')
+    if (unreadAfter.isHubUnknown) out.push('', 'project-hub が更新されたか分からないので、hub 系のセッションへの読み直しの依頼は送っていない。')
   }
   const gone = rows.filter(r => r.result === 'gone')
   if (gone.length > 0) {
