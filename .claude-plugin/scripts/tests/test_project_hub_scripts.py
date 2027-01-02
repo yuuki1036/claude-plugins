@@ -6154,6 +6154,8 @@ class RepoHubCrossAndSnapshotTest(RepoHubTestBase):
         out = self.snapshot(self.hub_name, rows)
         self.assertIn("2 件", out["warning"])
         self.assertEqual(out["count"], 2, "除けないなら残す")
+        out = self.snapshot(self.hub_name, [{"id": "#3", "milestone": 3}, {"id": "#4", "milestone": {"number": 3}}])
+        self.assertEqual((out["count"], "warning" in out), (2, False), "名前を読めない行を数えるのは linear だけ")
 
     def test_a_project_with_a_malformed_tracker_does_not_stop_the_repo_hub_table(self):
         # 手で壊した config（tracker が dict でない）1 つで repo hub の表を止めない。milestone の持ち主にも数えない
