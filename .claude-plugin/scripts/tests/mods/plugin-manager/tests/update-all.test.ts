@@ -5,7 +5,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { changelogBetween, hubRereadText, hubTargets, parseConfig } from '../hooks/update-all-lib'
+import { changelogBetween, failureReason, hubRereadText, hubTargets, parseConfig } from '../hooks/update-all-lib'
 
 const HOME = '/h'
 const MP = 'mine'
@@ -30,6 +30,16 @@ type Cli = {
   listFails: boolean
   /** uninstall を呼んだ後の一覧の取得だけ失敗させる */
   listFailsAfterUninstall: boolean
+  /** update を呼んだ後の一覧の取得を、この回数だけ失敗させる */
+  listFailsAfterUpdate: number
+  /** 上の失敗で、終了コード 0 のままマーケットプレイスを持たないものだけを返す（installed_plugins.json が壊れた回の CLI） */
+  isListTruncated: boolean
+  /** 一覧の取り直しに失敗するマーケットプレイスと、CLI が stderr に出す理由 */
+  failRefresh: Map<string, string>
+  /** update を呼んだときに catalogs へ上書きする一覧（CLI が update の中で取り直す分） */
+  refreshedByUpdate: Cli['catalogs']
+  /** マーケットプレイスを持たないプラグインの id。一覧には出るが、update も marketplace update も失敗する */
+  sourceless: string[]
   calls: string[]
   config: string | null
   changelogs: Record<string, string>
@@ -66,6 +76,11 @@ function newCli(over: Partial<Cli> = {}): Cli {
     stuck: new Map(),
     listFails: false,
     listFailsAfterUninstall: false,
+    listFailsAfterUpdate: 0,
+    isListTruncated: false,
+    failRefresh: new Map(),
+    refreshedByUpdate: {},
+    sourceless: [],
     calls: [],
     config: null,
     changelogs: {},
@@ -91,6 +106,10 @@ function fakeClaude(c: Cli, argv: readonly string[], cwd = '') {
   const [cmd, a1] = rest
   if (cmd === 'list') {
     if (c.listFails || (c.listFailsAfterUninstall && c.calls.some(x => x.startsWith('uninstall')))) return ok('', 1)
+    if (c.listFailsAfterUpdate > 0 && c.calls.some(x => x.startsWith('update '))) {
+      c.listFailsAfterUpdate--
+      return c.isListTruncated ? ok(JSON.stringify([{ id: 'flag@builtin', version: 'unknown', scope: 'user' }])) : ok('', 1)
+    }
     const users = [...c.installed].map(([id, version]) => {
       const [name, mp] = id.split('@')
       return { id, version, scope: 'user', installPath: `/cache/${mp}/${name}/${version}` }
@@ -99,9 +118,14 @@ function fakeClaude(c: Cli, argv: readonly string[], cwd = '') {
       const [name, mp] = p.id.split('@')
       return { ...p, installPath: `/cache/${mp}/${name}/${p.version}` }
     })
-    return ok(JSON.stringify([...users, ...scoped]))
+    const sourceless = c.sourceless.map(id => ({ id, version: 'unknown', scope: 'user' }))
+    return ok(JSON.stringify([...users, ...scoped, ...sourceless]))
   }
-  if (cmd === 'marketplace' && a1 === 'update') return ok()
+  if (cmd === 'marketplace' && a1 === 'update') {
+    const mp = rest[2] ?? ''
+    const reason = c.failRefresh.get(mp) ?? (mp in c.catalogs ? undefined : `✘ Failed to update marketplace(s): Marketplace '${mp}' not found.`)
+    return reason === undefined ? ok() : { ...ok(`Updating marketplace: ${mp}...\n`, 1), stderr: reason }
+  }
   if (c.gone.has(cwd)) return ok('', 127)
   const scope = rest.includes('--scope') ? rest[rest.indexOf('--scope') + 1] as string : 'user'
   if (cmd === 'uninstall' && a1) {
@@ -122,6 +146,7 @@ function fakeClaude(c: Cli, argv: readonly string[], cwd = '') {
     return ok()
   }
   if (cmd === 'update' && a1) {
+    Object.assign(c.catalogs, c.refreshedByUpdate)
     const [name, mp] = a1.split('@')
     const entry = c.catalogs[mp ?? '']?.[name ?? '']
     if (!entry || c.failUpdate.has(a1)) return ok('', 1)
@@ -296,6 +321,136 @@ test('同じ scope で 2 つのプロジェクトに入っていれば、どち�
   const failed = (await updateAll($)).text
   expect(failed).toContain(`- \`claude plugin update alpha@${MP} --scope user\`\n`)
   expect(failed).toContain(`- \`claude plugin update alpha@${MP} --scope project\`（/p で実行する）`)
+})
+
+test('一覧の取り直しに失敗したら、更新は続け、先頭で知らせて 変更なし を 未確認 にする（GitHub issue #890）', async ($, on) => {
+  const reason = `✘ Failed to update marketplace(s): Failed to refresh marketplace '${MP}': both attempts failed.\n\nOriginal error: fatal`
+  const c = newCli({ failRefresh: new Map([[MP, reason]]) })
+  stub(on, c)
+  const text = (await updateAll($)).text ?? ''
+  expect(text.startsWith('⚠️ 次のマーケットプレイスの一覧を取り直せなかった')).toBe(true)
+  expect(text).toContain(`- ${MP}: Failed to refresh marketplace '${MP}': both attempts failed.\n`)
+  expect(text).not.toContain('Original error')
+  expect(text).toContain(`- \`claude plugin marketplace update ${MP}\``)
+  expect(text).toContain('`/update-all` をもう一度実行する')
+  expect(text).toContain(`| plugin-manager@${MP} | 1.0.0 | 1.0.0 | 未確認（一覧を取り直せなかった） |`)
+  expect(text).toContain(`| alpha@${MP} | 1.0.0 | 1.1.0 | 更新済み |`)
+  expect(text).not.toContain('変更なし')
+  expect(text).not.toContain('理由を確かめる')
+})
+
+test('--all で 1 つだけ取り直せなければ、ほかのマーケットプレイスの 変更なし はそのまま', async ($, on) => {
+  const c = newCli({ failRefresh: new Map([['theirs', 'timeout']]) })
+  c.installed.set('other@theirs', '2.1.0')
+  stub(on, c)
+  const text = (await updateAll($, '--all')).text ?? ''
+  expect(text).toContain('- theirs: timeout\n')
+  expect(text).not.toContain(`marketplace update ${MP}`)
+  expect(text).toContain('`/update-all --all` をもう一度実行する')
+  expect(text).toContain('| other@theirs | 2.1.0 | 2.1.0 | 未確認（一覧を取り直せなかった） |')
+  expect(text).toContain(`| plugin-manager@${MP} | 1.0.0 | 1.0.0 | 変更なし |`)
+})
+
+test('更新後の一覧を 1 回読めなくても、取り直して読めれば報告は変わらない', async ($, on) => {
+  const c = newCli()
+  stub(on, c)
+  const normal = (await updateAll($)).text
+  Object.assign(c, newCli({ listFailsAfterUpdate: 1 }))
+  expect((await updateAll($)).text).toBe(normal)
+  expect(normal).not.toContain('⚠️')
+  expect(normal).not.toContain('未確認')
+  expect(c.calls.filter(x => x === 'list --json').length).toBe(3)
+})
+
+test('更新後の一覧を 2 回とも読めなければ 未確認 とし、未インストールの節を出さない', async ($, on) => {
+  const c = newCli({ listFailsAfterUpdate: 9, failUpdate: new Set([`alpha@${MP}`]) })
+  stub(on, c)
+  const text = (await updateAll($)).text ?? ''
+  expect(text).toContain(`| plugin-manager@${MP} | 1.0.0 | - | 未確認（更新後の版を読めなかった） |`)
+  expect(text).toContain(`| alpha@${MP} | 1.0.0 | - | エラー |`)
+  expect(text).toContain('`claude plugin list` で版を確かめる')
+  expect(text).not.toContain('### 未インストールの自作プラグイン')
+  // やり直すコマンドは、update に失敗したものにだけ並べる
+  expect(text).toContain(`- \`claude plugin update alpha@${MP} --scope user\``)
+  expect(text).not.toContain(`claude plugin update plugin-manager@${MP}`)
+  expect(c.calls.filter(x => x === 'list --json').length).toBe(3)
+})
+
+test('--all はマーケットプレイスを持たないプラグインを対象にも件数にも入れない', async ($, on) => {
+  const c = newCli({ sourceless: ['flag@builtin', 'foo@skills-dir', 'dev@inline', 'mail@synced'] })
+  stub(on, c)
+  const text = (await updateAll($, '--all')).text ?? ''
+  expect(text).toContain('インストール済みの全プラグイン 3 件')
+  expect(text).not.toContain('⚠️')
+  for (const mp of ['builtin', 'skills-dir', 'inline', 'synced']) {
+    expect(text).not.toContain(mp)
+    expect(c.calls.filter(x => x.includes(mp))).toEqual([])
+  }
+})
+
+test('update が一覧を新しくした回は、取り直しの成否によらず、更新できたものを 未反映 にしない', async ($, on) => {
+  const c = newCli({ refreshedByUpdate: { [MP]: { 'plugin-manager': { version: '1.0.0' }, alpha: { version: '1.2.0' } } } })
+  stub(on, c)
+  for (const failRefresh of [new Map<string, string>(), new Map([[MP, 'timeout']])]) {
+    Object.assign(c, { installed: newCli().installed, catalogs: newCli().catalogs, failRefresh })
+    const text = (await updateAll($)).text ?? ''
+    expect(text).toContain(`| alpha@${MP} | 1.0.0 | 1.2.0 | 更新済み |`)
+    expect(text).not.toContain('未反映')
+  }
+})
+
+test('更新後の一覧に更新できるものが 1 件も無ければ、終了コード 0 でも読めなかったとみなす', async ($, on) => {
+  const c = newCli({ listFailsAfterUpdate: 9, isListTruncated: true })
+  stub(on, c)
+  const text = (await updateAll($)).text ?? ''
+  expect(text).toContain(`| alpha@${MP} | 1.0.0 | - | 未確認（更新後の版を読めなかった） |`)
+  expect(text).not.toContain('エラー')
+  expect(text).not.toContain('### 未インストールの自作プラグイン')
+  expect(c.calls.filter(x => x === 'list --json').length).toBe(3)
+})
+
+test('マーケットプレイスを持たない plugin-manager は、自作の出所に選ばない', async ($, on) => {
+  const c = newCli({ sourceless: ['plugin-manager@skills-dir'] })
+  stub(on, c)
+  c.installed.delete(`plugin-manager@${MP}`)
+  await updateAll($)
+  expect(c.modelRan).toBe(true)
+  expect(c.calls).toEqual(['list --json'])
+})
+
+test('登録の消えたマーケットプレイスには、登録し直すコマンドを出す', async ($, on) => {
+  const c = newCli()
+  c.installed.set('lost@nowhere', '1.0.0')
+  stub(on, c)
+  const text = (await updateAll($, '--all')).text ?? ''
+  expect(text).toContain('- `claude plugin marketplace add <登録元>`（nowhere の登録が無い）')
+  expect(text).not.toContain('marketplace update nowhere')
+})
+
+test('更新後の一覧を読めなければ、全件エラーの回も知らせ、project-hub の版が分からない回は依頼を送らなかったと出す', async ($, on) => {
+  const c = newCli({ listFailsAfterUpdate: 9, failUpdate: new Set([`alpha@${MP}`, `plugin-manager@${MP}`]) })
+  stub(on, c)
+  const failed = (await updateAll($)).text ?? ''
+  expect(failed).toContain('更新後の一覧（`claude plugin list --json`）を読めず')
+  expect(failed).not.toContain('読み直しの依頼は送っていない')
+  Object.assign(c, newCli({ listFailsAfterUpdate: 9 }))
+  c.installed.set(`project-hub@${MP}`, '1.0.0')
+  c.catalogs[MP] = { ...c.catalogs[MP], 'project-hub': { version: '1.1.0' } }
+  expect((await updateAll($)).text).toContain('読み直しの依頼は送っていない')
+  expect(c.sends).toEqual([])
+})
+
+test('失敗の理由は 1 行に切り、長ければ省略する', async () => {
+  expect(failureReason('', 'Updating marketplace: m...\n')).toBe('Updating marketplace: m...')
+  expect(failureReason('\n', '')).toBe('理由は出力されなかった')
+  expect(failureReason('\n  ✘ boom\nsecond', 'x')).toBe('boom')
+  // CC 2.1.358 が GitHub から取れなかった回に出す形
+  expect(failureReason('✘ Failed to update marketplace(s): SSH (git@x): denied\n\nOriginal error: Cloning\nfatal: no\n\nHTTPS (https://x): port 9\n', '')).toBe('SSH (git@x): denied / HTTPS (https://x): port 9')
+  // SSH の URL で登録したものは HTTPS の行が無く、原因は git の出力にだけ出る
+  expect(failureReason('✘ Failed to update marketplace(s): SSH authentication failed.\n\nOriginal error: Cloning\nssh: Could not resolve hostname x\nfatal: no', '')).toBe('SSH authentication failed. / ssh: Could not resolve hostname x')
+  expect(failureReason('(node:1) Warning: w\n✘ Failed to update marketplace(s):\nboom', '')).toBe('boom')
+  expect(failureReason('あ'.repeat(300), '')).toBe('あ'.repeat(300))
+  expect(failureReason('あ'.repeat(301), '')).toBe(`${'あ'.repeat(300)}…`)
 })
 
 function deprecate(c: Cli) {
