@@ -47,7 +47,7 @@ tags: [code-review, scoring, calibration, metrics]
   - LLM 向けの指示文を見る専用の観点（focus）の新設。種類を記録し、測った結果で要るかを決める
   - 報告の文面・レポートの体裁の変更。統合値は 0〜100 のまま見せる
   - 有料の実行（eval・recall fixture の計測）を校正の手順に組み込むこと
-  - review（報告閾値 MAJOR）の MINOR の切り線。reviewer は閾値未満の指摘を件数だけ返し（`code-review/references/prompts/reviewer-common.md` の「実効報告閾値」）、本文が無いのでラベルを付けられない
+  - review（報告閾値 MAJOR。#882 で既定が MINOR になる前の前提で、今の既定では本文が出る）の MINOR の切り線。reviewer は閾値未満の指摘を件数だけ返し（`code-review/references/prompts/reviewer-common.md` の「実効報告閾値」）、本文が無いのでラベルを付けられない
 
 ## 確定した前提
 
