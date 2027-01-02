@@ -97,6 +97,8 @@ REPRESENTATIVES = {
         "test_dev_workflow_ui_impact.UiImpactTest.test_untracked_new_vue_is_yes",
     "test_dev_workflow_verify_scope.py":
         "test_dev_workflow_verify_scope.VerifyScopeTest.test_changed_after_compares_contents",
+    "test_dev_workflow_pr_title_check.py":
+        "test_dev_workflow_pr_title_check.ScriptTest.test_issue_id_of_the_branch_is_ng",
     "test_dev_workflow_pick_screenshot_dir.py":
         "test_dev_workflow_pick_screenshot_dir.SinceTest.test_shots_from_the_previous_branch_are_skipped",
     "test_code_review_hooks.py":

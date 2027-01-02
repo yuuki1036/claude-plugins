@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.60.5] - 2027-01-02
+
+### Fixed
+
+- pr-creator: コードと文書（仕様書・規約・README など）の両方を変えた PR で、文書の変更が本文に出ないことがある問題を修正した。「変更点」に、どの文書の何を変えたかを 1 項目で書く。誤字の直しや、版・CHANGELOG だけの変更は書かなくてよい（GitHub issue #883）
+- pr-creator: 作成前の機械検証が本文しか見ておらず、title に付いた Issue ID の接頭辞や、gitignore されたパスがそのまま通る問題を修正した。どちらかがあれば PR を作らず、title を直してから検証し直す。Issue ID やパスかどうか決められない語は、止めずに知らせ、本文の確認を設定で省く回でも聞く。リポジトリの規約か利用者が title に Issue ID を求めた回は、接頭辞を見ない。パスそのものが変更の主題の回は、パスを知らせるだけにして止めない（GitHub issue #883）
+- pr-creator: zsh で作成前の機械検証を動かすと、本文の gitignore されたパスを見逃す問題を修正した。サブディレクトリから動かした回も、リポジトリのルートからのパスとして判定する（GitHub issue #883）
+- worktree-gc: userConfig の `worktree_gc_root` が `/worktree-gc-pane` にしか効かず、スキルで `--all` を使う回は無視される問題を修正した。未設定の回と、場所を引数で渡した回の動きは変わらない。設定の値は `~/` で始めてもよい（GitHub issue #883）
+- 日本語のファイル名やパスが、macOS の UTF-8 ロケールで同じ名前とみなされて数え落とされる問題を修正した。動作確認の要否と範囲の判定（`ui-impact.sh`・`verify-scope.sh`）と、worktree-gc の対象の列挙・後片付けに影響していた（GitHub issue #883）
+
 ## [1.60.4] - 2027-01-02
 
 ### Changed

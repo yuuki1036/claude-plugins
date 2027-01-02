@@ -21,6 +21,7 @@ import unittest
 from pathlib import Path
 
 from git_env import scrub
+from utf8_locale import JAPANESE_NAMES, UTF8, needs_utf8
 
 REPO = Path(__file__).resolve().parents[3]
 PLUGIN = REPO / "dev-workflow"
@@ -940,6 +941,48 @@ class ScanAllTest(GcTestBase):
         rows = self.scan_env(env, "--no-lsof", "--all", cwd=self.root)
         self.assertEqual({r["repo"] for r in rows}, {str(a)})
 
+    def test_unexpanded_user_config_is_ignored(self):
+        """展開されずに渡された `${user_config.…}` は捨て、次の設定へ進む."""
+        b = self._init_repo("projB/b")
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude" / "dev-workflow.json").write_text(
+            json.dumps({"worktree_gc_root": str(self.root / "projB")}), encoding="utf-8")
+        env = self._env(DEV_WORKFLOW_WORKTREE_GC_ROOT="${user_config.worktree_gc_root}")
+        rows = self.scan_env(env, "--no-lsof", "--all", cwd=self.root)
+        self.assertEqual({r["repo"] for r in rows}, {str(b)})
+
+    def test_env_root_keeps_spaces_and_symbols(self):
+        a = self._init_repo("my $(x) `y` 'z/a")
+        env = self._env(DEV_WORKFLOW_WORKTREE_GC_ROOT=str(a.parent))
+        rows = self.scan_env(env, "--no-lsof", "--all", cwd=self.root)
+        self.assertEqual({r["repo"] for r in rows}, {str(a)})
+
+    def test_tilde_in_the_settings_is_the_home(self):
+        """設定の値はシェルを通らないので、`~/` を scan.sh が展開する."""
+        a = self._init_repo("home/work/a")
+        env = self._env(HOME=str(self.root / "home"), DEV_WORKFLOW_WORKTREE_GC_ROOT="~/work")
+        self.assertEqual({r["repo"] for r in self.scan_env(env, "--no-lsof", "--all", cwd=self.root)}, {str(a)})
+        env.pop("DEV_WORKFLOW_WORKTREE_GC_ROOT")
+        (self.root / ".claude").mkdir()
+        for value in ("~/work", "~"):
+            (self.root / ".claude" / "dev-workflow.json").write_text(
+                json.dumps({"worktree_gc_root": value}), encoding="utf-8")
+            with self.subTest(value=value):
+                rows = self.scan_env(env, "--no-lsof", "--all", cwd=self.root)
+                self.assertEqual({r["repo"] for r in rows}, {str(a)})
+
+    @needs_utf8
+    def test_japanese_repo_names_are_all_scanned(self):
+        repos = {str(self._init_repo(f"proj/{name}")) for name in JAPANESE_NAMES}
+        env = self._env(LC_ALL=UTF8)
+        rows = self.scan_env(env, "--no-lsof", "--all", str(self.root / "proj"), cwd=self.root)
+        self.assertEqual({r["repo"] for r in rows}, repos)
+
+    def test_skill_passes_the_user_config(self):
+        text = (SCAN.parents[2] / "skills" / "worktree-gc" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("`${user_config.worktree_gc_root}`", text)
+        self.assertIn("DEV_WORKFLOW_WORKTREE_GC_ROOT='<値>' bash ", text)
+
     def test_depth_limits_the_search(self):
         """`--depth N` は find の深さ。浅すぎると見つからず、足りれば見つかる（値の受け取りも測る）."""
         deep = self._init_repo("proj3/x/y/z/deep")
@@ -988,6 +1031,25 @@ class ReapCrossRepoTest(GcTestBase):
         self.assertFalse(wt.is_dir(), "他リポの worktree が reap されなかった")
         listed = self.git("worktree", "list", "--porcelain", cwd=other).stdout
         self.assertNotIn(str(wt), listed, "prune が other リポで走っていない")
+
+    @needs_utf8
+    def test_japanese_repos_are_all_pruned(self):
+        import shutil
+
+        rows, stale = "", []
+        for i, name in enumerate(JAPANESE_NAMES):
+            repo = self._init_repo(f"proj/{name}")
+            wt = self.root / f"jwt{i}"
+            self.assertEqual(self.git("worktree", "add", "-q", "-b", "fx", str(wt), cwd=repo).returncode, 0)
+            shutil.rmtree(wt)
+            stale.append((repo, wt))
+            rows += json.dumps({"repo": str(repo), "path": str(wt), "kind": "prunable", "nested_parent": None,
+                                "db_guess": [], "verdict": "reap"}) + "\n"
+        res = subprocess.run(["bash", str(REAP)], input=rows, cwd=str(self.root), capture_output=True, text=True,
+                             env=self._env(LC_ALL=UTF8), timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        for repo, wt in stale:
+            self.assertNotIn(str(wt), self.git("worktree", "list", "--porcelain", cwd=repo).stdout)
 
     def test_prunable_row_is_pruned_only_on_real_run(self):
         """prunable 行は実行時だけ prune され、dry-run では worktree list に残る."""

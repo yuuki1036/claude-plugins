@@ -154,7 +154,8 @@ script_kind() {
       web:*|fullstack:screen) echo ui; return ;;
       fullstack:*|shared:*) found=unknown ;;
     esac
-  done < <(sed -e '/\//!s/.*//' -e 's|/[^/]*$||' | sort -u)
+  # LC_ALL=C を外さない: en_US.UTF-8 などの照合では、別々の日本語名が 1 つにまとめられる
+  done < <(sed -e '/\//!s/.*//' -e 's|/[^/]*$||' | LC_ALL=C sort -u)
   if [ -n "$found" ]; then echo "$found"; fi
 }
 

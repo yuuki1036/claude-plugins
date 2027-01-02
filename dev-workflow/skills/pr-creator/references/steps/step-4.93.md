@@ -11,7 +11,7 @@ Step 4.95 へ進む前に、下のチェックリストを**そのままチャ�
 | 5 | Step 4.5: Screenshots | done / N-A | 添付した枚数。`N-A` は次の 8 つだけ: `N-A: FE 変更なし` / `N-A: .ui-verify-enabled なし` / `N-A: --no-screenshots` / `N-A: gh 未認証` / `N-A: PR タイプ（<Step 4.5 の表でスキップになる型>）` / `N-A: ユーザーがスキップを選択` / `N-A: 機密の画面（<該当した項目>）` / `N-A: ATTACH_OK=0（<ATTACH_REASON>）` |
 | 6 | Step 4.6: 説明図 | done / N-A | 作った図の題・型・枚数。`N-A` は次の 4 つだけ: `N-A: ユーザーが不要と回答` / `N-A: --no-diagrams` / `N-A: ATTACH_OK=0（<ATTACH_REASON>。当たったシグナル: <名前> か「利用者の依頼」）` / `N-A: シグナルなし（流れ・順序: <見た所と当たらない事実> / 範囲の境界: <同> / 層・モジュール: <同>）` |
 | 7 | Step 4.7: 概要の三要素（What / Why / Outcome）セルフチェック | done | **N-A 不可** |
-| 8 | Step 4.9: body の機械検証（gitignored パス検出が 0 件） | done | **N-A 不可** |
+| 8 | Step 4.9: title と body の機械検証（gitignored パスの検出が 0 件で、title が `TITLE_CHECK=ok`） | done | **N-A 不可** |
 
 - `N-A` が許されない行（7・8）が埋まらない場合は、PR を作成せず該当ステップへ戻る
 - 2 の writing-polish は「有効（`WRITING_POLISH=1`）かつ未適用」を `N-A` にできない（必須の格下げそのもの）。適用できない事情があるなら `done` ではなく、理由を添えて Step 4.95 の提示に明記し、ユーザー判断を仰ぐ
