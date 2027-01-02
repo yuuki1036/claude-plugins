@@ -64,7 +64,7 @@ tags: [issue-workflow, feature-dev, dev-workflow, ui-verify, verification, hook,
 - **書式は JSON、スクリプトは python の stdlib**: `checklist-run.py` / `checklist-gate.py`。YAML は stdlib では読めない。ui-paths.sh の `UI_PATH_ERE` は、python が代入行を読んで `re.IGNORECASE` で照合する（`grep -iE` と同じ結果になることをテストで固定する）
 - **置き場の gitignore**: `.claude/verification/.gitignore`（中身は `*`）は今は ui-verify の初回実行で作られる（`ui-verify/references/modes/verify.md` の (e)。分ける前は `ui-verify/SKILL.md:326`）。チェックリストは ui-verify より先に作られるので、記録スクリプトの `add` も同じ .gitignore を作る
 - **画面のファイルの判定は `UI_PATH_ERE` だけ**: `ui-paths.sh:10-13` は `UI_SCRIPT_ERE` を「hook には使わない」と明記している（画面に触れない .ts でも鳴る）。block する gate はなおさら使わない。ui-paths.sh の冒頭の「他所へ複製しない」は、正本を `.claude-plugin/lib/` に移して byte 検査で片方だけの修正を止める形に書き換える
-- **hook の fail-closed**: PreToolUse の hook は、exit 2 以外の非ゼロでも timeout でも止めずに通る（`guardrail-protect/README.md:182-186`）。safe-hook.sh の ERR trap と `safe_hook_error` はすべて exit 0 で終わる（`safe-hook.sh:72-90, 145-150`）。commit gate の hook は `public-leak-guard.sh:55-56` と同じく ERR trap を上書きし、safe-hook の縮退を使わない
+- **hook の fail-closed**: PreToolUse の hook は、exit 2 以外の非ゼロでも timeout でも止めずに通る（`guardrail-protect/README.md` の「fail-closed」の段落）。safe-hook.sh の ERR trap と `safe_hook_error` はすべて exit 0 で終わる（`safe-hook.sh:72-90, 145-150`）。commit gate の hook は `public-leak-guard.sh`（`trap 'plg_fail …' ERR` の行）と同じく ERR trap を上書きし、safe-hook の縮退を使わない
 - hook は matcher / `if:` に単独で依存せず、tool_input で自己判定する（`.claude/rules/hooks.md`）
 - **既存 ADR との衝突**: ADR-20261020221214 の決定 1 は「スクショが要る回に chrome-devtools が起動できなければ、他の基盤で続けて証跡なし」とする。チェックリストの UI 項目に限り、この fallback を禁止する（新しい ADR で決定 1 の一部を supersede する。ADR 候補 1）。チェックリストが無い回の ui-verify の挙動は変えない
 
@@ -161,7 +161,7 @@ Issue 完了（軽量フロー Step 8 など）: checklist-run.py close
 - filePath が相対パスのとき・ファイルが無いときは、書かずに stderr へ理由を出す
 - 30 日を超えた行と、ファイルが消えた行は、`checklist-run.py add` / `close` のときに刈る
 
-**UI 以外の項目**: Claude が Bash で `checklist-run.py run <id> -- <target>` を実行する。スクリプトは、`--` 以降が項目の `target` と字面どおり一致するときだけ実行する。一致しなければ拒否する。コマンドが Bash の tool_input にそのまま現れるので、permission の判定と guardrail-protect の PreToolUse hook（`tool_input.command` の文字列を見る / `pre-commit-guard.sh:31-32`）を通る。スクリプトの中で target を間接実行する形にすると、外から見えるのが `run V1` だけになり、どちらの検査も通らなくなる。exit 0 なら pass、それ以外は fail。
+**UI 以外の項目**: Claude が Bash で `checklist-run.py run <id> -- <target>` を実行する。スクリプトは、`--` 以降が項目の `target` と字面どおり一致するときだけ実行する。一致しなければ拒否する。コマンドが Bash の tool_input にそのまま現れるので、permission の判定と guardrail-protect の PreToolUse hook（`tool_input.command` の文字列を見る / `pre-commit-guard.sh` の `cmd=$(jq …)` の行）を通る。スクリプトの中で target を間接実行する形にすると、外から見えるのが `run V1` だけになり、どちらの検査も通らなくなる。exit 0 なら pass、それ以外は fail。
 
 **利用者の発言で決める項目**: `checklist-run.py attest <id> --kind manual|waived --quote ... [--reason ...]`。引用が空なら拒否する。`manual` は自動化できない確認（メールの受信など）を pass にするとき、`waived` は対象外にするときに使う。
 
@@ -208,8 +208,8 @@ exit 0（緑）/ 1（未充足。理由を項目ごとに出す）/ 2（判定�
 **commit gate の hook**（issue-workflow の PreToolUse `checklist-commit-gate.sh`）:
 
 - `Bash` の tool_input.command から `git commit` を自己判定する（`--amend` と、merge を完了する commit を含む）
-- commit 先の repo を次の順で解決する: command 中の `git -C <dir>`、先頭の `cd <dir> &&`、hook 入力の `cwd`。変数展開を含むなど、字面から解決できないときは対象外として黙る（`branch-drift-guard.sh:27-28` が `-C` を外しているのと違い、こちらは解決できる形を読む。`cd <wt> && git commit` は `branch-setup.md:64` が案内する標準の形なので、読まないと worktree の commit がすべて素通りする）
-- safe-hook の `safe_hook_init` で stdin を読んだ後、ERR trap を上書きして exit 2 にする（`public-leak-guard.sh:55-56` と同じ）。gate の exit 1 と 2 を hook の exit 2 と stderr の理由に変換する。hooks.json の timeout は 10 秒。timeout で打ち切られると通ってしまう（PreToolUse の仕様）ので、gate は 8 秒の予算で自分から exit 2 を返す
+- commit 先の repo を次の順で解決する: command 中の `git -C <dir>`、先頭の `cd <dir> &&`、hook 入力の `cwd`。変数展開を含むなど、字面から解決できないときは対象外として黙る（`bash-guard-filters.sh` の `branch_drift_relevant` が `-C` を外しているのと違い、こちらは解決できる形を読む。`cd <wt> && git commit` は `branch-setup.md:64` が案内する標準の形なので、読まないと worktree の commit がすべて素通りする）
+- safe-hook の `safe_hook_init` で stdin を読んだ後、ERR trap を上書きして exit 2 にする（`public-leak-guard.sh`（`trap 'plg_fail …' ERR` の行）と同じ）。gate の exit 1 と 2 を hook の exit 2 と stderr の理由に変換する。hooks.json の timeout は 10 秒。timeout で打ち切られると通ってしまう（PreToolUse の仕様）ので、gate は 8 秒の予算で自分から exit 2 を返す
 - block した回は、理由を `.claude/verification/.gate-log.jsonl` に 1 行残す（open 3 の見直しの材料）
 
 **既存の dev-workflow の ui-verify-gate.sh**: 同じ `git commit` の PreToolUse で鳴る。その文言は「`verified-local` を書けば黙る」と案内する（`ui-verify-gate.sh:40`）。今の Issue ID のチェックリストがあるときは、この gate を黙らせる（新しい gate と食い違う案内を出さない）。
