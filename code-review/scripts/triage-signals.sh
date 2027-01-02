@@ -431,7 +431,8 @@ printf '%s\n' "$CLASSIFIED" | awk -F'\t' '
     echo "diff_base=${REVIEW_BASE_COMMIT}"
   fi
   # publish が回し直しの回数（payload の `rerun` / GitHub issue #643）を prior-fixes.sh の before-fix と同じ式で
-  # 数えるための起点。before-fix は `--since` の引数そのもので数えるので、delta に絞れず縮退した回にも書く。
+  # 数えるための起点。before-fix は、この self-review が受けた `--since`（review-started が記録に残す）で数えるので、
+  # delta に絞れず縮退した回にも書く。
   # ID の形でない値は before-fix の記録の tree とどうせ一致しないので書かない（改行入りの値を size ファイルに入れない）
   if [ "$SINCE_GIVEN" = "1" ] && is_tree_id "$SINCE_TREE"; then
     echo "since_tree=${SINCE_TREE}"

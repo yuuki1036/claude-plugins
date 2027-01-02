@@ -4,7 +4,7 @@
 <!-- SSOT: code-review/references/review-guide-format.md#精読の解説 @bda3de4c -->
 <!-- SSOT: dev-workflow/skills/ui-verify/references/modes/verify.md#(f) @394bd4b8 -->
 <!-- 正本依存（SSoT pin）。Step 7 の push を hook が止めた回の基準は code-review の prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら Step 7 を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @16ee0115 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#issue-create @19e6ea20 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#判断基準 @04b57a92 -->
 <!-- SSOT: issue-workflow/skills/start/references/work-mode.md#決めた後 @c7331b0e -->

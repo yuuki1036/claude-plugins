@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。push を code-review の hook が止めた回の報告が要約している正本。正本が変わったら本ファイルへの伝播を確認して pin を書き換える -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @16ee0115 -->
 ### 5. PRを作成
 
 ```bash
