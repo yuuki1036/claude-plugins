@@ -66,6 +66,7 @@ sub が返事待ちか作業中かを述べる直前が対象（質問を lead �
 
 - Desktop の sub: 登録（`hub.py refresh-hub --project '<PJ>' --name '<自分の名前>'` の出力の `dir` にある `sessions/<session_id>.json`）の `host_verified` が `true` なら、`host_session_id` を `mcp__ccd_session_mgmt__get_session` に渡し、`state` を見る（deferred tool なら ToolSearch で読み込む）
 - hub が起動して、登録がまだ無い sub: 起動の記録（同じ `dir` の `journal.jsonl` で `kind` が `start` の行）の `body.started.id` を、同じように渡す
+- `resolve` の `rule` が `standing` の宛先（登録が無いことがある）: 出力の `host` を、同じように渡す
 - `host_verified` が `true` でない（別の会話の ID が入っていることがある）・ツールが使えない: ListAgents を引き、`busy` なら「一覧では作業中。質問が開いているかは未確認」と書く。返事待ちかは、この一覧からは分からない（`waiting` の行も、何を待っているかは未確認）
 
 | `state` | 扱い |

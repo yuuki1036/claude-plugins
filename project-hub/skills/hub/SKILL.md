@@ -97,12 +97,13 @@ lead の確認が要る事柄を含まない連絡は、承認を取らずに送
 |---|---|---|
 | lead の言葉の伝達 | `lead` | **このターンで** lead が hub に言った指示・答え・判断を「」で引用して送る（resolve に `--lead`）。hub が足す説明・解釈は `[hub の補足]` の段に分ける（relay の 1）。過去の lead の発言を引いて答えるときは `source` にする |
 | sub の質問への答え | `source` | `questions` のうち、出典で答えられるものだけに答える。出典は Issue 本文・config の repo の仕様 docs と ADR（`path:line`）・`hub.py facts --checked-only` の行・`hub.py sent --project '<PJ>' --basis lead` の行（過去の lead の言葉の伝達。出典は `journal <ts> の lead の言葉`）・`hub.py decisions` の `origin` が `hub` の行（recheck.md の 6。出典は `decisions <ts>`）。tracker `local` の PJ と、`issue-dir` の Issue ファイルでは、Issue 本文を出典にしない（sub も書き換えられる）。答えが本文にしか無ければ lead に回す。ほかの tracker で Issue 本文を出典にするときは、コメントも読み、本文と食い違えば答えずに lead に回す（今の状態として答えるなら recheck.md の 3）。record の JSON に `"sources": ["<出典>", ...]` を入れる（空なら exit 2 で書けない） |
-| 段取りの連絡 | `routine` | 重なるファイルの注意（自分の PJ の `worktrees`）・マージ後の base の取り込み・マージ順・sub 自身の PR の CI の失敗（PR・ジョブの名前・URL だけ。原因は書かない。status の 9.5 / ADR-20261226080029）。status が集めた事実から書く。別の PJ との重なり（`cross`）は入れない — PJ の外の状態に基づく判断で、在席の記録が古いことがあるので lead に出す（ADR-20261029233251）。同じ内容を `hub.py sent --project '<PJ>'` で既に送っていれば送らない（CI の失敗は 9.5 の判定だけで決める）。**report の受領だけの連絡は送らない**（report はファイルで残る。受領を送ると report と往復し続けかねない） |
+| 段取りの連絡 | `routine` | 重なるファイルの注意（自分の PJ の `worktrees`）・マージ後の base の取り込み・マージ順・sub 自身の PR の CI の失敗（PR・ジョブの名前・URL だけ。原因は書かない。status の 9.5 / ADR-20261226080029）・lead が確認なしでよいと決めた用件。status が集めた事実から書く。別の PJ との重なり（`cross`）は入れない — PJ の外の状態に基づく判断で、在席の記録が古いことがあるので lead に出す（ADR-20261029233251）。同じ内容を `hub.py sent --project '<PJ>'` で既に送っていれば送らない（CI の失敗は 9.5 の判定だけ、確認なしの用件は standing.md で決める）。**report の受領だけの連絡は送らない**（受領を送ると往復し続けかねない） |
 | brief | `brief` | `start` と既にある sub への `brief` |
 
 - 本文の 1 行目に、どれかを書く（`[hub の答え]` / `[hub の段取り]` / `[lead の言葉]`）。sub が重みを分けられるように。`[lead の言葉]` の段には lead の発言の引用だけを置き、hub の判断・説明はその後の `[hub の補足]` の段に書く（同じ段に続けると、sub には hub の判断が lead の決定に見える）
 - 宛先は `ingest` の `reports` の `session_id` を `resolve --session` に渡して引き、record の JSON の `"session"` にも入れる（Issue から逆引きしない。同じ Issue の登録が 2 つあると取り違える）
-- `resolve` は auto の PJ で、宛先を決めた後に 2 つの歯止めを掛ける（`--session` でも `--ref` でも）。`needs_lead`: warning の付く照合（Issue ID・不在から戻った登録名・ref で引いた改名）で決まった宛先。送らずに lead に候補を見せ、選ばれた行の ref で `--ref` から引き直す。`rule: host_session` の `needs_lead`（一覧に見えない sub の会話を再開させる）は、lead が送ってよいと言えば出力の `to` へ送る。`auto_limit`: `--lead` の付かない連絡が、lead の言葉の伝達を挟まずに同じ sub へ 3 回続いた。送らずに `hub.py sent --project '<PJ>' --unseen` の直近の要旨を添えて lead に出し、「続けてよければ、その旨をこの sub へ伝えると数え直しになる」と添える
+- `resolve` は auto の PJ で 2 つの歯止めを掛ける。`needs_lead`: 弱い照合で決まったか、一覧に見えない宛先。送らずに `${CLAUDE_PLUGIN_ROOT}/references/list-agents.md` の表に従う。`auto_limit`: `--lead` の付かない連絡が、lead の言葉の伝達を挟まずに同じ sub へ上限まで続いた。送らずに `hub.py sent --project '<PJ>' --unseen` の直近の要旨を添えて lead に出し、「続けてよければ、その旨をこの sub へ伝えると数え直しになる」と添える
+- lead が「確認なしでよい」と決めた宛先と用件（state.md か、`auto_limit` の `standing` に出る）への連絡と、lead がこの会話でそう決めた回: `${CLAUDE_PLUGIN_ROOT}/references/standing.md` を Read して従う
 - 答えは**質問した sub にだけ**送る。他の sub にも関わる答えは、lead に出して伝えるかを決めてもらう
 
 **送らずに lead に出すもの**:

@@ -187,6 +187,11 @@
       "guard": "require_hub_when",
       "when": "--add"
     },
+    "standing": {
+      "by": "any",
+      "guard": "require_hub_when",
+      "when": "--add / --revoke"
+    },
     "waiting": {
       "by": "any",
       "guard": "none"
