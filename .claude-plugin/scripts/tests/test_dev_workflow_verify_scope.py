@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 from git_env import scrub
+from utf8_locale import JAPANESE_NAMES, UTF8, needs_utf8
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "dev-workflow" / "scripts" / "verify-scope.sh"
@@ -55,18 +56,30 @@ class VerifyScopeTest(unittest.TestCase):
         self.commit()
         self.git("switch", "-qc", "feat/x")
 
-    def raw(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    def raw(self, *args: str, cwd: Path | None = None, **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["bash", str(SCRIPT), *args], cwd=cwd or self.path, capture_output=True, text=True,
-                              env=scrub())
+                              env=scrub(**env))
 
-    def run_scope(self, *args: str, cwd: Path | None = None) -> dict[str, str]:
-        r = self.raw(*args, cwd=cwd)
+    def run_scope(self, *args: str, cwd: Path | None = None, **env: str) -> dict[str, str]:
+        r = self.raw(*args, cwd=cwd, **env)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return dict(line.split("=", 1) for line in r.stdout.splitlines())
 
     def reset(self) -> None:
         self.git("reset", "-q", "--hard", "main")
         self.git("clean", "-fdq")
+
+    @needs_utf8
+    def test_japanese_directories_are_all_examined(self):
+        """1 つだけ混ざる画面の package は、並び順のどこにあっても、ほかの名前に隠れない."""
+        self.start({f"{name}/package.json": API for name in JAPANESE_NAMES})
+        for web in JAPANESE_NAMES:
+            with self.subTest(web=web):
+                self.write(f"{web}/package.json", WEB)
+                for name in JAPANESE_NAMES:
+                    self.write(f"{name}/util.ts")
+                self.assertEqual(self.run_scope(LC_ALL=UTF8)["NEED"], "unknown")
+                self.reset()
 
     def test_kind_of_each_file(self):
         self.start({"web/package.json": WEB, "api/package.json": API})
