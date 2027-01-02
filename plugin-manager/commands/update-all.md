@@ -13,7 +13,7 @@ allowed-tools:
 
 引数 `$ARGUMENTS`:
 - 引数なし（デフォルト）: **自作プラグインのみ**更新
-- `--all`: インストール済みの全プラグインを更新
+- `--all`: インストール済みの全プラグインを更新（マーケットプレイスを持たないものは除く）
 
 ## 手順
 
@@ -21,9 +21,9 @@ allowed-tools:
 
 `claude plugin list` を実行する（この出力は Phase 1 / Phase 2 でも再利用する）。
 
-1. 出力から plugin-manager 自身の識別子 `plugin-manager@<marketplace>` を探し、`@` 以降を **「自作マーケットプレイス名」** として記録する（このコマンドが属するマーケットプレイス = 自作の出所とみなす。特定の名前をハードコードしない）。
+1. 出力から plugin-manager 自身の識別子 `plugin-manager@<marketplace>` を探し、`@` 以降を **「自作マーケットプレイス名」** として記録する（このコマンドが属するマーケットプレイス = 自作の出所とみなす。特定の名前をハードコードしない）。`@` 以降が次の 2 に挙げる予約名のものは選ばない。
 2. 引数 `$ARGUMENTS` を確認する:
-   - `--all` を含む → インストール済みの全プラグインを対象（従来挙動）
+   - `--all` を含む → インストール済みの全プラグインを対象。ただしマーケットプレイスを持たないプラグインは CLI で更新できないので外し、件数にも数えない（GitHub issue #890）。`@` 以降が `builtin`（組み込み）・`skills-dir`（`~/.claude/skills/`）・`inline`（`--plugin-dir`）・`synced`（claude.ai から同期）のものが当たる。どれも予約名で、同じ名前のマーケットプレイスは登録できない
    - 含まない（デフォルト）→ 自作マーケットプレイスに属するプラグインのみを対象
 3. 以降の全 Phase は、ここで絞り込んだ **対象プラグイン** に対してのみ実行する。
 4. 対象スコープを冒頭で一言報告する（例: `自作プラグイン（@yuuki1036-claude-plugins）7件を対象に更新します。全件対象にする場合は /update-all --all`）。
@@ -38,6 +38,8 @@ Phase 0 で記録した対象プラグインの `name@marketplace` から、マ�
 ```bash
 claude plugin marketplace update <marketplace-name>
 ```
+
+終了コードが 0 でなければ、そのマーケットプレイスの名前と、CLI が stderr に出した理由を控えて、次へ進む（GitHub issue #890）。通信の失敗なら、この後の `claude plugin update` も、警告（`… stays at <版>: couldn't refresh marketplace …`）か `already at the latest version` を出すだけで、版は変わらないまま終了コード 0 で終わる。この警告は「エラー」に数えない。登録が消えている回は `update` も終了コード 1 になるので、「エラー」にする。何も知らせないと、新しい版があっても「変更なし」と報告することになるので、Phase 5 の報告の先頭で知らせる。ここでやり直しはしない。
 
 **`~/.claude/plugins/cache/` は消さない**（GitHub issue #271）。`${CLAUDE_PLUGIN_ROOT}` は版ごとのディレクトリ（`cache/<marketplace>/<plugin>/<version>/`）を指し、実行中のセッションは起動時に読んだ旧版のパスを使い続ける。CLI は更新・アンインストールのとき旧版に `.orphaned_at` を付けて **14 日後に自分で消す**ので、その間は実行中のセッションが壊れない（公式: Plugin loading reference「Cleanup of previous versions」）。以前はここで marketplace のキャッシュを丸ごと `rm -rf` しており、並行セッションの skill が手順の途中で `No such file or directory` になっていた。新しい版は別ディレクトリに入るので、旧版が残っていても更新の反映は妨げない。反映されなかった回は Phase 4 で検知する
 
@@ -98,7 +100,9 @@ claude plugin update <name@marketplace> --scope <scope>
 
 `claude plugin list --json` を実行し、各プラグインの更新後バージョン（After）を取得する。Phase 2 の一覧と 1 件ずつ、`id`・`scope`・`projectPath` の 3 つで突き合わせる（`--json` を付けない出力には、プロジェクトのパスが出ない）。
 
-**反映の確認**: After を、Phase 1 で再取得した marketplace の `marketplace.json`（Phase 2.5 と同じ `~/.claude/plugins/marketplaces/<mp-name>/.claude-plugin/marketplace.json`）にある版と突き合わせる。一致しない（marketplace の方が新しい）プラグインは「反映されていない」として Phase 5 の表の結果欄に `未反映（marketplace: <版>）` と出し、手動の対処（`claude plugin update <name@marketplace> --scope <scope>` を実行して再確認。`projectPath` があるものは、そのディレクトリで実行する）を添える。**キャッシュを消して直そうとしない**（実行中のセッションが参照している版を消すことになる / #271）
+一覧を読めなかったら、1 回だけ取り直す。読めなかったとみなすのは、終了コードが 0 でない・JSON として読めない・マーケットプレイスを持つプラグインが 1 件も無い、のどれか（`installed_plugins.json` が壊れていると、CLI は終了コード 0 で組み込みなどだけを返す）。それでも読めなければ、Phase 3 の `update` が成功したものを `未確認（更新後の版を読めなかった）` とし、Phase 4.5・4.7・4.8 は行わない（GitHub issue #890）。一覧を読めない回は、Phase 4.7 が読むファイルも当てにできず、入っているプラグインまで「未インストール」に並ぶおそれがある。`update` に失敗したものは「エラー」のままにする。
+
+**反映の確認**: After を、marketplace の `marketplace.json`（Phase 2.5 と同じ `~/.claude/plugins/marketplaces/<mp-name>/.claude-plugin/marketplace.json`）にある版と突き合わせる。このファイルは Phase 3 の後に読む（`update` が一覧を取り直して、Phase 1 の時点より新しくなっていることがある）。一致しない（marketplace の方が新しい）プラグインは「反映されていない」として Phase 5 の表の結果欄に `未反映（marketplace: <版>）` と出す。手動の対処（`claude plugin update <name@marketplace> --scope <scope>` を実行して再確認。`projectPath` があるものは、そのディレクトリで実行する）を添える。**キャッシュを消して直そうとしない**（実行中のセッションが参照している版を消すことになる / #271）
 
 ```bash
 jq -r --arg n "<plugin-name>" '.plugins[] | select(.name == $n) | .version // empty' "$MP_JSON"
@@ -191,7 +195,23 @@ done
 
 ### Phase 5: 結果の報告
 
-以下のフォーマットで報告する:
+Phase 1 で一覧を取り直せなかったマーケットプレイスがあれば、Phase 5 の報告の先頭（`## プラグイン更新結果` より前）に次を出す。
+
+- 理由は、stderr の `✘` で始まる行（無ければ最初の行）から、先頭の `✘ Failed to update marketplace(s):` を除いて書く。この行は SSH の認証の失敗としか読めないことがあるので、後ろの `HTTPS (` で始まる行（無ければ `ssh:` か `fatal:` で始まる最初の行）も ` / ` でつなぐ。それぞれ 300 字までに切る。stderr が空なら stdout の最初の行、どちらも空なら「理由は出力されなかった」と書く
+- 理由が `Marketplace '…' not found` なら登録が消えていて、`marketplace update` は何度やっても失敗する。やり直しのコマンドを `` `claude plugin marketplace add <登録元>`（<marketplace> の登録が無い） `` に替える
+- `--all` の回は、やり直しのコマンドも `/update-all --all` にする
+
+```
+⚠️ 次のマーケットプレイスの一覧を取り直せなかった。手元の一覧が古いままのことがあるので、「更新済み」でも最新とは限らない:
+
+- <marketplace>: <CLI が出した理由>
+
+やり直すには、次が成功するのを確かめてから `/update-all` をもう一度実行する:
+
+- `claude plugin marketplace update <marketplace>`
+```
+
+続けて、以下のフォーマットで報告する:
 
 ```
 ## プラグイン更新結果
@@ -200,6 +220,8 @@ done
 |-----------|--------|-------|------|
 | name@marketplace | 1.0.0 | 1.1.0 | 更新済み |
 | name@marketplace | 1.0.0 | 1.0.0 | 変更なし |
+| name@marketplace | 1.0.0 | 1.0.0 | 未確認（一覧を取り直せなかった） |
+| name@marketplace | 1.0.0 | - | 未確認（更新後の版を読めなかった） |
 | name@marketplace | 1.0.0 | - | エラー |
 | name@marketplace（project: /path/to/project） | 1.0.0 | 1.0.0 | 未反映（marketplace: 1.1.0） |
 | name@marketplace（project: /path/to/removed） | 1.0.0 | - | 対象外（ディレクトリが無い） |
@@ -207,6 +229,10 @@ done
 エラー・未反映のプラグインは、次を実行して理由を確かめる（キャッシュは消さない）:
 
 - `claude plugin update name@marketplace --scope project`（/path/to/project で実行する）
+
+更新後の一覧（`claude plugin list --json`）を読めず、更新後の版と、未インストールの自作プラグインの有無を確かめられなかった。更新は済んでいることがあるので、`claude plugin list` で版を確かめる。
+
+project-hub が更新されたか分からないので、hub 系のセッションへの読み直しの依頼は送っていない。
 
 入れた先のディレクトリが無いものは更新していない。一覧から消すには、同じ場所に空のディレクトリを作り、そこで次を実行する（ほかの場所に入っていなければ、保存した設定・秘密の値・データ dir も消える）:
 
@@ -249,9 +275,11 @@ done
 
 結果の判定ルール:
 - Before と After のバージョンが異なる → **更新済み**
-- Before と After のバージョンが同じ → **変更なし**
+- Before と After のバージョンが同じ → **変更なし**。ただし Phase 1 で一覧を取り直せなかったマーケットプレイスのものは **未確認（一覧を取り直せなかった）**
+- `update` は成功したが、Phase 4 で更新後の一覧を読めなかった → **未確認（更新後の版を読めなかった）**（After は `-` と表示。`update` のやり直しのコマンドには並べない）
 - update に失敗した → **エラー**（After は `-` と表示）
 - `projectPath` のディレクトリが無い → **対象外（ディレクトリが無い）**（After は `-` と表示）
+- 更新後の一覧を読めなかった回は、「更新後の一覧…を読めず」の行を出す（全件が「エラー」の回も出す）。「project-hub が更新されたか分からない…」の行は、Phase 4.8 で見る project-hub の行が「未確認（更新後の版を読めなかった）」の回だけ続けて出す
 - scope が user 以外のものは、プラグイン名の後ろに scope と `projectPath` を添える
 
 「移行」セクションは Phase 2.5 で移行（または移行候補の検出）が 1 件以上ある場合のみ表示する。

@@ -11,15 +11,18 @@ import {
   hubRereadText,
   hubTargets,
   installKey,
+  isUpdatable,
   parseConfig,
   parseInstalled,
   parseMarketplace,
   placeLabel,
+  refreshNotice,
   report,
   type HubNotice,
   type Installed,
   type MarketplaceEntry,
   type Migration,
+  type RefreshFailure,
   type Row,
 } from './update-all-lib'
 
@@ -33,6 +36,17 @@ async function cli($: EngineInterface, args: string[], timeoutMs = 120_000, cwd 
   } catch (err) {
     return { ok: false, stdout: '', stderr: String(err) }
   }
+}
+
+/**
+ * インストール済みの一覧。CLI が失敗するか、出力を読めなければ null。
+ * installed_plugins.json が壊れていると、CLI は終了コード 0 で組み込みなどだけを返す（CC 2.1.358 で確認）。
+ * plugin-manager 自身が入っている以上、更新できるものが 1 件も無い一覧は読めなかったとみなす
+ */
+async function listInstalled($: EngineInterface): Promise<Installed[] | null> {
+  const r = await cli($, ['list', '--json'], 60_000)
+  const list = r.ok ? parseInstalled(r.stdout) : null
+  return list?.some(isUpdatable) ? list : null
 }
 
 async function readText($: EngineInterface, path: string): Promise<string | null> {
@@ -99,22 +113,28 @@ async function uninstall($: EngineInterface, home: string, p: Installed): Promis
 async function run($: EngineInterface, args: string): Promise<string | null> {
   const home = (await $.env.get('HOME')) ?? ''
   // Phase 0
-  const list0 = await cli($, ['list', '--json'], 60_000)
-  const all = list0.ok ? parseInstalled(list0.stdout) : null
-  const self = all?.find(p => p.name === 'plugin-manager')
+  const all = await listInstalled($)
+  const self = all?.find(p => p.name === 'plugin-manager' && isUpdatable(p))
   if (!all || !self) return null
   const isAll = /(^|\s)--all(\s|$)/.test(args)
-  const targets = isAll ? all : all.filter(p => p.marketplace === self.marketplace)
+  const targets = isAll ? all.filter(isUpdatable) : all.filter(p => p.marketplace === self.marketplace)
   const config = parseConfig(await readText($, `${home}/.claude/plugin-manager/config.json`))
 
   // Phase 1: キャッシュは消さない（#271）
   const mps = [...new Set(targets.map(t => t.marketplace))]
+  const refreshFailures: RefreshFailure[] = []
   for (const mp of mps) {
     $.ui.status(`update-all: marketplace ${mp} を再取得中`)
-    await cli($, ['marketplace', 'update', mp])
+    // CLI は取得の段（pull・SSH と HTTPS の clone）ごとに 120 秒待つ。先に打ち切ると、CLI の出す理由を受け取れない
+    const r = await cli($, ['marketplace', 'update', mp], 480_000)
+    if (!r.ok) refreshFailures.push({ marketplace: mp, stderr: r.stderr, stdout: r.stdout })
   }
+  const unrefreshed = new Set(refreshFailures.map(f => f.marketplace))
   const catalogs = new Map<string, MarketplaceEntry[]>()
-  for (const mp of new Set([...mps, self.marketplace])) catalogs.set(mp, await marketplace($, home, mp))
+  const readCatalogs = async () => {
+    for (const mp of mps) catalogs.set(mp, await marketplace($, home, mp))
+  }
+  await readCatalogs()
 
   const gone = new Set<string>()
   for (const t of targets) if (await isGone($, t.projectPath)) gone.add(installKey(t))
@@ -188,12 +208,12 @@ async function run($: EngineInterface, args: string): Promise<string | null> {
     $.ui.status(`update-all: ${i + 1}/${rest.length} ${t.name}`)
     if (!(await cli($, ['update', t.id, ...scopeArgs(t.scope)], undefined, t.projectPath)).ok) failed.add(installKey(t))
   }
+  // `update` も一覧を取り直すので、一覧が Phase 1 の時点より新しくなっていることがある。古い写しと比べると、更新できたものが「未反映」になる
+  await readCatalogs()
 
   // Phase 4 / 4.5
-  const list1 = await cli($, ['list', '--json'], 60_000)
-  const installedAfter = parseInstalled(list1.stdout) ?? []
-  const after = new Map(installedAfter.map(p => [installKey(p), p]))
-  const idsAfter = new Set(installedAfter.map(p => p.id))
+  const installedAfter = (await listInstalled($)) ?? (await listInstalled($))
+  const after = new Map(installedAfter?.map(p => [installKey(p), p]))
   const rows: Row[] = []
   for (const t of rest) {
     const a = after.get(installKey(t))
@@ -203,7 +223,8 @@ async function run($: EngineInterface, args: string): Promise<string | null> {
       continue
     }
     if (failed.has(installKey(t)) || a === undefined) {
-      rows.push({ ...who, after: null, result: 'error' })
+      const isUnread = !failed.has(installKey(t)) && installedAfter === null
+      rows.push({ ...who, after: null, result: isUnread ? 'unread' : 'error' })
       continue
     }
     const latest = catalogs.get(t.marketplace)?.find(e => e.name === t.name)?.version ?? null
@@ -214,13 +235,15 @@ async function run($: EngineInterface, args: string): Promise<string | null> {
       const changelog = text === null ? undefined : (changelogBetween(text, t.version, a.version) ?? undefined)
       rows.push({ ...who, after: a.version, result: 'updated', ...(changelog ? { changelog } : {}) })
     } else {
-      rows.push({ ...who, after: a.version, result: 'unchanged' })
+      // `update` が一覧を取り直せた回もありうるが、終了コードでは分からないので「未確認」に倒す
+      rows.push({ ...who, after: a.version, result: unrefreshed.has(t.marketplace) ? 'unrefreshed' : 'unchanged' })
     }
   }
 
-  // Phase 4.7: 自作マーケットプレイスの未インストール（deprecated は勧めない）
+  // Phase 4.7: 自作マーケットプレイスの未インストール（deprecated は勧めない）。更新後の一覧を読めない回は、入っているものまで並ぶので出さない
   const missing: string[] = []
-  if (!config.ignoreMarketplaces.includes(self.marketplace)) {
+  if (installedAfter !== null && !config.ignoreMarketplaces.includes(self.marketplace)) {
+    const idsAfter = new Set(installedAfter.map(p => p.id))
     for (const e of catalogs.get(self.marketplace) ?? []) {
       const id = `${e.name}@${self.marketplace}`
       if (e.supersededBy || idsAfter.has(id) || config.ignorePlugins.includes(id)) continue
@@ -233,11 +256,14 @@ async function run($: EngineInterface, args: string): Promise<string | null> {
   // user scope にも入っていれば、その行だけを見る。1 つのプロジェクトの分が上がっても、ほかの hub は古い版を読んでいない
   const hubRows = rows.filter(r => r.id === `project-hub@${self.marketplace}`)
   const hubUser = hubRows.filter(r => r.scope === 'user')
-  const hubRow = (hubUser.length > 0 ? hubUser : hubRows).find(r => r.result === 'updated')
-  const hubNotices = hubRow ? await notifyHubs($, home, hubRow, installedAfter.find(p => p.id === hubRow.id && p.version === hubRow.after)?.installPath ?? '') : null
+  const hubWatched = hubUser.length > 0 ? hubUser : hubRows
+  const hubRow = hubWatched.find(r => r.result === 'updated')
+  const hubNotices = hubRow ? await notifyHubs($, home, hubRow, installedAfter?.find(p => p.id === hubRow.id && p.version === hubRow.after)?.installPath ?? '') : null
 
+  const unreadAfter = installedAfter === null ? { isHubUnknown: hubWatched.some(r => r.result === 'unread') } : null
   $.ui.status(undefined)
-  return report(scope, rows, migrations, skipped, missing, hubNotices)
+  const text = report(scope, rows, migrations, skipped, missing, hubNotices, unreadAfter)
+  return refreshFailures.length > 0 ? `${refreshNotice(refreshFailures, isAll)}\n\n${text}` : text
 }
 
 /** 動いている hub 系のセッションへ、更新後の SKILL.md を読み直すよう送る。project-hub のデータが無ければ 0 件 */
