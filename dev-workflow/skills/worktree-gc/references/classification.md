@@ -72,7 +72,7 @@ kind は表示と DB drop 要否にだけ使う。**安全ゲートは kind 別�
 - `find <root> -maxdepth <depth>`（既定 4・`--depth` で変更）で `.git` を探す。`node_modules` / `Library` / `.Trash` / `.cache` / `.npm` は prune
 - `.git` がディレクトリなら main repo。ファイル（gitlink）なら common-dir を辿り、`<repo>/.git` の形なら main repo として採用する。submodule の common-dir は `<super>/.git/modules/<name>` で採用されない
 - **worktree の列挙は各 main repo の `git worktree list` に委ねる**（find で見つけた gitlink を直接候補にしない）。`git worktree list` に現れないものは対象にならない
-- `gh pr list --state all --limit 200` はリポごとに 1 回。root の既定は環境変数 `DEV_WORKFLOW_WORKTREE_GC_ROOT` → `.claude/dev-workflow.json` の `worktree_gc_root` → `$HOME`
+- `gh pr list --state all --limit 200` はリポごとに 1 回。root の既定は userConfig の `worktree_gc_root` → 環境変数 `DEV_WORKFLOW_WORKTREE_GC_ROOT` → `.claude/dev-workflow.json` の `worktree_gc_root` → `$HOME`
 
 ## reap.sh の入力契約
 

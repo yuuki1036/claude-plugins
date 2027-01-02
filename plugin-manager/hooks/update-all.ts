@@ -10,9 +10,11 @@ import {
   changelogBetween,
   hubRereadText,
   hubTargets,
+  installKey,
   parseConfig,
   parseInstalled,
   parseMarketplace,
+  placeLabel,
   report,
   type HubNotice,
   type Installed,
@@ -23,9 +25,10 @@ import {
 
 type Run = { ok: boolean; stdout: string; stderr: string }
 
-async function cli($: EngineInterface, args: string[], timeoutMs = 120_000): Promise<Run> {
+/** project / local scope のものは、入れた先を cwd に渡す（空なら今の cwd）。ほかの場所で update すると、別のプロジェクトの分が更新される */
+async function cli($: EngineInterface, args: string[], timeoutMs = 120_000, cwd = ''): Promise<Run> {
   try {
-    const r = await $.process.run(['claude', 'plugin', ...args], { timeoutMs })
+    const r = await $.process.run(['claude', 'plugin', ...args], { timeoutMs, ...(cwd === '' ? {} : { cwd }) })
     return { ok: r.exitCode === 0, stdout: r.stdout, stderr: r.stderr }
   } catch (err) {
     return { ok: false, stdout: '', stderr: String(err) }
@@ -57,22 +60,39 @@ async function marketplace($: EngineInterface, home: string, mp: string): Promis
   return text === null ? [] : parseMarketplace(text)
 }
 
-/** Phase 3-1: 既定 → --scope user → --scope project → installed_plugins.json から手で外す */
-async function uninstall($: EngineInterface, home: string, id: string): Promise<boolean> {
-  for (const extra of [[], ['--scope', 'user'], ['--scope', 'project']]) {
-    if ((await cli($, ['uninstall', id, ...extra])).ok) return true
+/** 入れた先のプロジェクトのディレクトリが消えているか。消した worktree の記録は一覧に残り続ける。確かめられなければ false */
+async function isGone($: EngineInterface, projectPath: string): Promise<boolean> {
+  if (projectPath === '') return false
+  try {
+    await $.fs.list(projectPath)
+    return false
+  } catch (err) {
+    return /ENOENT/.test(String(err))
   }
+}
+
+/** scope を省くと、同じ id が複数の scope に入っているとき 1 つしか操作されない */
+function scopeArgs(scope: string): string[] {
+  return scope === '' ? [] : ['--scope', scope]
+}
+
+/** Phase 2.5 の旧プラグインを 1 件外す。uninstall が失敗したら、installed_plugins.json から同じ scope・プロジェクトの記録だけを消す */
+async function uninstall($: EngineInterface, home: string, p: Installed): Promise<void> {
+  if ((await cli($, ['uninstall', p.id, ...scopeArgs(p.scope)], undefined, p.projectPath)).ok) return
   const path = `${home}/.claude/plugins/installed_plugins.json`
   const text = await readText($, path)
-  if (text === null) return false
+  if (text === null) return
   try {
-    const data = JSON.parse(text) as { plugins?: Record<string, unknown> }
-    if (!data.plugins || !(id in data.plugins)) return false
-    delete data.plugins[id]
+    const data = JSON.parse(text) as { plugins?: Record<string, { scope?: string; projectPath?: string }[]> }
+    const entries = data.plugins?.[p.id]
+    if (!data.plugins || !Array.isArray(entries)) return
+    const kept = entries.filter(e => (e.scope ?? '') !== p.scope || (e.projectPath ?? '') !== p.projectPath)
+    if (kept.length === entries.length) return
+    if (kept.length > 0) data.plugins[p.id] = kept
+    else delete data.plugins[p.id]
     await $.fs.write(path, JSON.stringify(data, null, 2))
-    return true
   } catch {
-    return false
+    // 外せたかは、呼び出し元が一覧を取り直して決める
   }
 }
 
@@ -85,9 +105,6 @@ async function run($: EngineInterface, args: string): Promise<string | null> {
   if (!all || !self) return null
   const isAll = /(^|\s)--all(\s|$)/.test(args)
   const targets = isAll ? all : all.filter(p => p.marketplace === self.marketplace)
-  const scope = isAll
-    ? `インストール済みの全プラグイン ${targets.length} 件を対象に更新しました。`
-    : `自作プラグイン（@${self.marketplace}）${targets.length} 件を対象に更新しました。全件対象にする場合は /update-all --all`
   const config = parseConfig(await readText($, `${home}/.claude/plugin-manager/config.json`))
 
   // Phase 1: キャッシュは消さない（#271）
@@ -99,64 +116,105 @@ async function run($: EngineInterface, args: string): Promise<string | null> {
   const catalogs = new Map<string, MarketplaceEntry[]>()
   for (const mp of new Set([...mps, self.marketplace])) catalogs.set(mp, await marketplace($, home, mp))
 
-  // Phase 2.5: deprecated → 後継（後継ごとに、全部 uninstall → 後継を 1 回 install）
+  const gone = new Set<string>()
+  for (const t of targets) if (await isGone($, t.projectPath)) gone.add(installKey(t))
+  const count = targets.length - gone.size
+  const scope = isAll
+    ? `インストール済みの全プラグイン ${count} 件を対象に更新しました。`
+    : `自作プラグイン（@${self.marketplace}）${count} 件を対象に更新しました。全件対象にする場合は /update-all --all`
+
+  // Phase 2.5: deprecated → 後継（後継ごとに、旧と同じ scope・プロジェクトへ install → 旧を全部 uninstall）。
+  // uninstall は userConfig・秘密の値・データ dir も消すので、後継が入ったと分かるまで旧に触らない（GitHub issue #881）
   const migrations: Migration[] = []
   const skipped: string[] = []
   const migrated = new Set<string>()
   const groups = new Map<string, Installed[]>()
   for (const t of targets) {
     const succ = catalogs.get(t.marketplace)?.find(e => e.name === t.name)?.supersededBy
-    if (!succ) continue
+    if (!succ || gone.has(installKey(t))) continue
     const key = `${succ}@${t.marketplace}`
     groups.set(key, [...(groups.get(key) ?? []), t])
   }
-  for (const [to, from] of groups) {
+  for (const [to, group] of groups) {
+    // managed は管理者が入れたもので、CLI の install / uninstall が受け付けない
+    const from = group.filter(f => f.scope !== 'managed')
+    if (config.autoMigrate && from.length < group.length) {
+      const ids = [...new Set(group.filter(f => f.scope === 'managed').map(f => f.id))]
+      migrations.push({ from: ids, to, ok: false, detail: 'managed scope のものは管理者が入れたので、ここでは移行できない' })
+    }
+    if (from.length === 0) continue
+    const fromIds = [...new Set(from.map(f => f.id))]
     if (!config.autoMigrate) {
-      skipped.push(`${from.map(f => f.id).join(', ')} → ${to}`)
+      skipped.push(`${fromIds.join(', ')} → ${to}`)
       continue
     }
     $.ui.status(`update-all: ${to} へ移行中`)
+    // 後継が別のプロジェクトにだけあると、旧を外した場所では両方とも使えなくなるので、場所ごとに見る。
+    // user scope にあっても入れる。project scope の設定はチームで共有され、ほかの人の user scope に後継があるとは限らない
+    const places = new Map(from.map(f => [installKey({ ...f, id: to }), f]))
+    for (const p of all) places.delete(installKey(p))
+    const added: string[] = []
+    let failedAt: string | null = null
+    for (const f of places.values()) {
+      if (!(await cli($, ['install', to, ...scopeArgs(f.scope)], undefined, f.projectPath)).ok) {
+        failedAt = placeLabel(f)
+        break
+      }
+      added.push(placeLabel(f))
+    }
+    if (failedAt !== null) {
+      const both = added.length > 0 ? `。先に入った場所（${added.join('、')}）では、後継と併存している` : ''
+      migrations.push({ from: fromIds, to, ok: false, detail: `${to} を ${failedAt} に install できなかったので、旧プラグインを残した${both}` })
+      continue
+    }
     for (const f of from) {
-      await uninstall($, home, f.id)
-      migrated.add(f.id)
+      await uninstall($, home, f)
+      migrated.add(installKey(f))
     }
-    const hasSucc = all.some(p => p.id === to)
-    const ok = hasSucc || (await cli($, ['install', to])).ok
-    if (!ok) {
-      // ロールバック: プラグインが 1 つも無い状態で放置しない
-      for (const f of from) await cli($, ['install', f.id])
-    }
-    migrations.push({ from: from.map(f => f.id), to, ok, detail: ok ? '' : `${to} を install できなかったので元に戻した` })
+    const listed = parseInstalled((await cli($, ['list', '--json'], 60_000)).stdout)
+    const keys = listed === null ? null : new Set(listed.map(installKey))
+    const left = from.filter(f => keys?.has(installKey(f))).map(f => `${f.id}（${placeLabel(f)}）`)
+    const detail = keys === null ? '一覧を取り直せず、旧プラグインが外れたかを確かめられなかった（`claude plugin list` で確かめる）'
+      : left.length > 0 ? `移行は終わっていない。${left.join(', ')}は uninstall できず、後継と併存している` : ''
+    migrations.push({ from: fromIds, to, ok: true, detail })
   }
 
-  // Phase 3: 順に再インストール（並列にしない）
+  // Phase 3: 並列にせず更新。update が失敗しても uninstall → install に回さない。
+  // 設定やデータが消えるうえ、無効にしてあったプラグインが有効に戻る（GitHub issue #881）
   const failed = new Set<string>()
-  const rest = targets.filter(t => !migrated.has(t.id))
+  const rest = targets.filter(t => !migrated.has(installKey(t)))
   for (const [i, t] of rest.entries()) {
+    if (gone.has(installKey(t))) continue
     $.ui.status(`update-all: ${i + 1}/${rest.length} ${t.name}`)
-    await uninstall($, home, t.id)
-    if (!(await cli($, ['install', t.id])).ok) failed.add(t.id)
+    if (!(await cli($, ['update', t.id, ...scopeArgs(t.scope)], undefined, t.projectPath)).ok) failed.add(installKey(t))
   }
 
   // Phase 4 / 4.5
   const list1 = await cli($, ['list', '--json'], 60_000)
-  const after = new Map((parseInstalled(list1.stdout) ?? []).map(p => [p.id, p]))
+  const installedAfter = parseInstalled(list1.stdout) ?? []
+  const after = new Map(installedAfter.map(p => [installKey(p), p]))
+  const idsAfter = new Set(installedAfter.map(p => p.id))
   const rows: Row[] = []
   for (const t of rest) {
-    const a = after.get(t.id)
-    if (failed.has(t.id) || a === undefined) {
-      rows.push({ id: t.id, before: t.version, after: null, result: 'error' })
+    const a = after.get(installKey(t))
+    const who = { id: t.id, scope: t.scope, projectPath: t.projectPath, before: t.version }
+    if (gone.has(installKey(t))) {
+      rows.push({ ...who, after: null, result: 'gone' })
+      continue
+    }
+    if (failed.has(installKey(t)) || a === undefined) {
+      rows.push({ ...who, after: null, result: 'error' })
       continue
     }
     const latest = catalogs.get(t.marketplace)?.find(e => e.name === t.name)?.version ?? null
     if (latest !== null && latest !== a.version) {
-      rows.push({ id: t.id, before: t.version, after: a.version, result: 'stale', latest })
+      rows.push({ ...who, after: a.version, result: 'stale', latest })
     } else if (a.version !== t.version) {
       const text = a.installPath ? await readText($, `${a.installPath}/CHANGELOG.md`) : null
       const changelog = text === null ? undefined : (changelogBetween(text, t.version, a.version) ?? undefined)
-      rows.push({ id: t.id, before: t.version, after: a.version, result: 'updated', ...(changelog ? { changelog } : {}) })
+      rows.push({ ...who, after: a.version, result: 'updated', ...(changelog ? { changelog } : {}) })
     } else {
-      rows.push({ id: t.id, before: t.version, after: a.version, result: 'unchanged' })
+      rows.push({ ...who, after: a.version, result: 'unchanged' })
     }
   }
 
@@ -165,15 +223,18 @@ async function run($: EngineInterface, args: string): Promise<string | null> {
   if (!config.ignoreMarketplaces.includes(self.marketplace)) {
     for (const e of catalogs.get(self.marketplace) ?? []) {
       const id = `${e.name}@${self.marketplace}`
-      if (e.supersededBy || after.has(id) || config.ignorePlugins.includes(id)) continue
+      if (e.supersededBy || idsAfter.has(id) || config.ignorePlugins.includes(id)) continue
       missing.push(id)
     }
   }
 
   // Phase 4.8: project-hub を更新した回だけ、hub 系のセッションへ読み直しを頼む（GitHub issue #460）
   // `--all` で入る別マーケットプレイスの同名プラグインは、hub が使う project-hub ではないので数えない
-  const hubRow = rows.find(r => r.result === 'updated' && r.id === `project-hub@${self.marketplace}`)
-  const hubNotices = hubRow ? await notifyHubs($, home, hubRow, after.get(hubRow.id)?.installPath ?? '') : null
+  // user scope にも入っていれば、その行だけを見る。1 つのプロジェクトの分が上がっても、ほかの hub は古い版を読んでいない
+  const hubRows = rows.filter(r => r.id === `project-hub@${self.marketplace}`)
+  const hubUser = hubRows.filter(r => r.scope === 'user')
+  const hubRow = (hubUser.length > 0 ? hubUser : hubRows).find(r => r.result === 'updated')
+  const hubNotices = hubRow ? await notifyHubs($, home, hubRow, installedAfter.find(p => p.id === hubRow.id && p.version === hubRow.after)?.installPath ?? '') : null
 
   $.ui.status(undefined)
   return report(scope, rows, migrations, skipped, missing, hubNotices)

@@ -1,0 +1,114 @@
+{
+  "misses": [
+    {
+      "issue": 774,
+      "miss": "CLAUDE.md がリンクだけで指す規約への違反を、どの係も挙げなかった",
+      "category": "no-reviewer",
+      "rule": {
+        "file": "code-review/references/prompts/focus/claude-md-compliance.md",
+        "text": "共通ブロックの `rule_docs:` にある規約の文書を読み、diff が守っているかを照合する"
+      },
+      "test": "test_code_review_diff_scripts.py::RuleDocsFlowTest.test_both_skills_pass_the_same_prompt_and_guide"
+    },
+    {
+      "issue": 352,
+      "miss": "repo の仕様書を照合元に入れず、決定が仕様書に反映されていないことを挙げなかった",
+      "category": "not-opened",
+      "rule": {
+        "file": "code-review/references/prompts/focus/spec-compliance.md",
+        "text": "repo の仕様書が渡された回は、下の文書整合の規則（決定の未反映・同じ節の古い説明・文書と実装の食い違い）も見る"
+      },
+      "test": "test_code_review_reviewer_plan.py::PlanCliTest.test_touched_spec_doc_alone_is_a_source"
+    },
+    {
+      "issue": 269,
+      "miss": "判定を変えた差分の外に、その判定を述べた古いコメントと文書が残った",
+      "category": "not-opened",
+      "rule": {
+        "file": "code-review/references/prompts/focus/comment-accuracy.md",
+        "text": "述べている diff 外の記述**が古い前提のまま残っていないか"
+      },
+      "test": "test_code_review_diff_scripts.py::TriageSignalTest.test_behavior_change_fires_when_an_existing_condition_is_rewritten"
+    },
+    {
+      "issue": 269,
+      "miss": "仕様書の変えた節と、変えていない節の矛盾を挙げなかった",
+      "category": "not-opened",
+      "rule": {
+        "file": "code-review/references/prompts/focus/spec-compliance.md",
+        "text": "変えた節と、同じ文書の変えていない節の矛盾も出す"
+      },
+      "test": null
+    },
+    {
+      "issue": 298,
+      "miss": "前回の指摘で入れた修正が、範囲を絞った回で検証済みとして外れた",
+      "category": "not-opened",
+      "rule": {
+        "file": "code-review/references/prior-fixes-guide.md",
+        "text": "この行を検証済み（`already verified`）に入れない"
+      },
+      "test": "test_code_review_prior_fixes.py::PriorFixesTest.test_a_recorded_fix_in_the_diff_is_listed"
+    },
+    {
+      "issue": 665,
+      "miss": "仕様書を節で絞って渡した回に、その節が使う語を定義している節が外れた",
+      "category": "not-opened",
+      "rule": {
+        "file": "code-review/references/prompts/focus/spec-compliance.md",
+        "text": "その節で使う語を定義している節は読み、定義のために足した節だと分かるように示す"
+      },
+      "test": null
+    },
+    {
+      "issue": 606,
+      "miss": "追加したコメントが、存在しないエンドポイントを指していた",
+      "category": "undetermined",
+      "rule": {
+        "file": "code-review/references/prompts/focus/comment-accuracy.md",
+        "text": "その参照先が実在し、書かれた種類のものか"
+      },
+      "test": null
+    },
+    {
+      "issue": 709,
+      "miss": "書いた値を、読む側が別の値として読む食い違いを挙げなかった",
+      "category": "undetermined",
+      "rule": {
+        "file": "code-review/references/prompts/focus/comment-accuracy.md",
+        "text": "読む側が同じ値に戻せるか"
+      },
+      "test": "test_code_review_diff_scripts.py::WriteReadbackFlowTest.test_both_skills_ask_for_the_readback_and_report_it"
+    },
+    {
+      "issue": 637,
+      "miss": "指摘を直した行を見直さずに push し、その行の誤りが残った",
+      "category": "after-last-review",
+      "rule": {
+        "file": "code-review/references/prior-fixes-guide.md",
+        "text": "記録の後に作業ツリーが変わっていれば `push_check=block` を出し、hook が push を止める"
+      },
+      "test": "test_code_review_prior_fixes.py::PushCheckTest.test_an_unreviewed_fix_is_blocked_once"
+    },
+    {
+      "issue": 869,
+      "miss": "規約が判断を任せた先の文書を開かず、その文書に反する修正案を出した",
+      "category": "not-opened",
+      "rule": {
+        "file": "code-review/references/prompts/focus/claude-md-compliance.md",
+        "text": "X の該当箇所だけを読み、指摘と修正案を X にも合わせる"
+      },
+      "test": "test_code_review_rule_coverage.py::ReviewerTest.test_delegated_judgement_is_read_when_it_matters"
+    },
+    {
+      "issue": 869,
+      "miss": "検査をループの中へ移した修正で、1 つの入力に何回走るかを確かめなかった",
+      "category": "after-last-review",
+      "rule": {
+        "file": "code-review/references/review-guide-format.md",
+        "text": "「1 つの入力に何回走るか（移した変更なら、移す前と後）」"
+      },
+      "test": "test_review_guide_walkthrough_answers.py::AnswerValuesTest.test_moved_checks_are_counted_with_expanded_input"
+    }
+  ]
+}

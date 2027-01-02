@@ -109,7 +109,7 @@ git worktree ベースの並列開発環境をセットアップするスキル�
 - `scan.sh`（副作用なし・1 行 1 JSON）→ 承認 → `reap.sh`（承認済み行のみ削除）の 2 段構成。表に出したものだけが消える（ADR-20260912142858）
 - 安全ゲート（self / primary / dirty / 生存プロセス / PR open / 未マージ / ahead）を 1 つでも満たせば keep。PR が merged/closed なら ahead が正でも reap
 - DB drop は marker のある行のみ（名前一致は所有権を証明しないため marker 無し行の DB には触れない）
-- `--all [root]` で PC 横断（find は main repo の発見だけ、worktree 列挙は各 repo の git に委ねる）
+- `--all [root]` で PC 横断（find は main repo の発見だけに使い、worktree 列挙は各 repo の git に委ねる）。root を省いた回は、userConfig の `worktree_gc_root` → 環境変数 `DEV_WORKFLOW_WORKTREE_GC_ROOT` → リポジトリの `.claude/dev-workflow.json` の `worktree_gc_root` → `$HOME` の順で決める
 - review 残骸（`.claude/worktrees/` 配下・detached）は HEAD に紐づく PR を引き、merged / closed なら reap 候補。ネストした agent dir は親の dirty に数えない
 - PR 無しブランチは Issue ID を Linear で引き（`--issue-status`）、Done / Canceled なら reap 候補。Linear 未接続なら従来どおり keep
 
@@ -169,7 +169,7 @@ hook の判定には `jq` が要る（無ければ止めない）。`cd` で別�
 
 ## PR 本文の確認を省く設定
 
-pr-creator は、PR を作る前に title と本文を示して承認を取る。リポジトリごとに、条件を満たす回だけこの質問を省ける（GitHub issue #824）。`~/.config/dev-workflow/pr-approval.json` に、GitHub.com のリポジトリを `owner/name` で並べる:
+pr-creator は、PR を作る前に title と本文を示して承認を取る。リポジトリごとに、条件を満たす回だけこの確認を省ける（GitHub issue #824）。`~/.config/dev-workflow/pr-approval.json` に、GitHub.com のリポジトリを `owner/name` で並べる:
 
 ```json
 { "skip_approval_repos": ["your-name/your-repo"] }
@@ -181,11 +181,11 @@ pr-creator は、PR を作る前に title と本文を示して承認を取る�
 
 - 撮るはずだった画面や、作るはずだった図が欠けておらず（`gh` が古い・権限が無い・guardrail-protect が添付を止める・機密の画面なので外した、などで添付できない回も、欠けたものに数える）、適用できなかった必須の手順も無い。ただし、説明図を付けられない理由が、private と確定しないリポジトリ（公開・internal など）への添付を guardrail-protect が止めることなら、その図は欠けたものに数えない（画面と、付けるよう頼んだ図は数える）
 - 添付する画像と図が無い
-- 本文の機械検証（ローカルパスの検出）を通っている。添付か PR 作成の失敗から本文を作り直した回は、通っていても聞く
+- title と本文の機械検証（ローカルパスと、title に付いた Issue ID の接頭辞の検出）を通っている。title に Issue ID かパスらしい語が残り、機械で決められない回は聞く。添付か PR 作成の失敗から本文を作り直した回は、通っていても聞く
 - 決まりどうしの食い違いが残っていない。Claude Code のセッションに AI 署名の行を付ける指示が入っていると、pr-creator の「付けない」と食い違うので毎回聞く。聞かれたくなければ、付けるかどうかを自分の CLAUDE.md（`~/.claude/CLAUDE.md`）に書いておく
 - リポジトリの skill から取り込んだ手順（ラベル付与・通知など）が無い
 
-省いた回も、title・本文・base・種別は会話に出る。作成後に、URL と、設定により確認を省いたことを 1 行ずつ伝える。説明図を付けられなかった回は、そのことと理由も、作成の前と後に 1 行で伝える。hook が push か PR の作成を止めた回（guardrail-protect の public-leak-guard など）は聞く。code-review の hook が push を止めた回は、見直しが失敗して未検査の修正が残ったときだけ聞く。`pr_draft_default` の hook が止めた回は聞かず、会話で ready の指示が無ければ draft で作って、そのことを伝える。ただし、止めたのがマシンの設定で、リポジトリの規約が ready を指定していれば、ready のまま作る。
+省いた回は、作成の前に title と本文を会話に出さない。作成後に、URL と title・何を変えた PR かの要点（3 行まで）・base と種別・設定により確認を省いたことを伝える。本文は PR のページで読める。説明図を付けられなかった回は、そのことと理由も作成後に 1 行で伝える。hook が push か PR の作成を止めた回（guardrail-protect の public-leak-guard など）は、title と本文の全文を出して聞く。code-review の hook が push を止めた回は、見直しが失敗して未検査の修正が残ったときだけ聞く。`pr_draft_default` の hook が止めた回は聞かず、会話で ready の指示が無ければ draft で作って、そのことを伝える。ただし、止めたのがマシンの設定で、リポジトリの規約が ready を指定していれば、ready のまま作る。
 
 省くのは本文の確認だけで、説明図を付けるかの質問は残る（出さないなら `--no-diagrams`）。会話で本文を見たいと頼んだ回は、設定より優先して聞く。
 

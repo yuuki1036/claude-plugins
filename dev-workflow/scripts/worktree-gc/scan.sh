@@ -436,12 +436,16 @@ if [ "$ALL" = "0" ]; then
 fi
 
 # --- --all: root 配下の main repo を find で見つけ、worktree の列挙は各 repo の git に委ねる ---
-# root の既定: 環境変数 → .claude/dev-workflow.json の worktree_gc_root → $HOME
+# root の既定: 環境変数（userConfig の値も、skill とペインがここに入れる）→ .claude/dev-workflow.json の worktree_gc_root → $HOME
 if [ -z "$ROOT" ]; then
   ROOT="${DEV_WORKFLOW_WORKTREE_GC_ROOT:-}"
-fi
-if [ -z "$ROOT" ] && [ -f ".claude/dev-workflow.json" ]; then
-  ROOT=$(jq -r '.worktree_gc_root // empty' .claude/dev-workflow.json 2>/dev/null || echo "")
+  # ${user_config.…} が展開されずに渡されたら、未設定とみなす
+  case "$ROOT" in *'${user_config'*) ROOT="" ;; esac
+  if [ -z "$ROOT" ] && [ -f ".claude/dev-workflow.json" ]; then
+    ROOT=$(jq -r '.worktree_gc_root // empty' .claude/dev-workflow.json 2>/dev/null || echo "")
+  fi
+  # 設定の値はシェルを通らないので、先頭の ~ をここで展開する
+  case "$ROOT" in '~'|'~/'*) ROOT="$HOME${ROOT#?}" ;; esac
 fi
 [ -n "$ROOT" ] || ROOT="$HOME"
 [ -d "$ROOT" ] || { echo "FATAL: root がディレクトリではない: $ROOT" >&2; exit 2; }
@@ -465,7 +469,8 @@ done < <(find "$ROOT" -maxdepth "$DEPTH" \
            \( -name node_modules -o -name Library -o -name .Trash -o -name .cache -o -name .npm \) -prune \
            -o -name .git -print 2>/dev/null)
 
-printf '%s' "$REPOS" | sort -u | while IFS= read -r repo; do
+# LC_ALL=C を外さない: en_US.UTF-8 などの照合では、別々の日本語名が 1 つにまとめられる
+printf '%s' "$REPOS" | LC_ALL=C sort -u | while IFS= read -r repo; do
   [ -n "$repo" ] || continue
   scan_repo "$repo"
 done

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from git_env import scrub
 from hook_harness import HookTestCase
+from utf8_locale import JAPANESE_NAMES, UTF8, needs_utf8
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "dev-workflow" / "scripts" / "ui-impact.sh"
@@ -106,6 +107,16 @@ class UiImpactTest(unittest.TestCase):
         self.assertEqual((out["CHANGED_FILES"], out["UI_FILES"]), ("7", "1"))
         self.assertEqual(out["UI_FILE"], ["e.tsx"])
         self.assertEqual(out["REASON"], "")
+
+    @needs_utf8
+    def test_japanese_names_are_all_counted(self):
+        repo = Repo(self)
+        repo.env["LC_ALL"] = UTF8
+        for name in JAPANESE_NAMES:
+            repo.write(f"{name}.tsx")
+        out = repo.impact()
+        self.assertEqual(out["CHANGED_FILES"], str(len(JAPANESE_NAMES)))
+        self.assertEqual(sorted(out["UI_FILE"]), sorted(f"{name}.tsx" for name in JAPANESE_NAMES))
 
     def test_modified_tracked_tsx_is_yes(self):
         repo = Repo(self)
