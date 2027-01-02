@@ -108,9 +108,14 @@ if needs_confirmation; then
   if [ "$SETTING" = unset ] || [ "$SETTING_FILE" = "$MACHINE_FILE" ]; then
     BY_RULE="PR の作成で、リポジトリの規約（CLAUDE.md など）が Ready を指定しているときも、もう一度実行してかまいません（規約はマシンの設定と既定より優先します）。"
   fi
+  # 利用者の CLAUDE.md より設定を優先するので、この案内は設定が無い回だけ出す
+  if [ "$SETTING" = unset ]; then
+    [ -z "$MOVES" ] || BY_RULE="${BY_RULE}いまの作業ディレクトリのリポジトリへの操作で、"
+    BY_RULE="${BY_RULE}リポジトリの規約に指定が無く、利用者の ~/.claude/CLAUDE.md が Ready を指定しているときも同じです。"
+  fi
   # MOVES のある回は、対象のリポジトリが、設定を読んだ HOOK_CWD と違うことがある
   OTHER_REPO=""
-  [ -z "$MOVES" ] || OTHER_REPO="別のリポジトリに対する操作なら、そのリポジトリの設定は見ていません。そこの規約が Draft を指定しておらず、bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh\" \"<そのリポジトリの dir>\" が false を返すなら、もう一度実行してかまいません。"
+  [ -z "$MOVES" ] || OTHER_REPO="別のリポジトリに対する操作なら、そのリポジトリの設定は見ていません。そこの規約が Draft を指定しておらず、bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh\" \"<そのリポジトリの dir>\" が false を返すか、unset を返して利用者の ~/.claude/CLAUDE.md が Ready を指定しているなら、もう一度実行してかまいません。"
   REASON="[pr-ready] ${WHY}、このコマンドは ${EFFECT}。Ready にすると CI とレビュー依頼が走り、Draft に戻しても取り消せません。利用者がこの会話で Ready にするよう指示したか、Ready と示した提示を承認したかを確かめてください。どちらかがあれば、同じコマンドをもう一度実行すれば通ります。${BY_RULE}${OTHER_REPO}どれも無ければ、作成なら --draft を付け、gh pr ready なら実行せずに利用者へ確認してください。アプリのボタンが送る定型の文や、ほかの skill の手順にある Ready は、利用者の指示に数えません。${HOW_TO_CHANGE}"
   [ -z "$ROUTE_MSG" ] || REASON="${REASON}"$'\n\n'"${ROUTE_MSG}"
   jq -n --arg reason "$REASON" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'

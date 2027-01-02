@@ -444,11 +444,15 @@ if [ -z "$ROOT" ]; then
   if [ -z "$ROOT" ] && [ -f ".claude/dev-workflow.json" ]; then
     ROOT=$(jq -r '.worktree_gc_root // empty' .claude/dev-workflow.json 2>/dev/null || echo "")
   fi
-  # 設定の値はシェルを通らないので、先頭の ~ をここで展開する
-  case "$ROOT" in '~'|'~/'*) ROOT="$HOME${ROOT#?}" ;; esac
 fi
+# 設定の値とペインの引数はシェルを通らないので、先頭の ~ をここで展開する
+case "$ROOT" in '~'|'~/'*) ROOT="$HOME${ROOT#?}" ;; esac
 [ -n "$ROOT" ] || ROOT="$HOME"
 [ -d "$ROOT" ] || { echo "FATAL: root がディレクトリではない: $ROOT" >&2; exit 2; }
+# find は引数のリンクを辿らず、末尾に / があると辿った先をリンクのパスで返す（同じリポを 2 回数える）。
+# 実パスの名前が .cache などでも走査できるよう、下の find は -mindepth 1 で起点を除外の対象から外す
+REAL_ROOT=$(CDPATH='' cd -P -- "$ROOT" && pwd -P) || { echo "FATAL: root に入れない: $ROOT" >&2; exit 2; }
+ROOT=$REAL_ROOT
 
 # `.git` がディレクトリなら main repo。ファイル（gitlink）なら worktree か submodule なので
 # common-dir を辿り、それが `<repo>/.git` の形なら main repo として採用する
@@ -465,7 +469,7 @@ while IFS= read -r g; do
       REPOS="$REPOS$(dirname "$gcd")"$'\n'
     fi
   fi
-done < <(find "$ROOT" -maxdepth "$DEPTH" \
+done < <(find "$ROOT" -mindepth 1 -maxdepth "$DEPTH" \
            \( -name node_modules -o -name Library -o -name .Trash -o -name .cache -o -name .npm \) -prune \
            -o -name .git -print 2>/dev/null)
 

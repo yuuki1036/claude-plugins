@@ -112,4 +112,5 @@ pip install jsonschema pyyaml
 - PR 必須。main へ直接コミット・push しない（GitHub のルールセット「main: PR 必須」が直接の push・force push・削除を拒否する）
 - コミットは `dev-workflow:git-commit-helper` を通し、`--no-protect` を渡さない
 - PR を出したら auto-merge を有効にし、即時のマージはしない（2026-11-08 決定）。有効にする経路は `mcp__ccd_pr__set_auto_merge` だけで、`merge_method: "merge"` を渡す（これまでのマージは merge commit）。CI が緑になるまでマージされないことは、ルールセットの必須のチェック `validate (ubuntu-latest)` / `validate (macos-latest)` が担保する。`.claude/settings.json` の deny が `gh pr merge`（`--auto` を含む）・`gh api` の merge エンドポイントと GraphQL の mergePullRequest / enablePullRequestAutoMerge・GitHub MCP のマージを拒否している
+- draft の PR は、auto-merge を有効にしても、ready にするまでマージされない
 - `validate.yml` の job の名前（`validate` の matrix の `ubuntu-latest` の組の `name` と、`validate-macos` の `name`）を変えると、チェックの名前が必須のチェックと合わなくなり、auto-merge がいつまでもマージしない。変えたらルールセットの必須のチェックも合わせる

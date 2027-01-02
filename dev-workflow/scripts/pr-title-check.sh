@@ -6,13 +6,16 @@
 #   --allow-issue-id  題に Issue ID を付けてよい回。Issue ID を見ない
 #   --allow-path      パスそのものが変更の主題の回（`dist/ を git の管理から外す`）。パスの ng を advisory に下げる
 # 出力: 1 行目は TITLE_CHECK=ok か TITLE_CHECK=ng。続けて、ng の理由か [advisory]（止めない）を 1 行ずつ
-# exit: 0 = ok / 1 = ng / 2 = 使い方の誤り
+# exit: 0 = ok / 1 = ng / 2 = 使い方の誤りか、検証できなかった（TITLE_CHECK の行を出さない）
 #
 # Issue ID は形だけでは `UTF-8: …` と見分けられないので、裏付けと位置で分ける。
 #   ng        接頭辞の位置にあり、本文に Issue の URL（/issue/ID・/browse/ID）があるか、ブランチ名に大文字のまま入っている
 #   advisory  接頭辞の位置にあるが裏付けが無いか弱い。または、ほかの位置にあって裏付けがある
 #   弱い裏付け: 大文字小文字だけが違う形でブランチ名にある（`feat/team-3-x`）。規格の名前は、大文字で入っていてもこちら
 set -uo pipefail
+
+# shellcheck source=lib/ignored-paths.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/ignored-paths.sh" || exit 2
 
 ALLOW_ID=0
 ALLOW_PATH=0
@@ -31,6 +34,7 @@ fi
 TITLE=$1
 BODY=$(cat)
 
+FOUND=$(ignored_paths "$TITLE") || { echo "pr-title-check.sh: 題からパスを取り出せない" >&2; exit 2; }
 NG=""
 ADVISORY=""
 add_ng() { NG="${NG}$1"$'\n'; }
@@ -79,38 +83,13 @@ if [ "$ALLOW_ID" = "0" ]; then
   done
 fi
 
-# 題のパスはリポジトリのルートから書くので、cwd によらずルートで判定する
-TOP=$(git rev-parse --show-toplevel 2>/dev/null) || TOP=""
-WORDS=$TITLE
-for sep in ' ' '　' '、' '。' '，' '：' '・' '「' '」' '『' '』' '（' '）' '【' '】' '`' '"' "'" '(' ')' '[' ']' '<' '>' ',' ':' ';' '|'; do
-  WORDS=${WORDS//"$sep"/$'\n'}
-done
-# 助詞が続くパス（`secret/a.mdを直す`）を拾うため、英数字の並びも候補に入れる
-CANDIDATES=$(printf '%s\n' "$WORDS"; grep -oE '[A-Za-z0-9._/-]+' <<<"$TITLE")
-SEEN=$'\n'
-while IFS= read -r candidate; do
-  case "$candidate" in
-    */*) ;;
-    [!.]*.env) continue ;;  # process.env など、コードの式
-    *.*) ;;
-    *) continue ;;
+while IFS=$'\t' read -r kind path; do
+  case "$kind:$ALLOW_PATH" in
+    ignored:0) add_ng "gitignored: $path" ;;
+    ignored:1|maybe:*) add_advisory "gitignore されたパスかもしれない: $path" ;;
+    common:*) add_advisory "gitignore されることの多いパス: $path" ;;
   esac
-  case "$SEEN" in *$'\n'"$candidate"$'\n'*) continue ;; esac
-  SEEN="${SEEN}${candidate}"$'\n'
-  if git -C "$TOP" --literal-pathspecs ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then continue; fi
-  if git -C "$TOP" check-ignore -q -- "$candidate" 2>/dev/null; then
-    PROVEN=1
-    # `*.log` があるときの `console.log` のような、コードの式かもしれない語。実在するファイルだけを ng にする
-    case "$candidate" in */*|.*) ;; *) [ -e "$TOP/$candidate" ] || PROVEN=0 ;; esac
-    if [ "$ALLOW_PATH" = "0" ] && [ "$PROVEN" = "1" ]; then
-      add_ng "gitignored: $candidate"
-    else
-      add_advisory "gitignore されたパスかもしれない: $candidate"
-    fi
-  elif grep -qE '^(.*/)?(\.claude|\.next|node_modules|dist|build|coverage)/|^(.*/)?\.env$' <<<"$candidate"; then
-    add_advisory "gitignore されることの多いパス: $candidate"
-  fi
-done <<<"$CANDIDATES"
+done <<<"$FOUND"
 
 if [ -n "$NG" ]; then printf 'TITLE_CHECK=ng\n%s' "$NG"; else echo "TITLE_CHECK=ok"; fi
 printf '%s' "$ADVISORY"

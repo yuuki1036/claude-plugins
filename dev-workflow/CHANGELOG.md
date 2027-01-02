@@ -2,6 +2,16 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.61.2] - 2027-01-02
+
+### Fixed
+
+- pr-creator: PR の title か本文に `$(...)` やバッククォートがあると、シェルがその中身を実行しうる問題を修正した。title はシングルクォートで囲み、本文はどの回もファイルに書いて `--body-file` で渡す（GitHub issue #897）
+- pr-creator: 作成前の機械検証が、本文に書いたルート直下の gitignore されたファイルと、日本語を含むパスを見逃す問題を修正した。git で追跡している `.claude/` などのファイルに触れただけで PR を作れない問題も直した。本文のパスは title と同じ基準で判定し、URL の中は見ない（日本語の直後に `/` 以外が続く URL は、途中からパスとして調べる）。このリポジトリで無視していない `.claude/` や `dist/` などのパスは、止めずに知らせる。知らせがあれば、本文の確認を設定で省く回でも聞く（GitHub issue #897）
+- pr-creator: 会話で「確認不要で作って」と頼んだ回に、リポジトリの規約に合わせて既定を変えた点を、作成後のレポートで伝えるようにした（GitHub issue #897）
+- pr-creator: 利用者の `~/.claude/CLAUDE.md` に draft か ready かの指定があるときの順番を決めた。会話での指示・リポジトリの規約・設定（`pr_draft_default`）のどれにも指定が無い回は、その指定に従う。ready の作成を 1 回止める hook の案内も合わせた（GitHub issue #897）
+- worktree-gc: `--all` に `~/` で始まる場所を渡すと（`/worktree-gc-pane --all ~/src` など）エラーで終わる問題を修正した。シンボリックリンクを渡すと 0 件になるか、同じ worktree が 2 回ずつ出る問題も直した（GitHub issue #897）
+
 ## [1.61.1] - 2027-01-02
 
 ### Changed
