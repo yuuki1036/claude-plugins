@@ -1119,6 +1119,17 @@ class HookFailures(Base):
             cancelled={"(unattributed)": {"Stop": 1}}, cancelled_unknown={"(unattributed)": {"PostToolUse": 1}},
             other={"(unattributed)": {"PreToolUse": 1, "Stop": 1}}))
 
+    def test_a_guard_cut_off_by_the_entry_is_a_timeout(self):
+        line = ("[guardrail-protect] gh-ref-guard: 11 秒で終わらないので打ち切った\n"
+                "[guardrail-protect:gh-ref-guard:Unexpected] exit 137\n")
+        got = self.failures([
+            hook_row("hook_success", exitCode=0, command="command hook 3", stderr=line),
+            hook_row("hook_non_blocking_error", exitCode=137, command="command hook 3", stderr=line),
+            # 行頭に無ければ数えない
+            hook_row("hook_success", exitCode=0, command="command hook 3", stderr="x " + line.splitlines()[0]),
+        ])
+        self.assertEqual(got, self.expect(cancelled_timeout={"guardrail-protect": {"PreToolUse": 2}}))
+
     def test_a_row_matching_two_kinds_is_counted_once(self):
         got = self.failures([
             hook_row("hook_success", exitCode=0, stderr="Traceback\n[guardrail-protect:zsh-trap-guard:Unexpected] exit 1\n"),
@@ -1730,6 +1741,34 @@ class HookCommands(unittest.TestCase):
             git("commit", "-qm", "b")
             with mock.patch.dict(os.environ, env, clear=True):
                 self.assertEqual(mod.load_hook_commands(root), {"bash ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/own.sh": "new"})
+
+    def test_commands_of_past_versions_keep_their_owner(self):
+        mod = load_script()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            env = git_env.scrub(**GIT_TEST_ENV)
+
+            def git(*a):
+                subprocess.run(["git", *a], cwd=root, env=env, check=True, capture_output=True)
+
+            def put(plugin, *cmds, broken=False):
+                (root / plugin / "hooks").mkdir(parents=True, exist_ok=True)
+                body = json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+                    {"type": "command", "command": c} for c in cmds]}]}}, ensure_ascii=False)
+                (root / plugin / "hooks" / "hooks.json").write_text("{broken" if broken else body, encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-qm", "x")
+
+            git("init", "-q")
+            put("a", "one.sh", "日本語.sh", "both.sh", "moved.sh")
+            put("b", "both.sh", "b.sh")
+            put("a", broken=True)
+            put("a", "merged.sh")
+            put("b", "b.sh", "moved.sh")
+            with mock.patch.dict(os.environ, env, clear=True):
+                got = mod.load_hook_commands(root)
+            # both.sh は過去に 2 つのプラグインが持っていたので引かない。moved.sh は今の持ち主のまま
+            self.assertEqual(got, {"one.sh": "a", "日本語.sh": "a", "merged.sh": "a", "b.sh": "b", "moved.sh": "b"})
 
     def test_shallow_clone_warns(self):
         mod = load_script()
