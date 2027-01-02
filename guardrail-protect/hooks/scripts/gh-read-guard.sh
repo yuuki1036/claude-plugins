@@ -15,6 +15,7 @@
 # 安全性ではない（止められなくても、欠けた結果が返るだけ）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/bash-guard-filters.sh"
 safe_hook_init "guardrail-protect:gh-read-guard"
 
 command -v jq      >/dev/null 2>&1 || safe_hook_error Unexpected "jq not installed; gh-read-guard skipped"
@@ -30,16 +31,8 @@ if [ -n "$tool_name" ] && [ "$tool_name" != "Bash" ]; then
 fi
 [ -z "$cmd" ] && safe_hook_error Validation "no command in tool_input"
 
-# 安価な事前フィルタ: どの規則にも当たりえないコマンドは python を起動しない。行単位の grep にしない
-# （行継続で gh と引数が別の行に分かれると取りこぼす）。規則を足したら、ここにも当たる形を足すこと
-case "$cmd" in
-  *gh*) ;;
-  *) exit 0 ;;
-esac
-case "$cmd" in
-  *-c*) ;;    # `-c` / `--commit` / `--comments` のどれかを含む
-  *) exit 0 ;;
-esac
+# 安価な事前フィルタ: どの規則にも当たりえないコマンドは python を起動しない
+prefilter_matched || gh_read_relevant "$cmd" || exit 0
 
 detection=$(printf '%s' "$cmd" | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-gh-read-traps.py") && rc=0 || rc=$?
 if [ "$rc" -ne 0 ]; then

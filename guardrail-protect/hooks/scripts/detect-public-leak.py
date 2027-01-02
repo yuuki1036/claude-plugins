@@ -44,7 +44,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import public_leak_shell as sh  # noqa: E402
 
-#: hook の timeout（hooks.json で 10 秒）より前に必ず結論を出す
+#: hook の timeout（hooks.json で、Bash の入口が 15 秒、ほかの道具が 10 秒）より前に必ず結論を出す
 DEADLINE_SECONDS = 7.0
 #: visibility 問い合わせ 1 回の上限
 GH_API_TIMEOUT = 2.5
@@ -68,7 +68,7 @@ CONFIG_DEFAULTS = {
     "max_push_bytes": 4000000,
     # ブラウザ操作の入力（text / value / url）を辞書で照合するか: off | block
     "browser_input": "off",
-    # 自分で打ち切るまでの秒数（hook の timeout 10 秒より前。0.5〜8 に丸める）
+    # 自分で打ち切るまでの秒数（hook の timeout より前。0.5〜8 に丸める）
     "deadline_seconds": DEADLINE_SECONDS,
 }
 

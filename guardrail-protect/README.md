@@ -8,6 +8,15 @@ lint / hook / static check の「骨抜き」変更、`git commit --no-verify`�
 | 記録する | PostToolUse（Bash） | 7 の照合元（`branch-drift-record.sh`） |
 | 止めずに知らせる | PreToolUse（Bash）、Stop | 8 の `--comments`、9、10（Stop） |
 
+Bash の PreToolUse で起動する hook は、入口の `bash-guards.sh` 1 本だけにしている（GitHub issue #884）。入口は入力を 1 回だけ読み、
+事前フィルタ（`hooks/lib/bash-guard-filters.sh`）に当たった検査だけを並列に起動する。どれにも当たらなければそこで抜ける。
+検査を 1 本ずつ登録すると、`ls` でも 8 本が同時に起動し、PC が混んでいると制限時間に間に合わず、検査なしで操作が進む。
+
+- 2 つ以上の検査が当たった回は、止める理由と知らせる内容を全部まとめて返す
+- 1 つの検査が失敗しても、ほかの検査は最後まで動く。11 秒で終わらない検査は打ち切り、ほかの検査の結果を返す
+- `jq` が無い・入力の JSON が壊れている回は、コマンドを見るフィルタを使わずに検査を全部動かす（public-leak-guard だけは、入力の文字列が公開につながる語を含む回に動かす）
+- 検査を足すときは `hooks.json` に登録せず、フィルタの関数と入口の起動の行を足し、全部を動かす回の一覧にも名前を足す
+
 AI agent が「赤を消すために linter を緩める」「hook がうるさいから `--no-verify` する」「典拠を確認せずに公開文書へ書く」「業務の名前を実例として公開 issue に書く」逃げ道を構造的に塞ぐ。
 
 ## 機能
@@ -98,7 +107,7 @@ CLAUDE_PROJECT_DIR=/tmp/scratch-repo bash path/to/hooks/scripts/x.sh < payload.j
 
 公開リポジトリ・gist へ書き込む操作の本文に、**辞書の語**（業務リポジトリ名・製品名など）や
 **このマシンのホスト名**が入っていたら `exit 2` で止める（常時有効）。実装は
-`hooks/scripts/public-leak-guard.sh`（入口）→ `detect-public-leak.py`（判定）→
+`hooks/scripts/public-leak-guard.sh` → `detect-public-leak.py`（判定）→
 `public_leak_shell.py`（bash の構文解析）。
 
 **宛先の判定は owner ではなくリポジトリの visibility**。`gh api repos/<o>/<r>` の `.visibility` を
@@ -217,8 +226,10 @@ subagent は見分けられるが、**`-p` は見分けられない**。`confirm
 **fail-closed**: safe-hook.sh の縮退（すべて exit 0）は流用しない。PreToolUse の hook は exit 2 以外の
 非ゼロでも timeout でも止めずに通る（公式 docs）ので、次の場合は公開につながる入力なら exit 2 にする:
 内部エラー、python3 が無い、検出器が壊れている、辞書・設定が読めない、hook 入力が壊れている、
-自分で決めた時間（既定 7 秒。hook の timeout は 10 秒）を超えた、push の走査が上限
-（既定 300 commit / 4MB）を超えた。
+自分で決めた時間（既定 7 秒。hook の timeout は、Bash の入口が 15 秒、MCP・ブラウザのツールが 10 秒）を超えた、push の走査が上限
+（既定 300 commit / 4MB）を超えた。Bash では、public-leak-guard が強制終了や打ち切りで結果を返せなかった回と、
+入口の `bash-guards.sh` が途中で失敗した回も止める。入口そのものが起動できない・強制終了された・15 秒の timeout に達した回と、
+MCP・ブラウザのツールでの public-leak-guard の強制終了と timeout は通る。
 
 **出力には語そのものを出さない**。辞書の行番号・本文の行番号・置き換え例（「業務リポジトリ A」
 「TEAM-123」「m2」など）だけを出す。語を含むパス・ファイル名は `<伏せ字 sha=…>` にする。
@@ -532,7 +543,7 @@ git commit -m "fix" && git log -n 5            → PASS（他コマンドの -n 
 - `MultiEdit` での編集も `tool_input.file_path` を見るのでブロックされる
 - gh-read-guard は、コマンドの位置にある gh だけを見る。`bash -c '…'` の文字列の中・heredoc の本文・パラメータ展開の中のコマンド置換（`${x:-$(gh …)}`）・値を取る前置きのオプション（`sudo -u root gh …`）・値を連結した短いフラグ（`-cabc1234`）は拾わず、通す
 - transcript-count-guard は、ハイフンを含まないプラグイン名のスキル（`hookify:list`）と、組み込みでない素のツール名（`lighthouse_audit` のような MCP ツールの末尾だけ）を拾わず、通す。`"name":"mcp__…"` や `mcp__…` の形なら拾う
-- **保護対象 config への `Bash` 経由の編集**（`sed` / `awk` / リダイレクト等）はブロックしない。`Bash` matcher の hook（`pre-commit-guard.sh`）自体は存在するが、その前段フィルタが `git commit` 系と guardrail 設定ファイル自体に関わるコマンドだけを通すため。これは意図的な制限（Bash の編集系コマンドを全部マッチさせると誤爆が爆発するため）。**ただし `guardrail-protect.json` 自体への Bash 書き込み**（リダイレクト / `sed -i` / `tee` / `cp` / `mv` / `rm`）は自己保護として検出しブロックする
+- **保護対象 config への `Bash` 経由の編集**（`sed` / `awk` / リダイレクト等）はブロックしない。Bash の書き込みを見る検査（`pre-commit-guard.sh`。入口の `bash-guards.sh` が起動する）自体は存在するが、その事前フィルタ（`pre_commit_relevant`）が `git commit` 系と guardrail 設定ファイル自体に関わるコマンドだけを通すため。これは意図的な制限（Bash の編集系コマンドを全部マッチさせると誤爆が爆発するため）。**ただし `guardrail-protect.json` 自体への Bash 書き込み**（リダイレクト / `sed -i` / `tee` / `cp` / `mv` / `rm`）は自己保護として検出しブロックする
 - git hook 迂回の検出は `git commit` コマンド自体に埋め込まれたパターンが対象。以下の**別コマンドによる無効化**は検出しない（既知の穴。必要なら該当ファイル/コマンドを permissions 側で塞ぐ）:
   - `git config core.hooksPath ...`（commit と別コマンドで hooksPath を変更）
   - `rm .git/hooks/*` / `chmod -x .git/hooks/*`（hook スクリプトの削除・無効化）
