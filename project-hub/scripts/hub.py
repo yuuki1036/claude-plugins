@@ -329,6 +329,20 @@ def desktop_record(host: str) -> dict | None:
     return None
 
 
+def title_shared(host: str, title: str) -> bool:
+    """会話 host のほかに、archive していない同じ題の会話が Desktop の記録にあるか."""
+    for base in desktop_dirs():
+        for path in (base / "claude-code-sessions").glob("*/*/local_*.json"):
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if (isinstance(rec, dict) and rec.get("sessionId") != host and rec.get("title") == title
+                    and rec.get("isArchived") is not True):
+                return True
+    return False
+
+
 def desktop_cli_session(host: str) -> str | None:
     """Desktop の記録で、会話 host に今つないでいる CLI の session_id。記録が無い・読めなければ None.
 
@@ -1961,12 +1975,14 @@ def auto_streak(rows: list[dict], session: str | None, ref: str | None, host: st
     --standing で送った答えか CI の失敗の知らせ（record が standing を外した行）があるか.
 
     宛先は登録の session・記録した to.ref・会話の ID のどれかが合えば同じ sub とみなす（会話の ID は、session か ref の
-    合う行に残るものも使う）。standing の連絡は数えない
+    合う行に残るものも使う。host を渡した回は、その会話へ送った行に残る ref も使う）。standing の連絡は数えない
     """
-    def direct(body: dict, to: dict) -> bool:
-        return bool((session and body.get("session") == session) or (ref and to.get("ref") == ref))
-
     relays = sent_relays(rows)
+    refs = {ref} | {to.get("ref") for _, _, to in relays if host and to.get("host") == host}
+
+    def direct(body: dict, to: dict) -> bool:
+        return bool((session and body.get("session") == session) or (to.get("ref") and to["ref"] in refs))
+
     hosts = {to["host"] for _, body, to in relays if to.get("host") and direct(body, to)} | ({host} if host else set())
     count, misused = 0, False
     for _, body, to in relays:
@@ -2000,18 +2016,17 @@ def active_standing(rows: list[dict]) -> list[dict]:
     return [a for a in load_standing(rows) if not a["revoked"]]
 
 
-def standing_burst(rows: list[dict], host: str, session: str | None, hits: list[dict]) -> int:
+def standing_burst(rows: list[dict], host: str, session: str | None, ref: str | None, hits: list[dict]) -> int:
     """直近の STANDING_BURST_WINDOW に、lead の言葉の伝達を挟まずに同じ宛先へ送った basis source / routine の数.
 
-    --ref で送った行は会話の ID を持たないので、この会話へ送った行に残る ref でも結び付ける。一覧の同じ名前の行
-    （hits）が 2 つ以上ある間は、どれが宛先か決まらないので、数えるのは候補の ref すべて、0 に戻すのは宛先と
-    確かめられた行だけにする
+    --ref で送った行は会話の ID を持たないので、この会話へ送った行に残る ref でも結び付ける。宛先の行が 1 つに
+    決まらない間（ref が None）は、数えるのは候補（hits）の ref すべて、0 に戻すのは宛先と確かめられた行だけにする
     """
     since = parse_ts(now()) - STANDING_BURST_WINDOW
     relays = sent_relays(rows)
     sure = {to["ref"] for _, _, to in relays if to.get("host") == host and to.get("ref")}
-    if len(hits) == 1:
-        sure.add(hits[0]["ref"])
+    if ref:
+        sure.add(ref)
     maybe = sure | {a["ref"] for a in hits}
     count = 0
     for row, body, to in relays:
@@ -2317,16 +2332,30 @@ def same_conversation(regs: list[dict], sid: str | None) -> set[str | None]:
     return {sid} | {r["session_id"] for r in regs if host and registered_host(r) == host}
 
 
-def notified_waits(rows: list[dict], regs: list[dict]) -> dict[tuple, str | None]:
-    """待っていた PR のマージを知らせ済みの (session, PR) → 最初に知らせた時刻（journal の ts）.
+def told_relays(rows: list[dict], regs: list[dict]) -> list[tuple[dict, dict, set[str | None]]]:
+    """届いた relay の (行, body, その連絡が届いている登録の session_id).
 
-    同じ会話の登録には、どれか 1 つへ知らせた時点で届いている
+    同じ会話の登録が複数あれば、宛先にした登録のほかに、送る前に report していた登録も入れる。送った後に初めて
+    report した登録は、送る前の時点まで巻き戻した会話かもしれず、連絡を覚えていないので入れない
     """
-    done: dict[tuple, str | None] = {}
+    reported: set[str | None] = set()
+    out = []
     for row in rows:
         body = row.get("body") if isinstance(row.get("body"), dict) else {}
-        if row.get("kind") == "relay" and body.get("result") == "accepted" and body.get("waiting_pr"):
-            for sid in same_conversation(regs, body.get("session")):
+        if row.get("kind") == "report":
+            reported.add(row.get("subject"))
+        elif row.get("kind") == "relay" and body.get("result") == "accepted":
+            sid = body.get("session")
+            out.append((row, body, {sid} | (same_conversation(regs, sid) & reported)))
+    return out
+
+
+def notified_waits(rows: list[dict], regs: list[dict]) -> dict[tuple, str | None]:
+    """待っていた PR のマージを知らせ済みの (session, PR) → 最初に知らせた時刻（journal の ts）."""
+    done: dict[tuple, str | None] = {}
+    for row, body, sids in told_relays(rows, regs):
+        if body.get("waiting_pr"):
+            for sid in sids:
                 done.setdefault((sid, body["waiting_pr"]), row.get("ts"))
     return done
 
@@ -2369,6 +2398,19 @@ def waiting_prs(rows: list[dict]) -> list[tuple[str, dict, str, bool]]:
             prs = [x for x in prs if pr_number(x) != pr_number(own)] + [own]
         out += [(sid, body, pr, pr == own) for pr in prs]
     return out
+
+
+def waiting_rows(rows: list[dict], regs: list[dict]) -> list[tuple[str, dict, str, bool]]:
+    """waiting_prs の行。同じ会話の登録（巻き戻した前と後）が同じ PR を待っていれば、後に report した方だけにする
+    （両方を出すと、同じ会話に同じ連絡を 2 回送る）."""
+    last = {row.get("subject"): i for i, row in enumerate(rows) if row.get("kind") == "report"}
+    hosts = {r["session_id"]: registered_host(r) for r in regs}
+    found: dict[tuple, tuple[str, dict, str, bool]] = {}
+    for wait in waiting_prs(rows):
+        key = (hosts.get(wait[0]) or wait[0], wait[2])
+        if key not in found or last[wait[0]] > last[found[key][0]]:
+            found[key] = wait
+    return list(found.values())
 
 
 def valid_ci_failure(value) -> bool:
@@ -2453,10 +2495,10 @@ def stopped_checks(rollup) -> dict[str, list[dict]]:
     return out
 
 
-def ci_status(rows: list[dict], sids: set[str | None], pr: str, view) -> dict:
+def ci_status(rows: list[dict], regs: list[dict], sid: str, pr: str, view) -> dict:
     """sub 自身の PR の止まったチェック（stopped_checks の 3 つ）と、まだ sub に知らせていない失敗（record。無ければ None）.
 
-    sids は sub の登録の session_id（same_conversation）。知らせ済みは、同じ sub・PR・commit で届けた失敗の名前・workflow・開始時刻の組で見る（時刻が無ければ URL）。URL で見ないのは、
+    知らせ済みは、同じ sub（told_relays）・PR・commit で届けた失敗の名前・workflow・開始時刻の組で見る（時刻が無ければ URL）。URL で見ないのは、
     1 つだけ回し直しても、ほかのジョブの URL まで変わるため。notified_at は、今も残る失敗を含む最後の
     連絡の時刻（GitHub issue #797）
     """
@@ -2477,11 +2519,9 @@ def ci_status(rows: list[dict], sids: set[str | None], pr: str, view) -> dict:
         return check["name"], check["workflow"], check["started_at"] or check["url"]
 
     current, sent, notified_at = {key(f) for f in checks["failed"]}, set(), None
-    for row in rows:
-        body = row.get("body") if isinstance(row.get("body"), dict) else {}
+    for row, body, sids in told_relays(rows, regs):
         told = body.get("ci_failure")
-        if (row.get("kind") == "relay" and body.get("result") == "accepted" and body.get("session") in sids
-                and valid_ci_failure(told) and (told["pr"], told["head"]) == (pr, head)):
+        if sid in sids and valid_ci_failure(told) and (told["pr"], told["head"]) == (pr, head):
             keys = {key(f) for f in told["failed"]}
             sent |= keys
             if keys & current:
@@ -2501,13 +2541,13 @@ def cmd_waiting(args) -> int:
     done = notified_waits(rows, regs)
     out = [{"session_id": sid, "name": body.get("name"), "issue": body.get("issue"),
             "pr": pr, "own": own, "notified": (sid, pr) in done, "notified_at": done.get((sid, pr))}
-           for sid, body, pr, own in waiting_prs(rows)]
+           for sid, body, pr, own in waiting_rows(rows, regs)]
     if args.checks is not None:
         out = [w for w in out if w["own"] and w["session_id"] == args.checks]
         if not out:
             raise HubError(2, "--checks の session に、待っている自身の PR が無い"
                               "（waiting の own: true の行の session_id を渡す）")
-        out[0]["ci"] = ci_status(rows, same_conversation(regs, args.checks), out[0]["pr"],
+        out[0]["ci"] = ci_status(rows, regs, args.checks, out[0]["pr"],
                                  load_json_input(None, "gh pr view の出力"))
     emit(out)
     return 0
@@ -3369,8 +3409,9 @@ def render_state(pdir: Path) -> tuple[str, int]:
         out += [f"- {cell(a['id'])} {cell(a['name'])}（{cell(a['host'])}）: {cell(a['topic'], None)}"
                 f" — {cell(a['date'])}「{cell(a['quote'])}」" for a in standing[:TABLE_MAX]]
         out += more_rows(standing, "`hub.py standing`")
-    rows_waiting = [(sid, pr) for sid, _, pr, _ in waiting_prs(rows)]
-    notified = notified_waits(rows, load_registrations(pdir)[0])
+    regs = load_registrations(pdir)[0]
+    rows_waiting = [(sid, pr) for sid, _, pr, _ in waiting_rows(rows, regs)]
+    notified = notified_waits(rows, regs)
     pending_waits = [w for w in rows_waiting if w not in notified]
     decisions = decision_rows(rows)
     from_hub = sum(d["origin"] == "hub" for d in decisions)
@@ -3420,7 +3461,7 @@ def unresolved(reason: str, **extra) -> int:
     return 1
 
 
-# hub → sub の resolve の間だけ持つ文脈（PJ の dir と --session）。決まった宛先を last_resolve.json に残し、
+# hub → sub の resolve の間だけ持つ文脈（PJ の dir と、宛先の登録の session_id。--session の値か、--standing で決めた登録）。決まった宛先を last_resolve.json に残し、
 # record --from-resolve が本文だけで記録できるようにする（GitHub issue #328）。出力と last_resolve.json に同じ resolve_id を
 # 載せ、record は渡された id と合うときだけ引き継ぐ（間に別の resolve を挟んだ回に、後の宛先で記録しない / GitHub issue #732）
 RESOLVE_CTX: dict | None = None
@@ -3508,13 +3549,19 @@ def resolve_standing(pdir: Path, hub: dict, standing_id: str, agents: list[dict]
     cli = desktop_cli_session(host)
     reg = max(own, key=lambda r: (r["session_id"] == cli, str(r.get("updated") or "")), default=None)
     session = reg["session_id"] if reg else None
-    if reg:
-        row = ref_row(reg, agents)
-        hits = [row] if row else []
+    row = ref_row(reg, agents)
+    latest, gone = latest_reports(rows), gone_sessions(rows)
+    if row:
+        hits, ref = [row], row["ref"]
+    elif any(r["session_id"] not in gone and (latest.get(r["session_id"]) or {"body": {}})["body"].get("state") != "done"
+             for r in own):
+        hits, ref = [], None
     else:
-        # 登録が無ければ名前でしか見られない。ref は開き直すたびに変わるので、前に送った時の ref は条件にしない
-        hits = rows_named(name, host, agents, regs)
-    ref = hits[0]["ref"] if len(hits) == 1 else None
+        # 登録が無いか、締めていて ref がもう新しくならないなら、名前でしか見られない。ref は開き直すたびに
+        # 変わるので、前に送った時の ref は条件にしない
+        hits = rows_named(name, host, agents, regs + foreign_registrations(pdir))
+        # 同じ題の会話がほかにもあれば、見えている行がそちらかもしれないので、宛先の ref として記録しない
+        ref = hits[0]["ref"] if len(hits) == 1 and not title_shared(host, name) else None
     if RESOLVE_CTX is not None:
         RESOLVE_CTX["session"] = session
     out = {"status": "ok", "name": name, "ref": ref, "to": host, "host": host, "rule": "standing",
@@ -3531,7 +3578,7 @@ def resolve_standing(pdir: Path, hub: dict, standing_id: str, agents: list[dict]
                         f"{streak} 回続いた。送らずに lead に出す（続けてよければ、その旨を lead の言葉としてこの宛先へ"
                         f"伝えると数え直しになる。宛先は --standing {standing_id} --lead で引く）"})
         return 1
-    burst = standing_burst(rows, host, session, hits)
+    burst = standing_burst(rows, host, session, ref, hits)
     if burst >= STANDING_BURST_MAX and not lead:
         emit({**out, "status": "auto_limit", "streak": burst,
               "reason": f"確認なしにしている宛先だが、{STANDING_BURST_WINDOW.seconds // 60} 分の間に {burst} 回続いた。"
@@ -3612,6 +3659,13 @@ def resolved(hit: dict, rule: str, expect_ref: str | None, agents: list[dict],
     save_resolve(out)
     emit(out)
     return 0
+
+
+def foreign_registrations(pdir: Path) -> list[dict]:
+    """ほかの PJ の作業セッションの登録."""
+    return [reg for other in sorted(root().iterdir())
+            if other != pdir and other.is_dir() and PROJECT_RE.fullmatch(other.name)
+            for reg in load_registrations(other)[0]]
 
 
 def foreign_names(pdir: Path, session: str | None = None) -> set[str]:
@@ -4247,7 +4301,7 @@ def watch_project(pdir: Path, config: dict, views: dict, deadline: float) -> dic
     told = set(read_watch(pdir)["told"])
     out: dict = {"prs": set(), "failed": [], "ok": 0, "lines": [], "told": [], "live": [], "reopened": set(),
                  "events": {kind: [] for kind in NOTICE_EVENTS}}
-    for sid, body, pr, own in waiting_prs(rows):
+    for sid, body, pr, own in waiting_rows(rows, list(regs.values())):
         prefix = f"{sid} {pr} "
         out["live"].append(prefix)
         if (sid, pr) in merged_told or prefix + "merged" in told:
@@ -4266,7 +4320,7 @@ def watch_project(pdir: Path, config: dict, views: dict, deadline: float) -> dic
             # 「#12」と「owner/name#12」は、URL が同じなら同じ PR
             key = view.get("url") or key
             if own:
-                ci = ci_status(rows, same_conversation(list(regs.values()), sid), pr, view)
+                ci = ci_status(rows, list(regs.values()), sid, pr, view)
                 state, record = ci["state"], ci["record"]
             else:
                 state, record = view.get("state"), None
