@@ -18,6 +18,7 @@
 # 通知する（ガードが黙って無効化されるのを防ぐ / 他 2 本と同じ方針）。
 
 source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/safe-hook.sh"
+source "${CLAUDE_PLUGIN_ROOT}/hooks/lib/bash-guard-filters.sh"
 safe_hook_init "guardrail-protect:hook-isolation-guard"
 
 command -v jq      >/dev/null 2>&1 || safe_hook_error Unexpected "jq not installed; guard cannot inspect command"
@@ -37,10 +38,7 @@ fi
 [ -z "$cmd" ] && safe_hook_error Validation "no command in tool_input"
 
 # 安価な事前フィルタ: hook スクリプトのパスらしき文字列が無ければ即 exit 0
-case "$cmd" in
-  *hooks/scripts/*) ;;
-  *) exit 0 ;;
-esac
+prefilter_matched || hook_isolation_relevant "$cmd" || exit 0
 
 detection=$(printf '%s' "$cmd" | python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-unisolated-hook-run.py")
 
