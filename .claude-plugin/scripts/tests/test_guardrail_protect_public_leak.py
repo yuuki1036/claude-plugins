@@ -1965,10 +1965,9 @@ class FailClosedTest(PublicLeakBase):
         data = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         entries = [(m["matcher"], h) for m in data["hooks"]["PreToolUse"] for h in m["hooks"]
                    if "public-leak-guard.sh" in " ".join(h.get("args", []))]
-        matchers = {m for m, _ in entries}
-        self.assertIn("Bash", matchers)
+        # Bash からは入口の bash-guards.sh が起動する（登録は test_guardrail_protect_bash_guards.py が見る）
+        other = [m for m, _ in entries]
         import re
-        other = [m for m in matchers if m != "Bash"]
         self.assertEqual(len(other), 1)
         for tool in ("mcp__github__create_issue", "mcp__terminal__run_in_terminal",
                      "mcp__claude-in-chrome__computer"):
