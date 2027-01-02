@@ -2,6 +2,14 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づく。
 
+## [1.61.0] - 2027-01-02
+
+### Changed
+
+- PR を作るときの既定を、ready から draft に変えた。会話での指示・リポジトリの規約・設定（`pr_draft_default`）のどれにも指定が無い回は、draft で作る。これまでどおり ready で作るなら、`~/.config/yuuki1036-claude-plugins/defaults.json`（そのマシンのすべてのリポジトリ）か、リポジトリの `.claude/dev-workflow.json` に `{ "pr_draft_default": false }` と書く（読むのに `jq` が要る）。書かないと、auto-merge を使うリポジトリでも、ready にするまでマージされない。既定を変えたのは、ready にすると CI とレビュー依頼が走り、draft に戻しても取り消せないため
+- draft に対応しないリポジトリで PR の作成が失敗したら、ready で作るかを聞くようにした
+- 設定が無い回も、`--draft` の無い `gh pr create` と `gh pr ready` を hook が 1 回止め、ready にする指示があったかを Claude に確かめさせるようにした。確かめた後に同じコマンドを実行すれば通る。`pr_draft_default` が `false` なら、これまでどおり止めない
+
 ## [1.60.5] - 2027-01-02
 
 ### Fixed

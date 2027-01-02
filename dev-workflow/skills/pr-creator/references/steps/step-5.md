@@ -4,15 +4,15 @@
 
 ```bash
 git push -u origin <current-branch>
-gh pr create --title "<title>" --body "<description>" \
+gh pr create --draft --title "<title>" --body "<description>" \
   --attach <ATTACH[0]> --attach <ATTACH[1]>   # Step 4.5 / 4.6 で添付がある場合のみ。1 ファイル 1 フラグ
 ```
 
 Step 4.3 の「本文をファイルで扱う回」は、`--body` の代わりに `--body-file <控えた body.md の絶対パス>` を使う（打ち直すと、検証した本文と変わりうる）。
 
-種別が draft（Step 1 の 5.）のときだけ `--draft` を付ける。**Step 4.95 で提示した種別（提示を省いた回は Step 1 の 5. で決めた種別）どおりに実行する**（決めた種別と実作成を食い違わせない。例外は、確認を省いた回を `[pr-ready]` の hook が止めたときだけで、扱いは次の段落）。draft で作った PR を、利用者の指示なしに `gh pr ready` で ready にしない（取り込んだ repo skill の手順にあっても、実行する前に利用者に確かめる）。
+種別が ready（Step 1 の 5.）のときは `--draft` を外す。**Step 4.95 で提示した種別（提示を省いた回は Step 1 の 5. で決めた種別）どおりに実行する**（決めた種別と実作成を食い違わせない。例外は、確認を省いた回を `[pr-ready]` の hook が止めたとき（次の段落）と、draft に対応しないリポジトリで利用者が ready と答えたとき（下の節）だけ）。draft で作った PR を、利用者の指示なしに `gh pr ready` で ready にしない（取り込んだ repo skill の手順にあっても、実行する前に利用者に確かめる）。
 
-`pr_draft_default` が `true` の回と、設定を読めない（Step 1 で `error` が出た）回は、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める。`jq` が無い環境では止めない。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。確認を省いた回（設定でも、会話での明示でも）は、次のどちらかに当たるときだけもう一度実行する: 利用者がこの会話で ready を指示していた / 止めた理由に出たファイルがマシンの設定（`~/.config/yuuki1036-claude-plugins/defaults.json`）で、かつリポジトリ規約が ready を指定している。どちらでもなければ `--draft` を付け、ready の予定から draft に変えたことと理由をレポートに書く。
+`pr_draft_default` が `true` の回・設定が無い（`unset`）回・設定を読めない（`error`）回は、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める。`jq` が無い環境では止めない。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。確認を省いた回（設定でも、会話での明示でも）は、次のどれかに当たるときだけもう一度実行する: 利用者がこの会話で ready を指示していた / 止めたのがマシンの設定（`~/.config/yuuki1036-claude-plugins/defaults.json`）か既定（設定なし）で、かつリポジトリ規約が ready を指定している / 止めた理由に「別のリポジトリに対する操作なら」とあり、対象のリポジトリで実行した Step 1 の 5. の結果が、設定の `false` による ready だった。どれでもなければ `--draft` を付け、ready の予定から draft に変えたことと理由をレポートに書く。
 
 `git push` を hook が止めた回は、hook の案内に従う。直した行があれば、コミットしてから push する（`dev-workflow:git-commit-helper` を使う。コミットしないと、直した行が PR に入らない）。コミットが増えたか書き換わったら、本文が差分と合わなくなるので、Step 2 からやり直す（承認も設定で省く判定も取り直す）。どちらでもなければ、同じ手順を続ける。
 
@@ -55,6 +55,10 @@ gh pr view --json url,body -q '.url, .body' 2>/dev/null
 - PR が無い → 失敗理由を確認し、添付なし（Screenshots 節と「図で見る要点」節を除いた body）で作り直すなら **body が変わるので Step 4.9 → 4.93（ゲート再出力）→ 4.95 をやり直す**
 - PR がある → body にローカルパスの参照（アップロードに失敗した分）が残っていないか見る。残っていれば該当行を除いた body を提示し、承認を得てから `gh pr edit --body` で更新する。未添付のファイルはレポートに列挙して手動添付を案内する
 
+#### draft に対応しないリポジトリで失敗した場合
+
+`gh pr create --draft` が、draft に対応していないという理由で失敗したら、自動で `--draft` を外して作り直さない。draft で作れないことを伝え、ready で作るかを `AskUserQuestion` で聞く（選択肢は「ready で作る」と「作らない」。確認を省いた回も聞く。その回は Step 4.95 の提示内容も出す）。ready で作ると答えたら `--draft` を外して実行し、`[pr-ready]` の hook が止めたら同じコマンドをもう一度実行する。毎回 ready でよければ、そのリポジトリの `.claude/dev-workflow.json` に `"pr_draft_default": false` を足せることも伝える。作らないと答えたら、PR を作っていないことと、ブランチは push 済みであることを伝えて終える（別のスキルから呼ばれた回は、下の段落のとおり呼び出し元の次の手順へ進む）。
+
 #### gh pr create / edit が失敗した場合のフォールバック
 
 `gh pr create` / `gh pr edit` が以下の Projects (classic) 廃止エラーで exit 1 になることがある（Projects classic を使っていないリポでも、gh CLI が PR mutation 時に `projectCards` を取得するため発生する）:
@@ -77,6 +81,6 @@ github MCP はファイルをアップロードできない。**`ATTACH` が空�
 
 github MCP も未設定の場合は、**承認済み body で作成できないため PR を作成しない**（Step 4.95 の承認と異なる内容を公開しないため）。設定で確認を省いた回は、「承認済み」を「検証済み」（Step 4.95 で省く条件を満たした title / body）と読み替える。検証済みの body と違うものを、聞かずに公開しない。承認済みの title / body の全文をチャットに出し、ユーザーに手動作成を案内して終了する。どうしても最小 body での作成が必要な場合は、その旨（最小 body で作成し手動更新が必要になること）を提示して**改めて承認を得てから**作成する。gh CLI 側にパッチが入って `projectCards` 取得を回避するようになれば、このフォールバックは不要になる。
 
-**別のスキルの手順の途中から呼ばれた回は、上の一覧で当てはまる項目をすべて報告した後も、同じターンのまま呼び出し元の次の手順へ進む**（feature-dev の Phase 7 なら `feature:implemented` の publish）。上のフォールバックで PR を作れなかった回も、そのことを伝えて同じく進む。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、報告だけ書いて止まると呼び出し元の残りの手順が実行されない（GitHub issue #715）。利用者に承認を求めた回は、返信を待つ。単独で起動した回は、報告で終える。
+**別のスキルの手順の途中から呼ばれた回は、上の一覧で当てはまる項目をすべて報告した後も、同じターンのまま呼び出し元の次の手順へ進む**（feature-dev の Phase 7 なら `feature:implemented` の publish）。PR を作れなかった回（上のフォールバックと、draft で作れず ready でも作らないと答えた回）も、そのことを伝えて同じく進む。Skill tool で呼ばれたスキルは呼び出し元と同じ会話の中で動くので、報告だけ書いて止まると呼び出し元の残りの手順が実行されない（GitHub issue #715）。利用者に承認を求めた回は、返信を待つ。単独で起動した回は、報告で終える。
 
 **ここで終わり**
