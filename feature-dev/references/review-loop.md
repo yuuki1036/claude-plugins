@@ -2,7 +2,7 @@
 <!-- SSOT: code-review/skills/self-review/references/step-6.md#6 @1ed653ab -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#4 @49ea99e9 -->
 <!-- 正本依存（SSoT pin）。`--since` / `--prior-findings` の効き方（delta を主に見る・前回の対象を戻す・組み込みの target を delta のパスと前回の対象のファイルにする）と、delta が未追跡を含まないことは、self-review の Step 1（`skills/self-review/references/step-1.md`）「1.」が正本。正本が変わったら Step 3.2 / Step 4 / 6.9 / Phase 7 の未追跡の扱いを確認して pin を打ち直す -->
-<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @86bb8da0 -->
+<!-- SSOT: code-review/skills/self-review/references/step-1.md#1 @baea98ce -->
 <!-- 正本依存（SSoT pin）。Step 3.2 の 4. の、未確認の文書を当てる前に読む決まりは、code-review の orchestration-optional-flows.md の 12 節を要約したもの。正本が変わったら Step 3.2 の 4. と phase-6.md の Step 4 の 6. を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/orchestration-optional-flows.md#12 @a5869af3 -->
 # Quality Review — Generator-Verifier Loop（Phase 6 の詳細手順）

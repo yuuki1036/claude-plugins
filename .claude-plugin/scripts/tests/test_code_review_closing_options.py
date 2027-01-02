@@ -16,6 +16,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 GUIDE = REPO / "code-review" / "references" / "closing-flow-guide.md"
+TONE = REPO / "code-review" / "references" / "reply-tone-guide.md"
 
 
 def expected_options(verdict: str, body_blocker: bool, residual: bool, design: str) -> list[str]:
@@ -30,6 +31,44 @@ def expected_options(verdict: str, body_blocker: bool, residual: bool, design: s
     if residual or design != "none":
         shown.append("個別選択")
     return shown
+
+
+class ReviewerTemplateTest(unittest.TestCase):
+    """初めて伝える指摘に、再返信の文例（対応を確認した文）を当てない（GitHub issue #895）."""
+
+    def templates(self, heading: str) -> list[str]:
+        text = TONE.read_text(encoding="utf-8")
+        section = re.split(r"(?m)^#{2,4} ", text[text.index(f"#### {heading}"):])[1]
+        return re.findall(r"(?ms)^```\n(.*?)^```", section)
+
+    def test_the_first_comment_does_not_confirm_a_fix(self) -> None:
+        (first,) = self.templates("2.6.1")
+        self.assertTrue(first.startswith("**重大度: "), first)
+        self.assertNotIn("確認しました", first)
+
+    def test_the_follow_up_templates_are_kept(self) -> None:
+        resolved, partial = self.templates("2.6.2")
+        self.assertTrue(resolved.startswith("{確認した範囲} を確認しました。"), resolved)
+        self.assertIn("{対応された範囲} の修正は確認しました。", partial)
+
+    def test_the_pattern_table_sends_the_two_cases_apart(self) -> None:
+        rows = [line for line in GUIDE.read_text(encoding="utf-8").splitlines() if "| レビュアー視点で、" in line]
+        self.assertEqual(
+            [("まだ伝えていない" in r, "著者の対応がまだ無い" in r, "D の指摘を含む" in r, re.findall(r"\b2\.6\.\d", r)) for r in rows],
+            [(True, True, True, ["2.6.1"]), (False, False, True, ["2.6.2"])],
+        )
+
+    def test_our_own_findings_are_matched_before_the_author_rows(self) -> None:
+        """著者の対応 commit がある PR でも、自分の指摘に著者の文面を当てない."""
+        lines = GUIDE.read_text(encoding="utf-8").splitlines()
+        table = lines[next(i for i, line in enumerate(lines) if line.startswith("  | 状況 | パターン |")) + 2:]
+        voices = [line.split("|")[3].strip().strip("*") for line in table[:5]]
+        self.assertEqual(voices, ["レビュアー"] * 3 + ["著者"] * 2)
+
+    def test_our_own_unanswered_re_flag_goes_to_the_first_comment(self) -> None:
+        """自分が伝えて著者が未対応の指摘にも re-flag が付く。先に当たる行で 2.5 に送らない."""
+        row = next(line for line in GUIDE.read_text(encoding="utf-8").splitlines() if line.startswith("  | `[re-flag: @user]`"))
+        self.assertIn("`@user` が自分で、著者の対応がまだ無いものは次の行", row)
 
 
 class ClosingOptionsTest(unittest.TestCase):

@@ -6,7 +6,7 @@
 <!-- 正本依存（SSoT pin）。「回し直しの上限」と `OVER_ARG` を付ける条件は prior-fixes-guide.md の 6 節を要約したもの -->
 <!-- SSOT: code-review/references/prior-fixes-guide.md#6 @8827b9df -->
 <!-- 正本依存（SSoT pin）。「見直しに数えられなかった回」と、delta に取り込んだ main の分が入らないことは、同じ guide の 5 節を要約したもの -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @16ee0115 -->
 ### 1. diff 収集とコンテキスト準備
 
 **Step 1 のスクリプトは 1 つの Bash 呼び出しにまとめる**（GitHub issue #147）。間に LLM の判断が挟まらない — 後段は前段の**出力を読んで決める**のではなく、同じシェルの変数とファイルを使うだけなので、分けると往復ぶんの `cache_read` を払うだけになる。**1.7 の機械層はここに含めない**（理由は 1.7 側に記載）。
@@ -61,9 +61,10 @@ else
 
   # 前回の Step 7 の修正を見直す回が始まったことを記録する（GitHub issue #637）。記録が無ければ何もしない。
   # push の前の hook（unreviewed-fix-guard.sh）が、見直していない修正の push を 1 回止めるのに使う。
+  # 受けた `--since` も残し、Step 7 の before-fix が回し直しの回数を数えるのに使う（GitHub issue #895）。
   # 最後に置くのは、収集の途中でシェルごと止まった回を見直し済みにしないためと、集めた差分に
-  # その修正が入っているかを確かめるため（入っていなければ記録しない / GitHub issue #868）
-  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} ${OVER_ARG:+"$OVER_ARG"} ${STAGED_ARG:+"$STAGED_ARG"} 2>/dev/null | sed -n '/^review_started=/p'
+  # その修正が入っているかを確かめるため（入っていなければ見直し済みにしない / GitHub issue #868）
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" review-started ${SINCE_ARG:+--since} ${SINCE_ARG:+"$SINCE_ARG"} ${OVER_ARG:+"$OVER_ARG"} ${STAGED_ARG:+"$STAGED_ARG"} 2>/dev/null | sed -n -e '/^review_started=/p' -e '/^since_recorded=/p'
 fi
 ```
 

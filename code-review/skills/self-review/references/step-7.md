@@ -1,5 +1,5 @@
 <!-- 正本依存（SSoT pin）。push の前に見直すかの基準は prior-fixes-guide.md の 5 節を要約したもの。正本が変わったら「レビューを通していない修正を示す」を確認して pin を打ち直す -->
-<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @f9ce0dbc -->
+<!-- SSOT: code-review/references/prior-fixes-guide.md#5 @16ee0115 -->
 <!-- 正本依存（SSoT pin）。「訂正の伝播前ガード」の括弧の列挙と、報告の「未確認のまま直した」の行は orchestration-optional-flows.md の 12 節を要約したもの。正本が変わったら両方を確認して pin を打ち直す -->
 <!-- SSOT: code-review/references/orchestration-optional-flows.md#12 @a5869af3 -->
 ### 7. 指摘の修正と報告
@@ -16,7 +16,7 @@
 2. **コメント推敲（B 系統）**: 指摘を直した後に、`## コメント推敲提案` を全件適用する（下の「コメント推敲の適用」）
 3. **Markdown 推敲**: `[確実]` の提案だけを当てる（`md-polish-guide.md` の 6 節）
 
-**直す前の作業ツリーを記録する（GitHub issue #446）**: 最初の修正に入る前に 1 回だけ、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" before-fix` を実行する。この self-review が `--since=<tree>` を受けて起動した回は `--since <その tree>` を付ける（前回の Step 7 の報告が出した `fix_base` を渡した回し直しだけ、回数が 1 増える）。Step 7 の修正は再レビューを通らないので、この記録で直した行を下の報告に示す。出力の `fix_base=unavailable` は修正を止めずに進め、報告の「レビューを通していない修正」を「確かめられなかった」とする
+**直す前の作業ツリーを記録する（GitHub issue #446）**: 最初の修正に入る前に 1 回だけ、`bash "${CLAUDE_PLUGIN_ROOT}/scripts/prior-fixes.sh" before-fix` を実行する。引数は付けない（前回の Step 7 の報告が出した `fix_base` を `--since` に渡した回し直しかは、Step 1 が残した記録で決まり、その回だけ回数が 1 増える）。Step 1 が `since_recorded=unavailable` を出した回だけは、この self-review が受けた `--since <tree>` を付ける（記録に残せなかったので、付けないと回数が 0 に戻る。`--since` の無い回は付けない）。Step 7 の修正は再レビューを通らないので、この記録で直した行を下の報告に示す。出力の `fix_base=unavailable` は修正を止めずに進め、報告の「レビューを通していない修正」を「確かめられなかった」とする
 
 **訂正の伝播前ガード（over-correction 防止 / GitHub issue #71）**: findings をコード/文書本文に**反映する前に**、その修正が依拠する load-bearing な事実主張を一次ソースで再確認する。self-review は反証の層を持たないので、**全指摘で load-bearing かの判定より先に一次ソースを引く** — 絞り込みの判定自体が指摘を書いた同じ 1 体の推論に乗っているため（#196）。判定ルール（repo で確認できる/できない主張の扱い・暫定入力の非伝播・1 箇所先行確認・指摘の修正案か「影響」に未確認の文書があれば直す前に読む・複数観点の独立一致）の詳細: → orchestration-optional-flows.md `## 12`。一次ソースで覆った指摘は直さず、報告の「見送った指摘」に典拠（file:line か資料の節）と並べる
 

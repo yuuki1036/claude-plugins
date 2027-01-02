@@ -24,6 +24,8 @@
 # 直すので、回し直しが収まらなかった（11 回続いた実例）。before-fix が直す前の作業ツリーの tree を記録し、
 # after-fix がその後に変わったファイルと行数（= レビューを通していない行）を出す。次の self-review が
 # `--since=<その tree>` で回し直した回だけ回数を 1 足し、上限（MAX_RERUNS）に来たら `next=stop` を出す。
+# その tree は review-started が記録の `since=` に残し、before-fix は引数が無ければそれで数える（付け忘れると回数が 0 に
+# 戻り、上限が働かなかった / GitHub issue #895）。
 # 記録は作業ツリーごと（`review_path fixbase`）。ブランチを見るのは push-check と review-started だけで、before-fix / after-fix は detached HEAD でも出す。
 #
 # review-started / push-check（GitHub issue #637）: 直した修正を見直さないまま push しても止まらなかった。
@@ -55,7 +57,7 @@
 #
 # rerun-state（GitHub issue #643）: publish（self-review の Step 6.4）が、回し直しの回数を review:completed の
 # payload（`rerun`）に載せるために呼ぶ。publish はその回の Step 7 より前に走るので、出すのは「この回が何回目の
-# 回し直しか」（before-fix と同じ式）と、同じ作業ツリーの前の Step 7 の結果（`prev_` の行。after-fix が `next=` と
+# 回し直しか」（`--since` を渡した before-fix と同じ式）と、同じ作業ツリーの前の Step 7 の結果（`prev_` の行。after-fix が `next=` と
 # 一緒に残した値）。`--mark` は前の Step 7 の結果を載せたことを `reported=1` で記録し、次の publish に同じ結果を
 # 二重に載せない。after-fix が足す `changed_files=` / `changed_lines=` / `max_reruns=` も `reported=` も before-fix が消す
 #
@@ -259,6 +261,16 @@ case "$CMD" in
       if [ "$OVER_LIMIT" = 1 ]; then
         LIMITED=0
       fi
+      # 見直しが始まる回は、印（reviewed）を付けない回でも since を書く（空の値も）。before-fix は、キーが無ければ
+      # 「記録の後に見直しが始まっていない」と読む。16 進の文字以外を含む値は空にする（改行入りの値で別のキーの行が
+      # 記録に入らないように）。書けない回は知らせる（黙っていると、before-fix が回数を 0 に戻す）
+      if [ -n "$PREV_TREE" ] && [ "$LIMITED" = 0 ] && [ "$CHECK" = 0 ]; then
+        case "$SINCE" in
+          *[!0-9a-f]*) KEPT="" ;;
+          *) KEPT=$SINCE ;;
+        esac
+        fixbase_set since "$KEPT" || echo "since_recorded=unavailable"
+      fi
       if [ -z "$PREV_TREE" ]; then
         echo "review_started=no-record"
       elif [ "$LIMITED" = 1 ]; then
@@ -315,7 +327,7 @@ case "$CMD" in
         fi
         exit 0
       fi
-      # before-fix と同じ式（前回の Step 7 が直す前の tree を `--since` に渡した回だけが回し直し）
+      # `--since` を渡した before-fix と同じ式（前回の Step 7 が直す前の tree を渡した回だけが回し直し）
       RERUNS=0
       if [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then  # mutation-ok: before-fix の同じ式と同じ理由で、1 個目の && を || にしても結果は変わらない
         RERUNS=$((PREV_RERUNS + 1))
@@ -391,6 +403,14 @@ case "$CMD" in
       exit 0
     fi
     if [ "$CMD" = before-fix ]; then
+      # 前の before-fix の後に after-fix も review-started も通っていなければ、同じ Step 7 での呼び直し
+      REDO=0
+      if [ -n "$PREV_TREE" ] && ! grep -qE '^(next|since)=' "$BASEFILE" 2>/dev/null; then
+        REDO=1
+      fi
+      if [ -z "$SINCE" ]; then
+        SINCE=$(fixbase_get since)
+      fi
       # 前回の記録は読んだので先に消す。tree を作れない・書けない回に前回の記録が残ると、after-fix が
       # 前回の起点からの変更を今回直した分として出し、回数も前回のまま数える
       rm -f "$BASEFILE"
@@ -398,9 +418,12 @@ case "$CMD" in
         echo "fix_base=unavailable"
         exit 0
       fi
-      # 前回の Step 7 が直す前の tree を `--since` に渡した回だけが、その修正を確かめる回し直し
+      # 前回の Step 7 が直す前の tree を `--since` に渡した回だけが、その修正を確かめる回し直し。呼び直しを先に見るのは、
+      # 直した分を元に戻すと、1 回目が記録した tree と `--since` が同じになるため
       RERUNS=0
-      if [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then  # mutation-ok: 1 個目の && を || にしても (A || B) && C と結合し、一致した両辺は片方が非空なら両方非空なので結果は変わらない
+      if [ "$REDO" = 1 ]; then
+        RERUNS=$PREV_RERUNS
+      elif [ -n "$SINCE" ] && [ -n "$PREV_TREE" ] && [ "$SINCE" = "$PREV_TREE" ]; then  # mutation-ok: 1 個目の && を || にしても (A || B) && C と結合し、一致した両辺は片方が非空なら両方非空なので結果は変わらない
         RERUNS=$((PREV_RERUNS + 1))
       fi
       # main のマージをコミットする前なら、作業ツリーにはその main がもう入っている。HEAD を残すと push-check が

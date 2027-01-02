@@ -681,8 +681,8 @@ class TriageSinceTreeTest(DiffScriptTestBase):
                 self.assertEqual(self.size_file().read_text(encoding="utf-8").splitlines()[-1], "scope_mode=full")
 
     def test_size_file_carries_since_tree_even_when_it_falls_back(self):
-        """publish が回し直しの回数を before-fix と同じ式で数える起点（#643）。before-fix は `--since` の
-        引数そのもので数えるので、delta に絞れず縮退した回にも書く。ID の形でない値と `--since` の無い回は書かない."""
+        """publish が回し直しの回数を before-fix と同じ式で数える起点（#643）。before-fix は、この
+        self-review が受けた `--since`（review-started が記録に残す）で数えるので、delta に絞れず縮退した回にも書く。ID の形でない値と `--since` の無い回は書かない."""
         self.write("src/a.ts", "x\n")
         tree = self.snapshot()
         self.write("src/a.ts", "y\n")
