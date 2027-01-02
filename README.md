@@ -16,13 +16,13 @@ Plugin list: [INDEX.md](./INDEX.md)
 プラグインの動きの既定値は、`~/.config/yuuki1036-claude-plugins/defaults.json` でマシンごとに変えられる。そのマシンで使うすべてのリポジトリに効く。
 
 ```json
-{ "show_guide": false, "pr_draft_default": true }
+{ "show_guide": false, "pr_draft_default": false }
 ```
 
 | 項目 | 決めること | 使うプラグイン | リポジトリの設定 | どちらにも無いとき |
 |---|---|---|---|---|
 | `show_guide` | 読み合わせで読み順ガイドを表示するか | dev-workflow・feature-dev・issue-workflow | `.claude/review-guide.json` | feature-dev と issue-workflow は聞く。dev-workflow は表示する |
-| `pr_draft_default` | PR を draft で作るか | dev-workflow | `.claude/dev-workflow.json` | ready で作る |
+| `pr_draft_default` | PR を draft で作るか | dev-workflow | `.claude/dev-workflow.json` | draft で作る（ready で作るなら `false` を書く） |
 
 値は、次の順で最初に見つかったものを使う。
 

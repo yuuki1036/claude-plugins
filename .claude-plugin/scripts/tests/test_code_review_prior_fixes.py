@@ -1168,6 +1168,25 @@ class PushCheckMergedMainTest(MergedMainFixture):
         got = self.check()
         self.assertEqual((got["push_check"], got["changed_files"]), ("block", "2"))
 
+    def test_main_changes_outside_the_conflict_are_not_counted(self):
+        own = self.BODY.replace("l2\n", "OWN\n")
+        self.write("src/a.ts", own)
+        self.commit("own line")
+        self.prior("before-fix")
+        self.write("src/a.ts", own.replace("OWN\n", "FIX\n"))
+        self.prior("after-fix")
+        self.commit("fix")
+        main = self.BODY.replace("l18\n", "MAIN18\n")
+        self.main_adds("src/a.ts", main.replace("l2\n", "MAIN\n"))
+        # 開発機の設定が diff3 だと、目印の行が増える
+        subprocess.run(["git", "config", "merge.conflictStyle", "merge"], cwd=self.root, check=True, env=self._env())
+        r = subprocess.run(["git", "merge", "-q", "--no-edit", "main"], cwd=self.root, capture_output=True, env=self._env())
+        self.assertEqual(r.returncode, 1)
+        self.write("src/a.ts", main.replace("l2\n", "FIX\n"))
+        self.commit("merge")
+        # 衝突した所の両側 2 行と目印 3 行が消え、直した 1 行が入る。main だけが変えた l18 は入らない
+        self.assertBlocked(1, 6)
+
     def test_a_line_slipped_into_the_merge_commit_is_counted(self):
         self.fix()
         self.main_adds("src/m.ts", "m\n" * 5)
@@ -1976,6 +1995,19 @@ class RecordMatchesFixTest(MergedMainFixture):
         self.git("merge", "-q", "--no-edit", "develop")
         self.assertMarked(self.review(base="develop"))
 
+    def test_a_fix_partly_in_main_is_marked_after_merging_main(self):
+        self.prior("before-fix")
+        fixed = self.BODY.replace("l2\n", "FIX\n")
+        self.write("src/a.ts", fixed)
+        self.write("src/rest.ts", "REST\n")
+        self.prior("after-fix")
+        self.commit("fix")
+        self.main_adds("src/a.ts", fixed)
+        self.merge_main()
+        self.write("src/a.ts", fixed.replace("l19\n", "NEXT\n"))
+        self.commit("next")
+        self.assertMarked(self.review())
+
     def test_a_record_without_a_fix_is_marked(self):
         self.git("switch", "-q", "-c", "fresh", "main")
         self.write("src/a.ts", self.BODY + "own\n")
@@ -2752,6 +2784,44 @@ class FixCarriedCliTest(FixBaseFixture):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("CalledProcessError", r.stderr, "git まで届かずに終わった")
         self.assertEqual(r.stdout, "")
+
+    def tree(self, **files: str) -> str:
+        """`src/` の中身を `files` だけにした tree の ID."""
+        shutil.rmtree(self.root / "src", ignore_errors=True)
+        for name, body in files.items():
+            self.write(f"src/{name}.ts", body)
+        self.git("add", "-A")
+        return subprocess.run(["git", "write-tree"], cwd=self.root, check=True, capture_output=True, text=True,
+                              env=self._env()).stdout.strip()
+
+    def verdict(self, *args: str) -> str:
+        r = subprocess.run([sys.executable, str(PLUGIN / "scripts/lib/fix_carried.py"), *args], cwd=self.root,
+                           capture_output=True, text=True, env=self._env(), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_a_merged_fix_is_not_carried_by_a_later_change_to_the_same_file(self):
+        main, fixed = self.tree(a="l1\n"), self.tree(a="l1\nFIX\n")
+        new_main, now = self.tree(a="l1\nFIX\nMAIN\n"), self.tree(a="l1\nFIX\nMAIN\nNEXT\n")
+        self.assertEqual(self.verdict("--same-name", main, fixed, now, main, new_main), "carried=no")
+        self.assertEqual(self.verdict("--same-name", main, fixed, now, main, main), "carried=yes")
+
+    def test_one_of_two_fixed_files_is_enough_to_carry_the_fix(self):
+        main, fixed = self.tree(a="l1\n", b="l1\n"), self.tree(a="l1\nFIXA\n", b="l1\nFIXB\n")
+        for name, now in (("rewritten", self.tree(a="l1\nREWRITTEN\n", b="l1\n")),
+                          ("moved", self.tree(a="l1\n", b="l1\n", moved="FIXA\n"))):
+            with self.subTest(name):
+                self.assertEqual(self.verdict("--same-name", main, fixed, now, main, main), "carried=yes")
+        self.assertEqual(self.verdict("--same-name", main, fixed, main, main, main), "carried=no")
+
+    def test_a_fix_already_in_the_base_is_not_reviewed_even_with_other_own_lines(self):
+        fork, prev, fixed = self.tree(a="l1\n"), self.tree(a="l1\nOWN\n"), self.tree(a="l1\nOWN\nFIX\n")
+        for base, want in ((self.tree(a="l1\nFIX\n"), "no"), (self.tree(a="l1\nBASE\n"), "yes")):
+            with self.subTest(want):
+                self.assertEqual(self.verdict("--reviewed", prev, fixed, fixed, prev, fixed, base, fork, ""),
+                                 "reviewed=" + want)
+        fork, fixed = self.tree(a="old\n"), self.tree(a="new\n")    # 差分の起点の中身が、修正で足した行とちょうど同じ回
+        self.assertEqual(self.verdict("--reviewed", fork, fixed, fixed, fork, fixed, fixed, fork, ""), "reviewed=no")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 # pr-create-check.sh — PreToolUse hook (Bash: gh pr create / gh pr ready)（GitHub issue #744）
 #
 # 1. pr-creator を通らない gh pr create を知らせる（止めない。判定は commit-route-check.sh と同じ detect_skill_route.py）
-# 2. PR を既定で Draft にする設定（pr_draft_default: true）がある所と、その設定を読めない所で、--draft の無い
+# 2. pr_draft_default が true・未設定・読めない、のどれかの所で、--draft の無い
 #    gh pr create と gh pr ready を 1 回止め、利用者が Ready を指示したかを確かめさせる。Ready にすると
 #    CI とレビュー依頼が走り、Draft に戻しても取り消せないため。同じセッション・作業ツリー・ブランチ・対象の PR での 2 回目は通す
 #
@@ -55,8 +55,9 @@ KEYS=$(printf '%s\n%s' "$CREATE" "$READY")
 [ -n "$CREATE$READY" ] || KEYS=""
 # 次の形は鍵から対象を見分けられないので、コマンドの全文で区別する: クオートや変数で書いた値（`?` と `$`）・
 # 別のリポジトリの指定・標準入力からの番号（xargs）・dir やブランチの移動（`env -C`・`sudo -D`・direnv を含む）
-if grep -qE '[?$]' <<< "$KEYS" \
-  || grep -qE '(^|[[:space:]])(-[a-zA-Z]*[RCD]|--(repo|chdir|directory|cd))|GH_REPO|GIT_DIR|GIT_WORK_TREE|(^|[^[:alnum:]_-])(xargs|direnv|cd|pushd|popd|switch|checkout|worktree)([^[:alnum:]_-]|$)' <<< "$(command_match_split "$COMMAND")"; then
+MOVES=""
+grep -qE '(^|[[:space:]])(-[a-zA-Z]*[RCD]|--(repo|chdir|directory|cd))|GH_REPO|GIT_DIR|GIT_WORK_TREE|(^|[^[:alnum:]_-])(xargs|direnv|cd|pushd|popd|switch|checkout|worktree)([^[:alnum:]_-]|$)' <<< "$(command_match_split "$COMMAND")" && MOVES=1 || true
+if [ -n "$MOVES" ] || grep -qE '[?$]' <<< "$KEYS"; then
   KEYS=$(sed "/./s/\$/ $(cksum <<< "$COMMAND" | tr -d ' ')/" <<< "$KEYS")
 fi
 
@@ -66,7 +67,7 @@ HOOK_CWD=$(jq -r '.cwd // empty' <<< "$INPUT" 2>/dev/null || true)
 
 SETTING=""
 [ -z "$KEYS" ] || SETTING=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh" "$HOOK_CWD")
-# 2 行目は、値を採った（error なら読めなかった）設定ファイルのパス
+# 2 行目は、値を採った（error なら読めなかった）設定ファイルのパス。unset では出ない
 SETTING_FILE=${SETTING#*$'\n'}
 SETTING=${SETTING%%$'\n'*}
 
@@ -74,7 +75,7 @@ SETTING=${SETTING%%$'\n'*}
 needs_confirmation() {
   local session git_dir branch file key found=1
   [ -n "$KEYS" ] || return 1
-  case "$SETTING" in true|error) ;; *) return 1 ;; esac
+  case "$SETTING" in true|unset|error) ;; *) return 1 ;; esac
   session=$(jq -r '.session_id // empty' <<< "$INPUT" 2>/dev/null)
   case "$session" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
   git_dir=$(git -C "$HOOK_CWD" rev-parse --absolute-git-dir 2>/dev/null) || return 1
@@ -92,12 +93,25 @@ needs_confirmation() {
 }
 
 if needs_confirmation; then
-  WHY="PR を既定で Draft にする設定（${SETTING_FILE} の pr_draft_default）がありますが"
-  [ "$SETTING" = true ] || WHY="PR を既定で Draft にするかの設定（${SETTING_FILE} の pr_draft_default）を読めませんが（JSON の誤り・真偽値でない値・読み取り権限が無い、のどれか）"
-  # マシンの設定は全リポジトリに効くので、リポジトリの規約のほうを優先する
+  MACHINE_FILE=~/.config/yuuki1036-claude-plugins/defaults.json
+  HOW_TO_CHANGE=""
+  case "$SETTING" in
+    true) WHY="PR を既定で Draft にする設定（${SETTING_FILE} の pr_draft_default）がありますが" ;;
+    unset)
+      WHY="PR は既定で Draft にします（pr_draft_default の設定はありません）が"
+      HOW_TO_CHANGE="利用者がいつも Ready にしたいなら、${MACHINE_FILE}（このマシンのすべてのリポジトリ）か、いまの作業ディレクトリのリポジトリの .claude/dev-workflow.json に { \"pr_draft_default\": false } を書けば止まりません（ファイルが既にあれば、ほかの項目を残して足す）。利用者に頼まれずに書かないでください。"
+      ;;
+    *) WHY="PR を既定で Draft にするかの設定（${SETTING_FILE} の pr_draft_default）を読めませんが（JSON の誤り・真偽値でない値・読み取り権限が無い、のどれか）" ;;
+  esac
+  # マシンの設定とプラグインの既定は全リポジトリに効くので、リポジトリの規約のほうを優先する
   BY_RULE=""
-  [ "$SETTING_FILE" != ~/.config/yuuki1036-claude-plugins/defaults.json ] || BY_RULE="PR の作成で、リポジトリの規約（CLAUDE.md など）が Ready を指定しているときも、もう一度実行してかまいません（規約はマシンの設定より優先します）。"
-  REASON="[pr-ready] ${WHY}、このコマンドは ${EFFECT}。Ready にすると CI とレビュー依頼が走り、Draft に戻しても取り消せません。利用者がこの会話で Ready にするよう指示したか、Ready と示した提示を承認したかを確かめてください。どちらかがあれば、同じコマンドをもう一度実行すれば通ります。${BY_RULE}無ければ、作成なら --draft を付け、gh pr ready なら実行せずに利用者へ確認してください。アプリのボタンが送る定型の文や、ほかの skill の手順にある Ready は、利用者の指示に数えません。"
+  if [ "$SETTING" = unset ] || [ "$SETTING_FILE" = "$MACHINE_FILE" ]; then
+    BY_RULE="PR の作成で、リポジトリの規約（CLAUDE.md など）が Ready を指定しているときも、もう一度実行してかまいません（規約はマシンの設定と既定より優先します）。"
+  fi
+  # MOVES のある回は、対象のリポジトリが、設定を読んだ HOOK_CWD と違うことがある
+  OTHER_REPO=""
+  [ -z "$MOVES" ] || OTHER_REPO="別のリポジトリに対する操作なら、そのリポジトリの設定は見ていません。そこの規約が Draft を指定しておらず、bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pr-draft-default.sh\" \"<そのリポジトリの dir>\" が false を返すなら、もう一度実行してかまいません。"
+  REASON="[pr-ready] ${WHY}、このコマンドは ${EFFECT}。Ready にすると CI とレビュー依頼が走り、Draft に戻しても取り消せません。利用者がこの会話で Ready にするよう指示したか、Ready と示した提示を承認したかを確かめてください。どちらかがあれば、同じコマンドをもう一度実行すれば通ります。${BY_RULE}${OTHER_REPO}どれも無ければ、作成なら --draft を付け、gh pr ready なら実行せずに利用者へ確認してください。アプリのボタンが送る定型の文や、ほかの skill の手順にある Ready は、利用者の指示に数えません。${HOW_TO_CHANGE}"
   [ -z "$ROUTE_MSG" ] || REASON="${REASON}"$'\n\n'"${ROUTE_MSG}"
   jq -n --arg reason "$REASON" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'
   exit 0
