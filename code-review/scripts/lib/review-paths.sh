@@ -248,8 +248,7 @@ review_path() {
     # agentctx: 全 agent 共通の可変部（実値集合）。オーケストレーターが 1 回書き、
     # 各 agent はパスを受け取って自分で Read する（orchestration-guide.md `## 3.5`）
     agentctx) printf '%s/review-agentctx-%s%s.md' "$REVIEW_TMPROOT" "$REVIEW_SLUG" "$suffix" ;;
-    # size: triage-signals.sh が publish と prior-fixes.sh の review-started に渡す行。`## size` の `doc_only=`（報告閾値の出どころ
-    # `severity_threshold_source` の判定 / GitHub issue #277）と、stdout には出さない `scope_mode=` /
+    # size: triage-signals.sh が publish と prior-fixes.sh の review-started に渡す行（stdout には出さない）。`scope_mode=` /
     # `delta_lines=` / `delta_size_tier=`（payload の `review_scope` / GitHub issue #313）と `delta_files=`
     # （payload の `plan_expected` の判定 / GitHub issue #387）と `since_tree=`（payload の `rerun` の回数 / GitHub issue #643）と
     # `reviewed_tree=` / `diff_base=`（レビューした差分の両端。review-started が `scope_mode=` と合わせて、修正が差分に

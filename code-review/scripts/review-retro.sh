@@ -786,7 +786,8 @@ LAYER_GEN = {}
 LAYER_ROWS_MAX = 8
 
 
-#: 報告 0 件率・真の空振りの主層の閾値（GitHub issue #277）。既定値で、#210 の回復サインはこの層で読む
+#: 報告 0 件率・真の空振りの主層の閾値（GitHub issue #277）。#210 の回復サインはこの層で読む。既定のまま走った回も同じ層に
+#: 入れる（`gen_threshold_of`）
 MAIN_THRESHOLD = "MAJOR"
 
 
@@ -841,7 +842,7 @@ def gen_threshold_of(p):
 
     MINOR 閾値の回は 4 バケツすべてが閾値以上になり「閾値未満のみ」の空振りが構造的に起きないので、
     同じ世代の行に混ぜると **docs の回が増えるだけで**真の空振り率・報告 0 件率が下がる
-    （v2.140.0 / #275 から doc だけの diff は自動で MINOR）。
+    （#275 の後の旧版は、doc だけの diff を自動で MINOR にした）。
 
     **値が無い回は主層に置く**。#117 より前の回は既定の MAJOR で走っており、外すと世代の行が
     過去にさかのぼって動く。現行版の欠落は publish が `payload:severity_threshold` を立てる。
@@ -855,8 +856,8 @@ def gen_threshold_of(p):
     if is_delta(p):
         return g + DELTA_TAG
     t = p.get("severity_threshold")
-    # self-review の既定は MINOR（#297）。既定のまま走った回は閾値によらず主層に置く — 外すと既定を
-    # 変えた日から self-review の主層が空になる。doc だけの diff の自動 MINOR（review / 旧版）は従来どおり分ける
+    # 既定は MINOR（self-review は #297、review は #882 から）。既定のまま走った回は閾値によらず主層に置く —
+    # 外すと既定を変えた日から主層が空になる。doc だけの diff の自動 MINOR（旧版）は分ける
     if t in (None, MAIN_THRESHOLD) or p.get("severity_threshold_source") == "default":
         return g
     return "%s（閾値 %s）" % (g, t)
@@ -866,7 +867,7 @@ def is_main_threshold_key(key):
     return "（閾値 " not in key
 
 
-THRESHOLD_SPLIT_NOTE = ("> `（閾値 X）` の行は報告閾値が既定でない回（MAJOR 以外で既定のまま走っていない回。doc だけの diff の自動 MINOR を含み、self-review の既定 MINOR は含まない / #297）。"
+THRESHOLD_SPLIT_NOTE = ("> `（閾値 X）` の行は閾値が MAJOR でなく、既定のまま走ったとも分からない回（利用者が設定した回・旧版が doc だけの diff で自動で下げた MINOR・出どころが分からない回。既定のまま走った回と MAJOR の回は世代の行に入る / #297・#882）。"
                         "閾値未満のみの空振りが起きにくいので世代の行に混ぜず、⚠️ の判定からも外す（#277）")
 
 
@@ -1234,7 +1235,10 @@ apx_stats = {"n": 0, "true_silent": 0, "true_silent_empty": 0, "true_silent_belo
 #: 判定する — 累計には打ち手より前の回が残り続け、率が閾値を切るまで新しい回で薄めるしかない
 #: （実測: 真の空振りは 2.158.0 以降の主層で 1/18 = 6% なのに、累計 17/65 = 26% で毎回鳴っていた）。
 #: 版の無い回は打ち手より前に置く（`--min-plugin-version` と同じ扱い）。表は累計のまま残す
-REMEDIED_SINCE = {"真の空振り率": ("2.158.0", "#297")}
+#: self-review の既定は #297（2.158.0）、review の既定は #882（2.202.0）で MINOR になった。MAJOR で走った review が
+#: 混ざると、既定を変えただけで率が下がるので、遅い方の版から判定する。利用者が MAJOR を設定した回は、この版以上でも
+#: 主層に残る（過去の層の分け方を変えない）。リリース前に版を上げ直したら、この値も直す
+REMEDIED_SINCE = {"真の空振り率": ("2.202.0", "#297・#882")}
 
 
 def is_remedied_run(p, signal):
@@ -2561,7 +2565,7 @@ else:
 # 表にだけ内訳があっても「どちらを直すのか」が伝わらない。`layered_signal` は層の dict を
 # render へ渡さないので、label から引ける対応表を先に作る（label の書式は同関数の正本）
 #
-# **判定は主層の閾値（MAJOR）の回だけで行う**（GitHub issue #277）。MINOR 閾値の回は「閾値未満のみ」の
+# **判定は主層（閾値が MAJOR か、既定のまま走った回）だけで行う**（GitHub issue #277）。MINOR 閾値の回は「閾値未満のみ」の
 # 空振りが構造的に起きないので、混ぜると docs の回が増えるだけで率が下がり、#210 の回復サインを
 # 偽って満たす。累計も同じ回だけで組み直す（`apx_stats` の累計は表の内訳に使うので触らない）
 # effort が high 未満の回も同じ扱い（GitHub issue #284）。effort の構成が変わるだけで率が動き、
@@ -2580,7 +2584,7 @@ def _apx_main_of(st):
     return m
 
 
-# **判定は打ち手（#297）を入れた版以上の回で行う**（GitHub issue #324）。累計の主層は、⚠️ から外した
+# **判定は打ち手を入れた版（`REMEDIED_SINCE`）以上の回で行う**（GitHub issue #324）。累計の主層は、⚠️ から外した
 # 件数を数えるためだけに同じ判定を回す（`apx_main_all`）
 apx_main_all = _apx_main_of(apx_stats)
 apx_main = _apx_main_of(apx_remedied)
@@ -2636,7 +2640,7 @@ def _ts_breakdown(label):
 def _excluded_note():
     """判定から外した件数を、外した理由ごとに添える（#277 / #284 / #296 / #313）."""
     parts = []
-    for name, is_main, issue in (("閾値が既定でない", is_main_threshold_key, "#277"),
+    for name, is_main, issue in (("主層でない閾値の", is_main_threshold_key, "#277"),
                                  ("effort が high 未満の", is_main_effort_key, "#284"),
                                  ("修正を確かめる再レビューの", is_main_rereview_key, "#296"),
                                  ("delta に絞った", is_main_delta_key, "#313")):

@@ -202,7 +202,7 @@ reviewer の指摘を独立エージェントが反証し、過大な指摘の p
 2. **`confidence + 15` が `scoring-guide.md ## 報告マトリクス` の該当 severity のしきい値（surface-aware 適用後）に届く**
 `+15` は最良ケース（`confirmed` が「複数エージェント同一指摘 +15」の発火源になる）で、**それでも届かないなら 4 verdict すべてが no-op** — `refuted` / `severity-inflated` は既に閾値未満の指摘をさらに落とすだけ、`uncertain` は −10、`confirmed` も届かない。
 
-- 例（既定 `MAJOR` / 通常 surface）: MAJOR は 95 が必要なので **conf 80 以上が対象**、79 以下は対象外。CRITICAL は 80 必要なので conf 65 以上
+- 例（当時の既定 `MAJOR` / 通常 surface）: MAJOR は 95 が必要なので **conf 80 以上が対象**、79 以下は対象外。CRITICAL は 80 必要なので conf 65 以上
 - **high-risk surface では別値**（`scoring-guide.md ## 報告マトリクス` の surface-aware 閾値 CRITICAL 70 / MAJOR 85）: MAJOR は **conf 70 以上**、CRITICAL は **conf 55 以上**。**通常 surface の数字を流用しないこと**
 - **対象 0 件なら起動しない**（wave が増えない）。判定はメインコンテキストの算術で agent を要さない
 - **本体バッチには適用しない。** あちらの verdict は閾値未満でも `🔁` 付録の取り下げ理由を埋めるので説明価値があり、かつ並列なので wave コストがゼロ

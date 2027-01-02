@@ -1,3 +1,4 @@
+<!-- SSOT: code-review/references/orchestration-guide.md#2 @8e956905 -->
 ## 1. 共通指示（全 reviewer 共通）
 
 ### 【最重要】開始時の必須セットアップ（worktree 起動時のみ）
@@ -160,7 +161,7 @@ linter / ast-grep / 型検査でルール化できる指摘には、修正案に
 | **影響の過大見積もり** | 「もし真なら」の影響を書こうとして、**発現に必要な前提を端点まで具体化できない**（「不正な入力が来れば」「大量アクセス時には」で止まる） / 失敗しても縮退・リトライで吸収される / 影響が単一経路・単一画面に閉じる | 1 段下げ。CRITICAL 以上の必須欄「発現シナリオ」が具体値まで書けないことが、そのままこの型の判別条件になる |
 | **カテゴリの取り違え** | 「当面は動くが将来のバグ温床」を CRITICAL にしている / **実行時挙動が現時点で変わらない不備**（doc・コメント・命名・重複した述語・型やスキーマでの表現不足）を MAJOR 以上にしている / 「規約に反する」を機能不全と同列にしている / 「型で担保されていない」と書こうとしているが、**その担保を破る呼び出し元が実在しない** | severity の定義どおりに置き直す。BLOCKER・CRITICAL は**ユーザー影響が現に出る**ものに限る。**実行時挙動が変わらない指摘は MINOR が既定**で、MAJOR に留めるには下記の発現経路を書く |
 
-- **実行時挙動が変わらない指摘を MAJOR に留めてよいのは、発現経路を書けるときだけ**（GitHub issue #150 / v2.90.0 / **暫定**）。MAJOR の定義には「将来のバグ温床・保守性悪化」が含まれるので、**現時点で挙動が変わらない**指摘も定義上は MAJOR に置ける。だがそれは既定の `{{SEVERITY_THRESHOLD}}`（`MAJOR`）をそのまま通って本文に出る = 較正の抜け道になっている。MAJOR を主張するなら **「どの変更が入ったときに、どの経路で、何が壊れるか」を `file:line` まで書く**。書けないなら MINOR に置く（指摘自体は消えず `## below-threshold` に残る）
+- **実行時挙動が変わらない指摘を MAJOR に留めてよいのは、発現経路を書けるときだけ**（GitHub issue #150 / v2.90.0 / **暫定**）。MAJOR の定義には「将来のバグ温床・保守性悪化」が含まれるので、**現時点で挙動が変わらない**指摘も定義上は MAJOR に置ける。だがそれは `{{SEVERITY_THRESHOLD}}` が `MAJOR` の回も足切りを通って本文に出る = 較正の抜け道になっている。MAJOR を主張するなら **「どの変更が入ったときに、どの経路で、何が壊れるか」を `file:line` まで書く**。書けないなら MINOR に置く（指摘自体は消えない。閾値が `MINOR` なら本文に、上なら `## below-threshold` の件数に残る）
   - **これは「挙動が変わらない指摘を出すな」ではない。** 発見段階の自己間引きは引き続き禁止で、変えるのは MAJOR を主張するときの立証責任だけ
   - 実測は review 1 件のみ（`severity_inflated` 13 件中 **7 件がこの型**で、降格根拠はいずれも「実行時挙動への影響が現時点でゼロ」）。**n=1 の暫定措置**なので、次の review サンプルで構成が変われば戻す。詳細は `design-notes/scoring-rationale.md`
 - **降格は「指摘を出さない」ではない。** 型に該当しても指摘そのものは通常どおり出す（`## below-threshold` の件数計上も従来どおり）。変えるのはラベルだけで、発見段階の自己間引きは引き続き禁止
@@ -185,15 +186,15 @@ Step 6 で `scoring-guide.md` の報告マトリクスに従いフィルタさ�
 | BLOCKER | skip | 報告 | 報告 | 報告 |
 | CRITICAL | skip | skip | 報告 | 報告 |
 | MAJOR | skip | skip | skip | 報告 |
-| MINOR | skip | skip | skip | 報告 |
+| MINOR | skip | skip | 報告 | 報告 |
 
-**つまり BLOCKER は不確実(conf 60+)でも報告される**ので、「重大な疑い」を意図的に低 confidence で出すことを恐れない。逆に MINOR は ≥95 でないと出ないので、ノイズ的指摘は素直に MINOR を付ければ自動除外される。**ただし `{{SEVERITY_THRESHOLD}}` が `MINOR` の回は MINOR も 80+ で出る**（閾値を下げた回は MINOR を本文で読むため / GitHub issue #295）
+**つまり BLOCKER は不確実（conf 60+）でも報告される**ので、「重大な疑い」を意図的に低 confidence で出すことを恐れない。**`{{SEVERITY_THRESHOLD}}` が `MINOR` の回（既定）は、MINOR も 80+ で本文に出る**（MINOR を本文で読むため / GitHub issue #295）。80 未満の MINOR は本文に出ない。閾値を `MAJOR` 以上に上げた回は、confidence によらず MINOR が本文から外れる。confidence は証拠の強さどおりに付ける
 
 境界値（confidence 75-85）や他 reviewer と矛盾しうる指摘では、①diff の意図（コミットメッセージ / PR 説明 / session-context）との矛盾 ②既存問題の新規誤認 ③証拠が数値を裏付けているか、を確認してから確定する。
 
 #### 実効報告閾値 `{{SEVERITY_THRESHOLD}}`（列挙の抑制 / GitHub issue #117）
 
-上のマトリクスの**さらに後段**に、userConfig `review_severity_threshold` による足切りが直列で掛かる。オーケストレーターがその実効値を `{{SEVERITY_THRESHOLD}}`（既定は review が `MAJOR`・self-review が `MINOR`。値は triage-signals.sh の `## threshold` が出す）として渡す。
+上のマトリクスの**さらに後段**に、userConfig `review_severity_threshold` による足切りが直列で掛かる。オーケストレーターがその実効値を `{{SEVERITY_THRESHOLD}}`（既定は `MINOR`。値は triage-signals.sh の `## threshold` が出す）として渡す。
 
 **実効閾値より低い severity と判定した指摘は、本文に列挙せず件数だけ申告する**（出力末尾に置く。0 件でもブロックごと省かない）:
 

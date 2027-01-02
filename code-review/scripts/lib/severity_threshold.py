@@ -45,9 +45,10 @@ def lift_nested_threshold(payload: dict) -> str | None:
 
 
 # ---- 閾値の出どころ（GitHub issue #277） ----------------------------------------
-# `severity_threshold` は実効値しか持たない。v2.140.0（#275）から doc だけの diff は既定の MAJOR が
-# MINOR に下がるので、同じ MINOR でも「利用者が選んだ」と「doc_only で自動に下がった」が payload
-# からは区別できなかった。retro の層別と #275 の効果測定にこの区別が要る。
+# `severity_threshold` は実効値しか持たないので、同じ MINOR でも「利用者が選んだ」と「既定のまま」が payload
+# からは区別できない。retro の層別にこの区別が要る。
+# `doc_only`（旧版が doc だけの diff で既定の MAJOR を MINOR に下げた回 / #275）は #882 で既定が MINOR に
+# なってから出ないが、過去の記録にあるので語彙に残す。
 # **SKILL からは渡させない**（`dispatch` / `invocation` と同じく機械判定だけを載せる）。
 SOURCES = ("default", "user_config", "doc_only", "unknown")
 #: userConfig のキー名（plugin.json の `userConfig`）
@@ -90,56 +91,40 @@ def read_user_threshold(path: str) -> str | None:
         return None
 
 
-def effective_threshold(user_value: str | None, doc_only: int | None,
-                        skill: str = "review") -> str:
+def effective_threshold(user_value: str | None) -> str:
     """規則から実効閾値を決める（GitHub issue #657）。triage-signals.sh の `## threshold` が出し、
     オーケストレーターはそれを書き写す。publish の `threshold_source` も同じ関数で突き合わせる。
 
-    規則の説明は orchestration-guide.md `## 2`: review は userConfig が既定の MAJOR（未設定を含む）で、
-    doc だけの diff なら MINOR に下げる。明示した MAJOR 以外の値は下げない。self-review は userConfig が
-    未設定なら diff の種類を問わず MINOR（GitHub issue #297 の計測で採用）、設定していればその値。
-    doc_only が分からない回（None）は下げない。
+    規則の説明は orchestration-guide.md `## 2`。スキル（review / self-review）にも diff の種類にもよらない（GitHub issue #297・#882）。
     """
-    if skill == "self-review":
-        return user_value if user_value is not None else "MINOR"
-    if user_value is not None and user_value != "MAJOR":
-        return user_value
-    return "MINOR" if doc_only == 1 else "MAJOR"
+    return user_value if user_value is not None else "MINOR"
 
 
-def threshold_source(effective: str | None, user_value: str | None,
-                     doc_only: int | None, skill: str = "review") -> str | None:
+def threshold_source(effective: str | None, user_value: str | None) -> str | None:
     """実効閾値の出どころを決める。実効値が無い回は None（フィールドごと載せない）。
 
     **規則（`effective_threshold`）と実効値が食い違う回は `unknown`**（オーケストレーターが `## threshold` の
-    値を写し損ねた・userConfig が読めなかった等。どちらかに寄せると #275 の効果測定がその回を誤った側に
-    数える）。doc_only が分からない（triage を経ていない・一時ファイルが消えた）回は、下げたかどうかが
-    分からない MINOR だけが `unknown` になる。
+    値を写し損ねた・userConfig が読めなかった等。どちらかに寄せると retro がその回を誤った層に数える）。
     """
     if effective is None:
         return None
-    if effective != effective_threshold(user_value, doc_only, skill):
+    if effective != effective_threshold(user_value):
         return "unknown"
-    if skill != "self-review" and user_value in (None, "MAJOR") and doc_only == 1:
-        return "doc_only"
     return "user_config" if user_value is not None else "default"
 
 
 def main(argv: list[str]) -> int:
-    """`effective <settings.json のパス> <doc_only の値（0 / 1 / 空）> <review | self-review>`。
+    """`effective <settings.json のパス>`。
 
-    triage-signals.sh の `## threshold` の 2 行を出す。出どころは実効値を規則どおりに決めた前提の値で、
-    レポートの報告閾値の行（「doc だけの diff のため既定の MAJOR から下げた」）に使う。
+    triage-signals.sh の `## threshold` の 2 行を出す。実効値を同じ規則で決めるので、出どころは `unknown` にならない。
     """
-    if len(argv) != 4 or argv[0] != "effective" or argv[3] not in ("review", "self-review"):
-        sys.stderr.write("usage: severity_threshold.py effective <settings> <doc_only> <review|self-review>\n")
+    if len(argv) != 2 or argv[0] != "effective":
+        sys.stderr.write("usage: severity_threshold.py effective <settings>\n")
         return 2
-    _, settings, doc_only_arg, skill = argv
-    doc_only = int(doc_only_arg) if doc_only_arg in ("0", "1") else None
-    user_value = read_user_threshold(settings)
-    effective = effective_threshold(user_value, doc_only, skill)
+    user_value = read_user_threshold(argv[1])
+    effective = effective_threshold(user_value)
     print("severity_threshold=%s" % effective)
-    print("severity_threshold_source=%s" % threshold_source(effective, user_value, doc_only, skill))
+    print("severity_threshold_source=%s" % threshold_source(effective, user_value))
     return 0
 
 
