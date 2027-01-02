@@ -1571,6 +1571,24 @@ class PrCreateCheckTest(HookTestCase):
         self.assertDenied(res, "[pr-ready]")
         self.assertNotIn(phrase, self._reason(res))
 
+    def test_the_users_claude_md_is_named_only_without_the_setting(self):
+        """設定は利用者の CLAUDE.md より優先するので、設定のある回の案内には出さない（GitHub issue #897）."""
+        phrase = "利用者の ~/.claude/CLAUDE.md が Ready を指定しているときも"
+        self._machine("{}")
+        self.assertDenied(self._run("gh pr create", session="s0"), phrase)
+        res = self._run("gh pr create -R o/r", session="s1")
+        self.assertDenied(res, "unset を返して利用者の ~/.claude/CLAUDE.md が Ready を指定しているなら")
+        self.assertIn(f"いまの作業ディレクトリのリポジトリへの操作で、リポジトリの規約に指定が無く、{phrase}", self._reason(res))
+        for i, put in enumerate((self._machine, self._config)):
+            put('{"pr_draft_default": true}')
+            res = self._run("gh pr create", session=f"t{i}")
+            self.assertDenied(res, "[pr-ready]")
+            self.assertNotIn(phrase, self._reason(res))
+
+    def test_the_documented_command_is_read_as_draft(self):
+        self._config('{"pr_draft_default": true}')
+        self.assertPasses(self._run("gh pr create --draft --title 'it'\\''s $(x) `y` を直す' --body-file '/tmp/b/body.md'"))
+
     def test_worktree_of_a_submodule_reads_its_checkout_before_the_machine(self):
         base = self.home / "src"
         parent, tree = base / "parent", base / "wt"

@@ -16,6 +16,7 @@ worktree-gc は **worktree を消し DB を drop する不可逆操作**なの�
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -969,6 +970,42 @@ class ScanAllTest(GcTestBase):
                 json.dumps({"worktree_gc_root": value}), encoding="utf-8")
             with self.subTest(value=value):
                 rows = self.scan_env(env, "--no-lsof", "--all", cwd=self.root)
+                self.assertEqual({r["repo"] for r in rows}, {str(a)})
+
+    def test_root_argument_may_be_a_tilde_or_a_symlink(self):
+        """どの渡し方でも、同じ worktree が 1 回ずつ出る（GitHub issue #897）."""
+        a = self._init_repo("home/src/a")
+        wt = a.parent / "wt"
+        self.assertEqual(self.git("worktree", "add", "-q", "-b", "f", str(wt), cwd=a).returncode, 0)
+        link = self.root / "home" / "link"
+        link.symlink_to(a.parent)
+        env = self._env(HOME=str(self.root / "home"), CDPATH=str(self.root / "home"))
+        for root, cwd in ((str(a.parent), self.root), ("~/src", self.root), (str(link), self.root), (f"{link}/", self.root),
+                          ("~/link/", self.root), ("src", self.root / "home")):
+            with self.subTest(root=root):
+                rows = self.scan_env(env, "--no-lsof", "--all", root, cwd=cwd)
+                self.assertEqual(sorted(r["path"] for r in rows), [str(a), str(wt)])
+                self.assertEqual({r["repo"] for r in rows}, {str(a)})
+
+    @unittest.skipIf(os.geteuid() == 0, "root は権限の無いディレクトリにも入れる")
+    def test_unreadable_root_is_named(self):
+        locked = self.root / "locked"
+        locked.mkdir()
+        locked.chmod(0o600)
+        self.addCleanup(locked.chmod, 0o700)
+        r = subprocess.run(["bash", str(SCAN), "--no-lsof", "--all", str(locked)], capture_output=True, text=True,
+                           cwd=self.root, env=self._env())
+        self.assertEqual(r.returncode, 2)
+        self.assertIn(f"FATAL: root に入れない: {locked}", r.stderr)
+
+    def test_root_named_like_an_excluded_directory_is_scanned(self):
+        a = self._init_repo("home/.cache/a")
+        self._init_repo("home/.cache/node_modules/b")
+        link = self.root / "link"
+        link.symlink_to(a.parent)
+        for root, cwd in ((".", a.parent), (f"{link}/", self.root)):
+            with self.subTest(root=root):
+                rows = self.scan_env(self._env(), "--no-lsof", "--all", root, cwd=cwd)
                 self.assertEqual({r["repo"] for r in rows}, {str(a)})
 
     @needs_utf8

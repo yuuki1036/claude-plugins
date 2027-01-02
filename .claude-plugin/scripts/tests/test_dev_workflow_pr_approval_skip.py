@@ -213,8 +213,13 @@ class ProcedureTest(unittest.TestCase):
         self.assertRegex(cond, r"作成に使うのは、ここで条件を満たした title・body・base・種別だけ")
         self.assertIn("検証済みの body と違うものを、聞かずに公開しない", self.step("### 5. ", "## 厳守ルール"))
         # 検査と作成が同じファイルを読む
-        self.assertIn("pr_body=$(cat <控えた body.md のパス>)", self.step("### 4.9 ", "### 4.93 "))
-        self.assertIn("`--body-file <控えた body.md の絶対パス>`", self.step("### 5. ", "## 厳守ルール"))
+        self.assertIn("$pr_body_file に Step 4.3 で控えた body.md の絶対パス", self.step("### 4.9 ", "### 4.93 "))
+        self.assertIn("--body-file '<body.md の絶対パス>'", self.step("### 5. ", "## 厳守ルール"))
+
+    def test_rule_overrides_are_reported_in_both_skipped_rounds(self):
+        report = self.step("作成後のレポートには", "#### `--attach`")
+        self.assertRegex(report, r"- 会話での明示で Step 4\.95 を省略した回: [^\n]*リポジトリ規約により本スキルの既定を上書きした点（あれば）")
+        self.assertIn("  - Step 1 でリポジトリ規約により本スキルの既定を上書きした点（あれば）", report)
 
     def test_only_a_diagram_blocked_by_the_leak_guard_is_not_missing(self):
         cond = self.step("#### 設定で省く条件", "\n提示内容（聞く回は")
