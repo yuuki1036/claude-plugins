@@ -30,14 +30,18 @@ PLUGIN_ROOT = ROOT / "guardrail-protect"
 GUARDS = ("public-leak-guard", "pre-commit-guard", "gh-ref-guard", "hook-isolation-guard",
           "gh-read-guard", "transcript-count-guard", "zsh-trap-guard", "branch-drift-guard")
 
-#: 起動を記録し、`$STUB_DIR/<検査>.{out,err,rc}` があればそのとおりに振る舞う。`.hang` があれば子を待って固まり、`.kill` があれば入口を強制終了する
+#: 起動を記録し、`$STUB_DIR/<検査>.{out,err,rc}` があればそのとおりに振る舞う。`.hang` があれば子を待って固まる。
+#: `.kill` があれば、固まった検査の子が動き、入口が見張りを始める（`watching` ができる）のを待ってから、入口を強制終了する
 STUB = '''#!/usr/bin/env bash
 name=$(basename "$0" .sh)
 cat > "$STUB_DIR/$name.in"
 if [ -f "$STUB_DIR/$name.out" ]; then cat "$STUB_DIR/$name.out"; fi
 if [ -f "$STUB_DIR/$name.err" ]; then cat "$STUB_DIR/$name.err" >&2; fi
 if [ -f "$STUB_DIR/$name.hang" ]; then sleep 60 & echo "$!" > "$STUB_DIR/$name.child"; wait; fi
-if [ -f "$STUB_DIR/$name.kill" ]; then sleep 1; kill -KILL "$PPID"; fi
+if [ -f "$STUB_DIR/$name.kill" ]; then
+  for _ in $(seq 100); do if [ -f "$STUB_DIR/watching" ] && cat "$STUB_DIR"/*.child > /dev/null 2>&1; then break; fi; sleep 0.1; done
+  kill -KILL "$PPID"
+fi
 if [ -f "$STUB_DIR/$name.rc" ]; then exit "$(cat "$STUB_DIR/$name.rc")"; fi
 exit 0
 '''
@@ -291,14 +295,20 @@ class FailureTest(StubbedEntryBase):
 
 
 class DeadlineTest(StubbedEntryBase):
-    """期限を 2 秒に縮めた入口で、固まった検査があっても、ほかの検査の結果が残ることを見る."""
+    """期限を変えた入口で、固まった検査があっても、ほかの検査の結果が残ることを見る."""
+
+    #: 固まらない検査は、遅い CI の Mac でもこの秒数までに終わる必要がある
+    DEADLINE = 4
 
     def setUp(self) -> None:
         super().setUp()
-        entry = self.copy / self.SCRIPT
-        text = entry.read_text(encoding="utf-8")
+        self.set_deadline(self.DEADLINE)
+
+    def set_deadline(self, seconds: int) -> None:
+        text = (PLUGIN_ROOT / self.SCRIPT).read_text(encoding="utf-8")
         self.assertEqual(text.count("\ndeadline=11\n"), 1)
-        entry.write_text(text.replace("\ndeadline=11\n", "\ndeadline=2\n"), encoding="utf-8")
+        (self.copy / self.SCRIPT).write_text(
+            text.replace("\ndeadline=11\n", f"\ndeadline={seconds}\n"), encoding="utf-8")
 
     def hang(self, name: str) -> None:
         (self.stub / f"{name}.hang").touch()
@@ -327,11 +337,12 @@ class DeadlineTest(StubbedEntryBase):
                 res = self.timed("gh pr list", **env)
                 self.assertEqual(res.returncode, 2)
                 self.assertTrue(res.stderr.startswith("理由\n"), res)
-                self.assertIn("gh-ref-guard: 2 秒で終わらないので打ち切った", res.stderr)
+                self.assertIn(f"gh-ref-guard: {self.DEADLINE} 秒で終わらないので打ち切った", res.stderr)
                 self.assertNotIn("Killed", res.stderr)
                 self.assert_child_is_gone("gh-ref-guard")
 
     def test_the_deadline_ignores_seconds_in_the_environment(self):
+        self.set_deadline(60)
         self.guard("public-leak-guard", err="理由", rc=2)
         for env in ({}, {"TMPDIR": str(self.tmp / "missing")}):
             with self.subTest(env=env):
@@ -339,6 +350,14 @@ class DeadlineTest(StubbedEntryBase):
                 self.assertEqual((res.returncode, res.stderr), (2, "理由\n"))
 
     def test_guards_do_not_outlive_a_killed_entry(self):
+        # 期限を `timed` の上限（15 秒）より後に置く。短いと、強制終了の前に期限で終わるか、どちらで打ち切られたかを
+        # 見分けられない
+        self.set_deadline(60)
+        entry = self.copy / self.SCRIPT
+        text, count = re.subn(r"^exec 9> >\(watch_deadline .*$", r'\g<0>\ntouch "$STUB_DIR/watching"',
+                              entry.read_text(encoding="utf-8"), flags=re.M)
+        self.assertEqual(count, 1)
+        entry.write_text(text, encoding="utf-8")
         (self.stub / "public-leak-guard.kill").touch()
         self.hang("gh-ref-guard")
         self.assertEqual(self.timed("gh pr list").returncode, -signal.SIGKILL)
@@ -360,7 +379,7 @@ class DeadlineTest(StubbedEntryBase):
         res = self.timed("gh pr list", PATH=f"{bin_dir}:{os.environ['PATH']}")
         os.kill(int((self.stub / "gh-ref-guard.child").read_text()), signal.SIGKILL)    # ps が無いと子孫は残るので、ここで片付ける
         self.assertEqual(res.returncode, 2)
-        self.assertIn("gh-ref-guard: 2 秒で終わらないので打ち切った", res.stderr)
+        self.assertIn(f"gh-ref-guard: {self.DEADLINE} 秒で終わらないので打ち切った", res.stderr)
 
     def test_the_stop_signal_never_leaks_into_the_output(self):
         self.guard("gh-read-guard", out=context("知らせ"))
