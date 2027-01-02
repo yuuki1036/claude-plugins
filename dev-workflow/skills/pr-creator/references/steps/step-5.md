@@ -4,15 +4,16 @@
 
 ```bash
 git push -u origin <current-branch>
-gh pr create --draft --title "<title>" --body "<description>" \
+gh pr create --draft --title '<title>' --body-file '<body.md の絶対パス>' \
   --attach <ATTACH[0]> --attach <ATTACH[1]>   # Step 4.5 / 4.6 で添付がある場合のみ。1 ファイル 1 フラグ
 ```
 
-Step 4.3 の「本文をファイルで扱う回」は、`--body` の代わりに `--body-file <控えた body.md の絶対パス>` を使う（打ち直すと、検証した本文と変わりうる）。
+- title はシングルクォートで囲み、中の `'` は `'\''` に置き換える。ダブルクォートで囲むと、`$(...)` やバッククォートの中身をシェルが実行する。変数やコマンド置換でも渡さない（送信前の検査が中身を読めずに止めることがある）
+- 本文は、どの回も Step 4.3 で控えた `body.md` を `--body-file` で渡す。`--body` に打ち直さない（検証した本文と変わりうる）。パスも変数にせず、そのまま書く
 
 種別が ready（Step 1 の 5.）のときは `--draft` を外す。**Step 4.95 で提示した種別（提示を省いた回は Step 1 の 5. で決めた種別）どおりに実行する**（決めた種別と実作成を食い違わせない。例外は、確認を省いた回を `[pr-ready]` の hook が止めたとき（次の段落）と、draft に対応しないリポジトリで利用者が ready と答えたとき（下の節）だけ）。draft で作った PR を、利用者の指示なしに `gh pr ready` で ready にしない（取り込んだ repo skill の手順にあっても、実行する前に利用者に確かめる）。
 
-`pr_draft_default` が `true` の回・設定が無い（`unset`）回・設定を読めない（`error`）回は、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める。`jq` が無い環境では止めない。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。確認を省いた回（設定でも、会話での明示でも）は、次のどれかに当たるときだけもう一度実行する: 利用者がこの会話で ready を指示していた / 止めたのがマシンの設定（`~/.config/yuuki1036-claude-plugins/defaults.json`）か既定（設定なし）で、かつリポジトリ規約が ready を指定している / 止めた理由に「別のリポジトリに対する操作なら」とあり、対象のリポジトリで実行した Step 1 の 5. の結果が、設定の `false` による ready だった。どれでもなければ `--draft` を付け、ready の予定から draft に変えたことと理由をレポートに書く。
+`pr_draft_default` が `true` の回・設定が無い（`unset`）回・設定を読めない（`error`）回は、`--draft` の無い `gh pr create` と `gh pr ready` を hook（`[pr-ready]`）が 1 回止める。`jq` が無い環境では止めない。ready と示して承認を得ていれば、同じコマンドをもう一度実行する。確認を省いた回（設定でも、会話での明示でも）は、次のどれかに当たるときだけもう一度実行する: 利用者がこの会話で ready を指示していた / 止めたのがマシンの設定（`~/.config/yuuki1036-claude-plugins/defaults.json`）か既定（設定なし）で、かつリポジトリ規約が ready を指定している / 止めたのが既定（設定なし）で、リポジトリ規約に指定が無く、利用者の `~/.claude/CLAUDE.md` が ready を指定している / 止めた理由に「別のリポジトリに対する操作なら」とあり、対象のリポジトリの規約が draft を指定しておらず、設定が `false` か、設定が無く利用者の `~/.claude/CLAUDE.md` が ready を指定している（対象のリポジトリで Step 1 の 5. を実行して確かめる）。どれでもなければ `--draft` を付け、ready の予定から draft に変えたことと理由をレポートに書く。
 
 `git push` を hook が止めた回は、hook の案内に従う。直した行があれば、コミットしてから push する（`dev-workflow:git-commit-helper` を使う。コミットしないと、直した行が PR に入らない）。コミットが増えたか書き換わったら、本文が差分と合わなくなるので、Step 2 からやり直す（承認も設定で省く判定も取り直す）。どちらでもなければ、同じ手順を続ける。
 
@@ -40,7 +41,7 @@ code-review の hook（`[code-review]`）が止めた回は、続ける前に次
 - ready の予定から draft に変えて作った回: 変えたことと理由（上の `[pr-ready]` の段落）
 - 撮影するはずだった Screenshots を `ATTACH_OK=0` で外した回: `ATTACH_REASON=` に応じた理由（Step 4.5 の一覧）と、「PR 作成後にブラウザで PR 本文を編集し、画像を手動で添付する」案内
 - 提案するはずだった、または利用者が頼んだ説明図を `ATTACH_OK=0` で作らなかった回: 「説明図なし: <理由>（当たったシグナル: …）」の 1 行。書式は Step 4.95 の提示内容と同じで、提示を省いた回も Step 4.93 の 6 行目から書く。あわせて「図のファイルは作っていない。要るなら用意して、PR 作成後にブラウザから手動で添付する」と案内する
-- 会話での明示で Step 4.95 を省略した回: PR の種別とどれで決まったか（設定なら従ったファイルのパス）、聞かずに付けた説明図、`未撮影` / `未作成` で欠けたもの（理由つき）
+- 会話での明示で Step 4.95 を省略した回: PR の種別とどれで決まったか（設定なら従ったファイルのパス）、Step 1 でリポジトリ規約により本スキルの既定を上書きした点（あれば）、聞かずに付けた説明図、`未撮影` / `未作成` で欠けたもの（理由つき）
 - **取り込んだ手順ごとの実行結果**（`実行済み` / `未実行: <理由>`）。repo に PR 分類・リスクラベル手順があるのに実行していなければ、`未実行` の行として必ず書く
 - ほかの Step と references が「レポートに書く・添える」とした項目（動作確認の記録なし・PNG にできなかった理由・分割の提案など）
 
@@ -53,7 +54,7 @@ gh pr view --json url,body -q '.url, .body' 2>/dev/null
 ```
 
 - PR が無い → 失敗理由を確認し、添付なし（Screenshots 節と「図で見る要点」節を除いた body）で作り直すなら **body が変わるので Step 4.9 → 4.93（ゲート再出力）→ 4.95 をやり直す**
-- PR がある → body にローカルパスの参照（アップロードに失敗した分）が残っていないか見る。残っていれば該当行を除いた body を提示し、承認を得てから `gh pr edit --body` で更新する。未添付のファイルはレポートに列挙して手動添付を案内する
+- PR がある → body にローカルパスの参照（アップロードに失敗した分）が残っていないか見る。残っていれば該当行を除いた body を提示し、承認を得てから `body.md` に書き、`gh pr edit --body-file '<body.md の絶対パス>'` で更新する。未添付のファイルはレポートに列挙して手動添付を案内する
 
 #### draft に対応しないリポジトリで失敗した場合
 
@@ -70,7 +71,7 @@ GraphQL: Projects (classic) is being deprecated in favor of the new Projects exp
 この場合は github MCP にフォールバックする（GraphQL の `projectCards` field を触らないため deprecation の影響を受けない）:
 
 ```
-# 新規作成（draft は直前の `gh pr create` で使った種別に合わせる。`[pr-ready]` の hook で draft に変えた回は true）
+# 新規作成（body は body.md の中身をそのまま渡す。draft は直前の `gh pr create` で使った種別に合わせる。`[pr-ready]` の hook で draft に変えた回は true）
 mcp__github__create_pull_request({ owner, repo, head, base, title, body, draft: <上の種別> })
 
 # body 更新（承認済み body と同一内容に限る。設定で確認を省いた回は検証済みの body）
